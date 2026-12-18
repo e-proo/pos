@@ -2,8 +2,10 @@
 
 namespace App\Controllers;
 
+use App\Libraries\ReceivableDueDate;
 use App\Models\Customer;
 use App\Models\Customer_receivable;
+use App\Models\Customer_receivable_due_change;
 use App\Models\Customer_rewards;
 use App\Models\Tax_code;
 use CodeIgniter\Events\Events;
@@ -11,6 +13,8 @@ use CodeIgniter\HTTP\DownloadResponse;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
 use Config\Services;
+use DomainException;
+use InvalidArgumentException;
 use stdClass;
 
 class Customers extends Persons
@@ -33,13 +37,14 @@ class Customers extends Persons
     public function getIndex(): string
     {
         $data['table_headers'] = get_customer_manage_table_headers();
+        $data['show_receivables'] = $this->canReadReceivables();
 
         return view('people/manage', $data);
     }
 
     public function getStatement(int $customerId): string|ResponseInterface
     {
-        if (!$this->employee->has_grant('reports_sales', $this->session->get('person_id'))) {
+        if (!$this->canReadReceivables()) {
             return $this->response->setStatusCode(403);
         }
         if (!$this->customer->exists($customerId)) {
@@ -49,11 +54,113 @@ class Customers extends Persons
         $customer = $this->customer->getInfo($customerId);
         $data = model(Customer_receivable::class)->statement($customerId);
         $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
+        $data['can_edit_due_date'] = $this->canEditDueDate();
         if ($this->request->getGet('format') === 'json') {
             return $this->response->setJSON($data);
         }
 
         return view('customers/statement', $data);
+    }
+
+    private function canReadReceivables(): bool
+    {
+        return $this->employee->has_grant('reports_sales', $this->session->get('person_id'));
+    }
+
+    private function canEditDueDate(): bool
+    {
+        return $this->canReadReceivables()
+            && $this->employee->has_grant('sales_delete', $this->session->get('person_id'));
+    }
+
+    private function queryString(string $key): string
+    {
+        $value = $this->request->getGet($key);
+
+        return is_string($value) ? $value : '';
+    }
+
+    public function getReceivables(): string|ResponseInterface
+    {
+        if (!$this->canReadReceivables()) {
+            return $this->response->setStatusCode(403);
+        }
+        $search = mb_substr(trim($this->queryString('q')), 0, 100);
+        $filter = $this->queryString('filter');
+        $sort = $this->queryString('sort');
+        $page = max(1, min(100000, (int) $this->queryString('page')));
+        $today = date('Y-m-d');
+        $data = model(Customer_receivable::class)->agingOverview($today, $search, $filter, $sort, $page);
+        $data += ['today' => $today, 'page' => $page, 'page_size' => Customer_receivable::PAGE_SIZE];
+        if ($this->queryString('format') === 'json') {
+            return $this->response->setHeader('Cache-Control', 'no-store')->setJSON($data);
+        }
+        $this->response->setHeader('Cache-Control', 'no-store');
+
+        return view('customers/receivables', $data + [
+            'search' => $search,
+            'filter' => $filter,
+            'sort' => $sort,
+            'buckets' => Customer_receivable::BUCKETS,
+        ]);
+    }
+
+    public function getReceivableDueDate(int $saleId): string|ResponseInterface
+    {
+        if (!$this->canReadReceivables()) {
+            return $this->response->setStatusCode(403);
+        }
+
+        return $this->renderDueDate($saleId);
+    }
+
+    public function postReceivableDueDate(int $saleId): string|ResponseInterface
+    {
+        if (!$this->canEditDueDate()) {
+            return $this->response->setStatusCode(403);
+        }
+        $model = model(Customer_receivable::class);
+        if ($model->dueDateDetails($saleId) === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $date = $this->request->getPost('due_date');
+        $expected = $this->request->getPost('expected_due_date');
+        $rawReason = $this->request->getPost('reason');
+        $reason = is_string($rawReason) ? trim($rawReason) : '';
+        try {
+            if (!is_string($date) || !is_string($expected) || $reason === '' || mb_strlen($reason) > 250) {
+                throw new InvalidArgumentException('Missing or invalid update fields.');
+            }
+            $model->reviseDueDate(
+                $saleId,
+                (int) $this->session->get('person_id'),
+                ReceivableDueDate::parse($expected),
+                ReceivableDueDate::parse($date),
+                $reason
+            );
+        } catch (InvalidArgumentException) {
+            return $this->renderDueDate($saleId, 422, 'ReceivableAging.invalid_change');
+        } catch (DomainException) {
+            return $this->renderDueDate($saleId, 409, 'ReceivableAging.changed');
+        }
+
+        return redirect()->to(site_url('customers/receivableDueDate/' . $saleId), 303);
+    }
+
+    private function renderDueDate(int $saleId, int $status = 200, string $error = ''): string|ResponseInterface
+    {
+        $row = model(Customer_receivable::class)->dueDateDetails($saleId);
+        if ($row === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $this->response->setStatusCode($status)->setHeader('Cache-Control', 'no-store');
+
+        return view('customers/receivable_due_date', [
+            'invoice' => $row,
+            'history' => model(Customer_receivable_due_change::class)->historyForSale($saleId),
+            'can_edit' => $this->canEditDueDate(),
+            'error' => $error,
+        ]);
     }
 
     /**

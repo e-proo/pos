@@ -2,10 +2,145 @@
 
 namespace App\Models;
 
+use App\Libraries\ReceivableDueDate;
 use CodeIgniter\Model;
+use DomainException;
+use RuntimeException;
+use Throwable;
 
 class Customer_receivable extends Model
 {
+    protected $table = 'customer_receivables';
+    protected $primaryKey = 'sale_id';
+    public const PAGE_SIZE = 25;
+    public const BUCKETS = ['future', 'today', 'days_1_30', 'days_31_60', 'days_61_90', 'days_91_plus', 'undated'];
+
+    private function tableName(string $name): string
+    {
+        return $this->db->protectIdentifiers($this->db->prefixTable($name));
+    }
+
+    private function balancesSql(): string
+    {
+        $r = $this->tableName('customer_receivables');
+        $c = $this->tableName('customer_collection_receipts');
+        $k = $this->tableName('customer_return_credits');
+
+        // Aggregate each child table before joining to prevent receipt/credit fan-out.
+        return "SELECT r.*, COALESCE(c.total, 0.00) AS collected,
+                       COALESCE(k.total, 0.00) AS credited,
+                       r.original_due - COALESCE(c.total, 0.00) - COALESCE(k.total, 0.00) AS remaining
+                FROM $r r
+                LEFT JOIN (SELECT sale_id, SUM(amount) total FROM $c GROUP BY sale_id) c ON c.sale_id = r.sale_id
+                LEFT JOIN (SELECT original_sale_id, SUM(amount) total FROM $k GROUP BY original_sale_id) k
+                  ON k.original_sale_id = r.sale_id";
+    }
+
+    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page): array
+    {
+        $balances = $this->balancesSql();
+        $p = $this->tableName('people');
+        $c = $this->tableName('customers');
+        $bucketSql = implode(",\n", array_map(
+            static fn (string $bucket): string => "SUM(CASE WHEN bucket = '$bucket' THEN remaining ELSE 0.00 END) AS $bucket",
+            self::BUCKETS
+        ));
+        $filterSql = match (true) {
+            $filter === 'overdue' => 'overdue > 0',
+            in_array($filter, self::BUCKETS, true) => "$filter > 0",
+            default => '1=1'
+        };
+        $orderSql = match ($sort) {
+            'name' => 'first_name, last_name, customer_id',
+            'balance' => 'outstanding DESC, overdue DESC, customer_id',
+            'earliest' => 'earliest_due IS NULL, earliest_due, customer_id',
+            default => 'overdue DESC, outstanding DESC, customer_id'
+        };
+        $like = '%' . $this->db->escapeLikeString($search) . '%';
+        $offset = (max(1, min(100000, $page)) - 1) * self::PAGE_SIZE;
+        $limit = self::PAGE_SIZE;
+        $rows = $this->db->query(
+            "WITH balances AS ($balances),
+             classified AS (
+                SELECT b.*, CASE
+                    WHEN b.due_date IS NULL THEN 'undated'
+                    WHEN b.due_date > clock.today THEN 'future'
+                    WHEN b.due_date = clock.today THEN 'today'
+                    WHEN DATEDIFF(clock.today, b.due_date) <= 30 THEN 'days_1_30'
+                    WHEN DATEDIFF(clock.today, b.due_date) <= 60 THEN 'days_31_60'
+                    WHEN DATEDIFF(clock.today, b.due_date) <= 90 THEN 'days_61_90'
+                    ELSE 'days_91_plus' END AS bucket,
+                    CASE WHEN b.due_date < clock.today THEN b.remaining ELSE 0.00 END AS overdue_amount
+                FROM balances b CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
+                WHERE b.remaining > 0
+             ), totals AS (
+                SELECT customer_id, COUNT(*) AS open_invoices, SUM(remaining) AS outstanding,
+                       SUM(overdue_amount) AS overdue, MIN(due_date) AS earliest_due, $bucketSql
+                FROM classified GROUP BY customer_id
+             )
+             SELECT t.*, p.first_name, p.last_name, c.company_name, c.account_number, c.deleted,
+                    COUNT(*) OVER () AS matching_customers,
+                    SUM(t.outstanding) OVER () AS matching_outstanding,
+                    SUM(t.overdue) OVER () AS matching_overdue
+             FROM totals t JOIN $p p ON p.person_id = t.customer_id JOIN $c c ON c.person_id = t.customer_id
+             WHERE ($filterSql) AND
+                   (? = '' OR CONCAT_WS(' ', p.first_name, p.last_name) LIKE ? ESCAPE '!'
+                    OR c.company_name LIKE ? ESCAPE '!' OR c.account_number LIKE ? ESCAPE '!'
+                    OR p.phone_number LIKE ? ESCAPE '!')
+             ORDER BY $orderSql LIMIT $limit OFFSET $offset",
+            [$today, $search, $like, $like, $like, $like]
+        )->getResultArray();
+
+        return [
+            'rows' => $rows,
+            'count' => (int) ($rows[0]['matching_customers'] ?? 0),
+            'outstanding' => $rows[0]['matching_outstanding'] ?? '0.00',
+            'overdue' => $rows[0]['matching_overdue'] ?? '0.00',
+        ];
+    }
+
+    public function dueDateDetails(int $saleId): ?array
+    {
+        return $this->db->table($this->table)->where('sale_id', $saleId)->get()->getRowArray();
+    }
+
+    public function reviseDueDate(int $saleId, int $actor, ?string $expected, ?string $next, string $reason): void
+    {
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Could not start due-date update.');
+        }
+
+        try {
+            $table = $this->tableName($this->table);
+            $row = $this->db->query(
+                "SELECT due_date, opened_at FROM $table WHERE sale_id = ? FOR UPDATE",
+                [$saleId]
+            )->getRowArray();
+            if ($row === null || $row['due_date'] !== $expected) {
+                throw new DomainException('The receivable was changed concurrently.');
+            }
+            ReceivableDueDate::parse($next, substr($row['opened_at'], 0, 10));
+            if ($expected !== $next
+                && (!$this->db->table($this->table)->where('sale_id', $saleId)->update(['due_date' => $next])
+                    || model(Customer_receivable_due_change::class)->insert([
+                        'sale_id' => $saleId,
+                        'employee_id' => $actor,
+                        'previous_due_date' => $expected,
+                        'new_due_date' => $next,
+                        'reason' => $reason,
+                        'changed_at' => date('Y-m-d H:i:s'),
+                    ]) === false)) {
+                throw new RuntimeException('Could not save due-date change.');
+            }
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new RuntimeException('Could not commit due-date change.');
+            }
+        } catch (Throwable $exception) {
+            $this->db->transRollback();
+            throw $exception;
+        }
+    }
+
     public function containsAny(array $saleIds): bool
     {
         if ($saleIds === []) {
@@ -17,27 +152,19 @@ class Customer_receivable extends Model
 
     public function statement(int $customerId): array
     {
-        // One query provides a consistent snapshot of invoices and movements.
-        $p = fn (string $name): string => $this->db->protectIdentifiers($this->db->prefixTable($name));
-        $r = $p('customer_receivables');
-        $s = $p('sales');
-        $c = $p('customer_collection_receipts');
-        $k = $p('customer_return_credits');
+        $balances = $this->balancesSql();
+        $s = $this->tableName('sales');
         $rows = $this->db->query(
-            "SELECT r.sale_id, s.invoice_number, r.original_due, r.opened_at,
-                    COALESCE(c.total, 0.00) AS collected, COALESCE(k.total, 0.00) AS credited
-             FROM $r AS r JOIN $s AS s ON s.sale_id = r.sale_id
-             LEFT JOIN (SELECT sale_id, SUM(amount) AS total FROM $c GROUP BY sale_id) c ON c.sale_id = r.sale_id
-             LEFT JOIN (SELECT original_sale_id, SUM(amount) AS total FROM $k GROUP BY original_sale_id) k ON k.original_sale_id = r.sale_id
-             WHERE r.customer_id = ? ORDER BY r.opened_at, r.sale_id",
+            "SELECT b.sale_id, s.invoice_number, b.original_due, b.opened_at, b.due_date,
+                    b.collected, b.credited, b.remaining
+             FROM ($balances) b JOIN $s s ON s.sale_id = b.sale_id
+             WHERE b.customer_id = ? ORDER BY b.opened_at, b.sale_id",
             [$customerId]
         )->getResultArray();
         $total = '0.00';
-        foreach ($rows as &$row) {
-            $row['remaining'] = bcsub(bcsub($row['original_due'], $row['collected'], 2), $row['credited'], 2);
+        foreach ($rows as $row) {
             $total = bcadd($total, $row['remaining'], 2);
         }
-        unset($row);
 
         return ['outstanding' => $total, 'invoices' => $rows];
     }

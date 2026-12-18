@@ -531,6 +531,13 @@ helper('url');
             </div>
 
             <?= form_open("$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?php if ($mode === 'sale_invoice' && isset($customer) && !$payments_cover_total) { ?>
+                <div class="form-group">
+                    <label for="receivable_due_date"><?= esc(lang('ReceivableAging.optional_due_date')) ?></label>
+                    <input class="form-control input-sm" type="date" id="receivable_due_date"
+                           name="receivable_due_date" min="<?= esc(date('Y-m-d'), 'attr') ?>">
+                </div>
+            <?php } ?>
             <div class="form-group" id="buttons_sale">
                 <div class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></div>
                 <?php if (!$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
@@ -781,6 +788,12 @@ helper('url');
             $.post("<?= esc(site_url("$controller_name/setEmailReceipt")) ?>", {
                 email_receipt: $(this).is(':checked')
             });
+        });
+
+        $('#receivable_due_date').on('keydown', function(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+            }
         });
 
         $('#finish_sale_button').click(function() {

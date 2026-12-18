@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\ReceivableDueDate;
+
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
 use App\Libraries\Sale_lib;
@@ -850,6 +852,7 @@ class Sales extends Secure_Controller
         }
 
         $receivableAmount = null;
+        $receivableDueDate = null;
         if ($this->sale_lib->is_invoice_mode()) {
             foreach ($data['payments'] as $payment) {
                 if ($payment['payment_type'] === lang('Sales.due')) {
@@ -862,6 +865,13 @@ class Sales extends Secure_Controller
             if (!$totals['payments_cover_total']) {
                 if ($customerId <= 0 || $customerInfo === null || !$this->customer->exists($customerId) || !empty($customerInfo->deleted)) {
                     $data['error'] = lang('Receivables.customer_required');
+
+                    return $this->reload($data);
+                }
+                try {
+                    $receivableDueDate = ReceivableDueDate::parse($this->request->getPost('receivable_due_date'), date('Y-m-d'));
+                } catch (\InvalidArgumentException) {
+                    $data['error'] = lang('ReceivableAging.invalid_initial_date');
 
                     return $this->reload($data);
                 }
@@ -916,7 +926,7 @@ class Sales extends Secure_Controller
                 $invoiceView = $invoiceType;
 
                 // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate);
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing

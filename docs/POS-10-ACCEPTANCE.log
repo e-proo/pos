@@ -1,0 +1,83 @@
+POS-10: isolated MariaDB 11.8.9, PHP 8.4.29, synthetic Arabic/YER fixtures
+PASS isolation: loopback and valid prefix
+PASS isolation: exact explicitly named disposable test database
+PASS isolation: zero existing sales, items or customers
+PASS one stock location
+PASS authenticated stock application
+PASS form locale_config_form
+PASS fixture saved Arabic + YER 'Configuration save successful.'
+PASS form invoice_config_form
+PASS enabled native invoice option 'تم حفظ التهيئة بنجاح.'
+PASS fixture Arabic register wording
+PASS fixture currency and locale persisted
+PASS synthetic item TEST-P1-A 'لقد تم إضافة صنف بنجاح TEST-P1-A'
+PASS synthetic item TEST-P1-B 'لقد تم إضافة صنف بنجاح TEST-P1-B'
+PASS initial stock {'2000000000015': Decimal('20.000'), '2000000000022': Decimal('10.000')}
+PASS synthetic customer 'لقد أضفت عميل بنجاح Test-P1 Customer'
+PASS POS-3 new customer starts at zero
+PASS POS-3 unpaid invoice without customer rejected, no sale or stock write
+PASS POS-3 mixed sale 1000, cash 400, stock 18 and 9
+PASS POS-3 real invoice response
+PASS POS-3 actual statement contains invoice once, balance 600 [{'sale_id': '1', 'invoice_number': '81201', 'original_due': '600.00', 'opened_at': '2026-12-18 04:21:28', 'due_date': None, 'collected': '0.00', 'credited': '0.00', 'remaining': '600.00'}]
+PASS POS-3 replay on cleared register did not create second invoice
+PASS POS-3 native save cannot mutate tracked sale
+PASS POS-3 native delete cannot mutate tracked sale
+PASS POS-3 recorded tender and stock stay unchanged after denied mutations
+PASS POS-4 first receipt has number, original invoice, timestamp, amount and 350 balance
+PASS POS-4 250 collected against existing sale, no second sale
+PASS POS-4 replay returns same receipt without taking another payment
+PASS POS-4 overpayment refused
+PASS POS-4 second distinct receipt closes balance; no new sale or stock change
+PASS POS-4 Daily Sales actual cash: 400 on sale day, 600 on collection day
+PASS POS-5 separate 600 unpaid invoice
+PASS form cart_1
+PASS POS-5 user without reversal grant cannot change debt, sale or stock
+PASS form cart_1
+PASS POS-5 linked unpaid return: stock +1, debt 600→400, no cash movement
+PASS POS-5 printable return refers to original receipt
+PASS form cart_1
+PASS POS-5 return above original quantity refused
+PASS POS-5 prepared fully paid cash sale
+PASS form cart_1
+PASS POS-5 linked paid return refunds 200 cash, restores unit and does not create customer debt
+Phase 2 runtime acceptance complete
+PASS isolation: exact loopback acceptance database
+PASS pristine phase 2 fixture
+PASS local shop date
+PASS returned 200 against 600; settled invoice excluded; no inferred overdue date {'customer_id': '2', 'open_invoices': '1', 'outstanding': '400.00', 'overdue': '0.00', 'earliest_due': None, 'future': '0.00', 'today': '0.00', 'days_1_30': '0.00', 'days_31_60': '0.00', 'days_61_90': '0.00', 'days_91_plus': '0.00', 'undated': '400.00', 'first_name': 'Test-P1', 'last_name': 'Customer', 'company_name': None, 'account_number': None, 'deleted': '0', 'matching_customers': '1', 'matching_outstanding': '400.00', 'matching_overdue': '0.00'}
+PASS Arabic customers menu opens the aging view
+PASS HTTP 422 422
+PASS HTTP 409 409
+PASS audit stores server actor, prior and new dates, reason; stale edit adds nothing
+PASS due today is not overdue
+PASS HTTP 422 422
+PASS cleared date returns to undated
+PASS read-only employee has no date form
+PASS HTTP 403 403
+PASS HTTP 403 403
+PASS second synthetic customer 'لقد أضفت عميل بنجاح Test-P10 Second'
+PASS optional due date in real unpaid invoice form
+PASS invalid initial date refuses any sale write
+PASS due date saved with invoice atomically
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS order by overdue
+PASS agings at 1/30/31/60/61/90/91 day boundaries
+PASS earliest open date and exact portfolio totals
+PASS filters, literal search, phone search, and page bounds
+PASS two separate receipts reduce overdue once each
+PASS settled invoice leaves aging
+PASS customer statement, aging buckets and listing balance agree
+PASS customer statement, aging buckets and listing balance agree
+PASS date changes and cash collections did not create sales
+PASS Chromium {'width': 1366, 'height': 900}: customers → search/filter → statement with due dates
+PASS Chromium {'width': 412, 'height': 839}: customers → search/filter → statement with due dates
+OK (9 tests, 12 assertions)
+OK (184 tests, 230 assertions)
+PASS PHP syntax: 59
+PASS Upgrade from the real previous branch on populated fixture: both existing debts, receipts, and credits unchanged; both dates NULL; audit empty.

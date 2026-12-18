@@ -536,7 +536,8 @@ class Sale extends Model
         ?string $receivableAmount = null,
         ?int    $returnOriginalSaleId = null,
         ?string $returnTotal = null,
-        ?string $returnRequestKey = null
+        ?string $returnRequestKey = null,
+        ?string $receivableDueDate = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -624,6 +625,7 @@ class Sale extends Model
                 'employee_id' => $employeeId,
                 'original_due' => $receivableAmount,
                 'opened_at' => $salesData['sale_time'],
+                'due_date' => $receivableDueDate,
             ])) {
                 $this->db->transRollback();
 

@@ -34,6 +34,11 @@
 
 <div id="title_bar" class="btn-toolbar">
     <?php if ($controller_name === 'customers') { ?>
+        <?php if (!empty($show_receivables)) { ?>
+            <a class="btn btn-default btn-sm" href="<?= esc(site_url('customers/receivables'), 'attr') ?>">
+                <?= esc(lang('ReceivableAging.title')) ?>
+            </a>
+        <?php } ?>
         <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/csvImport" ?>" title="<?= lang(ucfirst($controller_name) . '.import_items_csv') ?>">
             <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
         </button>
