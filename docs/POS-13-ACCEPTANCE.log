@@ -1,0 +1,237 @@
+POS-13 | isolated acceptance | tested app ddb5588a64a58fc50c6471801eb57a8c071f14a9
+Phase 3 baseline 28b261797e8f40a772452859aedd08a153f94f8d
+Excerpt: synthetic fixture assertions and exit summary; machine paths and startup warnings omitted.
+11.8.9-MariaDB-0+deb13u1 from Debian
+PHP 8.4.29 (cli) (built: Dec 17 2026 07:02:15) (NTS)
+Fresh install
+Migrations complete.
+PASS isolation: loopback and valid prefix
+PASS isolation: exact explicitly named disposable test database
+PASS isolation: zero existing sales, items or customers
+PASS one stock location
+PASS authenticated stock application
+PASS form locale_config_form
+PASS fixture saved Arabic + YER 'Configuration save successful.'
+PASS form invoice_config_form
+PASS enabled native invoice option 'تم حفظ التهيئة بنجاح.'
+PASS fixture Arabic register wording
+PASS fixture currency and locale persisted
+PASS synthetic item TEST-P1-A 'لقد تم إضافة صنف بنجاح TEST-P1-A'
+PASS synthetic item TEST-P1-B 'لقد تم إضافة صنف بنجاح TEST-P1-B'
+PASS initial stock {'2000000000015': Decimal('20.000'), '2000000000022': Decimal('10.000')}
+PASS synthetic customer 'لقد أضفت عميل بنجاح Test-P1 Customer'
+PASS POS-3 new customer starts at zero
+PASS POS-3 unpaid invoice without customer rejected, no sale or stock write
+PASS POS-3 mixed sale 1000, cash 400, stock 18 and 9
+PASS POS-3 real invoice response
+PASS POS-3 actual statement contains invoice once, balance 600 [{'sale_id': '1', 'invoice_number': '81201', 'original_due': '600.00', 'opened_at': '2026-12-18 04:45:03', 'due_date': None, 'collected': '0.00', 'credited': '0.00', 'remaining': '600.00'}]
+PASS POS-3 replay on cleared register did not create second invoice
+PASS POS-3 native save cannot mutate tracked sale
+PASS POS-3 native delete cannot mutate tracked sale
+PASS POS-3 recorded tender and stock stay unchanged after denied mutations
+PASS POS-4 first receipt has number, original invoice, timestamp, amount and 350 balance
+PASS POS-4 250 collected against existing sale, no second sale
+PASS POS-4 replay returns same receipt without taking another payment
+PASS POS-4 overpayment refused
+PASS POS-4 second distinct receipt closes balance; no new sale or stock change
+PASS POS-4 Daily Sales actual cash: 400 on sale day, 600 on collection day
+PASS POS-5 separate 600 unpaid invoice
+PASS form cart_1
+PASS POS-5 user without reversal grant cannot change debt, sale or stock
+PASS form cart_1
+PASS POS-5 linked unpaid return: stock +1, debt 600→400, no cash movement
+PASS POS-5 printable return refers to original receipt
+PASS form cart_1
+PASS POS-5 return above original quantity refused
+PASS POS-5 prepared fully paid cash sale
+PASS form cart_1
+PASS POS-5 linked paid return refunds 200 cash, restores unit and does not create customer debt
+Phase 2 runtime acceptance complete
+PASS isolation: exact loopback acceptance database
+PASS pristine phase 2 fixture
+PASS local shop date
+PASS returned 200 against 600; settled invoice excluded; no inferred overdue date {'customer_id': '2', 'open_invoices': '1', 'outstanding': '400.00', 'overdue': '0.00', 'earliest_due': None, 'future': '0.00', 'today': '0.00', 'days_1_30': '0.00', 'days_31_60': '0.00', 'days_61_90': '0.00', 'days_91_plus': '0.00', 'undated': '400.00', 'first_name': 'Test-P1', 'last_name': 'Customer', 'company_name': None, 'account_number': None, 'deleted': '0', 'matching_customers': '1', 'matching_outstanding': '400.00', 'matching_overdue': '0.00'}
+PASS Arabic customers menu opens the aging view
+PASS HTTP 422 422
+PASS HTTP 409 409
+PASS audit stores server actor, prior and new dates, reason; stale edit adds nothing
+PASS due today is not overdue
+PASS HTTP 422 422
+PASS cleared date returns to undated
+PASS read-only employee has no date form
+PASS HTTP 403 403
+PASS HTTP 403 403
+PASS second synthetic customer 'لقد أضفت عميل بنجاح Test-P10 Second'
+PASS optional due date in real unpaid invoice form
+PASS invalid initial date refuses any sale write
+PASS due date saved with invoice atomically
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS optional due date in real unpaid invoice form
+PASS order by overdue
+PASS agings at 1/30/31/60/61/90/91 day boundaries
+PASS earliest open date and exact portfolio totals
+PASS filters, literal search, phone search, and page bounds
+PASS two separate receipts reduce overdue once each
+PASS settled invoice leaves aging
+PASS customer statement, aging buckets and listing balance agree
+PASS customer statement, aging buckets and listing balance agree
+PASS date changes and cash collections did not create sales
+PASS POS-11 loopback only
+PASS POS-11 exact disposable schema
+PASS POS-11 expected phase 2 fixture only
+PASS POS-11 invoice and collections have distinct shop-local days
+PASS POS-11 fixture customer identifier
+PASS POS-11 anonymous visitor receives no statement
+PASS POS-11 customers → aging → statement, Arabic RTL, no page overflow {'width': 1366, 'height': 900}
+PASS POS-11 yesterday closes at 600; no later collections or returns
+PASS POS-11 today: opening 600 + invoice 600 - receipts 600 - return 200 = 400
+PASS POS-11 shows collection time, end-of-day return, and original invoice references
+PASS POS-11 every running balance reconciles; current cutoff matches aging and legacy
+PASS POS-11 private notes omitted
+PASS POS-11 empty period displays zero without a fake movement
+PASS POS-11 invalid, array, reversed, and future periods reject without printable data
+PASS POS-11 missing customer returns 404
+PASS POS-11 statements are not cacheable
+PASS POS-11 customers → aging → statement, Arabic RTL, no page overflow {'width': 412, 'height': 839}
+PASS POS-11 yesterday closes at 600; no later collections or returns
+PASS POS-11 today: opening 600 + invoice 600 - receipts 600 - return 200 = 400
+PASS POS-11 shows collection time, end-of-day return, and original invoice references
+PASS POS-11 every running balance reconciles; current cutoff matches aging and legacy
+PASS POS-11 private notes omitted
+PASS POS-11 empty period displays zero without a fake movement
+PASS POS-11 invalid, array, reversed, and future periods reject without printable data
+PASS POS-11 missing customer returns 404
+PASS POS-11 statements are not cacheable
+PASS POS-11 viewing statements has zero ledger, till, sale or inventory writes
+PASS POS-11 employee without sales reports grant cannot read/print
+PASS POS-11 fractional amounts remain visible and exact with store zero-decimal settings
+PASS POS-11 print button invokes browser printing
+PASS POS-11 print CSS repeats headers and hides all controls
+PASS POS-11 actual Chromium PDF: 4 A4 pages
+PASS POS-11 PDF contains all 95 same-second references in order, without private notes
+PASS POS-11 PDF preview/print leaves all financial tables untouched
+Phase 3 baseline
+Migrations complete.
+PASS isolation: loopback and valid prefix
+PASS isolation: exact explicitly named disposable test database
+PASS isolation: zero existing sales, items or customers
+PASS one stock location
+PASS authenticated stock application
+PASS form locale_config_form
+PASS fixture saved Arabic + YER 'Configuration save successful.'
+PASS form invoice_config_form
+PASS enabled native invoice option 'تم حفظ التهيئة بنجاح.'
+PASS fixture Arabic register wording
+PASS fixture currency and locale persisted
+PASS synthetic item TEST-P1-A 'لقد تم إضافة صنف بنجاح TEST-P1-A'
+PASS synthetic item TEST-P1-B 'لقد تم إضافة صنف بنجاح TEST-P1-B'
+PASS initial stock {'2000000000015': Decimal('20.000'), '2000000000022': Decimal('10.000')}
+PASS synthetic customer 'لقد أضفت عميل بنجاح Test-P1 Customer'
+PASS POS-3 new customer starts at zero
+PASS POS-3 unpaid invoice without customer rejected, no sale or stock write
+PASS POS-3 mixed sale 1000, cash 400, stock 18 and 9
+PASS POS-3 real invoice response
+PASS POS-3 actual statement contains invoice once, balance 600 [{'sale_id': '1', 'invoice_number': '81201', 'original_due': '600.00', 'opened_at': '2026-12-18 04:45:38', 'collected': '0.00', 'credited': '0.00', 'remaining': '600.00'}]
+PASS POS-3 replay on cleared register did not create second invoice
+PASS POS-3 native save cannot mutate tracked sale
+PASS POS-3 native delete cannot mutate tracked sale
+PASS POS-3 recorded tender and stock stay unchanged after denied mutations
+PASS POS-4 first receipt has number, original invoice, timestamp, amount and 350 balance
+PASS POS-4 250 collected against existing sale, no second sale
+PASS POS-4 replay returns same receipt without taking another payment
+PASS POS-4 overpayment refused
+PASS POS-4 second distinct receipt closes balance; no new sale or stock change
+PASS POS-4 Daily Sales actual cash: 400 on sale day, 600 on collection day
+PASS POS-5 separate 600 unpaid invoice
+PASS form cart_1
+PASS POS-5 user without reversal grant cannot change debt, sale or stock
+PASS form cart_1
+PASS POS-5 linked unpaid return: stock +1, debt 600→400, no cash movement
+PASS POS-5 printable return refers to original receipt
+PASS form cart_1
+PASS POS-5 return above original quantity refused
+PASS POS-5 prepared fully paid cash sale
+PASS form cart_1
+PASS POS-5 linked paid return refunds 200 cash, restores unit and does not create customer debt
+Phase 2 runtime acceptance complete
+Populated Phase 3 upgrade
+Migrations complete.
+PASS POS-13 populated Phase 3 upgrade preserved data and did not invent due dates
+PASS POS-12 exact loopback disposable database
+PASS POS-12 clean phase 2 fixture
+PASS POS-12 migration grants editing to the default admin only
+PASS POS-12 anonymous history and queue access denied
+PASS POS-12 customer card and statement expose the internal history link
+PASS POS-12 private history is not cacheable
+PASS POS-12 real browser records contact and exact optional promise
+PASS POS-12 internal note rendered as escaped text
+PASS POS-12 server actor, name and event preserved
+PASS POS-12 today's open follow-up is due
+PASS POS-12 today's date is not overdue
+PASS POS-12 CSRF prevents missing-token mutation
+PASS POS-12 correction appends audit and ignores forged employee
+PASS POS-12 stale correction rejected without audit write
+PASS POS-12 invalid amount rejected without discarding entered fields
+PASS POS-12 overdue filter behavior: overdue
+PASS POS-12 overdue filter behavior: due
+PASS POS-12 overdue filter behavior: upcoming
+PASS POS-12 closure requires a reason
+PASS POS-12 manual close persists without deleting follow-up history
+PASS POS-12 closed follow-up leaves queue even if debt remains
+PASS POS-12 new contact after close creates another audited event
+PASS POS-12 future appointment appears in upcoming, not due
+PASS POS-12 future appointment excluded from due
+PASS POS-12 printable financial statement has no follow-up notes
+PASS POS-12 record/correct/close paths do not change invoices, debt, dates, cash or inventory
+PASS POS-12 read-only employee sees history without write controls (0, 4)
+PASS POS-12 direct write denied without explicit grant
+PASS POS-12 missing sales reports grant denies both reads despite edit grant
+PASS POS-12 existing collection route pays the remaining 400 with a real test receipt
+PASS POS-12 paid customer disappears even though follow-up is still open
+PASS POS-12 paid customer's full history remains readable
+PASS POS-12 Arabic mobile history has no page overflow
+PASS POS-12 direct browser print hides the internal history
+PASS POS-13 disposable database and loopback app
+PASS POS-13 separate sale and collection business dates
+PASS POS-13 HTTP login succeeded
+PASS POS-13 exact synthetic transaction fixture
+PASS POS-13 second customer through UI endpoint 'لقد أضفت عميل بنجاح Test-P13 Second'
+PASS POS-13 replay returns receipt 4 without duplicate cash
+PASS POS-13 aging: 525 outstanding; due today is not overdue
+PASS POS-13 audited due-date changes preserved
+PASS POS-13 till: 400 on sale day; 1,075 on collection day
+PASS POS-13 actual-dated receipts, noncash return and inventory agree
+PASS POS-13 Chromium login redirected to authenticated app 303
+PASS POS-13 sale-day statement closes at 600 without future receipts
+PASS POS-13 day statement, legacy balances and aging reconcile per customer
+PASS POS-13 running amounts reconcile; RTL statement excludes private notes
+PASS POS-13 day statement, legacy balances and aging reconcile per customer
+PASS POS-13 running amounts reconcile; RTL statement excludes private notes
+PASS POS-13 renewed debt reuses open appointment without exposing notes
+PASS POS-13 private audit history available and separate from ledger
+PASS POS-13 logical dump of restored schema and rows is byte-identical
+PASS POS-13 disposable database and loopback app
+PASS POS-13 separate sale and collection business dates
+PASS POS-13 HTTP login succeeded
+PASS POS-13 aging: 525 outstanding; due today is not overdue
+PASS POS-13 audited due-date changes preserved
+PASS POS-13 till: 400 on sale day; 1,075 on collection day
+PASS POS-13 actual-dated receipts, noncash return and inventory agree
+PASS POS-13 Chromium login redirected to authenticated app 303
+PASS POS-13 sale-day statement closes at 600 without future receipts
+PASS POS-13 day statement, legacy balances and aging reconcile per customer
+PASS POS-13 running amounts reconcile; RTL statement excludes private notes
+PASS POS-13 day statement, legacy balances and aging reconcile per customer
+PASS POS-13 running amounts reconcile; RTL statement excludes private notes
+PASS POS-13 renewed debt reuses open appointment without exposing notes
+PASS POS-13 private audit history available and separate from ledger
+PASS POS-13 restored totals, grants and audit-event fingerprints match
+OK (19 tests, 22 assertions)
+POS-13 acceptance complete
+PASS lines: 220 (includes fixture reuse and both databases)
+SQL SHA-256, same for source and restore: ce52d2561446cc25228024458fbb4c814f275915c2b1c8301abc72da6a69b60c

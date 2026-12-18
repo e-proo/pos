@@ -90,12 +90,12 @@ with sync_playwright() as p:
 
         open_period(page, yesterday, yesterday)
         check(value(page.locator("#opening-balance")) == 0 and value(page.locator("#closing-balance")) == 600
-              and page.locator("tbody tr").count() == 1
-              and page.locator("tbody time").inner_text() == invoice_at,
+              and page.locator("main tbody tr[data-kind]").count() == 1
+              and page.locator("main tbody tr[data-kind] time").inner_text() == invoice_at,
               "POS-11 yesterday closes at 600; no later collections or returns")
 
         open_period(page, today, today)
-        rows = page.locator("tbody tr")
+        rows = page.locator("main tbody tr[data-kind]")
         kinds = [row.get_attribute("data-kind") for row in rows.all()]
         check(value(page.locator("#opening-balance")) == 600 and value(page.locator("#closing-balance")) == 400
               and kinds.count("collection") == 2 and kinds.count("invoice") == 1 and kinds.count("return") == 1,
@@ -151,7 +151,7 @@ with sync_playwright() as p:
        "WHERE invoice_number LIKE 'TEST-POS11-%'")
     before_print = snapshot()
     page.goto(base + path + "?" + urlencode({"from": today, "to": today}))
-    expect(page.locator("tbody tr")).to_have_count(99)
+    expect(page.locator("main tbody tr[data-kind]")).to_have_count(99)
     check(value(page.locator("#closing-balance")) == Decimal("416.15")
           and value(page.get_by_text("TEST-POS11-001", exact=True).locator("../..").locator("td").nth(3)) == Decimal("0.17"),
           "POS-11 fractional amounts remain visible and exact with store zero-decimal settings")
