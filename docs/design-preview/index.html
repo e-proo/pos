@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>الكاشير | معاينة تصميم POS</title>
+<link rel="stylesheet" href="components.css">
+<script defer src="preview.js"></script>
+</head>
+<body>
+<header class="top"><div class="shell top-inner"><span class="brand"><span class="brand-icon" aria-hidden="true">▦</span> نقطة البيع</span><span class="badge">معاينة · بيانات وهمية</span></div></header>
+<main class="shell">
+  <div class="intro"><p class="eyebrow">تجربة الجوال أولًا</p><h1>بيع جديد</h1><p>أضف صنفًا بالبحث أو أدخل الباركود. لن تُسجّل أي عملية فعلية.</p></div>
+  <div class="layout">
+    <section class="card" aria-labelledby="catalog-title">
+      <div class="section-head"><h2 id="catalog-title">الأصناف</h2><button class="button secondary" id="scan" type="button">محاكاة مسح</button></div>
+      <form id="search-form"><label for="search">البحث بالاسم أو الباركود</label><input class="field" type="search" id="search" placeholder="مثل: حليب" autocomplete="off" enterkeyhint="search"></form>
+      <p id="search-status" class="hint" role="status"></p>
+      <ul class="rows" id="products"></ul>
+    </section>
+    <section class="card cart" aria-labelledby="cart-title">
+      <div class="section-head"><h2 id="cart-title">السلة</h2><span class="badge neutral" id="count">٠</span></div>
+      <ul class="rows" id="cart"></ul>
+      <p class="empty" id="empty">السلة فارغة. أضف صنفًا لتبدأ.</p>
+      <p class="sr-only" id="cart-status" role="status"></p>
+      <div class="action-bar"><div class="amount"><span>الإجمالي</span><strong id="total"><bdi>٠ ر.ي</bdi></strong></div><button type="button" class="button primary" id="pay" disabled>الدفع التجريبي</button></div>
+    </section>
+  </div>
+  <section class="notice" aria-labelledby="preview-note"><h2 id="preview-note">عن المعاينة</h2><p>هذه الشاشة تختبر سهولة الاستخدام فقط. لا كاميرا، ولا طباعة، ولا اتصال بقاعدة البيانات. بيانات السلة لا تُحفظ عند تحديث الصفحة.</p></section>
+</main>
+<dialog class="sheet" id="payment" aria-labelledby="payment-title">
+  <form method="dialog" id="payment-form">
+    <div class="section-head"><h2 id="payment-title">الدفع النقدي · محاكاة</h2><button class="button secondary" value="cancel" formnovalidate>إغلاق</button></div>
+    <p>المطلوب: <strong id="due"></strong></p>
+    <label for="cash">المبلغ المستلم بالريال اليمني</label>
+    <input class="field" id="cash" inputmode="numeric" autocomplete="off" autofocus aria-describedby="payment-error">
+    <p class="error" id="payment-error" role="alert"></p>
+    <button class="button primary full" value="confirm">تأكيد المحاكاة</button>
+  </form>
+</dialog>
+<dialog class="sheet" id="receipt" aria-labelledby="receipt-title">
+  <form method="dialog">
+    <span class="badge">تمت المحاكاة</span><h2 id="receipt-title">إيصال معاينة</h2>
+    <p id="receipt-result"></p><p class="hint">لم يُسجَّل بيع أو يتغير المخزون.</p>
+    <button class="button primary full" autofocus>العودة إلى الكاشير</button>
+  </form>
+</dialog>
+<template id="row-template"><li class="row"><div class="row-body"><strong class="name"></strong><span class="meta"></span></div><div class="row-actions"></div></li></template>
+<template id="stepper-template"><div class="stepper" role="group"><button class="button secondary plus" type="button">+</button><bdi class="quantity"></bdi><button class="button secondary minus" type="button">−</button></div></template>
+</body>
+</html>
