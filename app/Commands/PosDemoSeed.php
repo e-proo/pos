@@ -16,7 +16,7 @@ final class PosDemoSeed extends BaseCommand
 {
     protected $group       = 'Database';
     protected $name        = 'pos:demo-seed';
-    protected $description = 'Installs synthetic shop fixtures on the fresh local ospos_demo database only.';
+    protected $description = 'Installs synthetic shop fixtures on an explicitly selected local development database.';
 
     public function run(array $params): int
     {
@@ -24,14 +24,14 @@ final class PosDemoSeed extends BaseCommand
             PosDemoSeeder::assertConfigured();
             $db = Database::connect('development');
             PosDemoSeeder::assertConnection($db);
-            if ($db->listTables() === []) {
+            if (!PosDemoSeeder::usesExistingDatabase() && $db->listTables() === []) {
                 $migrations = Services::migrations(null, $db, false);
                 if (!$migrations->setNamespace('App')->setGroup('development')->latest('development')) {
                     throw new RuntimeException('Demo migration did not complete. No fixture writes were attempted.');
                 }
                 $db->resetDataCache();
             }
-            Database::seeder()->call(PosDemoSeeder::class);
+            Database::seeder('development')->call(PosDemoSeeder::class);
 
             return EXIT_SUCCESS;
         } catch (Throwable $error) {

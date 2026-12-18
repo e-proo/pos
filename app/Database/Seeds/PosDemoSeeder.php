@@ -15,6 +15,7 @@ use App\Models\Customer_opening_balance;
 use App\Models\Employee;
 use App\Models\FxRetail;
 use App\Models\Inventory_policy_change;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Item;
 use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
@@ -27,6 +28,7 @@ use CodeIgniter\CLI\CLI;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Seeder;
 use Config\Database;
+use Config\OSPOS;
 use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
@@ -38,34 +40,55 @@ final class PosDemoSeeder extends Seeder
     private const VERSION = 'pos-demo-v1';
     private const MARKER  = 'pos_demo_seed_version';
 
+    public static function usesExistingDatabase(): bool
+    {
+        return getenv('POS_DEMO_SEED') === 'existing';
+    }
+
+    private static function targetSchema(): string
+    {
+        if (!self::usesExistingDatabase()) {
+            return self::SCHEMA;
+        }
+
+        $schema = getenv('POS_DEMO_DATABASE');
+        if (!is_string($schema) || !preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/D', $schema)) {
+            throw new RuntimeException('Set POS_DEMO_DATABASE to the exact name of your local development database.');
+        }
+
+        return $schema;
+    }
+
     public static function assertConfigured(): void
     {
         $config     = config(Database::class);
         $connection = $config->development;
-        if (!is_cli() || ENVIRONMENT !== 'development' || getenv('POS_DEMO_SEED') !== '1'
+        if (!is_cli() || ENVIRONMENT !== 'development' || !in_array(getenv('POS_DEMO_SEED'), ['1', 'existing'], true)
                       || $config->defaultGroup !== 'development'
-                      || ($connection['database'] ?? '') !== self::SCHEMA
+                      || ($connection['database'] ?? '') !== self::targetSchema()
                       || ($connection['DBDriver'] ?? '') !== 'MySQLi'
                       || !in_array($connection['hostname'] ?? '', ['127.0.0.1', 'localhost', '::1'], true)
                       || !empty($connection['DSN']) || !empty($connection['failover'])) {
-            throw new RuntimeException('Demo seed refused. Use development mode, POS_DEMO_SEED=1 and the local ospos_demo database.');
+            throw new RuntimeException('Demo seed refused: require a local MySQLi development connection and a matching explicit database target.');
         }
     }
 
     public static function assertConnection(BaseConnection $db): void
     {
         self::assertConfigured();
+        $target = self::targetSchema();
         if (!in_array($db->hostname, ['127.0.0.1', 'localhost', '::1'], true)
-            || $db->getDatabase() !== self::SCHEMA
-            || $db->query('SELECT DATABASE() AS name')->getRow('name') !== self::SCHEMA) {
-            throw new RuntimeException('Demo seed refused. The active database connection is not local ospos_demo.');
+            || $db->getDatabase() !== $target
+            || $db->query('SELECT DATABASE() AS name')->getRow('name') !== $target) {
+            throw new RuntimeException('Demo seed refused. The active connection does not match the local database target.');
         }
     }
 
     public function run(): void
     {
         self::assertConnection($this->db);
-        $lock = 'ospos_demo_seed_v1';
+        $existing = self::usesExistingDatabase();
+        $lock = 'pos_demo:' . substr(hash('sha256', self::targetSchema()), 0, 48);
         $this->require(
             (int) $this->db->query('SELECT GET_LOCK(?, 0) AS locked', [$lock])->getRow('locked') === 1,
             'Another demo seed is already running.',
@@ -73,23 +96,28 @@ final class PosDemoSeeder extends Seeder
         $originalTimezone = date_default_timezone_get();
 
         try {
-            $this->require($this->db->tableExists('purchase_supplier_payments'), 'Run migrations on the empty ospos_demo schema first.');
+            foreach (['app_config', 'purchase_supplier_payments', 'fx_retail_settings', 'inventory_scoped_policy'] as $table) {
+                $this->require($this->db->tableExists($table), 'Database is not ready; run php spark migrate -n App first.');
+            }
             if ($this->db->table('app_config')->where('key', self::MARKER)->countAllResults() !== 0) {
-                CLI::write('Demo data already installed. No changes made; use the demo password printed on the first run.', 'yellow');
+                CLI::write('Demo data already installed. No changes made.', 'yellow');
 
                 return;
             }
-            $actor     = $this->freshAdmin();
-            $locations = model(Stock_location::class)->getUndeleted();
-            $this->require(count($locations) === 1, 'Expected a freshly migrated database with one stock location.');
-            $location = (int) $locations[0]['location_id'];
-            $password = 'Demo-' . bin2hex(random_bytes(10));
+            $actor = $existing ? $this->existingAdmin() : $this->freshAdmin();
+            $password = $existing ? null : 'Demo-' . bin2hex(random_bytes(10));
             $this->require($this->db->transBegin(), 'Unable to start demo transaction.');
 
             try {
-                date_default_timezone_set('Asia/Aden');
                 session()->set('person_id', $actor);
-                $this->seed($actor, $location, password_hash($password, PASSWORD_DEFAULT));
+                $stock = model(Stock_location::class);
+                $location = $stock->getDefaultLocationId('sales');
+                $this->require($location !== null && $stock->is_allowed_location($location, 'receivings'),
+                    'No permitted stock location for sales and receiving.');
+                if ($existing) {
+                    $this->checkFixtureIdentifiers();
+                }
+                $this->seed($actor, $location, $password === null ? null : password_hash($password, PASSWORD_DEFAULT));
                 $this->require($this->db->transStatus() && $this->db->transCommit(), 'Unable to commit demo data.');
             } catch (Throwable $error) {
                 $this->db->transRollback();
@@ -104,9 +132,13 @@ final class PosDemoSeeder extends Seeder
             $this->db->query('SELECT RELEASE_LOCK(?)', [$lock]);
         }
 
-        CLI::write('Demo data installed in ospos_demo only.', 'green');
-        CLI::write('Username: admin');
-        CLI::write('Demo password: ' . $password);
+        CLI::write('Demo data installed in ' . self::targetSchema() . '.', 'green');
+        if ($password !== null) {
+            CLI::write('Username: admin');
+            CLI::write('Demo password: ' . $password);
+        } else {
+            CLI::write('Use your existing login. Shop settings and cash drawers were not changed.');
+        }
     }
 
     private function freshAdmin(): int
@@ -127,31 +159,71 @@ final class PosDemoSeeder extends Seeder
         return 1;
     }
 
-    private function seed(int $actor, int $location, string $passwordHash): void
+    private function existingAdmin(): int
+    {
+        $model = model(Employee::class);
+        $employees = $this->db->table('employees')->select('person_id')
+            ->where('deleted', 0)->orderBy('person_id')->get()->getResultArray();
+        foreach ($employees as $employee) {
+            $id = (int) $employee['person_id'];
+            if ($model->isAdmin($id)) {
+                return $id;
+            }
+        }
+
+        throw new RuntimeException('No active administrator found. Create an administrator before seeding.');
+    }
+
+    private function checkFixtureIdentifiers(): void
+    {
+        $barcodes = array_map(fn (int $number): string => $this->barcode($number), range(1, 8));
+        foreach ([
+            ['items', 'item_number', $barcodes],
+            ['customers', 'account_number', ['DEMO-C1', 'DEMO-C2', 'DEMO-C3']],
+            ['suppliers', 'account_number', ['DEMO-SAR', 'DEMO-USD', 'DEMO-YER']],
+            ['sales', 'invoice_number', ['DEMO-CREDIT-600']],
+            ['purchase_currency_invoices', 'invoice_reference',
+                ['DEMO-SAR-100', 'DEMO-USD-20', 'DEMO-YER-STOCK', 'DEMO-COVER-5']],
+        ] as [$table, $column, $values]) {
+            $this->require($this->db->table($table)->whereIn($column, $values)->countAllResults() === 0,
+                'Demo identifiers already in use in ' . $table . '; no rows were overwritten.');
+        }
+    }
+
+    private function seed(int $actor, int $location, ?string $passwordHash): void
     {
         $app = model(Appconfig::class);
-        $this->require($app->batch_save([
-            'company'           => 'بقالة التجربة',
-            'address'           => 'عدن - موقع افتراضي',
-            'language'          => 'arabic',
-            'language_code'     => 'ar-EG',
-            'number_locale'     => 'en_US',
-            'currency_symbol'   => 'ر.ي',
-            'currency_code'     => 'YER',
-            'timezone'          => 'Asia/Aden',
-            'dateformat'        => 'Y-m-d',
-            'timeformat'        => 'H:i:s',
-            'currency_decimals' => '0',
-            'cash_decimals'     => '0',
-            'quantity_decimals' => '0',
-            'invoice_enable'    => '1',
-            'country_codes'     => 'YE',
-        ]), 'Unable to configure the demo shop.');
-        $this->require(model(Employee::class)->change_password([
-            'password' => $passwordHash, 'hash_version' => 2,
-        ], $actor), 'Unable to replace the initial administrator password.');
+        $existing = $passwordHash === null;
+        if (!$existing) {
+            $this->require($app->batch_save([
+                'company'           => 'بقالة التجربة',
+                'address'           => 'عدن - موقع افتراضي',
+                'language'          => 'arabic',
+                'language_code'     => 'ar-EG',
+                'number_locale'     => 'en_US',
+                'currency_symbol'   => 'ر.ي',
+                'currency_code'     => 'YER',
+                'timezone'          => 'Asia/Aden',
+                'dateformat'        => 'Y-m-d',
+                'timeformat'        => 'H:i:s',
+                'currency_decimals' => '0',
+                'cash_decimals'     => '0',
+                'quantity_decimals' => '0',
+                'invoice_enable'    => '1',
+                'country_codes'     => 'YE',
+            ]), 'Unable to configure the demo shop.');
+            $this->require(model(Employee::class)->change_password([
+                'password' => $passwordHash, 'hash_version' => 2,
+            ], $actor), 'Unable to replace the initial administrator password.');
+        }
 
-        $now       = new DateTimeImmutable('now', new DateTimeZone('Asia/Aden'));
+        $settings = config(OSPOS::class);
+        $settings->update_settings();
+        $timezone = (string) ($settings->settings['timezone'] ?? 'Asia/Aden');
+        date_default_timezone_set($timezone);
+        service('language')->setLocale((string) ($settings->settings['language_code'] ?? 'en'));
+
+        $now       = new DateTimeImmutable('now', new DateTimeZone($timezone));
         $today     = $now->format('Y-m-d');
         $yesterday = $now->modify('-1 day')->setTime(12, 0);
         $overdue   = $now->modify('-2 days')->format('Y-m-d');
@@ -174,30 +246,42 @@ final class PosDemoSeeder extends Seeder
         $local  = $this->supplier('المورد المحلي التجريبي', 'DEMO-YER');
 
         $rates = model(PurchaseFxRate::class);
-        $rates->recordManual('SAR', '413', $yesterday, 'DEMO-SAR-413', $actor, $this->key(), $now);
-        $rates->recordManual('USD', '1400', $yesterday, 'DEMO-USD-1400', $actor, $this->key(), $now);
-        $sar = $this->receive($saudi, $location, $actor, 'DEMO-SAR-100', 'SAR', $yesterday, $now, [[$milk, '250', '0.40']]);
-        $usd = $this->receive($dollar, $location, $actor, 'DEMO-USD-20', 'USD', $yesterday, $now, [[$oil, '20', '1']]);
+        $seedSar = !$existing || $this->db->table('purchase_fx_rates')->where('currency_code', 'SAR')->countAllResults() === 0;
+        $seedUsd = !$existing || $this->db->table('purchase_fx_rates')->where('currency_code', 'USD')->countAllResults() === 0;
+        if ($seedSar) {
+            $rates->recordManual('SAR', '413', $yesterday, 'DEMO-SAR-413', $actor, $this->key(), $now);
+        }
+        if ($seedUsd) {
+            $rates->recordManual('USD', '1400', $yesterday, 'DEMO-USD-1400', $actor, $this->key(), $now);
+        }
+        $sar = $this->receive($saudi, $location, $actor, 'DEMO-SAR-100', 'SAR', $seedSar ? $yesterday : $now, $now, [[$milk, '250', '0.40']]);
+        $usd = $this->receive($dollar, $location, $actor, 'DEMO-USD-20', 'USD', $seedUsd ? $yesterday : $now, $now, [[$oil, '20', '1']]);
         $this->receive($local, $location, $actor, 'DEMO-YER-STOCK', 'YER', $now, $now, [
             [$rice, '30', '450'], [$water, '48', '100'], [$biscuit, '24', '160'], [$tea, '18', '300'],
         ]);
 
         $pricing = model(FxRetail::class);
-        $pricing->configure(100, true);
+        if (!$existing) {
+            $pricing->configure(100, true);
+        }
 
         foreach ([[$milk, $sar, '50'], [$oil, $usd, '400']] as [$item, $invoice, $margin]) {
             $lineId = (int) model(PurchaseCurrencyInvoice::class)->lines($invoice)[0]['line_id'];
             $pricing->source($item, 'YER', '', '', 'fixed', $margin, $actor, $lineId);
         }
         $pricing->source($rice, 'YER', '450', 'DEMO-LOCAL-PRICE', 'manual', '0', $actor);
-        $rates->recordManual('SAR', '450', $now, 'DEMO-SAR-450', $actor, $this->key(), $now);
-        $rates->recordManual('USD', '1450', $now, 'DEMO-USD-1450', $actor, $this->key(), $now);
+        if ($seedSar) {
+            $rates->recordManual('SAR', '450', $now, 'DEMO-SAR-450', $actor, $this->key(), $now);
+        }
+        if ($seedUsd) {
+            $rates->recordManual('USD', '1450', $now, 'DEMO-USD-1450', $actor, $this->key(), $now);
+        }
 
-        $drawer   = $this->drawer($actor, $now->setTime(0, 0)->format('Y-m-d H:i:s'));
+        $drawer = $existing ? '' : (string) $this->drawer($actor, $now->setTime(0, 0)->format('Y-m-d H:i:s'));
         $payables = model(SupplierPayable::class);
         $payables->open($sar, $soon, $actor, $this->key(), $payables->paymentInput([
-            'payment_method' => 'cash', 'payment_date' => $today, 'payment_currency' => 'YER',
-            'invoice_amount' => '40', 'payment_amount' => '18000', 'cash_up_id' => (string) $drawer,
+            'payment_method' => $existing ? 'bank' : 'cash', 'payment_date' => $today, 'payment_currency' => 'YER',
+            'invoice_amount' => '40', 'payment_amount' => '18000', 'cash_up_id' => $drawer,
             'reference'      => 'DEMO-SAR-PAY-40',
         ]));
         $payables->open($usd, '', $actor, $this->key(), null);
@@ -225,14 +309,21 @@ final class PosDemoSeeder extends Seeder
         $preview    = $oldBalance->preview([[(string) $opening, 'DEMO-OPEN-800', '800', $overdue]], $overdue);
         $oldBalance->approve($this->key(), $actor, $preview['rows']);
 
-        $this->require(model(Inventory_policy_change::class)->setMode('warn', $actor), 'Unable to set the demo deficit policy.');
+        if ($existing) {
+            foreach ([$open, $covered] as $item) {
+                $this->require(model(InventoryScopedPolicy::class)->saveRule('item', (string) $item, 'warn', null, $actor),
+                    'Unable to set the deficit policy for a demo item.');
+            }
+        } else {
+            $this->require(model(Inventory_policy_change::class)->setMode('warn', $actor), 'Unable to set the demo deficit policy.');
+        }
         $this->sell($actor, $location, [[$open, '2', '300'], [$covered, '3', '350']], NEW_ENTRY, '1650');
         $this->receive($local, $location, $actor, 'DEMO-COVER-5', 'YER', $now, $now, [[$covered, '5', '240']]);
 
         $this->require($app->batch_save([self::MARKER => self::VERSION]), 'Unable to save demo installation marker.');
     }
 
-    private function item(int $number, string $name, string $category, string $price, string $cost): int
+    private function barcode(int $number): string
     {
         $body = sprintf('2000000%05d', $number);
         $sum  = 0;
@@ -240,8 +331,14 @@ final class PosDemoSeeder extends Seeder
         for ($index = 0; $index < strlen($body); $index++) {
             $sum += (int) $body[$index] * ($index % 2 === 0 ? 1 : 3);
         }
+        return $body . ((10 - $sum % 10) % 10);
+    }
+
+    private function item(int $number, string $name, string $category, string $price, string $cost): int
+    {
         $data = [
-            'name'          => $name, 'category' => $category, 'item_number' => $body . ((10 - $sum % 10) % 10),
+            'name'          => self::usesExistingDatabase() ? 'تجربة - ' . $name : $name,
+            'category'      => $category, 'item_number' => $this->barcode($number),
             'description'   => 'بيانات تجربة فقط', 'cost_price' => $cost, 'unit_price' => $price,
             'reorder_level' => '5', 'receiving_quantity' => '1', 'qty_per_pack' => '1', 'pack_name' => 'حبة',
         ];
@@ -343,7 +440,7 @@ final class PosDemoSeeder extends Seeder
         $taxes    = [[], []];
         $status   = (string) COMPLETED;
         $payments = $cash === '0' ? [] : [[
-            'payment_type' => lang('Sales.cash', [], 'ar-EG'), 'payment_amount' => $cash,
+            'payment_type' => lang('Sales.cash'), 'payment_amount' => $cash,
             'cash_refund'  => '0', 'cash_adjustment' => '0',
         ]];
         $sale = model(Sale::class)->save_value(
