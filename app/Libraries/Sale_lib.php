@@ -244,7 +244,7 @@ class Sale_lib
     public function empty_cart(): void
     {
         $this->session->remove('sales_cart');
-        $this->session->remove('return_original_sale_id');
+        $this->session->remove(['return_original_sale_id','return_request_key']);
     }
 
     public function remove_temp_items(): void
@@ -728,7 +728,7 @@ class Sale_lib
         $this->session->set('sales_mode', $mode);
 
         if ($mode !== 'return') {
-            $this->session->remove('return_original_sale_id');
+            $this->session->remove(['return_original_sale_id','return_request_key']);
         }
     }
 
@@ -1081,13 +1081,14 @@ class Sale_lib
 
         $this->empty_cart();
         $this->session->set('return_original_sale_id', (int)$sale_id);
+        $this->session->set('return_request_key', bin2hex(random_bytes(16)));
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
             $this->add_item($row->item_id, $row->item_location, -$row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true);
         }
 
-        $this->set_customer($this->sale->get_customer($sale_id)->person_id);
+        $this->set_customer((int)($this->sale->get_customer($sale_id)->person_id ?: NEW_ENTRY));
     }
 
     /**
@@ -1161,6 +1162,11 @@ class Sale_lib
         return $this->session->get('sale_id');
     }
 
+    public function getReturnRequestKey(): ?string
+    {
+        return $this->session->get('return_request_key');
+    }
+
     public function getReturnOriginalSaleId(): int
     {
         return (int)($this->session->get('return_original_sale_id') ?? 0);
@@ -1182,7 +1188,7 @@ class Sale_lib
         $this->empty_payments();
         $this->remove_customer();
         $this->clear_cash_flags();
-        $this->session->remove('return_original_sale_id');
+        $this->session->remove(['return_original_sale_id','return_request_key']);
     }
 
     public function clear_cash_flags(): void

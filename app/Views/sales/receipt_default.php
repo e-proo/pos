@@ -41,6 +41,10 @@
         <?php } ?>
 
         <div id="sale_id"><?= lang('Sales.id') . esc(": $sale_id") ?></div>
+        <?php if (!empty($original_sale_id)): ?>
+            <div><?= esc(lang('Receivables.original_receipt')) ?>: <?= esc('POS ' . $original_sale_id) ?></div>
+        <?php endif ?>
+
 
         <?php if (!empty($invoice_number)) { ?>
             <div id="invoice_number"><?= lang('Sales.invoice_number') . esc(": $invoice_number") ?></div>

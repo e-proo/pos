@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
 use App\Libraries\Sale_lib;
+use App\Models\Customer_receivable;
 use App\Libraries\Tax_lib;
 use App\Libraries\Token_lib;
 use App\Models\Customer;
@@ -12,7 +13,6 @@ use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
 use App\Models\Employee;
 use App\Models\Giftcard;
-use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Sale;
@@ -810,7 +810,27 @@ class Sales extends Secure_Controller
             return $this->reload($data);
         }
 
-        if (!$totals['payments_cover_total'] && !$this->sale_lib->is_invoice_mode() && !$this->sale_lib->is_quote_mode()) {
+        $managedReturn = $this->sale_lib->is_return_mode();
+        $returnTotal = null;
+        if ($managedReturn) {
+            $signedTotal = (string)$totals['total'];
+            if (!$this->employee->has_grant('sales_delete', $employeeId)
+                || $this->sale_lib->getReturnOriginalSaleId() <= 0
+                || $this->sale_lib->getReturnRequestKey() === null
+                || count($data['cart']) !== 1
+                || !preg_match('/\A-[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', $signedTotal)) {
+                $data['error'] = lang('Sales.not_authorized');
+                return $this->reload($data);
+            }
+            $returnLine = array_values($data['cart'])[0];
+            if (!$this->stock_location->is_allowed_location((int)$returnLine['item_location'], 'sales')
+                || $data['payments'] !== []) {
+                $data['error'] = lang('Sales.not_authorized');
+                return $this->reload($data);
+            }
+            $returnTotal = bcsub('0',$signedTotal,2);
+        }
+        if (!$managedReturn && !$totals['payments_cover_total'] && !$this->sale_lib->is_invoice_mode() && !$this->sale_lib->is_quote_mode()) {
             $data['error'] = lang('Sales.amount_due_not_covered');
             return $this->reload($data);
         }
@@ -829,7 +849,27 @@ class Sales extends Secure_Controller
             $data['amount_due'] = $totals['amount_due'];
         }
 
-        $data['amount_change'] = $data['amount_due'] * -1;
+        $receivableAmount = null;
+        if ($this->sale_lib->is_invoice_mode()) {
+            foreach ($data['payments'] as $payment) {
+                if ($payment['payment_type'] === lang('Sales.due')) {
+                    $data['error'] = lang('Receivables.due_tender_invalid');
+
+                    return $this->reload($data);
+                }
+            }
+
+            if (!$totals['payments_cover_total']) {
+                if ($customerId <= 0 || $customerInfo === null || !$this->customer->exists($customerId) || !empty($customerInfo->deleted)) {
+                    $data['error'] = lang('Receivables.customer_required');
+
+                    return $this->reload($data);
+                }
+                $receivableAmount = number_format(round((float) $data['amount_due'], min(2, totals_decimals()), PHP_ROUND_HALF_UP), 2, '.', '');
+            }
+        }
+
+        $data['amount_change'] = $managedReturn ? 0 : $data['amount_due'] * -1;
 
         if ($data['amount_change'] > 0) {
             // Save cash refund to the cash payment transaction if found, if not then add as new Cash transaction
@@ -876,7 +916,7 @@ class Sales extends Secure_Controller
                 $invoiceView = $invoiceType;
 
                 // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount);
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing
@@ -994,7 +1034,9 @@ class Sales extends Secure_Controller
                 $saleType = SALE_TYPE_POS;
             }
 
-            $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, null,
+                $managedReturn ? $this->sale_lib->getReturnOriginalSaleId() : null, $returnTotal,
+                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1010,6 +1052,10 @@ class Sales extends Secure_Controller
                 $data['error_message'] = lang('Sales.transaction_failed');
                 return $this->reload($data);
             } else {
+                if ($managedReturn) {
+                    $data['payments'] = $this->sale->getSalePayments($data['sale_id_num'])->getResultArray();
+                    $data['original_sale_id'] = $this->sale_lib->getReturnOriginalSaleId();
+                }
                 $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
 
                 // Validate receipt template to prevent path traversal
@@ -1438,6 +1484,7 @@ class Sales extends Secure_Controller
         }
 
         $data = $this->_load_sale_data($saleId);
+        $data['original_sale_id'] = $this->sale->getReturnOriginalId($saleId);
         $this->sale_lib->clear_all();
 
         return view('sales/receipt', $data);
@@ -1477,6 +1524,10 @@ class Sales extends Secure_Controller
             return redirect()->to('no_access/sales/reports_sales');
         }
 
+        if (model(Customer_receivable::class)->containsAny([$saleId])) {
+            return redirect()->to(site_url('sales/invoice/' . $saleId));
+        }
+
         $data = [];
 
         $saleInfo = $this->sale->getInfo($saleId)->getRowArray();
@@ -1485,6 +1536,9 @@ class Sales extends Secure_Controller
         $employeeInfo = $this->employee->getInfo($saleInfo['employee_id']);
         $data['selected_employee_id'] = $saleInfo['employee_id'];
         $data['selected_employee_name'] = $employeeInfo->first_name . ' ' . $employeeInfo->last_name;
+        $db = db_connect();
+        $data['is_customer_receivable'] = $db->tableExists('customer_receivables')
+            && $db->table('customer_receivables')->where('sale_id', $saleId)->countAllResults() === 1;
         $data['sale_info'] = $saleInfo;
         $balanceDue = round($saleInfo['amount_due'] - $saleInfo['amount_tendered'] + $saleInfo['cash_refund'], totals_decimals(), PHP_ROUND_HALF_UP);
 
@@ -1537,6 +1591,10 @@ class Sales extends Secure_Controller
         } else {
             $saleIds = $saleId == NEW_ENTRY ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$saleId];
 
+            if (model(Customer_receivable::class)->containsAny((array)$saleIds)) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
+            }
+
             if ($this->sale->delete_list($saleIds, $employeeId, $updateInventory)) {
                 return $this->response->setJSON([
                     'success' => true,
@@ -1558,6 +1616,10 @@ class Sales extends Secure_Controller
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Sales.not_authorized')]);
         } else {
             $saleIds = $saleId == NEW_ENTRY ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$saleId];
+
+            if (model(Customer_receivable::class)->containsAny((array)$saleIds)) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
+            }
 
             if ($this->sale->restore_list($saleIds, $employeeId, $updateInventory)) {
                 return $this->response->setJSON([
@@ -1584,10 +1646,13 @@ class Sales extends Secure_Controller
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Sales.not_authorized')]);
         }
 
+        if (model(Customer_receivable::class)->containsAny([$saleId])) {
+            return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
+        }
+
         $newdate = $this->request->getPost('date', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
         $submittedEmployeeId = $this->request->getPost('employee_id', FILTER_SANITIZE_NUMBER_INT);
-        $inventory = model(Inventory::class);
         $dateFormatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $newdate);
         $saleTime = $dateFormatter->format('Y-m-d H:i:s');
 
@@ -1707,7 +1772,6 @@ class Sales extends Secure_Controller
             ];
         }
 
-        $inventory->update('POS ' . $saleId, ['trans_date' => $saleTime]);
         if ($this->sale->update($saleId, $saleData)) {
             return $this->response->setJSON(['success' => true, 'message' => lang('Sales.successfully_updated'), 'id' => $saleId]);
         } else {
@@ -1773,6 +1837,9 @@ class Sales extends Secure_Controller
      */
     public function postSuspend(): ResponseInterface|string
     {
+        if ($this->sale_lib->is_return_mode()) {
+            return $this->response->setStatusCode(409)->setBody(lang('Receivables.return_complete_only'));
+        }
         $saleId = $this->sale_lib->get_sale_id();
         $dinner_table = $this->sale_lib->get_dinner_table();
         $cart = $this->sale_lib->get_cart();

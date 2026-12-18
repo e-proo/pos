@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Models\Customer;
+use App\Models\Customer_receivable;
 use App\Models\Customer_rewards;
 use App\Models\Tax_code;
 use CodeIgniter\Events\Events;
@@ -34,6 +35,25 @@ class Customers extends Persons
         $data['table_headers'] = get_customer_manage_table_headers();
 
         return view('people/manage', $data);
+    }
+
+    public function getStatement(int $customerId): string|ResponseInterface
+    {
+        if (!$this->employee->has_grant('reports_sales', $this->session->get('person_id'))) {
+            return $this->response->setStatusCode(403);
+        }
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $customer = $this->customer->getInfo($customerId);
+        $data = model(Customer_receivable::class)->statement($customerId);
+        $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
+        if ($this->request->getGet('format') === 'json') {
+            return $this->response->setJSON($data);
+        }
+
+        return view('customers/statement', $data);
     }
 
     /**

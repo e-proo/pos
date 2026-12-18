@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Models;
+
+use App\Models\Customer_collection;
+use App\Models\Sale;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use Config\OSPOS;
+use DomainException;
+use Tests\Support\DatabaseBootstrapTrait;
+
+final class CustomerCollectionTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+    use DatabaseBootstrapTrait;
+
+    protected $migrate = true;
+    protected $migrateOnce = true;
+    protected $seedOnce = true;
+    protected $refresh = false;
+    protected $namespace = 'App';
+
+    protected function setUp(): void
+    {
+        $this->resetDatabaseOnce();
+        parent::setUp();
+        config(OSPOS::class)->update_settings();
+        helper(['locale']);
+    }
+
+    public function testTwoReceiptsSettleDebtWithoutCountingANewSale(): void
+    {
+        $this->db->table('people')->insert([
+            'first_name' => 'POS4', 'last_name' => 'Fixture', 'phone_number' => '',
+            'email' => '', 'address_1' => '', 'address_2' => '', 'city' => '',
+            'state' => '', 'zip' => '', 'country' => '', 'comments' => '',
+        ]);
+        $customer = (int)$this->db->insertID();
+        $this->db->table('customers')->insert(['person_id' => $customer, 'employee_id' => 1]);
+        $oldDate = '2020-01-01 13:00:00';
+        $this->db->table('sales')->insert([
+            'sale_time' => $oldDate, 'customer_id' => $customer, 'employee_id' => 1,
+            'comment' => '', 'sale_status' => COMPLETED, 'sale_type' => SALE_TYPE_POS,
+        ]);
+        $sale = (int)$this->db->insertID();
+        $this->db->table('customer_receivables')->insert([
+            'sale_id' => $sale, 'customer_id' => $customer, 'employee_id' => 1,
+            'original_due' => '600.00', 'opened_at' => $oldDate,
+        ]);
+
+        $m = new Customer_collection($this->db);
+        $key = '11111111-1111-4111-8111-111111111111';
+        $first = $m->record($sale, 1, '250.00', $key);
+        self::assertSame($first, $m->record($sale, 1, '250', $key));
+        self::assertSame('350.00', $m->details($sale)['balance']);
+        try {
+            $m->record($sale, 1, '350.01', '33333333-3333-4333-8333-333333333333');
+            self::fail('An excessive payment was accepted');
+        } catch (DomainException $error) {
+            self::assertSame('balance', $error->getMessage());
+        }
+        $second = $m->record($sale, 1, '350', '22222222-2222-4222-8222-222222222222');
+        self::assertNotSame($first, $second);
+        self::assertSame('0.00', $m->details($sale)['balance']);
+        self::assertSame($customer, (int)$m->receipt($second)['customer_id']);
+        self::assertSame(date('Y-m-d'), substr($m->receipt($first)['received_at'], 0, 10));
+        self::assertSame(2, $this->db->table('sales_payments')->where('sale_id', $sale)->countAllResults());
+        self::assertSame(1, $this->db->table('sales')->where('customer_id', $customer)->countAllResults());
+        self::assertSame($oldDate, $this->db->table('sales')->where('sale_id', $sale)->get()->getRowArray()['sale_time']);
+
+        $filters = array_fill_keys(['only_cash', 'only_due', 'only_check', 'only_creditcard',
+            'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices', 'is_valid_receipt'], false);
+        $filters['sale_type'] = 'all';
+        $today = date('Y-m-d');
+        $sales = new Sale($this->db);
+        $current = $sales->getPaymentsSummary('POS4', $filters + ['start_date' => $today . ' 00:00:00', 'end_date' => $today . ' 23:59:59']);
+        $sum = array_sum(array_column($current, 'payment_amount'));
+        self::assertSame(600.0, (float)$sum);
+        self::assertEmpty($sales->getPaymentsSummary('POS4', $filters + ['start_date' => '2020-01-01 00:00:00', 'end_date' => '2020-01-01 23:59:59']));
+    }
+}

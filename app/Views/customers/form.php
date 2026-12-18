@@ -31,7 +31,10 @@
     <div class="tab-content">
         <div class="tab-pane fade in active" id="customer_basic_info">
             <fieldset>
-                <div class="form-group form-group-sm">
+                <?php if (!empty($person_info->person_id) && (int) $person_info->person_id > 0): ?>
+    <p><a href="<?= esc(site_url('customers/statement/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a></p>
+<?php endif ?>
+<div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.consent'), 'consent', ['class' => 'control-label col-xs-3 text-danger required']) ?>
                     <div class="col-xs-1">
                         <?= form_checkbox('consent', 1, $person_info->consent == '' ? !$config['enforce_privacy'] : (bool)$person_info->consent) ?>

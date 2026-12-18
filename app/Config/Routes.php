@@ -9,6 +9,9 @@ $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
 $routes->post('login', 'Login::index');
 $routes->post('migrate', 'Login::migrate');
+$routes->get('collections/collect/(:num)', 'Collections::getCollect/$1');
+$routes->post('collections/collect/(:num)', 'Collections::postCollect/$1');
+$routes->get('collections/receipt/(:num)', 'Collections::getReceipt/$1');
 
 $routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
 $routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');

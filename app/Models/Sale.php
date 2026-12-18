@@ -221,10 +221,17 @@ class Sale extends Model
         $builder->join('people AS customer_p', 'sales.customer_id = customer_p.person_id', 'LEFT');
         $builder->join('customers AS customer', 'sales.customer_id = customer.person_id', 'LEFT');
 
+        // Native sale tenders retain their sale-date attribution. A linked
+        // collection is a cash receipt on the actual collection date.
+        $paymentDate = 'sales.sale_time';
+        if ($this->db->tableExists('customer_collection_receipts')) {
+            $builder->join('customer_collection_receipts AS receipt', 'receipt.payment_id = sales_payments.payment_id', 'LEFT');
+            $paymentDate = 'COALESCE(receipt.received_at, sales.sale_time)';
+        }
         if (empty($config['date_or_time_format'])) {
-            $builder->where('DATE(sales.sale_time) BETWEEN ' . $this->db->escape($filters['start_date']) . ' AND ' . $this->db->escape($filters['end_date']));
+            $builder->where('DATE(' . $paymentDate . ') BETWEEN ' . $this->db->escape($filters['start_date']) . ' AND ' . $this->db->escape($filters['end_date']));
         } else {
-            $builder->where('sales.sale_time BETWEEN ' . $this->db->escape(rawurldecode($filters['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($filters['end_date'])));
+            $builder->where($paymentDate . ' BETWEEN ' . $this->db->escape(rawurldecode($filters['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($filters['end_date'])));
         }
 
         if (!empty($search)) {
@@ -439,17 +446,23 @@ class Sale extends Model
      */
     public function update($saleId = null, $sale_data = null): bool
     {
+        $this->db->transStart();
+        if (!$this->lockMutableSale((int)$saleId)) {
+            $this->db->transRollback();
+            return false;
+        }
         $builder = $this->db->table('sales');
         $builder->where('sale_id', $saleId);
         $update_data = $sale_data;
         unset($update_data['payments']);
         $success = $builder->update($update_data);
+        if ($success && isset($update_data['sale_time'])) {
+            $success = $this->db->table('inventory')->where('trans_comment', 'POS ' . $saleId)
+                ->update(['trans_date' => $update_data['sale_time']]);
+        }
 
         // Touch payment only if update sale is successful and there is a payments object otherwise the result would be to delete all the payments associated to the sale
         if ($success && !empty($sale_data['payments'])) {
-            // Run these queries as a transaction, we want to make sure we do all or nothing
-            $this->db->transStart();
-
             $builder = $this->db->table('sales_payments');
 
             // Add new payments
@@ -483,20 +496,22 @@ class Sale extends Model
                             'cash_adjustment' => $cash_adjustment
                         ];
 
-                        $builder->where('payment_id', $payment_id);
+                        $builder->where('payment_id', $payment_id)->where('sale_id', $saleId);
                         $success = $builder->update($sales_payments_data);
                     } else {
                         // Remove existing payment transactions with a payment amount of zero
-                        $success = $builder->delete(['payment_id' => $payment_id]);
+                        $success = $builder->delete(['payment_id' => $payment_id, 'sale_id' => $saleId]);
                     }
                 }
             }
 
-            $this->db->transComplete();
-            $success &= $this->db->transStatus();
         }
 
-        return $success;
+        if (!$success) {
+            $this->db->transRollback();
+            return false;
+        }
+        return $this->db->transComplete();
     }
 
     /**
@@ -517,7 +532,11 @@ class Sale extends Model
         int     $saleType,
         ?array  $payments,
         ?int    $dinnerTableId,
-        ?array  &$salesTaxes
+        ?array  &$salesTaxes,
+        ?string $receivableAmount = null,
+        ?int    $returnOriginalSaleId = null,
+        ?string $returnTotal = null,
+        ?string $returnRequestKey = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -547,6 +566,33 @@ class Sale extends Model
         // Run these queries as a transaction, we want to make sure we do all or nothing
         $this->db->transStart();
 
+        $linkedReturn = null;
+        if ($saleType === SALE_TYPE_RETURN && $returnOriginalSaleId !== null) {
+            if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
+                || $returnTotal === null || $returnRequestKey === null
+                || !preg_match('/\A[0-9a-f]{32}\z/D', $returnRequestKey)
+                || !model(Employee::class)->has_grant('sales_delete', $employeeId)
+                || !empty($salesTaxes[0]) || !empty($salesTaxes[1])) {
+                $this->db->transRollback();
+                return NEW_ENTRY;
+            }
+            $linkedReturn = \App\Libraries\Linked_sale_return::authorize($this->db,
+                $returnOriginalSaleId, $customerId, $items, $returnTotal);
+            if (!$linkedReturn || $this->db->table('pos_linked_returns')->where('request_key',$returnRequestKey)->countAllResults() > 0) {
+                $this->db->transRollback();
+                return NEW_ENTRY;
+            }
+            // Ignore/register-reject cashier-provided refunds: native payment rows
+            // are derived only from the validated original cash payment.
+            $payments = $linkedReturn['kind'] === 'cash_refund' ? [[
+                'payment_type'=>lang('Sales.cash'), 'payment_amount'=>'0.00',
+                'cash_refund'=>$linkedReturn['amount'], 'cash_adjustment'=>0,
+            ]] : [];
+        } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
+            $this->db->transRollback();
+            return NEW_ENTRY;
+        }
+
         if ($saleId != NEW_ENTRY) {
             if (!$this->lockSuspendedSale($saleId)) {
                 $this->db->transComplete();
@@ -564,6 +610,25 @@ class Sale extends Model
         } else {
             $builder->where('sale_id', $saleId);
             $builder->update($salesData);
+        }
+
+        if ($receivableAmount !== null) {
+            $valid = $saleType === SALE_TYPE_INVOICE
+                && (int) $saleStatus === COMPLETED
+                && $salesData['customer_id'] !== null
+                && preg_match('/^\d{1,13}\.\d{2}$/D', $receivableAmount) === 1
+                && bccomp($receivableAmount, '0.00', 2) > 0;
+            if (!$valid || !$this->db->table('customer_receivables')->insert([
+                'sale_id' => $saleId,
+                'customer_id' => $customerId,
+                'employee_id' => $employeeId,
+                'original_due' => $receivableAmount,
+                'opened_at' => $salesData['sale_time'],
+            ])) {
+                $this->db->transRollback();
+
+                return NEW_ENTRY;
+            }
         }
 
         $totalAmount = 0;
@@ -610,7 +675,9 @@ class Sale extends Model
             $totalAmount = floatval($totalAmount) + floatval($payment['payment_amount']) - floatval($payment['cash_refund']);
         }
 
-        $this->save_customer_rewards($customerId, $saleId, $totalAmount, $totalAmountUsed);
+        if ($linkedReturn === null) {
+            $this->save_customer_rewards($customerId, $saleId, $totalAmount, $totalAmountUsed);
+        }
 
         $customer = $customer->getInfo($customerId);
 
@@ -687,6 +754,17 @@ class Sale extends Model
             }
         }
 
+        if ($linkedReturn !== null) {
+            $linkedReturn['return_sale_id'] = $saleId;
+            $linkedReturn['request_key'] = $returnRequestKey;
+            if (!$this->db->table('pos_linked_returns')->insert($linkedReturn)
+                || ($linkedReturn['kind'] === 'debt_credit' && !$this->db->table('customer_return_credits')->insert([
+                    'return_sale_id'=>$saleId, 'original_sale_id'=>$returnOriginalSaleId, 'amount'=>$linkedReturn['amount'],
+                ]))) {
+                $this->db->transRollback();
+                return NEW_ENTRY;
+            }
+        }
         $this->db->transComplete();
 
         return $this->db->transStatus() ? $saleId : -1;
@@ -824,11 +902,17 @@ class Sale extends Model
      */
     public function restore_list(array $sale_ids, int $employee_id, bool $update_inventory = true): bool
     {
+        $this->db->transStart();
+        sort($sale_ids, SORT_NUMERIC);
         foreach ($sale_ids as $saleId) {
+            if (!$this->lockMutableSale($saleId)) {
+                $this->db->transRollback();
+                return false;
+            }
             $this->update_sale_status($saleId, SUSPENDED);
         }
 
-        return true;
+        return $this->db->transComplete();
     }
 
     /**
@@ -837,10 +921,37 @@ class Sale extends Model
      * However, if applicable the inventory still needs to be updated
      * @throws ReflectionException
      */
+    public function getReturnOriginalId(int $saleId): int
+    {
+        return (int)($this->db->table('pos_linked_returns')->select('original_sale_id')
+            ->where('return_sale_id', $saleId)->get()->getRowArray()['original_sale_id'] ?? 0);
+    }
+
+    public function hasLinkedReturn(int $saleId): bool
+    {
+        return $this->db->tableExists('pos_linked_returns') &&
+            $this->db->table('pos_linked_returns')->groupStart()->where('original_sale_id',$saleId)
+                ->orWhere('return_sale_id',$saleId)->groupEnd()->countAllResults() > 0;
+    }
+
+    private function lockMutableSale(int $saleId): bool
+    {
+        $sales = $this->db->protectIdentifiers('sales', true);
+        if (!$this->db->query("SELECT sale_id FROM $sales WHERE sale_id = ? FOR UPDATE", [$saleId])->getRowArray()) {
+            return false;
+        }
+
+        return !$this->hasLinkedReturn($saleId)
+            && (!$this->db->tableExists('customer_receivables') || !model(Customer_receivable::class)->containsAny([$saleId]));
+    }
+
     public function delete($saleId = null, bool $purge = false, bool $update_inventory = true, $employee_id = null): bool
     {
-        // Start a transaction to assure data integrity
         $this->db->transStart();
+        if (!$this->lockMutableSale((int)$saleId)) {
+            $this->db->transRollback();
+            return false;
+        }
 
         $sale_status = $this->getSaleStatus($saleId);
 
