@@ -99,6 +99,39 @@ class Customer_receivable extends Model
         ];
     }
 
+    public function collectionQueue(string $today, string $filter, int $page): array
+    {
+        $balances = $this->balancesSql();
+        $followups = $this->tableName('customer_collection_followups');
+        $people = $this->tableName('people');
+        $customers = $this->tableName('customers');
+        $limit = Customer_collection_followup::PAGE_SIZE + 1;
+        $offset = (max(1, min(100000, $page)) - 1) * Customer_collection_followup::PAGE_SIZE;
+        $condition = match ($filter) {
+            'overdue' => 'f.next_on < clock.today',
+            'upcoming' => 'f.next_on > clock.today',
+            'open' => '1 = 1',
+            default => 'f.next_on <= clock.today',
+        };
+
+        return $this->db->query(
+            "WITH debt AS (
+                SELECT customer_id, SUM(remaining) AS outstanding
+                FROM ({$balances}) ledger
+                WHERE remaining > 0 GROUP BY customer_id
+             )
+             SELECT f.customer_id, f.contact_at, f.outcome, f.next_on, p.first_name, p.last_name,
+                    d.outstanding, c.deleted
+             FROM {$followups} f JOIN debt d ON d.customer_id = f.customer_id
+             JOIN {$customers} c ON c.person_id = f.customer_id
+             JOIN {$people} p ON p.person_id = f.customer_id
+             CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
+             WHERE f.closed = 0 AND {$condition}
+             ORDER BY f.next_on IS NULL, f.next_on, f.customer_id LIMIT {$limit} OFFSET {$offset}",
+            [$today]
+        )->getResultArray();
+    }
+
     public function dueDateDetails(int $saleId): ?array
     {
         return $this->db->table($this->table)->where('sale_id', $saleId)->get()->getRowArray();

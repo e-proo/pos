@@ -33,6 +33,11 @@
             <fieldset>
                 <?php if (!empty($person_info->person_id) && (int) $person_info->person_id > 0): ?>
     <p><a href="<?= esc(site_url('customers/statement/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a></p>
+    <?php if ($can_read_followup ?? false): ?>
+        <p><a href="<?= esc(site_url('customers/collectionFollowup/' . (int) $person_info->person_id), 'attr') ?>">
+            <?= esc(lang('CollectionFollowup.title')) ?>
+        </a></p>
+    <?php endif ?>
 <?php endif ?>
 <div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.consent'), 'consent', ['class' => 'control-label col-xs-3 text-danger required']) ?>

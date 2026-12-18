@@ -1,6 +1,9 @@
 <?= view('partial/header') ?>
 <h2><?= esc(lang('ReceivableAging.title')) ?></h2>
 <p><?= esc(lang('ReceivableAging.as_of', ['date' => $today])) ?></p>
+<p><a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>">
+    <?= esc(lang('CollectionFollowup.queue')) ?>
+</a></p>
 <form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline">
     <div class="form-group">
         <label for="debt-search"><?= esc(lang('ReceivableAging.search')) ?></label>

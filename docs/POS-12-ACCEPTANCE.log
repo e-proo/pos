@@ -1,0 +1,39 @@
+PASS POS-12 exact loopback disposable database
+PASS POS-12 clean phase 2 fixture
+PASS POS-12 migration grants editing to the default admin only
+PASS POS-12 anonymous history and queue access denied
+PASS POS-12 customer card and statement expose the internal history link
+PASS POS-12 private history is not cacheable
+PASS POS-12 real browser records contact and exact optional promise
+PASS POS-12 internal note rendered as escaped text
+PASS POS-12 server actor, name and event preserved
+PASS POS-12 today's open follow-up is due
+PASS POS-12 today's date is not overdue
+PASS POS-12 CSRF prevents missing-token mutation
+PASS POS-12 correction appends audit and ignores forged employee
+PASS POS-12 stale correction rejected without audit write
+PASS POS-12 invalid amount rejected without discarding entered fields
+PASS POS-12 overdue filter behavior: overdue
+PASS POS-12 overdue filter behavior: due
+PASS POS-12 overdue filter behavior: upcoming
+PASS POS-12 closure requires a reason
+PASS POS-12 manual close persists without deleting follow-up history
+PASS POS-12 closed follow-up leaves queue even if debt remains
+PASS POS-12 new contact after close creates another audited event
+PASS POS-12 future appointment appears in upcoming, not due
+PASS POS-12 future appointment excluded from due
+PASS POS-12 printable financial statement has no follow-up notes
+PASS POS-12 record/correct/close paths do not change invoices, debt, dates, cash or inventory
+PASS POS-12 read-only employee sees history without write controls (0, 4)
+PASS POS-12 direct write denied without explicit grant
+PASS POS-12 missing sales reports grant denies both reads despite edit grant
+PASS POS-12 existing collection route pays the remaining 400 with a real test receipt
+PASS POS-12 paid customer disappears even though follow-up is still open
+PASS POS-12 paid customer's full history remains readable
+PASS POS-12 Arabic mobile history has no page overflow
+PASS POS-12 direct browser print hides the internal history
+PASS POS-12 populated POS-11 upgrade preserves financial tables and starts with empty follow-up history
+PASS POS-12 rollback of empty extension leaves financial tables intact
+PASS POS-12 populated rollback refuses loss of follow-up history
+OK (19 tests, 22 assertions)
+OK (184 tests, 230 assertions)

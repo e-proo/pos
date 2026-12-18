@@ -2,8 +2,10 @@
 
 namespace App\Controllers;
 
+use App\Libraries\CollectionFollowupInput;
 use App\Libraries\ReceivableDueDate;
 use App\Models\Customer;
+use App\Models\Customer_collection_followup;
 use App\Models\Customer_receivable;
 use App\Models\Customer_receivable_due_change;
 use App\Models\Customer_rewards;
@@ -142,6 +144,103 @@ class Customers extends Persons
             'filter' => $filter,
             'sort' => $sort,
             'buckets' => Customer_receivable::BUCKETS,
+        ]);
+    }
+
+    public function getCollectionQueue(): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canReadReceivables()) {
+            return $this->response->setStatusCode(403);
+        }
+
+        $filter = $this->queryString('filter');
+        $filter = in_array($filter, ['due', 'overdue', 'upcoming', 'open'], true) ? $filter : 'due';
+        $page = max(1, min(100000, (int) $this->queryString('page')));
+        $today = date('Y-m-d');
+        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page);
+
+        return view('customers/collection_queue', [
+            'rows' => array_slice($rows, 0, Customer_collection_followup::PAGE_SIZE),
+            'hasNext' => count($rows) > Customer_collection_followup::PAGE_SIZE,
+            'filter' => $filter,
+            'page' => $page,
+            'today' => $today,
+        ]);
+    }
+
+    public function getCollectionFollowup(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canReadReceivables()) {
+            return $this->response->setStatusCode(403);
+        }
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        return $this->renderCollectionFollowup($customerId);
+    }
+
+    public function postCollectionFollowup(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canWriteCollectionFollowup()) {
+            return $this->response->setStatusCode(403);
+        }
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $post = $this->request->getPost();
+        try {
+            $event = CollectionFollowupInput::parse($post, date('Y-m-d'));
+            $actor = $this->employee->get_logged_in_employee_info();
+            model(Customer_collection_followup::class)->saveEvent(
+                $customerId,
+                (int) $this->session->get('person_id'),
+                trim($actor->first_name . ' ' . $actor->last_name),
+                $event,
+                date('Y-m-d H:i:s')
+            );
+        } catch (InvalidArgumentException) {
+            return $this->renderCollectionFollowup($customerId, 422, 'invalid', $post);
+        } catch (DomainException) {
+            return $this->renderCollectionFollowup($customerId, 409, 'conflict');
+        }
+
+        return redirect()->to(site_url('customers/collectionFollowup/' . $customerId), 303);
+    }
+
+    private function canWriteCollectionFollowup(): bool
+    {
+        return $this->canReadReceivables()
+            && $this->employee->has_grant(CollectionFollowupInput::PERMISSION, $this->session->get('person_id'));
+    }
+
+    private function renderCollectionFollowup(int $customerId, int $status = 200, string $error = '', array $submitted = []): string
+    {
+        $page = max(1, min(100000, (int) $this->queryString('page')));
+        $customer = $this->customer->getInfo($customerId);
+        $followup = model(Customer_collection_followup::class);
+        $events = $followup->history($customerId, $page);
+        $current = $followup->current($customerId);
+        $this->response->setStatusCode($status);
+
+        return view('customers/collection_followup', [
+            'customerId' => $customerId,
+            'customerName' => trim($customer->first_name . ' ' . $customer->last_name),
+            'current' => $current,
+            'events' => array_slice($events, 0, Customer_collection_followup::PAGE_SIZE),
+            'hasNext' => count($events) > Customer_collection_followup::PAGE_SIZE,
+            'canWrite' => $this->canWriteCollectionFollowup(),
+            'channels' => CollectionFollowupInput::CHANNELS,
+            'outcomes' => CollectionFollowupInput::OUTCOMES,
+            'page' => $page,
+            'error' => $error,
+            'submitted' => array_intersect_key($submitted, array_flip([
+                'action', 'revision', 'channel', 'outcome', 'note', 'next_on', 'promise_on', 'promise_amount', 'reason',
+            ])),
         ]);
     }
 
@@ -299,6 +398,7 @@ class Customers extends Persons
             $info->$property = $value;
         }
         $data['person_info'] = $info;
+        $data['can_read_followup'] = $this->canReadReceivables();
 
         if (empty($info->person_id) || empty($info->date) || empty($info->employee_id)) {
             $data['person_info']->date = date('Y-m-d H:i:s');

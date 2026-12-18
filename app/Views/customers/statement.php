@@ -5,6 +5,9 @@
     <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
         <?= esc(lang('ReceivableStatement.period_statement')) ?>
     </a>
+    <a class="btn btn-default" href="<?= esc(site_url('customers/collectionFollowup/' . $customer_id), 'attr') ?>">
+        <?= esc(lang('CollectionFollowup.title')) ?>
+    </a>
 </p>
 <table class="table table-striped">
     <thead><tr><th><?= esc(lang('Receivables.invoice')) ?></th><th><?= esc(lang('Receivables.date')) ?></th><th><?= esc(lang('Receivables.opened_due')) ?></th><th><?= esc(lang('Receivables.collected')) ?></th><th><?= esc(lang('Receivables.credited')) ?></th><th><?= esc(lang('Receivables.remaining')) ?></th><th><?= esc(lang('ReceivableAging.due_date')) ?></th><th></th></tr></thead>
