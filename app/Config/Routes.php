@@ -9,6 +9,8 @@ $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
 $routes->post('login', 'Login::index');
 $routes->post('migrate', 'Login::migrate');
+$routes->get('purchase-fx', 'Purchase_fx::getIndex');
+$routes->post('purchase-fx/record', 'Purchase_fx::postRecord');
 $routes->get('opening-balances', 'Opening_balances::getIndex');
 $routes->post('opening-balances/preview', 'Opening_balances::postPreview');
 $routes->post('opening-balances/approve', 'Opening_balances::postApprove');

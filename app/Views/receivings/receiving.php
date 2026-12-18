@@ -26,6 +26,9 @@
     <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title')), ['class' => 'btn btn-default']) ?>
 <?php } ?>
 
+<?php if (!empty($can_manage_purchase_fx)): ?>
+    <?= anchor('purchase-fx', esc(lang('PurchaseFx.title')), ['class' => 'btn btn-default']) ?>
+<?php endif ?>
 <a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
     <?= str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving' ?>
 </a>

@@ -636,6 +636,8 @@ class Receivings extends Secure_Controller
         }
         $data['receiving_request_key'] = $key ?? '';
         $data['can_control_inventory'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
+        $data['can_manage_purchase_fx'] = $data['can_control_inventory']
+            || $this->employee->has_grant(\App\Models\PurchaseFxRate::PERMISSION, (int) $this->session->get('person_id'));
         $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
         $data['mode'] = $this->receiving_lib->get_mode();
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('receivings');
