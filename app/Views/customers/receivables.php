@@ -7,6 +7,9 @@
     <?= esc(lang('CollectionFollowup.queue')) ?>
 </a>
 </header>
+<?php if (!empty($can_open_balances)): ?>
+    <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
+<?php endif ?>
 <form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline pos-credit-filters">
     <div class="form-group">
         <label for="debt-search"><?= esc(lang('ReceivableAging.search')) ?></label>
@@ -47,7 +50,7 @@
     <table class="table table-striped pos-credit-table" role="table" id="receivables-table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
-            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.open_invoices')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('OpeningBalances.open_entries')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.balance')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.overdue')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.earliest')) ?></th>
@@ -66,7 +69,7 @@
                             <span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span>
                         <?php endif ?>
                     </th>
-                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.open_invoices')) ?></span><?= (int) $row['open_invoices'] ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('OpeningBalances.open_entries')) ?></span><?= (int) $row['open_invoices'] + (int) $row['open_opening_balances'] ?></td>
                     <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.balance')) ?></span><?= esc(to_currency($row['outstanding'])) ?></td>
                     <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.overdue')) ?></span><?= esc(to_currency($row['overdue'])) ?></td>
                     <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.earliest')) ?></span><?= esc($row['earliest_due'] ?? '—') ?></td>

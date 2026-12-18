@@ -315,6 +315,22 @@ class Sale extends Model
             $payments[] = ['payment_type' => lang('Sales.giftcard'), 'count' => $gift_card_count, 'payment_amount' => $gift_card_amount];
         }
 
+        if (in_array($filters['sale_type'], ['all', 'sales'], true)
+            && !$filters['is_valid_receipt'] && !$filters['only_invoices'] && !$filters['only_due']
+            && !$filters['only_check'] && !$filters['only_creditcard'] && !$filters['only_debit']
+            && !$filters['only_bank_transfer'] && !$filters['only_wallet']
+            && is_string($filters['start_date']) && is_string($filters['end_date'])
+            && $this->db->fieldExists('opening_id', 'customer_collection_receipts')) {
+            $openingCash = model(Customer_collection::class)->openingCash($filters['start_date'], $filters['end_date'], $search);
+            if ((int)$openingCash['count'] > 0) {
+                $payments[] = [
+                    'payment_type' => lang('OpeningBalances.cash'),
+                    'count' => $openingCash['count'],
+                    'payment_amount' => $openingCash['amount'],
+                ];
+            }
+        }
+
         return $payments;
     }
 

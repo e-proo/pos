@@ -23,10 +23,21 @@ class Collections extends Secure_Controller
 
     public function getCollect(int $saleId): string|ResponseInterface
     {
+        return $this->showCollection($saleId, false);
+    }
+
+    public function getOpening(int $openingId): string|ResponseInterface
+    {
+        return $this->showCollection($openingId, true);
+    }
+
+    private function showCollection(int $saleId, bool $opening): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($this->collector() === null) {
             return $this->response->setStatusCode(403);
         }
-        $debt = model(Customer_collection::class)->details($saleId);
+        $debt = model(Customer_collection::class)->details($saleId, $opening);
         if ($debt === null) {
             return $this->response->setStatusCode(404);
         }
@@ -34,10 +45,20 @@ class Collections extends Secure_Controller
         $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
         $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
         $requestKey = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
-        return view('sales/collection', compact('debt', 'requestKey'));
+        return view('sales/collection', compact('debt', 'requestKey', 'opening'));
     }
 
     public function postCollect(int $saleId): ResponseInterface
+    {
+        return $this->saveCollection($saleId, false);
+    }
+
+    public function postOpening(int $openingId): ResponseInterface
+    {
+        return $this->saveCollection($openingId, true);
+    }
+
+    private function saveCollection(int $saleId, bool $opening): ResponseInterface
     {
         $employee = $this->collector();
         if ($employee === null) {
@@ -49,7 +70,7 @@ class Collections extends Secure_Controller
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
         }
         try {
-            $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey);
+            $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey, $opening);
             return redirect()->to(site_url('collections/receipt/' . $receiptId), 303);
         } catch (InvalidArgumentException $error) {
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
@@ -67,6 +88,7 @@ class Collections extends Secure_Controller
 
     public function getReceipt(int $receiptId): string|ResponseInterface
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($this->collector() === null) {
             return $this->response->setStatusCode(403);
         }

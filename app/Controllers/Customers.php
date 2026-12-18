@@ -56,6 +56,7 @@ class Customers extends Persons
         $customer = $this->customer->getInfo($customerId);
         $data = model(Customer_receivable::class)->statement($customerId);
         $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
+        $data['can_open_balances'] = $this->employee->isAdmin((int)$this->session->get('person_id'));
         $data['can_edit_due_date'] = $this->canEditDueDate();
         if ($this->request->getGet('format') === 'json') {
             return $this->response->setJSON($data);
@@ -144,6 +145,7 @@ class Customers extends Persons
             'filter' => $filter,
             'sort' => $sort,
             'buckets' => Customer_receivable::BUCKETS,
+            'can_open_balances' => $this->employee->isAdmin((int)$this->session->get('person_id')),
         ]);
     }
 

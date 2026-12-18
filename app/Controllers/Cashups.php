@@ -178,7 +178,9 @@ class Cashups extends Secure_Controller
             'start_date'  => $startDate,
             'end_date'    => $endDate,
             'sale_type'   => 'complete',
-            'location_id' => 'all'
+            'location_id' => 'all',
+            'opening_cash_from' => $cashUpsInfo->open_date,
+            'opening_cash_to' => $cashUpsInfo->close_date
         ];
     }
 
@@ -186,7 +188,7 @@ class Cashups extends Secure_Controller
     {
         foreach ($reportsData as $row) {
             if ($row['trans_group'] == lang('Reports.trans_payments')) {
-                if ($row['trans_type'] == lang('Sales.cash')) {
+                if (in_array($row['trans_type'], [lang('Sales.cash'), lang('OpeningBalances.cash')], true)) {
                     $cashUpsInfo->closed_amount_cash += $row['trans_amount'];
                 } elseif ($row['trans_type'] == lang('Sales.due')) {
                     $cashUpsInfo->closed_amount_due += $row['trans_amount'];

@@ -111,6 +111,9 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
         <dl class="summary">
             <div><dt><?= $label('opening') ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
             <div><dt><?= $label('invoice') ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
+            <?php if (bccomp($period['totals']['opening_entry'], '0', 2) > 0): ?>
+                <div><dt><?= esc(lang('OpeningBalances.record')) ?></dt><dd><bdi><?= $money($period['totals']['opening_entry']) ?></bdi></dd></div>
+            <?php endif ?>
             <div><dt><?= esc(lang('Receivables.collected')) ?></dt><dd><bdi><?= $money($period['totals']['collection']) ?></bdi></dd></div>
             <div><dt><?= esc(lang('Receivables.credited')) ?></dt><dd><bdi><?= $money($period['totals']['return']) ?></bdi></dd></div>
             <div><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $money($period['closing']) ?></bdi></dd></div>
@@ -132,12 +135,12 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
                         <?php $invoice = ($entry['invoice_number'] ?? '') !== '' ? $entry['invoice_number'] : 'POS ' . $entry['sale_id']; ?>
                         <tr role="row" data-kind="<?= esc($entry['kind'], 'attr') ?>">
                             <td role="cell"><span class="movement-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
-                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= $label($entry['kind']) ?></td>
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= $entry['kind'] === 'opening_entry' ? esc(lang('OpeningBalances.record')) : $label($entry['kind']) ?></td>
                             <td role="cell" class="reference">
                                 <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
-                                <?php if ($entry['kind'] !== 'invoice'): ?>
+                                <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>
                                     <bdi><?= $entry['kind'] === 'collection' ? '#' : 'POS ' ?><?= esc($entry['entry_id']) ?></bdi><br>
-                                    <?= esc(lang('Receivables.invoice')) ?>:
+                                    <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
                                 <?php endif ?>
                                 <bdi><?= esc($invoice) ?></bdi>
                             </td>

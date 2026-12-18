@@ -9,12 +9,20 @@ $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
 $routes->post('login', 'Login::index');
 $routes->post('migrate', 'Login::migrate');
+$routes->get('opening-balances', 'Opening_balances::getIndex');
+$routes->post('opening-balances/preview', 'Opening_balances::postPreview');
+$routes->post('opening-balances/approve', 'Opening_balances::postApprove');
+$routes->get('collections/opening/(:num)', 'Collections::getOpening/$1');
+$routes->post('collections/opening/(:num)', 'Collections::postOpening/$1');
 $routes->get('collections/collect/(:num)', 'Collections::getCollect/$1');
 $routes->post('collections/collect/(:num)', 'Collections::postCollect/$1');
 $routes->get('collections/receipt/(:num)', 'Collections::getReceipt/$1');
 
 $routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
 $routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
+
+$routes->get('reports/summary_payments/(:segment)/(:segment)', 'Reports::summary_payments/$1/$2');
+$routes->get('reports/summary_payments/(:segment)/(:segment)/0/all/0', 'Reports::summary_payments/$1/$2');
 
 $routes->add('reports/summary_(:any)/(:any)/(:any)', 'Reports::Summary_$1/$2/$3/$4');
 $routes->add('reports/summary_expenses_categories', 'Reports::date_input_only');
