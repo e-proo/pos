@@ -1,0 +1,35 @@
+PASS POS-11 loopback only
+PASS POS-11 exact disposable schema
+PASS POS-11 expected phase 2 fixture only
+PASS POS-11 invoice and collections have distinct shop-local days
+PASS POS-11 fixture customer identifier
+PASS POS-11 anonymous visitor receives no statement
+PASS POS-11 customers → aging → statement, Arabic RTL, no page overflow {'width': 1366, 'height': 900}
+PASS POS-11 yesterday closes at 600; no later collections or returns
+PASS POS-11 today: opening 600 + invoice 600 - receipts 600 - return 200 = 400
+PASS POS-11 shows collection time, end-of-day return, and original invoice references
+PASS POS-11 every running balance reconciles; current cutoff matches aging and legacy
+PASS POS-11 private notes omitted
+PASS POS-11 empty period displays zero without a fake movement
+PASS POS-11 invalid, array, reversed, and future periods reject without printable data
+PASS POS-11 missing customer returns 404
+PASS POS-11 statements are not cacheable
+PASS POS-11 customers → aging → statement, Arabic RTL, no page overflow {'width': 412, 'height': 839}
+PASS POS-11 yesterday closes at 600; no later collections or returns
+PASS POS-11 today: opening 600 + invoice 600 - receipts 600 - return 200 = 400
+PASS POS-11 shows collection time, end-of-day return, and original invoice references
+PASS POS-11 every running balance reconciles; current cutoff matches aging and legacy
+PASS POS-11 private notes omitted
+PASS POS-11 empty period displays zero without a fake movement
+PASS POS-11 invalid, array, reversed, and future periods reject without printable data
+PASS POS-11 missing customer returns 404
+PASS POS-11 statements are not cacheable
+PASS POS-11 viewing statements has zero ledger, till, sale or inventory writes
+PASS POS-11 employee without sales reports grant cannot read/print
+PASS POS-11 fractional amounts remain visible and exact with store zero-decimal settings
+PASS POS-11 print button invokes browser printing
+PASS POS-11 print CSS repeats headers and hides all controls
+PASS POS-11 actual Chromium PDF: 4 A4 pages
+PASS POS-11 PDF contains all 95 same-second references in order, without private notes
+PASS POS-11 PDF preview/print leaves all financial tables untouched
+OK (184 tests, 230 assertions)

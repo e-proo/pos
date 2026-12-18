@@ -59,7 +59,47 @@ class Customers extends Persons
             return $this->response->setJSON($data);
         }
 
-        return view('customers/statement', $data);
+        return view('customers/statement', $data + ['customer_id' => $customerId]);
+    }
+
+    public function getStatementPrint(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canReadReceivables()) {
+            return $this->response->setStatusCode(403);
+        }
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $today = date('Y-m-d');
+        $invalidPeriod = false;
+        try {
+            $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? date('Y-m-01');
+            $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? $today;
+            if ($from > $to || $to > $today) {
+                throw new InvalidArgumentException();
+            }
+        } catch (InvalidArgumentException) {
+            $invalidPeriod = true;
+            $from = date('Y-m-01');
+            $to = $today;
+            $this->response->setStatusCode(400);
+        }
+
+        $customer = $this->customer->getInfo($customerId);
+        $period = $invalidPeriod ? null : model(Customer_receivable::class)->periodStatement($customerId, $from, $to);
+
+        return view('customers/statement_print', [
+            'customerId' => $customerId,
+            'customerName' => trim($customer->first_name . ' ' . $customer->last_name),
+            'storeName' => $this->config['company'] ?? '',
+            'currencyCode' => $this->config['currency_code'] ?? '',
+            'from' => $from,
+            'to' => $to,
+            'today' => $today,
+            'period' => $period,
+        ]);
     }
 
     private function canReadReceivables(): bool

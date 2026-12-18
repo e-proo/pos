@@ -1,6 +1,11 @@
 <?= view('partial/header') ?>
 <h2><?= esc(lang('Receivables.statement')) ?>: <?= esc($customer_name) ?></h2>
 <p><strong><?= esc(lang('Receivables.remaining')) ?>:</strong> <?= esc(to_currency($outstanding)) ?></p>
+<p>
+    <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
+        <?= esc(lang('ReceivableStatement.period_statement')) ?>
+    </a>
+</p>
 <table class="table table-striped">
     <thead><tr><th><?= esc(lang('Receivables.invoice')) ?></th><th><?= esc(lang('Receivables.date')) ?></th><th><?= esc(lang('Receivables.opened_due')) ?></th><th><?= esc(lang('Receivables.collected')) ?></th><th><?= esc(lang('Receivables.credited')) ?></th><th><?= esc(lang('Receivables.remaining')) ?></th><th><?= esc(lang('ReceivableAging.due_date')) ?></th><th></th></tr></thead>
     <tbody>

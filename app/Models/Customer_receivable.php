@@ -150,6 +150,63 @@ class Customer_receivable extends Model
         return $this->db->table('customer_receivables')->whereIn('sale_id', $saleIds)->countAllResults() > 0;
     }
 
+    public function periodStatement(int $customerId, string $from, string $to): array
+    {
+        $r = $this->tableName('customer_receivables');
+        $c = $this->tableName('customer_collection_receipts');
+        $k = $this->tableName('customer_return_credits');
+        $s = $this->tableName('sales');
+        $start = $from . ' 00:00:00';
+        $end = $to . ' 23:59:59';
+
+        // One database snapshot for the opening balance and the displayed movements.
+        $rows = $this->db->query(
+            "WITH invoices AS (
+                SELECT r.sale_id, r.original_due, r.opened_at, s.invoice_number
+                FROM $r r JOIN $s s ON s.sale_id = r.sale_id
+                WHERE r.customer_id = ? AND r.opened_at <= ?
+             ), entries AS (
+                SELECT 1 AS kind, sale_id AS entry_id, sale_id, invoice_number,
+                       opened_at AS occurred_at, original_due AS amount
+                FROM invoices
+                UNION ALL
+                SELECT 2, c.receipt_id, i.sale_id, i.invoice_number, c.received_at, -c.amount
+                FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.received_at <= ?
+                UNION ALL
+                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount
+                FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
+                JOIN $s s ON s.sale_id = k.return_sale_id WHERE s.sale_time <= ?
+             )
+             SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
+                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount
+             FROM entries WHERE occurred_at < ?
+             UNION ALL
+             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount
+             FROM entries WHERE occurred_at >= ?
+             ORDER BY occurred_at, kind, entry_id",
+            [$customerId, $end, $end, $end, $start, $start]
+        )->getResultArray();
+        $opening = array_shift($rows)['amount'];
+        $closing = $opening;
+        $totals = ['invoice' => '0.00', 'collection' => '0.00', 'return' => '0.00'];
+        foreach ($rows as &$row) {
+            $row['kind'] = match ((int) $row['kind']) {
+                1 => 'invoice',
+                2 => 'collection',
+                3 => 'return',
+            };
+            $closing = bcadd($closing, $row['amount'], 2);
+            $row['balance'] = $closing;
+            $kind = $row['kind'];
+            $totals[$kind] = $kind === 'invoice'
+                ? bcadd($totals[$kind], $row['amount'], 2)
+                : bcsub($totals[$kind], $row['amount'], 2);
+        }
+        unset($row);
+
+        return ['opening' => $opening, 'closing' => $closing, 'totals' => $totals, 'entries' => $rows];
+    }
+
     public function statement(int $customerId): array
     {
         $balances = $this->balancesSql();

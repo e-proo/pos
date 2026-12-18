@@ -1,0 +1,133 @@
+<?php
+$locale = current_language_code();
+$rtl = in_array(strtolower(explode('-', $locale)[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
+$label = static fn (string $key): string => esc(lang('ReceivableStatement.' . $key));
+$settings = config('OSPOS')->settings;
+$formatter = new NumberFormatter($settings['number_locale'], NumberFormatter::CURRENCY);
+$precision = max(2, totals_decimals());
+$formatter->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, $precision);
+$formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
+$formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
+$formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $settings['currency_symbol']);
+$money = static fn (string $amount): string => esc($formatter->format((float) $amount));
+$statementUrl = site_url('customers/statementPrint/' . $customerId);
+?>
+<!doctype html>
+<html lang="<?= esc($locale, 'attr') ?>" dir="<?= $rtl ? 'rtl' : 'ltr' ?>">
+<head>
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= esc(lang('Receivables.statement')) ?></title>
+    <style>
+        :root { color: #172536; background: #eef2f5; font: 16px/1.5 system-ui, sans-serif; }
+        body { margin: 0; }
+        main { max-width: 65rem; margin: 1rem auto; padding: clamp(.8rem, 3vw, 2rem); background: white; }
+        h1 { margin: .2rem 0; font-size: 1.8rem; }
+        .meta { margin: .4rem 0; overflow-wrap: anywhere; }
+        .controls, form { display: flex; align-items: end; gap: .8rem; flex-wrap: wrap; }
+        .controls { padding-block: 1rem; border-block-end: 1px solid #9aa8b6; margin-block-end: 1rem; }
+        label { display: grid; }
+        input, button { font: inherit; padding: .35rem .55rem; }
+        button { cursor: pointer; }
+        .summary { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+        .summary div { padding: .45rem .65rem; border: 1px solid #9aa8b6; flex: 1 1 8rem; }
+        dt { font-size: .86em; }
+        dd { margin: 0; font-weight: 700; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: .94em; }
+        th, td { border-block-end: 1px solid #aeb9c4; padding: .45rem; text-align: start; vertical-align: top; }
+        th { border-block: 2px solid #526174; }
+        .numeric { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .reference { overflow-wrap: anywhere; }
+        .notice { padding: .6rem; border: 1px solid #9aa8b6; }
+        @page { size: A4; margin: 13mm; }
+        @media print {
+            :root { color: black; background: white; font-size: 10pt; }
+            main { margin: 0; padding: 0; max-width: none; }
+            .controls, body > :not(main) { display: none !important; }
+            .table-wrap { overflow: visible; }
+            thead { display: table-header-group; }
+            tr, .summary div { break-inside: avoid; }
+            .print-header, .summary { break-after: avoid; }
+            th, td { padding: .32rem; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <div class="controls">
+        <a href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= $label('back') ?></a>
+        <form method="get" action="<?= esc($statementUrl, 'attr') ?>">
+            <label><?= $label('from') ?>
+                <input name="from" type="date" required value="<?= esc($from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
+            </label>
+            <label><?= $label('to') ?>
+                <input name="to" type="date" required value="<?= esc($to, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
+            </label>
+            <button type="submit"><?= $label('show') ?></button>
+        </form>
+        <?php if ($period !== null): ?>
+            <button type="button" id="print-statement"><?= $label('print') ?></button>
+        <?php endif ?>
+    </div>
+    <div class="print-header">
+        <?php if ($storeName !== ''): ?><p class="meta"><?= esc($storeName) ?></p><?php endif ?>
+        <h1><?= esc(lang('Receivables.statement')) ?></h1>
+        <p class="meta"><bdi><?= esc($customerName) ?></bdi> <bdi dir="ltr">#<?= esc($customerId) ?></bdi></p>
+    </div>
+    <?php if ($period === null): ?>
+        <p class="notice" role="alert"><?= $label('invalid_period') ?></p>
+    <?php else: ?>
+        <p class="meta">
+            <?= $label('from') ?> <bdi><?= esc($from) ?></bdi>
+            <?= $label('to') ?> <bdi><?= esc($to) ?></bdi>
+            <?php if ($currencyCode !== ''): ?><bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?>
+        </p>
+        <dl class="summary">
+            <div><dt><?= $label('opening') ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
+            <div><dt><?= $label('invoice') ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
+            <div><dt><?= esc(lang('Receivables.collected')) ?></dt><dd><bdi><?= $money($period['totals']['collection']) ?></bdi></dd></div>
+            <div><dt><?= esc(lang('Receivables.credited')) ?></dt><dd><bdi><?= $money($period['totals']['return']) ?></bdi></dd></div>
+            <div><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $money($period['closing']) ?></bdi></dd></div>
+        </dl>
+        <?php if ($period['entries'] === []): ?>
+            <p class="notice"><?= $label('empty') ?></p>
+        <?php else: ?>
+            <div class="table-wrap">
+                <table aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
+                    <thead><tr>
+                        <th scope="col"><?= esc(lang('Receivables.date')) ?></th>
+                        <th scope="col"><?= $label('type') ?></th>
+                        <th scope="col"><?= $label('reference') ?></th>
+                        <th scope="col" class="numeric"><?= $label('amount') ?></th>
+                        <th scope="col" class="numeric"><?= $label('running') ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($period['entries'] as $entry): ?>
+                        <?php $invoice = ($entry['invoice_number'] ?? '') !== '' ? $entry['invoice_number'] : 'POS ' . $entry['sale_id']; ?>
+                        <tr data-kind="<?= esc($entry['kind'], 'attr') ?>">
+                            <td><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
+                            <td><?= $label($entry['kind']) ?></td>
+                            <td class="reference">
+                                <?php if ($entry['kind'] !== 'invoice'): ?>
+                                    <bdi><?= $entry['kind'] === 'collection' ? '#' : 'POS ' ?><?= esc($entry['entry_id']) ?></bdi><br>
+                                    <?= esc(lang('Receivables.invoice')) ?>:
+                                <?php endif ?>
+                                <bdi><?= esc($invoice) ?></bdi>
+                            </td>
+                            <td class="numeric"><bdi><?= $money($entry['amount']) ?></bdi></td>
+                            <td class="numeric"><bdi><?= $money($entry['balance']) ?></bdi></td>
+                        </tr>
+                    <?php endforeach ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif ?>
+    <?php endif ?>
+</main>
+<?php if ($period !== null): ?>
+    <script>document.getElementById('print-statement').addEventListener('click', () => window.print());</script>
+<?php endif ?>
+</body>
+</html>
