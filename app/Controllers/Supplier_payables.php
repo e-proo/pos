@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Models\SupplierPayable;
+use CodeIgniter\HTTP\ResponseInterface;
+use DomainException;
+use InvalidArgumentException;
+
+class Supplier_payables extends Secure_Controller
+{
+    private SupplierPayable $ledger;
+
+    public function __construct()
+    {
+        parent::__construct('receivings');
+        $this->ledger = model(SupplierPayable::class);
+    }
+
+    public function getIndex(): ResponseInterface|string
+    {
+        if (!$this->authorized()) {
+            return $this->response->setStatusCode(403);
+        }
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $page = max(1, min(10000, (int) $this->request->getGet('page')));
+        $supplier = max(0, (int) $this->request->getGet('supplier'));
+        $rows = $this->ledger->invoices($page, $supplier);
+
+        return view('receivings/supplier_payables', ['rows' => array_slice($rows, 0, 30), 'page' => $page, 'supplier' => $supplier, 'more' => count($rows) > 30]);
+    }
+
+    public function getInvoice(int $id): ResponseInterface|string
+    {
+        if (!$this->authorized()) {
+            return $this->response->setStatusCode(403);
+        }
+
+        return $this->invoice($id);
+    }
+
+    public function getVoucher(int $id, int $payment): ResponseInterface|string
+    {
+        if (!$this->authorized()) {
+            return $this->response->setStatusCode(403);
+        }
+        $invoice = $this->ledger->invoice($id);
+        if ($invoice !== null) {
+            $this->response->setHeader('Cache-Control', 'private, no-store');
+            foreach ($this->ledger->paymentHistory($id) as $row) {
+                if ((int) $row['payment_id'] === $payment) {
+                    return view('receivings/supplier_payment_voucher', ['invoice' => $invoice, 'payment' => $row]);
+                }
+            }
+        }
+
+        return $this->response->setStatusCode(404);
+    }
+
+    public function postOpen(int $id): ResponseInterface|string
+    {
+        return $this->mutate($id, 'open');
+    }
+
+    public function postPay(int $id): ResponseInterface|string
+    {
+        return $this->mutate($id, 'pay');
+    }
+
+    public function postReverse(int $id, int $payment): ResponseInterface|string
+    {
+        return $this->mutate($id, 'reverse', $payment);
+    }
+
+    private function mutate(int $id, string $action, int $payment = 0): ResponseInterface|string
+    {
+        if (!$this->authorized()) {
+            return $this->response->setStatusCode(403);
+        }
+        $data = $this->request->getPost();
+        $field = static fn(string $key): string => is_string($data[$key] ?? null) ? trim($data[$key]) : '';
+        $employee = (int) $this->session->get('person_id');
+        $key = $field('request_key');
+        $drawer = $field('cash_up_id');
+        if (($field('payment_method') === 'cash' || ($drawer !== '' && $drawer !== '0')) && !$this->mayUseCash()) {
+            return $this->response->setStatusCode(403);
+        }
+        try {
+            if ($action === 'reverse' && $drawer !== '' && !ctype_digit($drawer)) {
+                throw new InvalidArgumentException('invalid_drawer');
+            }
+            $result = match ($action) {
+                'open' => $this->ledger->open($id, $field('due_date'), $employee, $key,
+                    $field('invoice_amount') === '' ? null : $this->ledger->paymentInput($data)),
+                'pay' => $this->ledger->pay($id, $this->ledger->paymentInput($data), $employee, $key),
+                'reverse' => $this->ledger->reverse($id, $payment, $field('payment_date'), (int) $drawer, $field('reason'), $employee, $key),
+            };
+        } catch (InvalidArgumentException|DomainException $e) {
+            $this->response->setStatusCode($e instanceof InvalidArgumentException ? 422 : 409);
+
+            return $this->invoice($id, $e->getMessage());
+        }
+        $this->session->setFlashdata('supplier_payment_saved', true);
+        $destination = "supplier-payables/invoice/$id";
+
+        return redirect()->to(site_url($result > 0 ? "$destination/voucher/$result" : $destination))->setStatusCode(303);
+    }
+
+    private function invoice(int $id, ?string $error = null): ResponseInterface|string
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $invoice = $this->ledger->invoice($id);
+        if ($invoice === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $payments = $this->ledger->paymentHistory($id);
+        [$balance, $base] = $invoice['status'] === 'void' ? ['0.0000', '0.0000'] : SupplierPayable::balances($invoice, $payments);
+        $reversed = array_fill_keys(array_filter(array_column($payments, 'reversal_of_id')), true);
+
+        return view('receivings/supplier_payable_invoice', [
+            'invoice' => $invoice, 'payments' => $payments, 'reversed' => $reversed,
+            'balance' => $balance, 'base' => $base, 'error' => $error,
+            'cash_drawers' => $this->mayUseCash() ? $this->ledger->drawers() : [],
+            'saved' => $this->session->getFlashdata('supplier_payment_saved'), 'today' => date('Y-m-d'),
+        ]);
+    }
+
+    private function authorized(): bool
+    {
+        $id = (int) $this->session->get('person_id');
+
+        return $this->employee->isAdmin($id) || $this->employee->has_grant(SupplierPayable::PERMISSION, $id);
+    }
+
+    private function mayUseCash(): bool
+    {
+        $id = (int) $this->session->get('person_id');
+
+        return $this->employee->isAdmin($id) || $this->employee->has_module_grant('cashups', $id);
+    }
+}

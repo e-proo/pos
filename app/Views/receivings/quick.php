@@ -16,6 +16,10 @@ $errors = [
     'active_cost' => ['Reverse active cost settlements before cancelling this allocation.', 'اعكس تسويات التكلفة النشطة قبل إلغاء هذا التخصيص.'],
     'historical_window' => ['Only an administrator may post a prior-day draft in an open inventory window with a reason.', 'الاستلام المؤرخ بيوم سابق يتطلب نافذة مخزون مفتوحة واعتماد المدير مع ذكر السبب.'],
     'would_create_deficit' => ['This reversal would cause an inventory deficit.', 'عكس الاستلام سيؤدي إلى عجز في المخزون.'],
+    'purchase_rate_missing' => ['No exchange rate for the invoice date.', 'لا يوجد سعر صرف بتاريخ الفاتورة.'],
+    'invoice_amount_exceeds' => ['Allocated amounts exceed the invoice total.', 'مبالغ التخصيص تتجاوز إجمالي الفاتورة.'],
+    'invoice_full_void_required' => ['Cancel the full currency invoice to reverse multiple posted allocations.', 'ألغِ الفاتورة كاملة لعكس عدة تخصيصات معتمدة.'],
+    'active_payment' => ['Reverse supplier payments before voiding this invoice.', 'اعكس دفعات المورد قبل إلغاء هذه الفاتورة.'],
     'write_failed' => ['Nothing was committed. Reload and retry.', 'لم يعتمد أي تغيير. أعد تحميل الصفحة وحاول مجددًا.'],
 ];
 ?>
@@ -88,12 +92,18 @@ $errors = [
             <p><?= $t('Invoiced / remaining base units', 'المفوترة / المتبقية بالوحدة الأساسية') ?>: <bdi><?= esc($allocated) ?> / <?= esc($remaining) ?></bdi></p>
             <ul><?php foreach ($invoiceLines as $line): ?>
                 <li><?= esc($line['invoice_reference']) ?> · <bdi><?= esc($line['base_quantity']) ?> × <?= esc($line['net_unit_price']) ?></bdi>
+                    <?php if ($line['currency_code'] !== null): ?>
+                        <p><bdi><?= esc($line['original_line_total'] . ' ' . $line['currency_code'] . ' → ' . $line['historical_yer_total'] . ' YER') ?></bdi> · <?= esc(lang('PurchaseFx.invoice_' . $line['invoice_status'])) ?></p>
+                    <?php endif ?>
                     <?php if ($line['reversed_at'] !== null): ?>
                         <p><?= $t('Cancelled with supplier credit', 'ملغى مقابل مرجع إشعار دائن') ?>: <?= esc($line['credit_reference']) ?> · <?= esc($line['reason']) ?></p>
-                    <?php elseif ($canManage && $receipt['state'] === 'received'): ?>
+                    <?php elseif ($canManage && $receipt['state'] === 'received' && ($line['currency_code'] === null || $canPurchaseInvoice)): ?>
                         <?= form_open($base . 'reverseInvoice/' . $id . '/' . (int) $line['invoice_line_id'], ['class' => 'quick-invoice-reverse pos-stock-form']) ?>
                             <p><label><?= $t('Supplier credit reference', 'مرجع إشعار المورد الدائن') ?> <input name="credit_reference" maxlength="80" required></label></p>
                             <p><label><?= $t('Cancellation reason', 'سبب الإلغاء') ?> <input name="reason" maxlength="250" required></label></p>
+                            <?php if ($line['currency_code'] !== null): ?>
+                                <p><label><input type="checkbox" name="full_purchase_invoice" value="1"> <?= esc(lang('PurchaseFx.invoice_full_void')) ?></label></p>
+                            <?php endif ?>
                             <button type="submit" class="btn btn-default"><?= $t('Cancel invoice allocation (no stock movement)', 'إلغاء تخصيص الفاتورة (دون حركة مخزون)') ?></button>
                         <?= form_close() ?>
                     <?php endif ?>
@@ -107,7 +117,20 @@ $errors = [
                 <p><label><?= $t('Invoice reference', 'مرجع الفاتورة') ?> <input name="invoice_reference" maxlength="80" required></label></p>
                 <p><label><?= $t('Invoice date', 'تاريخ الفاتورة') ?> <input name="invoice_date" type="date" value="<?= esc(date('Y-m-d'), 'attr') ?>" required></label></p>
                 <p><label><?= $t('Allocated base units', 'الكمية المخصصة بالوحدة الأساسية') ?> <input name="base_quantity" type="number" min=".001" max="<?= esc($remaining, 'attr') ?>" step=".001" required></label></p>
-                <p><label><?= $t('Net unit cost', 'التكلفة الصافية للوحدة') ?> <input name="net_unit_price" type="number" min="0" step=".0001" required></label></p>
+                <?php if ($canPurchaseInvoice): ?>
+                    <p><label><?= esc(lang('PurchaseFx.currency')) ?>
+                        <select name="purchase_currency" id="quick-purchase-currency">
+                            <option value=""><?= esc(lang('PurchaseFx.invoice_legacy')) ?></option>
+                            <option value="YER">YER</option><option value="SAR">SAR</option><option value="USD">USD</option>
+                        </select>
+                    </label></p>
+                    <fieldset id="quick-purchase-fields" hidden disabled>
+                        <p><?= esc(lang('PurchaseFx.invoice_quick_scope')) ?></p>
+                        <p><label><?= esc(lang('PurchaseFx.invoice_total')) ?> <input name="purchase_invoice_total" inputmode="decimal" dir="ltr" required></label></p>
+                        <p><label><?= esc(lang('PurchaseFx.invoice_charges')) ?> <input name="purchase_charges" inputmode="decimal" dir="ltr" value="0" required></label></p>
+                    </fieldset>
+                <?php endif ?>
+                <p><label><?= $t('Net unit cost in selected currency (YER for stock-only linkage)', 'التكلفة الصافية للوحدة بالعملة المحددة (يمني لربط المخزون فقط)') ?> <input name="net_unit_price" inputmode="decimal" dir="ltr" required></label></p>
                 <button type="submit" class="btn btn-primary"><?= $t('Link invoice', 'ربط الفاتورة') ?></button>
             <?= form_close() ?>
         <?php endif ?>
@@ -126,6 +149,16 @@ $errors = [
 </main>
 <script>
     $(function () {
+        const currency = document.getElementById('quick-purchase-currency');
+        if (currency) {
+            const fields = document.getElementById('quick-purchase-fields');
+            const toggle = () => {
+                fields.hidden = !currency.value;
+                fields.disabled = !currency.value;
+            };
+            currency.addEventListener('change', toggle);
+            toggle();
+        }
         const configure = (search, id, url) => {
             $(search).on('input', function () { $(id).val(''); }).autocomplete({
                 source: url,

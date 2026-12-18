@@ -2,13 +2,18 @@
 
 namespace App\Controllers;
 
+use App\Libraries\PurchaseFx;
+use App\Libraries\PurchaseInvoiceInput;
 use App\Models\Item;
+use App\Models\PurchaseCurrencyInvoice;
+use App\Models\PurchaseFxRate;
 use App\Models\Quick_receipt;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
 use DomainException;
+use InvalidArgumentException;
 use Throwable;
 
 class Quick_receipts extends Secure_Controller
@@ -124,8 +129,27 @@ class Quick_receipts extends Secure_Controller
                 throw new DomainException('invalid_date');
             }
             $quantity = $this->decimal('base_quantity', 12, 3, false);
-            $price = $this->decimal('net_unit_price', 15, 4, true);
-            $this->receipts->allocateInvoice($id, $reference, $date, $quantity, $price, $this->employeeId());
+            $currency = $this->request->getPost('purchase_currency');
+            $purchase = null;
+            if ($currency !== null && $currency !== '') {
+                if (!$this->canPurchaseInvoice()) {
+                    throw new DomainException('forbidden');
+                }
+                if (!is_string($currency)) {
+                    throw new DomainException('invalid');
+                }
+                $purchase = [
+                    'currency' => PurchaseFx::currency($currency),
+                    'date' => $parsed,
+                    'total' => PurchaseInvoiceInput::amount($this->request->getPost('purchase_invoice_total')),
+                    'charges' => PurchaseInvoiceInput::amount($this->request->getPost('purchase_charges')),
+                ];
+                $reference = PurchaseInvoiceInput::reference($reference);
+                $price = PurchaseInvoiceInput::amount($this->request->getPost('net_unit_price'), 8);
+            } else {
+                $price = $this->decimal('net_unit_price', 15, 4, true);
+            }
+            $this->receipts->allocateInvoice($id, $reference, $date, $quantity, $price, $this->employeeId(), $purchase);
 
             return $id;
         });
@@ -137,7 +161,16 @@ class Quick_receipts extends Secure_Controller
             $this->mayManage($id);
             $credit = $this->label('credit_reference', 80);
             $reason = $this->label('reason', 250);
-            $this->receipts->reverseInvoiceLine($id, $lineId, $credit, $reason, $this->employeeId());
+            $purchase = model(PurchaseCurrencyInvoice::class)->forQuickLine($lineId);
+            if ($purchase !== null && !$this->canPurchaseInvoice()) {
+                throw new DomainException('forbidden');
+            }
+            if ($purchase !== null && $this->request->getPost('full_purchase_invoice') === '1') {
+                $this->receipts->reverseCurrencyInvoice($id, $lineId, $credit, $reason,
+                    $this->employeeId(), $this->locations->get_allowed_locations('receivings'));
+            } else {
+                $this->receipts->reverseInvoiceLine($id, $lineId, $credit, $reason, $this->employeeId());
+            }
 
             return $id;
         });
@@ -175,6 +208,12 @@ class Quick_receipts extends Secure_Controller
     private function canManage(): bool
     {
         return $this->employee->has_grant('quick_receiving_manage', $this->employeeId());
+    }
+
+    private function canPurchaseInvoice(): bool
+    {
+        $actor = $this->employeeId();
+        return $this->employee->isAdmin($actor) || $this->employee->has_grant(PurchaseFxRate::PERMISSION, $actor);
     }
 
     private function employeeId(): int
@@ -231,6 +270,8 @@ class Quick_receipts extends Secure_Controller
                 : redirect()->to(site_url('quick_receipts/view/' . $id), 303);
         } catch (DomainException $e) {
             return $this->failure($e->getMessage());
+        } catch (InvalidArgumentException) {
+            return $this->failure('invalid');
         } catch (Throwable $e) {
             log_message('error', 'Quick receiving failed: {detail}', ['detail' => $e->getMessage()]);
 
@@ -248,7 +289,8 @@ class Quick_receipts extends Secure_Controller
         $messages = [
             'invalid' => 422, 'invalid_date' => 422, 'invalid_quantity' => 422, 'not_found' => 404, 'forbidden' => 403,
             'reference_conflict' => 409, 'allocation_exceeds' => 409, 'state_conflict' => 409, 'linked_reversal' => 409, 'active_cost' => 409, 'historical_window' => 409, 'would_create_deficit' => 409,
-            'write_failed' => 503,
+            'purchase_rate_missing' => 422, 'invoice_amount_exceeds' => 422,
+            'invoice_full_void_required' => 409, 'active_payment' => 409, 'write_failed' => 503,
         ];
         $this->response->setStatusCode($messages[$key] ?? 503);
         if ($this->json()) {
@@ -269,7 +311,8 @@ class Quick_receipts extends Secure_Controller
         }
 
         return view('receivings/quick', $data + [
-            'canManage' => $this->canManage(), 'supplierName' => $supplierName, 'itemName' => $itemName,
+            'canManage' => $this->canManage(), 'canPurchaseInvoice' => $this->canPurchaseInvoice(),
+            'supplierName' => $supplierName, 'itemName' => $itemName,
         ]);
     }
 }

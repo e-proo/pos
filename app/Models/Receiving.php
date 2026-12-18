@@ -4,6 +4,7 @@ namespace App\Models;
 
 use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
+use DomainException;
 use Config\OSPOS;
 use ReflectionException;
 use RuntimeException;
@@ -82,7 +83,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true, string $stockMode = 'legacy', ?string $effectiveDate = null, ?string $reason = null): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true, string $stockMode = 'legacy', ?string $effectiveDate = null, ?string $reason = null, ?array $purchaseInvoice = null): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -114,6 +115,15 @@ class Receiving extends Model
             if ($effectiveDate !== null && ($stockMode !== 'receive' || Inventory_control::parseReason($reason) === null
                 || !model(Inventory_control::class)->permitsHistoricalIntake($effectiveDate))) {
                 throw new RuntimeException('Historical receiving window is closed.');
+            }
+            $invoiceModel = model(PurchaseCurrencyInvoice::class);
+            if ($purchaseInvoice !== null && ($stockMode !== 'receive' || $receivings_data['supplier_id'] === null
+                || $reference !== $purchaseInvoice['reference'])) {
+                throw new DomainException('invalid');
+            }
+            if ($purchaseInvoice === null && $stockMode === 'receive' && $receivings_data['supplier_id'] !== null
+                && $reference !== '' && $invoiceModel->lockReference($supplier_id, $reference) !== null) {
+                throw new DomainException('reference_conflict');
             }
             if (!$this->db->table('receivings')->insert($receivings_data)) {
                 throw new RuntimeException('Unable to store receiving header.');
@@ -165,10 +175,18 @@ class Receiving extends Model
                     'item_location'      => $locationId,
                 ];
                 $delta = self::stockDelta($line);
+                $invoiceLine = $purchaseInvoice['lines'][(int) $itemData['line']] ?? null;
+                if ($purchaseInvoice !== null && ($invoiceLine === null
+                    || bccomp(number_format($delta, 3, '.', ''), $invoiceLine['base_quantity'], 3) !== 0)) {
+                    throw new DomainException('invalid_quantity');
+                }
+                $shouldUpdateAverage = $updateAverage && $effectiveDate === null && $stockMode !== 'return'
+                    && !empty($config['receiving_calculate_average_price']);
                 if (($stockMode === 'receive' && $delta <= 0) || ($stockMode === 'return' && $delta >= 0)
                     || !$this->db->table('receivings_items')->insert($line)
-                    || ($updateAverage && $effectiveDate === null && $stockMode !== 'return' && (float) $oldCost !== (float) $itemData['price']
-                        && !empty($config['receiving_calculate_average_price'])
+                    || ($shouldUpdateAverage && $invoiceLine !== null && bccomp($oldCost, $invoiceLine['historical_yer_unit_cost'], 4) !== 0
+                        && !$item->changeCostPriceExact($itemId, $invoiceLine['base_quantity'], $invoiceLine['historical_yer_unit_cost'], $oldCost))
+                    || ($shouldUpdateAverage && $invoiceLine === null && (float) $oldCost !== (float) $itemData['price']
                         && !$item->change_cost_price($itemId, $delta, (float) $itemData['price'], (float) $oldCost))
                     || !$itemQuantity->changeQuantity($itemId, $locationId, $delta)
                     || !$inventory->insert([
@@ -185,6 +203,10 @@ class Receiving extends Model
                 $attribute->copy_attribute_links($itemId, 'receiving_id', $receivingId);
             }
 
+            if ($purchaseInvoice !== null) {
+                $invoiceModel->recordOrdinary($receivingId, $supplier_id, $employeeId, $purchaseInvoice);
+            }
+
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
                 throw new RuntimeException('Unable to commit receiving.');
             }
@@ -192,6 +214,9 @@ class Receiving extends Model
             return $receivingId;
         } catch (Throwable $error) {
             $this->db->transRollback();
+            if ($purchaseInvoice !== null && $error instanceof DomainException) {
+                throw $error;
+            }
             log_message('error', 'Receiving save failed: {error}', ['error' => $error->getMessage()]);
 
             return NEW_ENTRY;
@@ -272,6 +297,11 @@ class Receiving extends Model
                 }
                 return (int) $previous['receiving_id'];
             }
+            $invoiceModel = model(PurchaseCurrencyInvoice::class);
+            $invoice = $invoiceModel->lockForOrdinaryReversal($receivingId);
+            if ($invoice !== null) {
+                $invoiceModel->voidLocked($invoice, $employeeId, $reason);
+            }
             $item = model(Item::class);
             foreach (array_unique(array_column($lines, 'item_id')) as $itemId) {
                 if ($item->lockInventoryItem((int) $itemId, true) === null) {
@@ -313,7 +343,8 @@ class Receiving extends Model
 
     public function isControlledReceiving(int $receivingId): bool
     {
-        return $this->db->table('receivings')->groupStart()
+        return model(PurchaseCurrencyInvoice::class)->forReceiving($receivingId) !== null
+            || $this->db->table('receivings')->groupStart()
             ->where('receiving_id', $receivingId)->where('control_reason IS NOT NULL', null, false)->groupEnd()
             ->orWhere('reverses_receiving_id', $receivingId)->countAllResults() > 0;
     }

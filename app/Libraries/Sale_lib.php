@@ -822,7 +822,7 @@ class Sale_lib
     }
 
 
-    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null): bool
+    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?array $catalogSnapshot = null): bool
     {
         $item_info = $this->item->get_info_by_id_or_number($item_id, $include_deleted);
 
@@ -921,6 +921,14 @@ class Sale_lib
             }
         }
 
+        if ($itemalreadyinsale && !$item_info->is_serialized && $price_mode === PRICE_MODE_STANDARD
+            && $price_override === null && ($item_info->fx_retail_managed ?? false)) {
+            // Adding another unit cannot silently update a line waiting for price review.
+            $price = $items[$updatekey]['price'];
+            $applied_discount = $items[$updatekey]['discount'];
+            $discountType = $items[$updatekey]['discount_type'];
+        }
+
         $total = $this->get_item_total($quantity, $price, $applied_discount, $discountType);
         $discountedTotal = $this->get_item_total($quantity, $price, $applied_discount, $discountType, true);
 
@@ -951,6 +959,9 @@ class Sale_lib
                     'discount_type'         => $discountType,
                     'in_stock'              => $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity,
                     'price'                 => $price,
+                    'fx_skip_catalog'       => $catalogSnapshot !== null ? $catalogSnapshot['skip'] : ($price_mode === PRICE_MODE_KIT),
+                    'fx_catalog_revision'  => $catalogSnapshot !== null ? $catalogSnapshot['revision'] : ($item_info->fx_retail_revision ?? null),
+                    'fx_catalog_price'     => $catalogSnapshot !== null ? $catalogSnapshot['price'] : $item_info->unit_price,
                     'cost_price'            => $cost_price,
                     'total'                 => $total,
                     'discounted_total'      => $discountedTotal,
@@ -1123,7 +1134,8 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option);
+            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option,
+                catalogSnapshot: ['skip' => (bool)$row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price]);
         }
 
         $this->session->set('cash_mode', CASH_MODE_FALSE);

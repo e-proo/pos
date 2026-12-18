@@ -71,6 +71,21 @@ if (isset($success)) {
 helper('url');
 ?>
 
+<?php if (!empty($fx_price_changes)): ?>
+<section class="alert alert-warning" id="fx-sale-review" role="status">
+    <p><?= esc(lang('FxRetail.cart_stale')) ?></p>
+    <ul>
+    <?php foreach ($fx_price_changes as $idx => $entry): ?>
+        <li><?= esc($cart[$idx]['name']) ?>: <bdi><?= esc($cart[$idx]['price']) ?> YER</bdi> → <bdi><?= esc($entry['unit_price']) ?> YER</bdi></li>
+    <?php endforeach ?>
+    </ul>
+    <?= form_open('sales/reviewRetailPrices', ['id' => 'fx-sale-review-form']) ?>
+    <?= form_hidden('review', $fx_price_review) ?>
+    <button class="btn btn-default" type="submit"><?= esc(lang('FxRetail.cart_apply')) ?></button>
+    <?= form_close() ?>
+</section>
+<?php endif ?>
+
 <div class="pos-sale-columns">
 <div id="register_wrapper" class="pos-sale-register">
 
@@ -408,7 +423,9 @@ helper('url');
             </table>
 
             <div id="payment_details" tabindex="-1">
-                <?php if ($payments_cover_total) { // Show Complete sale button instead of Add Payment if there is no amount due left ?>
+                <?php if (!empty($fx_price_changes)) { ?>
+                    <a class="btn btn-default" href="#fx-sale-review"><?= esc(lang('FxRetail.cart_apply')) ?></a>
+                <?php } elseif ($payments_cover_total) { // Show Complete sale button instead of Add Payment if there is no amount due left ?>
                     <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'class' => 'form-horizontal']) ?>
                         <input type="hidden" name="complete_after_payment" value="0">
                         <table class="sales_table_100">
@@ -555,7 +572,7 @@ helper('url');
             <?php } ?>
             <div class="form-group" id="buttons_sale">
                 <button type="button" class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></button>
-                <?php if (!$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
+                <?php if (empty($fx_price_changes) && !$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
                     <button type="button" class="btn btn-sm btn-success" id="finish_invoice_quote_button"><span class="glyphicon glyphicon-ok">&nbsp;</span><?= esc($mode_label) ?></button>
                 <?php } ?>
 

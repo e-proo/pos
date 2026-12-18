@@ -70,6 +70,24 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
         <?php } ?>
         <div id="employee"><?= lang('Employees.employee') . esc(": $employee") ?></div>
     </div>
+    <?php if (!empty($purchaseInvoice)): ?>
+        <section id="purchase-invoice-snapshot" aria-label="<?= esc(lang('PurchaseFx.invoice_title'), 'attr') ?>">
+            <h3><?= esc(lang('PurchaseFx.invoice_title')) ?></h3>
+            <dl>
+                <dt><?= esc(lang('Receivings.reference')) ?></dt><dd><?= esc($purchaseInvoice['invoice_reference']) ?></dd>
+                <dt><?= esc(lang('PurchaseFx.invoice_date')) ?></dt><dd><bdi><?= esc($purchaseInvoice['invoice_date']) ?></bdi></dd>
+                <dt><?= esc(lang('PurchaseFx.invoice_total')) ?></dt><dd><bdi><?= esc($purchaseInvoice['invoice_total'] . ' ' . $purchaseInvoice['currency_code']) ?></bdi></dd>
+                <dt><?= esc(lang('PurchaseFx.rate')) ?></dt><dd><bdi><?= esc($purchaseInvoice['yer_per_unit']) ?></bdi></dd>
+                <dt><?= esc(lang('PurchaseFx.invoice_yer')) ?></dt><dd><bdi><?= esc($purchaseInvoice['historical_yer_total'] . ' YER') ?></bdi></dd>
+                <dt><?= esc(lang('PurchaseFx.invoice_state')) ?></dt><dd><?= esc(lang('PurchaseFx.invoice_' . $purchaseInvoice['status'])) ?></dd>
+            </dl>
+            <ul>
+                <?php foreach ($purchaseInvoiceLines as $invoiceLine): ?>
+                    <li><bdi>#<?= (int) $invoiceLine['receipt_line'] ?> · <?= esc($invoiceLine['base_quantity'] . ' × ' . $invoiceLine['original_unit_price'] . ' → ' . $invoiceLine['original_line_total'] . ' ' . $purchaseInvoice['currency_code']) ?></bdi></li>
+                <?php endforeach ?>
+            </ul>
+        </section>
+    <?php endif ?>
 
     <table id="receipt_items">
         <tr>

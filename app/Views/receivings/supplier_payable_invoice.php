@@ -1,0 +1,110 @@
+<?php
+$t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key));
+$id = (int) $invoice['invoice_id'];
+$path = "supplier-payables/invoice/$id";
+$opened = $invoice['terms_id'] !== null;
+$posted = $invoice['status'] === 'posted';
+$drawerChoices = static function (array $drawers, string $id, callable $t): void {
+    ?>
+    <label for="<?= esc($id, 'attr') ?>"><?= $t('drawer') ?></label>
+    <select class="form-control" name="cash_up_id" id="<?= esc($id, 'attr') ?>">
+        <option value=""><?= $t('no_drawer') ?></option>
+        <?php foreach ($drawers as $drawer): ?>
+            <option value="<?= (int) $drawer['cashup_id'] ?>">#<?= (int) $drawer['cashup_id'] ?> · <?= esc($drawer['description']) ?> · <?= esc($drawer['open_date']) ?></option>
+        <?php endforeach ?>
+    </select>
+    <?php
+};
+?>
+<?= view('partial/header') ?>
+<section class="pos-stock-page pos-stock-quick" aria-labelledby="supplier-invoice-title">
+    <header>
+        <h1 id="supplier-invoice-title"><?= esc($invoice['company_name']) ?> · <bdi><?= esc($invoice['invoice_reference']) ?></bdi></h1>
+        <?= anchor('supplier-payables', $t('title'), ['class' => 'btn btn-default']) ?>
+    </header>
+    <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
+    <?php if ($error !== null): ?>
+        <?php $label = 'SupplierPayables.error_' . $error; ?>
+        <p class="alert alert-danger" role="alert"><?= lang($label) === $label ? $t('error_invalid_payment') : esc(lang($label)) ?></p>
+    <?php endif ?>
+    <section class="pos-stock-module">
+        <h2><?= $t('summary') ?></h2>
+        <dl>
+            <dt><?= $t('invoice_total') ?></dt><dd><bdi><?= esc($invoice['invoice_total'] . ' ' . $invoice['currency_code']) ?></bdi></dd>
+            <dt><?= $t('invoice_date') ?></dt><dd><bdi><?= esc($invoice['invoice_date']) ?></bdi></dd>
+            <?php if ($opened): ?>
+                <dt><?= $t('due') ?></dt><dd><bdi><?= esc($invoice['due_date'] ?? lang('SupplierPayables.undated')) ?></bdi></dd>
+                <dt><?= $t('balance') ?></dt><dd data-testid="supplier-balance"><bdi><?= esc($balance . ' ' . $invoice['currency_code']) ?></bdi></dd>
+                <dt><?= $t('base_balance') ?></dt><dd><bdi><?= esc($base . ' YER') ?></bdi></dd>
+            <?php else: ?><dt><?= $t('unopened') ?></dt><?php endif ?>
+        </dl>
+        <?php if (!$posted): ?><p class="alert alert-warning"><?= $t('not_posted') ?></p><?php endif ?>
+    </section>
+    <?php if ($posted && bccomp($balance, '0', 4) > 0): ?>
+        <section class="pos-stock-module" aria-labelledby="supplier-pay-title">
+            <h2 id="supplier-pay-title"><?= $opened ? $t('pay') : $t('open') ?></h2>
+            <?= form_open($path . ($opened ? '/pay' : '/open'), ['class' => 'pos-stock-form', 'id' => 'supplier-payment-form']) ?>
+            <?= form_hidden('request_key', bin2hex(random_bytes(24))) ?>
+            <?php if (!$opened): ?>
+                <p><?= $t('initial_optional') ?></p>
+                <p><label for="supplier-due"><?= $t('due') ?></label>
+                    <input class="form-control" id="supplier-due" name="due_date" type="date" min="<?= esc($invoice['invoice_date'], 'attr') ?>"></p>
+            <?php endif ?>
+            <p><label for="supplier-payment-date"><?= $t('payment_date') ?></label>
+                <input class="form-control" name="payment_date" id="supplier-payment-date" type="date" value="<?= esc($today, 'attr') ?>" min="<?= esc($invoice['invoice_date'], 'attr') ?>" max="<?= esc($today, 'attr') ?>" required></p>
+            <p><label for="supplier-invoice-amount"><?= $t('invoice_amount') ?> · <bdi><?= esc($invoice['currency_code']) ?></bdi></label>
+                <input class="form-control" name="invoice_amount" id="supplier-invoice-amount" dir="ltr" inputmode="decimal" maxlength="20" <?= $opened ? 'required' : '' ?>></p>
+            <p><label for="supplier-method"><?= $t('method') ?></label>
+                <select class="form-control" id="supplier-method" name="payment_method">
+                    <option value="bank"><?= $t('bank') ?></option>
+                    <?php if ($cash_drawers !== []): ?><option value="cash"><?= $t('cash') ?></option><?php endif ?>
+                </select></p>
+            <p><label for="supplier-currency"><?= $t('payment_currency') ?></label>
+                <select class="form-control" id="supplier-currency" name="payment_currency">
+                    <option value="YER">YER</option>
+                    <?php if ($invoice['currency_code'] !== 'YER'): ?>
+                        <option value="<?= esc($invoice['currency_code'], 'attr') ?>"><?= esc($invoice['currency_code']) ?></option>
+                    <?php endif ?>
+                </select></p>
+            <p><label for="supplier-amount"><?= $t('payment_amount') ?></label>
+                <input class="form-control" name="payment_amount" id="supplier-amount" dir="ltr" inputmode="decimal" maxlength="20" <?= $opened ? 'required' : '' ?>></p>
+            <?php if ($invoice['currency_code'] !== 'YER'): ?>
+                <p><label for="supplier-yereq"><?= $t('actual_yer') ?></label>
+                    <input class="form-control" name="actual_yer_amount" id="supplier-yereq" dir="ltr" inputmode="decimal" maxlength="20"></p>
+            <?php endif ?>
+            <p><label for="supplier-ref"><?= $t('reference') ?></label>
+                <input class="form-control" name="reference" id="supplier-ref" maxlength="160" <?= $opened ? 'required' : '' ?>></p>
+            <?php if ($cash_drawers !== []): ?><p><?php $drawerChoices($cash_drawers, 'supplier-drawer', $t); ?></p><?php endif ?>
+            <button class="btn btn-primary" type="submit"><?= $opened ? $t('pay') : $t('open') ?></button>
+            <?= form_close() ?>
+        </section>
+    <?php endif ?>
+    <section class="pos-stock-module" aria-labelledby="supplier-history">
+        <h2 id="supplier-history"><?= $t('history') ?></h2>
+        <?php if ($payments === []): ?><p><?= $t('none') ?></p><?php endif ?>
+        <?php foreach ($payments as $row): $payId = (int) $row['payment_id']; ?>
+            <article class="pos-stock-module">
+                <h3><?= $row['reversal_of_id'] === null ? $t('payment') : $t('reversal') ?> #<?= $payId ?></h3>
+                <p><time><?= esc($row['payment_date']) ?></time> · <bdi><?= esc($row['invoice_amount'] . ' ' . $invoice['currency_code']) ?></bdi>
+                    · <bdi><?= esc($row['payment_amount'] . ' ' . $row['payment_currency']) ?></bdi> · <?= esc($row['reference']) ?></p>
+                <?php if (isset($reversed[$payId])): ?><p><?= $t('already_reversed') ?></p><?php endif ?>
+                <?= anchor("$path/voucher/$payId", $t('voucher'), ['class' => 'btn btn-default']) ?>
+                <?php if ($posted && $row['reversal_of_id'] === null && !isset($reversed[$payId]) && ($row['payment_method'] !== 'cash' || $cash_drawers !== [])): ?>
+                    <details>
+                        <summary><?= $t('reverse') ?></summary>
+                        <?= form_open("$path/reverse/$payId", ['class' => 'pos-stock-form', 'id' => "supplier-reversal-$payId"]) ?>
+                        <?= form_hidden('request_key', bin2hex(random_bytes(24))) ?>
+                        <p><label for="reverse-date-<?= $payId ?>"><?= $t('payment_date') ?></label>
+                            <input class="form-control" type="date" id="reverse-date-<?= $payId ?>" name="payment_date" value="<?= esc($today, 'attr') ?>" min="<?= esc($row['payment_date'], 'attr') ?>" max="<?= esc($today, 'attr') ?>" required></p>
+                        <?php if ($row['payment_method'] === 'cash'): ?><p><?php $drawerChoices($cash_drawers, "reverse-drawer-$payId", $t); ?></p><?php endif ?>
+                        <p><label for="reverse-reason-<?= $payId ?>"><?= $t('reason') ?></label>
+                            <input class="form-control" id="reverse-reason-<?= $payId ?>" name="reason" minlength="3" maxlength="250" required></p>
+                        <button class="btn btn-warning" type="submit"><?= $t('reverse') ?></button>
+                        <?= form_close() ?>
+                    </details>
+                <?php endif ?>
+            </article>
+        <?php endforeach ?>
+    </section>
+</section>
+<?= view('partial/footer') ?>

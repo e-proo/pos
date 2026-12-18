@@ -1,0 +1,164 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Models\FxRetail;
+use CodeIgniter\HTTP\ResponseInterface;
+use DomainException;
+use InvalidArgumentException;
+
+final class Fx_retail extends Secure_Controller
+{
+    public function __construct()
+    {
+        parent::__construct('receivings');
+    }
+
+    public function getIndex(): string|ResponseInterface
+    {
+        return $this->allowed() ? $this->page() : $this->response->setStatusCode(403);
+    }
+
+    public function getBatch(int $id): string|ResponseInterface
+    {
+        if (!$this->allowed()) {
+            return $this->response->setStatusCode(403);
+        }
+        try {
+            return $this->page(batch: model(FxRetail::class)->batch($id));
+        } catch (DomainException) {
+            return $this->response->setStatusCode(404);
+        }
+    }
+
+    public function postSettings(): string|ResponseInterface
+    {
+        return $this->write(function (FxRetail $model): ResponseInterface {
+            $state = $this->field('enabled');
+            if (!in_array($state, ['0', '1'], true)) {
+                throw new InvalidArgumentException('invalid');
+            }
+            $model->configure($this->positive($this->field('step')), $state === '1');
+            return $this->success();
+        });
+    }
+
+    public function postSource(): string|ResponseInterface
+    {
+        return $this->write(function (FxRetail $model): ResponseInterface {
+            $invoiceLine = $this->request->getPost('invoice_line_id');
+            $lineId = $invoiceLine === null || $invoiceLine === '' ? null : $this->positive($invoiceLine);
+            $model->source($this->positive($this->field('item_id')), $this->field('currency'), $this->field('cost'),
+                $this->field('reference'), $this->field('kind'), $this->field('margin'), $this->actor(), $lineId);
+            return $this->success();
+        });
+    }
+
+    public function postPreview(): string|ResponseInterface
+    {
+        return $this->write(function (FxRetail $model): string {
+            $input = $this->request->getPost('items');
+            if (!is_array($input) || count($input) > 50) {
+                throw new InvalidArgumentException('invalid');
+            }
+            $ids = array_map(fn($id): int => $this->positive($id), $input);
+            $preview = $model->preview($ids);
+            $key = bin2hex(random_bytes(24));
+            $previews = $this->session->get('fx_retail_previews') ?? [];
+            $previews[$key] = ['ids' => $ids, 'hash' => $preview['hash'], 'time' => time(), 'actor' => $this->actor()];
+            $this->session->set('fx_retail_previews', array_slice($previews, -10, null, true));
+            return $this->page(preview: $preview + ['key' => $key]);
+        });
+    }
+
+    public function postApprove(): string|ResponseInterface
+    {
+        return $this->write(function (FxRetail $model): ResponseInterface {
+            $key = $this->field('request_key');
+            $saved = $this->session->get('fx_retail_previews')[$key] ?? null;
+            if (!is_array($saved) || $saved['actor'] !== $this->actor() || $saved['time'] < time() - 900) {
+                throw new DomainException('stale');
+            }
+            $choices = $this->request->getPost('choice');
+            if (!is_array($choices) || count($choices) > 50
+                || array_filter($choices, static fn($v): bool => !is_string($v)) !== []) {
+                throw new InvalidArgumentException('invalid');
+            }
+            ksort($choices, SORT_NUMERIC);
+            return $this->success($model->approve($saved['ids'], $choices, $saved['hash'], $key, $this->actor()));
+        });
+    }
+
+    public function postReverse(int $id): string|ResponseInterface
+    {
+        return $this->write(fn(FxRetail $model): ResponseInterface =>
+            $this->success($model->reverse($id, $this->field('reason'), $this->field('request_key'), $this->actor())));
+    }
+
+    private function page(?string $error = null, ?array $preview = null, ?array $batch = null): string
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $model = model(FxRetail::class);
+        $after = max(0, (int)$this->request->getGet('after', FILTER_SANITIZE_NUMBER_INT));
+        $lookup = $this->request->getGet('q');
+        $lookup = is_string($lookup) ? mb_substr(trim($lookup), 0, 80) : '';
+        $items = $lookup === '' ? [] : db_connect()->table('items')
+            ->select('item_id,name,item_number,pack_name,qty_per_pack')->where('deleted', 0)->groupStart()->like('name', $lookup)
+            ->orLike('item_number', $lookup)->groupEnd()->orderBy('name')->get(20)->getResultArray();
+        $sources = $model->sources($after);
+        return view('receivings/fx_retail', [
+            'settings' => $model->settings(), 'sources' => array_slice($sources, 0, 50), 'items' => $items,
+            'next' => isset($sources[50]) ? $sources[49]['item_id'] : null, 'lookup' => $lookup,
+            'invoiceChoices' => $model->invoiceChoices($items), 'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
+            'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,
+        ]);
+    }
+
+    private function write(callable $operation): string|ResponseInterface
+    {
+        if (!$this->allowed()) {
+            return $this->response->setStatusCode(403);
+        }
+        try {
+            return $operation(model(FxRetail::class));
+        } catch (InvalidArgumentException|DomainException $error) {
+            $this->response->setStatusCode($error instanceof DomainException ? 409 : 422);
+            return $this->page($error->getMessage());
+        }
+    }
+
+    private function allowed(): bool
+    {
+        return $this->employee->isAdmin($this->actor());
+    }
+
+    private function actor(): int
+    {
+        return (int)$this->session->get('person_id');
+    }
+
+    private function field(string $key): string
+    {
+        $value = $this->request->getPost($key);
+        if (!is_string($value)) {
+            throw new InvalidArgumentException('invalid');
+        }
+        return $value;
+    }
+
+    private function positive(mixed $value): int
+    {
+        if (!is_string($value) || !preg_match('/\A[1-9][0-9]{0,9}\z/D', $value) || (float)$value > 2147483647) {
+            throw new InvalidArgumentException('invalid');
+        }
+        return (int)$value;
+    }
+
+    private function success(?int $batch = null): ResponseInterface
+    {
+        $this->session->setFlashdata('retail_saved', true);
+        return redirect()->to(site_url($batch === null ? 'fx-retail' : 'fx-retail/batch/' . $batch))->setStatusCode(303);
+    }
+}

@@ -26,8 +26,17 @@
     <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title')), ['class' => 'btn btn-default']) ?>
 <?php } ?>
 
+<?php if (model(\App\Models\Employee::class)->isAdmin((int)session()->get('person_id'))): ?>
+    <?= anchor('fx-retail', esc(lang('FxRetail.title')), ['class' => 'btn btn-default']) ?>
+<?php endif ?>
 <?php if (!empty($can_manage_purchase_fx)): ?>
     <?= anchor('purchase-fx', esc(lang('PurchaseFx.title')), ['class' => 'btn btn-default']) ?>
+<?php endif ?>
+<?php if (!empty($can_view_purchase_supplier_reports)): ?>
+    <?= anchor('purchase-supplier-reports', esc(lang('PurchaseSupplierReports.title')), ['class' => 'btn btn-default']) ?>
+<?php endif ?>
+<?php if (!empty($can_manage_supplier_payables)): ?>
+    <?= anchor('supplier-payables', esc(lang('SupplierPayables.title')), ['class' => 'btn btn-default']) ?>
 <?php endif ?>
 <a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
     <?= str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving' ?>
@@ -381,6 +390,32 @@ if (isset($success)) {
                             'value' => $comment,
                             'rows'  => '4'
                         ]) ?>
+                        <?php if ($mode === 'receive' && !empty($can_manage_purchase_fx)): ?>
+                            <section class="pos-stock-form" aria-labelledby="purchase-invoice-heading">
+                                <h3 id="purchase-invoice-heading"><?= esc(lang('PurchaseFx.invoice_title')) ?></h3>
+                                <label for="purchase-currency"><?= esc(lang('PurchaseFx.currency')) ?></label>
+                                <select id="purchase-currency" name="purchase_currency" class="form-control">
+                                    <option value=""><?= esc(lang('PurchaseFx.invoice_legacy')) ?></option>
+                                    <option value="YER">YER</option><option value="SAR">SAR</option><option value="USD">USD</option>
+                                </select>
+                                <fieldset id="purchase-invoice-fields" disabled hidden>
+                                    <p><?= esc(lang('PurchaseFx.invoice_scope')) ?></p>
+                                    <p><label><?= esc(lang('Receivings.reference')) ?> <input class="form-control" name="purchase_invoice_reference" maxlength="80" required></label></p>
+                                    <p><label><?= esc(lang('PurchaseFx.invoice_date')) ?> <input class="form-control" type="date" name="purchase_invoice_date" value="<?= esc(date('Y-m-d'), 'attr') ?>" required></label></p>
+                                    <?php foreach ($cart as $item): $invoiceLine = (int) $item['line']; ?>
+                                        <fieldset class="well well-sm">
+                                            <legend><?= esc($item['name']) ?></legend>
+                                            <p><label><?= esc(lang('PurchaseFx.invoice_unit')) ?> <input class="form-control" name="purchase_unit_price[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" required></label></p>
+                                            <p><label><?= esc(lang('Sales.discount')) ?> <input class="form-control" name="purchase_discount[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="0" required></label>
+                                                <select class="form-control" name="purchase_discount_type[<?= $invoiceLine ?>]" aria-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
+                                                    <option value="fixed"><?= esc(lang('PurchaseFx.invoice_fixed')) ?></option><option value="rate">%</option>
+                                                </select></p>
+                                            <p><label><?= esc(lang('PurchaseFx.invoice_charges')) ?> <input class="form-control" name="purchase_charges[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="0" required></label></p>
+                                        </fieldset>
+                                    <?php endforeach ?>
+                                </fieldset>
+                            </section>
+                        <?php endif ?>
                         <div id="payment_details">
                             <table class="sales_table_100">
                                 <tr>
@@ -396,7 +431,7 @@ if (isset($success)) {
                                     </td>
                                 </tr>
                                 <?php if ($mode == "receive") { ?>
-                                    <tr>
+                                    <tr class="purchase-invoice-legacy-field">
                                         <td><?= lang(ucfirst($controller_name) . '.reference') ?></td>
                                         <td>
                                             <?= form_input([
@@ -409,7 +444,7 @@ if (isset($success)) {
                                         </td>
                                     </tr>
                                 <?php } ?>
-                                <tr>
+                                <tr class="purchase-invoice-legacy-field">
                                     <td><?= lang('Sales.payment') ?></td>
                                     <td>
                                         <?= form_dropdown(
@@ -425,7 +460,7 @@ if (isset($success)) {
                                         ) ?>
                                     </td>
                                 </tr>
-                                <tr>
+                                <tr class="purchase-invoice-legacy-field">
                                     <td><?= lang('Sales.amount_tendered') ?></td>
                                     <td>
                                         <?= form_input([
@@ -520,8 +555,23 @@ if (isset($success)) {
             $(this).attr('value', "<?= lang(ucfirst($controller_name) . '.start_typing_supplier_name') ?>");
         });
 
+        const purchaseCurrency = document.getElementById('purchase-currency');
+        if (purchaseCurrency) {
+            const fields = document.getElementById('purchase-invoice-fields');
+            const togglePurchaseFields = () => {
+                const active = purchaseCurrency.value !== '';
+                fields.disabled = !active;
+                fields.hidden = !active;
+                $('.purchase-invoice-legacy-field').toggle(!active);
+            };
+            purchaseCurrency.addEventListener('change', togglePurchaseFields);
+            togglePurchaseFields();
+        }
         $("#finish_receiving_button").click(function() {
-            $('#finish_receiving_form').submit();
+            const form = document.getElementById('finish_receiving_form');
+            if (!purchaseCurrency || !purchaseCurrency.value || form.reportValidity()) {
+                $('#finish_receiving_form').submit();
+            }
         });
 
         $("#cancel_receiving_button").click(function() {

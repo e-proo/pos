@@ -1430,6 +1430,12 @@ class Item extends Model
             $oldPrice = $itemInfo->cost_price;
         }
 
+        return $this->changeCostPriceExact($itemId, number_format($itemsReceived, 3, '.', ''), number_format($newPrice, 4, '.', ''), number_format((float) $oldPrice, 4, '.', ''));
+    }
+
+    /** Caller owns the catalogue and receipt transaction; amounts are canonical decimals. */
+    public function changeCostPriceExact(int $itemId, string $incoming, string $newPrice, string $oldPrice): bool
+    {
         $query = $this->db->table('item_quantities')->select('item_quantities.quantity')
             ->where('item_id', $itemId)
             ->join('stock_locations', 'stock_locations.location_id=item_quantities.location_id')
@@ -1441,7 +1447,6 @@ class Item extends Model
             $oldTotalQuantity = bcadd($oldTotalQuantity, $row['quantity'], 3);
         }
 
-        $incoming = number_format($itemsReceived, 3, '.', '');
         $totalQuantity = bcadd($oldTotalQuantity, $incoming, 3);
 
         // Quantity and valuation are separate: never average over an existing
@@ -1450,8 +1455,8 @@ class Item extends Model
             return true;
         }
 
-        $incomingValue = bcmul($incoming, number_format($newPrice, 4, '.', ''), 7);
-        $existingValue = bcmul($oldTotalQuantity, number_format($oldPrice, 4, '.', ''), 7);
+        $incomingValue = bcmul($incoming, $newPrice, 7);
+        $existingValue = bcmul($oldTotalQuantity, $oldPrice, 7);
         $averagePrice = bcdiv(bcadd($incomingValue, $existingValue, 7), $totalQuantity, 4);
 
         $data = ['cost_price' => $averagePrice];

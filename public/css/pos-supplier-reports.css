@@ -1,0 +1,27 @@
+.pos-supplier-report { max-width: 90rem; margin: 1rem auto; padding: 0 1rem; }
+.pos-supplier-report .report-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-block: 1rem; }
+.pos-supplier-report .report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; align-items: end; }
+.pos-supplier-report .report-filters input, .pos-supplier-report .report-filters select { min-height: 44px; }
+.pos-supplier-report .report-section { margin-block: 2rem; }
+.pos-supplier-report .report-overflow { overflow-x: auto; max-width: 100%; }
+.pos-supplier-report td, .pos-supplier-report th { overflow-wrap: anywhere; vertical-align: top; text-align: start; }
+.pos-supplier-report tbody td { padding: .5rem; }
+.pos-supplier-report thead th { padding: .5rem; }
+.pos-supplier-report .report-label { display: none; }
+@media screen and (max-width: 767px) {
+    .pos-supplier-report .report-table { display: block; width: 100%; }
+    .pos-supplier-report .report-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+    .pos-supplier-report .report-table tbody { display: grid; gap: .75rem; }
+    .pos-supplier-report .report-table tbody tr { display: block; border: 1px solid #cbd5df; border-radius: .75rem; padding: .375rem .75rem; }
+    .pos-supplier-report .report-table td { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: .5rem; }
+    .pos-supplier-report .report-label { display: inline; font-weight: 600; }
+}
+@media print {
+    .pos-supplier-report .print_hide, .pos-supplier-report .report-label { display: none !important; }
+    .pos-supplier-report .report-overflow { overflow: visible; }
+    .pos-supplier-report table { width: 100%; font-size: 8pt; border-collapse: collapse; }
+    .pos-supplier-report thead { display: table-header-group; }
+    .pos-supplier-report tr { break-inside: avoid; }
+    .pos-supplier-report td, .pos-supplier-report th { border: 1px solid #aaa; }
+    .pos-supplier-report h2 { break-after: avoid; }
+}

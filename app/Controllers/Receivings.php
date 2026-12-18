@@ -3,6 +3,8 @@
 namespace App\Controllers;
 
 use App\Libraries\Receiving_lib;
+use App\Libraries\PurchaseFx;
+use App\Libraries\PurchaseInvoiceInput;
 use App\Libraries\Token_lib;
 use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
@@ -10,11 +12,15 @@ use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Receiving;
+use App\Models\PurchaseCurrencyInvoice;
+use App\Models\PurchaseFxRate;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
+use DateTimeImmutable;
+use InvalidArgumentException;
 use Config\Services;
 use ReflectionException;
 use DomainException;
@@ -391,7 +397,103 @@ class Receivings extends Secure_Controller
             return $this->_reload(['error' => lang('InventoryControl.blocked')]);
         }
 
-        return $this->completeReceiving($key, effectiveDate: $date, reason: $reason);
+        try {
+            $invoice = $this->submittedPurchaseInvoice();
+            return $this->completeReceiving($key, effectiveDate: $date, reason: $reason, submittedInvoice: $invoice);
+        } catch (DomainException|InvalidArgumentException $error) {
+            $this->response->setStatusCode(match ($error->getMessage()) {
+                'forbidden' => 403,
+                'reference_conflict' => 409,
+                default => 422,
+            });
+
+            return $this->_reload(['error' => lang('PurchaseFx.' . match ($error->getMessage()) {
+                'purchase_rate_missing' => 'missing',
+                'reference_conflict' => 'invoice_conflict',
+                'forbidden' => 'invoice_forbidden',
+                default => 'invoice_invalid',
+            })]);
+        }
+    }
+
+    private function submittedPurchaseInvoice(): ?array
+    {
+        $currency = $this->request->getPost('purchase_currency');
+        if ($currency === null || $currency === '') {
+            return null;
+        }
+        if (!$this->canManagePurchaseInvoice() || !$this->employee->has_grant('receivings', (int) $this->session->get('person_id'))) {
+            throw new DomainException('forbidden');
+        }
+        $invoiceDate = $this->request->getPost('purchase_invoice_date');
+        $reference = $this->request->getPost('purchase_invoice_reference');
+        if (!is_string($currency) || !is_string($invoiceDate) || !is_string($reference)) {
+            throw new DomainException('invalid');
+        }
+        $now = new DateTimeImmutable();
+        $date = PurchaseInvoiceInput::date($invoiceDate, $now->getTimezone(), $now);
+        $fields = PurchaseInvoiceInput::cartFields(
+            $this->request->getPost('purchase_unit_price'), $this->request->getPost('purchase_discount'),
+            $this->request->getPost('purchase_discount_type'), $this->request->getPost('purchase_charges'),
+        );
+        $currency = PurchaseFx::currency($currency);
+        $reference = PurchaseInvoiceInput::reference($reference);
+
+        return [
+            'reference' => $reference,
+            'date_object' => $date,
+            'date' => $invoiceDate,
+            'currency' => $currency,
+            'request_hash' => hash('sha256', serialize([$currency, $invoiceDate, $reference, $fields])),
+            'fields' => $fields,
+        ];
+    }
+
+    private function buildPurchaseInvoice(array $submitted, array &$data): array
+    {
+        $now = new DateTimeImmutable();
+        $quote = model(PurchaseFxRate::class)->snapshot($submitted['currency'], PurchaseInvoiceInput::quoteTime($submitted['date_object'], $now), $now);
+        $invoiceLines = [];
+        $total = '0.0000';
+        foreach ($data['cart'] as &$item) {
+            $line = (int) $item['line'];
+            $fields = $submitted['fields'][$line] ?? null;
+            if ($fields === null || isset($invoiceLines[$line])) {
+                throw new DomainException('invalid');
+            }
+            $quantity = number_format((float) $item['quantity'], 3, '.', '');
+            $factor = number_format((float) $item['receiving_quantity'], 3, '.', '');
+            $raw = bcmul($quantity, bccomp($factor, '0', 3) === 0 ? '1' : $factor, 6);
+            $base = bcadd($raw, '0.0005', 3);
+            $invoiceLine = PurchaseInvoiceInput::buildLine($base, $fields['price'], $fields['discount'], $fields['type'], $fields['charges'], $quote);
+            $invoiceLines[$line] = [
+                'item_id' => (int) $item['item_id'],
+                'location_id' => (int) $item['item_location'],
+            ] + $invoiceLine;
+            $item['price'] = $invoiceLine['historical_yer_unit_cost'];
+            $item['total'] = $invoiceLine['historical_yer_total'];
+            $item['discount'] = '0';
+            $item['discount_type'] = FIXED;
+            $total = bcadd($total, $invoiceLine['original_line_total'], 4);
+        }
+        unset($item);
+        if ($invoiceLines === [] || count($invoiceLines) !== count($submitted['fields']) || bccomp($total, '0', 4) <= 0) {
+            throw new DomainException('invalid');
+        }
+        $data['reference'] = $submitted['reference'];
+        $data['total'] = PurchaseFx::toYer($total, $submitted['currency'], $quote['yer_per_unit']);
+        // Purchase recording is not a cash disbursement or a supplier payment.
+        $data['payment_type'] = '';
+        unset($data['amount_tendered'], $data['amount_change']);
+
+        return $submitted + ['quote' => $quote, 'lines' => $invoiceLines, 'total' => $total];
+    }
+
+    private function canManagePurchaseInvoice(): bool
+    {
+        $actor = (int) $this->session->get('person_id');
+
+        return $this->employee->isAdmin($actor) || $this->employee->has_grant(PurchaseFxRate::PERMISSION, $actor);
     }
 
     private function requestedCompletionKey(): ?string
@@ -401,7 +503,7 @@ class Receivings extends Secure_Controller
         return is_string($key) && preg_match('/^[a-f0-9]{32}$/D', $key) === 1 ? $key : null;
     }
 
-    private function replayReceiving(string $key, int $employeeId, ?string $effectiveDate = null, ?string $reason = null): ?string
+    private function replayReceiving(string $key, int $employeeId, ?string $effectiveDate = null, ?string $reason = null, ?array $submittedInvoice = null): ?string
     {
         // Do not overwrite a newer draft while rendering an older receipt.
         if ($this->receiving_lib->get_cart() !== []
@@ -423,13 +525,19 @@ class Receivings extends Secure_Controller
             }
         }
 
+        $invoice = model(PurchaseCurrencyInvoice::class)->forReceiving($receivingId);
+        if ((($invoice === null) !== ($submittedInvoice === null))
+            || ($invoice !== null && !hash_equals($invoice['request_hash'], $submittedInvoice['request_hash']))) {
+            throw new DomainException('reference_conflict');
+        }
+
         return $this->renderReceivingReceipt($receivingId);
     }
 
-    private function completeReceiving(string $key, bool $updateAverage = true, ?string $effectiveDate = null, ?string $reason = null): string
+    private function completeReceiving(string $key, bool $updateAverage = true, ?string $effectiveDate = null, ?string $reason = null, ?array $submittedInvoice = null): string
     {
         $employeeId = (int) $this->employee->get_logged_in_employee_info()->person_id;
-        $replay = $this->replayReceiving($key, $employeeId, $effectiveDate, $reason);
+        $replay = $this->replayReceiving($key, $employeeId, $effectiveDate, $reason, $submittedInvoice);
         if ($replay !== null) {
             return $replay;
         }
@@ -450,7 +558,7 @@ class Receivings extends Secure_Controller
         $data['payment_type'] = $this->request->getPost('payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
         $data['stock_location'] = $this->receiving_lib->get_stock_source();
-        if ($this->request->getPost('amount_tendered') != null) {
+        if ($submittedInvoice === null && $this->request->getPost('amount_tendered') != null) {
             $data['amount_tendered'] = parse_decimals($this->request->getPost('amount_tendered'));
             $data['amount_change'] = to_currency($data['amount_tendered'] - $data['total']);
         }
@@ -479,13 +587,23 @@ class Receivings extends Secure_Controller
             }
         }
 
-        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage, stockMode: $data['mode'], effectiveDate: $effectiveDate, reason: $reason);
+        $purchaseInvoice = null;
+        if ($submittedInvoice !== null) {
+            if ($data['mode'] !== 'receive' || $supplier_id <= 0
+                || (int) ($supplier_info->person_id ?? 0) !== $supplier_id || (int) ($supplier_info->deleted ?? 1) !== 0) {
+                throw new DomainException('invalid');
+            }
+            $purchaseInvoice = $this->buildPurchaseInvoice($submittedInvoice, $data);
+        }
+
+        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage, stockMode: $data['mode'], effectiveDate: $effectiveDate, reason: $reason, purchaseInvoice: $purchaseInvoice);
         if ($receivingId === NEW_ENTRY) {
-            return $this->replayReceiving($key, $employeeId, $effectiveDate, $reason)
+            return $this->replayReceiving($key, $employeeId, $effectiveDate, $reason, $submittedInvoice)
                 ?? $this->_reload(['error' => lang('Receivings.transaction_failed')]);
         }
 
         $data['receiving_id'] = 'RECV ' . $receivingId;
+        $data += $this->purchaseReceiptData($receivingId);
         $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
         $pluginData = decodePluginData($this->request->getPost('plugin_data'));
         triggerPluginEvent('receiving_completed', $receivingId, $data['mode'], $pluginData);
@@ -509,7 +627,11 @@ class Receivings extends Secure_Controller
         if ($key === null) {
             return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
         }
-        $replay = $this->replayReceiving($key, (int) $this->employee->get_logged_in_employee_info()->person_id);
+        try {
+            $replay = $this->replayReceiving($key, (int) $this->employee->get_logged_in_employee_info()->person_id);
+        } catch (DomainException) {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
         if ($replay !== null) {
             return $replay;
         }
@@ -598,6 +720,10 @@ class Receivings extends Secure_Controller
         $data['effective_date'] = $receiving_info['effective_date'] ?? null;
         $data['control_reason'] = $receiving_info['control_reason'] ?? null;
         $data['reverses_receiving_id'] = $receiving_info['reverses_receiving_id'] ?? null;
+        $data += $this->purchaseReceiptData((int) ($data['reverses_receiving_id'] ?? $receiving_id));
+        if ($data['purchaseInvoice'] !== null && $data['reverses_receiving_id'] === null) {
+            $data['total'] = $data['purchaseInvoice']['historical_yer_total'];
+        }
         $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
         $employee_info = $this->employee->getInfo($receiving_info['employee_id']);
         $data['employee'] = $employee_info->first_name . ' ' . $employee_info->last_name;
@@ -626,6 +752,14 @@ class Receivings extends Secure_Controller
         return $view;
     }
 
+    private function purchaseReceiptData(int $id): array
+    {
+        $model = model(PurchaseCurrencyInvoice::class);
+        $invoice = $model->forReceiving($id);
+
+        return ['purchaseInvoice' => $invoice, 'purchaseInvoiceLines' => $invoice === null ? [] : $model->lines((int) $invoice['invoice_id'])];
+    }
+
     private function _reload(array $data = []): string
     {
         $data['cart'] = $this->receiving_lib->get_cart();
@@ -636,8 +770,11 @@ class Receivings extends Secure_Controller
         }
         $data['receiving_request_key'] = $key ?? '';
         $data['can_control_inventory'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
-        $data['can_manage_purchase_fx'] = $data['can_control_inventory']
-            || $this->employee->has_grant(\App\Models\PurchaseFxRate::PERMISSION, (int) $this->session->get('person_id'));
+        $data['can_view_purchase_supplier_reports'] = $data['can_control_inventory']
+            || $this->employee->has_grant(\App\Models\PurchaseSupplierReport::PERMISSION, (int) $this->session->get('person_id'));
+        $data['can_manage_supplier_payables'] = $data['can_control_inventory']
+            || $this->employee->has_grant(\App\Models\SupplierPayable::PERMISSION, (int) $this->session->get('person_id'));
+        $data['can_manage_purchase_fx'] = $this->canManagePurchaseInvoice();
         $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
         $data['mode'] = $this->receiving_lib->get_mode();
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('receivings');

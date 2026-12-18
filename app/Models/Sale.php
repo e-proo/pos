@@ -592,6 +592,12 @@ class Sale extends Model
 
         try {
 
+            if ((int)$saleStatus === COMPLETED && $saleType !== SALE_TYPE_RETURN
+                && FxRetail::changedCatalogLines($this->db, $items, true) !== []) {
+                $this->db->transRollback();
+                return RETAIL_PRICE_REVIEW_REQUIRED;
+            }
+
             $linkedReturn = null;
             if ($saleType === SALE_TYPE_RETURN && $returnOriginalSaleId !== null) {
                 if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
@@ -774,6 +780,9 @@ class Sale extends Model
                     'discount_type'      => $itemData['discount_type'],
                     'item_cost_price'    => $itemData['cost_price'],
                     'item_unit_price'    => $itemData['price'],
+                    'fx_catalog_exempt'  => (int)($itemData['fx_skip_catalog'] ?? false),
+                    'fx_catalog_price'   => $itemData['fx_catalog_price'] ?? null,
+                    'fx_catalog_revision' => $itemData['fx_catalog_revision'] ?? null,
                     'item_location'      => $itemData['item_location'],
                     'print_option'       => $itemData['print_option']
                 ];
@@ -1214,6 +1223,9 @@ class Sale extends Model
             quantity_purchased,
             item_cost_price,
             item_unit_price,
+            fx_catalog_exempt,
+            fx_catalog_price,
+            fx_catalog_revision,
             discount,
             discount_type,
             item_location,

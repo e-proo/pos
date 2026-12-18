@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\PurchaseInvoiceInput;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Model;
 use DomainException;
@@ -31,7 +32,9 @@ class Quick_receipt extends Model
     public function invoiceLines(int $id): array
     {
         return $this->db->table('quick_receipt_invoice_lines')
-            ->select('quick_receipt_invoice_lines.*, quick_receipt_invoices.invoice_reference, quick_receipt_invoices.effective_at, quick_invoice_line_reversals.reversed_at, quick_invoice_line_reversals.credit_reference, quick_invoice_line_reversals.reason')
+            ->select('quick_receipt_invoice_lines.*, quick_receipt_invoices.invoice_reference, quick_receipt_invoices.effective_at, quick_invoice_line_reversals.reversed_at, quick_invoice_line_reversals.credit_reference, quick_invoice_line_reversals.reason, fx.currency_code, fx.status AS invoice_status, xl.original_unit_price, xl.original_line_total, xl.historical_yer_total')
+            ->join('purchase_currency_invoice_lines AS xl', 'xl.quick_invoice_line_id = quick_receipt_invoice_lines.invoice_line_id', 'left')
+            ->join('purchase_currency_invoices AS fx', 'fx.invoice_id = xl.invoice_id', 'left')
             ->join('quick_receipt_invoices', 'quick_receipt_invoices.invoice_id = quick_receipt_invoice_lines.invoice_id')
             ->join('quick_invoice_line_reversals', 'quick_invoice_line_reversals.invoice_line_id = quick_receipt_invoice_lines.invoice_line_id', 'LEFT')
             ->where('quick_receipt_id', $id)->orderBy('quick_receipt_invoice_lines.invoice_line_id')->get()->getResultArray();
@@ -136,9 +139,9 @@ class Quick_receipt extends Model
     }
 
     public function allocateInvoice(int $id, string $reference, string $invoiceDate,
-        string $quantity, string $cost, int $employeeId): int
+        string $quantity, string $cost, int $employeeId, ?array $purchase = null): int
     {
-        return $this->transaction(function () use ($id, $reference, $invoiceDate, $quantity, $cost, $employeeId): int {
+        return $this->transaction(function () use ($id, $reference, $invoiceDate, $quantity, $cost, $employeeId, $purchase): int {
             $row = $this->lockReceipt($id);
             if ($row['state'] !== 'received') {
                 throw new DomainException('state_conflict');
@@ -157,12 +160,33 @@ class Quick_receipt extends Model
             if ($invoice === null || $invoice['effective_at'] !== $effectiveAt) {
                 throw new DomainException('reference_conflict');
             }
+            $currencyInvoices = model(PurchaseCurrencyInvoice::class);
+            $supplierId = (int) $row['supplier_id'];
+            $purchaseHeader = $purchaseLine = null;
+            if ($purchase !== null) {
+                $purchaseHeader = $currencyInvoices->prepareQuick((int) $invoice['invoice_id'], $supplierId, $employeeId,
+                    $reference, $purchase['date'], $purchase['currency'], $purchase['total']);
+                $purchaseLine = [
+                    'item_id' => (int) $row['item_id'],
+                    'location_id' => (int) $row['location_id'],
+                ] + PurchaseInvoiceInput::buildLine($quantity, $cost, '0', 'fixed', $purchase['charges'], $purchaseHeader);
+                $cost = $purchaseLine['historical_yer_unit_cost'];
+            } elseif ($currencyInvoices->lockReference($supplierId, $reference) !== null) {
+                throw new DomainException('reference_conflict');
+            }
             $allocations = $this->lockedAllocations($id);
             $total = '0.000';
             foreach ($allocations as $line) {
                 if ((int) $line['invoice_id'] === (int) $invoice['invoice_id']) {
                     if (bccomp($line['base_quantity'], $quantity, 3) !== 0 || bccomp($line['net_unit_price'], $cost, 4) !== 0) {
                         throw new DomainException('reference_conflict');
+                    }
+
+                    if ($purchaseLine !== null) {
+                        $currencyInvoices->assertQuickReplay((int) $line['invoice_line_id'], $purchaseLine);
+                        if ($this->lineReversal((int) $line['invoice_line_id']) !== null) {
+                            throw new DomainException('reference_conflict');
+                        }
                     }
 
                     return (int) $line['invoice_line_id'];
@@ -178,8 +202,12 @@ class Quick_receipt extends Model
                 'invoice_id' => $invoice['invoice_id'], 'quick_receipt_id' => $id, 'base_quantity' => $quantity,
                 'net_unit_price' => $cost, 'recorded_at' => $now, 'recorded_by' => $employeeId,
             ]));
+            $id = (int) $this->db->insertID();
+            if ($purchaseLine !== null) {
+                $currencyInvoices->appendQuick($purchaseHeader, $id, $purchaseLine);
+            }
 
-            return (int) $this->db->insertID();
+            return $id;
         });
     }
 
@@ -187,6 +215,9 @@ class Quick_receipt extends Model
     {
         $this->transaction(function () use ($id, $lineId, $creditReference, $reason, $employeeId): void {
             $row = $this->lockReceipt($id);
+            $currencyInvoices = model(PurchaseCurrencyInvoice::class);
+            $link = $currencyInvoices->forQuickLine($lineId);
+            $purchase = $link === null ? null : $currencyInvoices->lockInvoice((int) $link['invoice_id']);
             $query = $this->db->table('quick_receipt_invoice_lines')->where('quick_receipt_id', $id)
                 ->where('invoice_line_id', $lineId)->getCompiledSelect();
             if ($this->db->query($query . ' FOR UPDATE')->getRowArray() === null) {
@@ -200,12 +231,60 @@ class Quick_receipt extends Model
                 throw new DomainException('state_conflict');
             }
 
-            $this->requireNoActiveCostSettlement($lineId);
-            $this->assertWrite($this->db->table('quick_invoice_line_reversals')->insert([
-                'invoice_line_id' => $lineId, 'reversed_at' => date('Y-m-d H:i:s'), 'reversed_by' => $employeeId,
-                'reason' => $reason, 'credit_reference' => $creditReference,
-            ]));
+            if ($purchase !== null) {
+                $active = $currencyInvoices->activeQuickLines((int) $purchase['invoice_id'], true);
+                if (count($active) > 1 && $purchase['status'] === 'posted') {
+                    throw new DomainException('invoice_full_void_required');
+                }
+                if (count($active) === 1) {
+                    $currencyInvoices->voidLocked($purchase, $employeeId, $reason, $creditReference);
+                }
+            }
+            $this->registerAllocationReversal($lineId, $creditReference, $reason, $employeeId);
         });
+    }
+
+    /** Full monetary void for one invoice with several allocations; inventory is not moved. */
+    public function reverseCurrencyInvoice(int $id, int $lineId, string $creditReference, string $reason, int $employeeId, array $allowedLocations): void
+    {
+        $this->transaction(function () use ($id, $lineId, $creditReference, $reason, $employeeId, $allowedLocations): void {
+            $invoices = model(PurchaseCurrencyInvoice::class);
+            $link = $invoices->forQuickLine($lineId);
+            $target = $this->db->table('quick_receipt_invoice_lines')->getWhere(['invoice_line_id' => $lineId, 'quick_receipt_id' => $id])->getRowArray();
+            if ($link === null || $target === null) {
+                throw new DomainException('not_found');
+            }
+            $invoiceId = (int) $link['invoice_id'];
+            $expected = $invoices->activeQuickLines($invoiceId);
+            foreach (array_unique(array_column($expected, 'quick_receipt_id')) as $receiptId) {
+                $receipt = $this->lockReceipt((int) $receiptId);
+                if ($receipt['state'] !== 'received' || !array_key_exists((int) $receipt['location_id'], $allowedLocations)) {
+                    throw new DomainException('forbidden');
+                }
+            }
+            $header = $invoices->lockInvoice($invoiceId);
+            if ($header['status'] === 'void' && (int) $header['voided_by'] === $employeeId
+                && $header['void_reason'] === $reason && $header['void_credit_reference'] === $creditReference) {
+                return;
+            }
+            $locked = $invoices->activeQuickLines($invoiceId, true);
+            if ($locked === [] || $locked !== $expected) {
+                throw new DomainException('state_conflict');
+            }
+            $invoices->voidLocked($header, $employeeId, $reason, $creditReference);
+            foreach ($locked as $line) {
+                $this->registerAllocationReversal((int) $line['invoice_line_id'], $creditReference, $reason, $employeeId);
+            }
+        });
+    }
+
+    private function registerAllocationReversal(int $lineId, string $creditReference, string $reason, int $employeeId): void
+    {
+        $this->requireNoActiveCostSettlement($lineId);
+        $this->assertWrite($this->db->table('quick_invoice_line_reversals')->insert([
+            'invoice_line_id' => $lineId, 'reversed_at' => date('Y-m-d H:i:s'), 'reversed_by' => $employeeId,
+            'reason' => $reason, 'credit_reference' => $creditReference,
+        ]));
     }
 
     private function requireNoActiveCostSettlement(int $lineId): void

@@ -219,23 +219,59 @@ class Cashup extends Model
     /**
      * Inserts or updates a cashup
      */
-    public function save_value(array &$cashUpData, $cashupId = NEW_ENTRY): bool
+    public function save_value(array &$cashUpData, $cashupId = NEW_ENTRY, ?int $supplierRevision = null): bool
     {
-        if (!$cashupId == NEW_ENTRY || !$this->exists($cashupId)) {
-            $builder = $this->db->table('cash_up');
-            if ($builder->insert($cashUpData)) {
-                $cashUpData['cashup_id'] = $this->db->insertID();
-
-                return true;
+        if ((int) $cashupId === NEW_ENTRY) {
+            if (!$this->db->table('cash_up')->insert($cashUpData)) {
+                return false;
             }
+            $cashUpData['cashup_id'] = $this->db->insertID();
 
-            return false;
+            return true;
         }
 
-        $builder = $this->db->table('cash_up');
-        $builder->where('cashup_id', $cashupId);
+        if (!$this->db->transBegin()) {
+            return false;
+        }
+        try {
+            $current = $this->lockDrawer((int) $cashupId);
+            if ($current === null) {
+                $this->db->transRollback();
 
-        return $builder->update($cashUpData);
+                return false;
+            }
+            if ($this->db->tableExists('purchase_supplier_payments')) {
+                $movements = model(SupplierPayable::class)->drawerMovements((int) $cashupId);
+                if ($movements['revision'] > 0 && (
+                    $supplierRevision !== $movements['revision']
+                    || $cashUpData['open_date'] !== $current['open_date']
+                    || (bool) $cashUpData['deleted'] || (bool) $current['deleted']
+                    || ($current['close_date'] !== null && $current['close_date'] !== $current['open_date'])
+                    || $cashUpData['close_date'] <= $current['open_date']
+                    || $cashUpData['close_date'] < $movements['last_at']
+                )) {
+                    throw new \DomainException('drawer_revision');
+                }
+            }
+            $success = $this->db->table('cash_up')->where('cashup_id', $cashupId)->update($cashUpData);
+            if (!$success || !$this->db->transStatus()) {
+                $this->db->transRollback();
+
+                return false;
+            }
+
+            return $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    private function lockDrawer(int $id): ?array
+    {
+        $sql = $this->db->table('cash_up')->where('cashup_id', $id)->getCompiledSelect();
+
+        return $this->db->query($sql . ' FOR UPDATE')->getRowArray();
     }
 
     /**
@@ -243,13 +279,31 @@ class Cashup extends Model
      */
     public function delete_list(array $cashupIds): bool
     {
-        // Run these queries as a transaction, we want to make sure we do all or nothing
-        $this->db->transStart();
-        $builder = $this->db->table('cash_up');
-        $builder->whereIn('cashup_id', $cashupIds);
-        $success = $builder->update(['deleted' => 1]);
-        $this->db->transComplete();
+        $cashupIds = array_values(array_unique(array_filter(array_map('intval', $cashupIds), static fn(int $id): bool => $id > 0)));
+        if ($cashupIds === [] || !$this->db->transBegin()) {
+            return false;
+        }
+        sort($cashupIds);
+        try {
+            foreach ($cashupIds as $id) {
+                if ($this->lockDrawer($id) === null || ($this->db->tableExists('purchase_supplier_payments')
+                    && model(SupplierPayable::class)->drawerMovements($id)['revision'] > 0)) {
+                    $this->db->transRollback();
 
-        return $success;
+                    return false;
+                }
+            }
+            $success = $this->db->table('cash_up')->whereIn('cashup_id', $cashupIds)->update(['deleted' => 1]);
+            if (!$success || !$this->db->transStatus()) {
+                $this->db->transRollback();
+
+                return false;
+            }
+
+            return $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
     }
 }

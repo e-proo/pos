@@ -1,0 +1,114 @@
+<?php
+$t = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
+$locale = current_language_code();
+$direction = str_starts_with($locale, 'ar') ? 'rtl' : 'ltr';
+$table = static function (string $section, array $columns, array $rows) use ($t): void {
+    ?>
+    <section data-report-section="<?= esc($section, 'attr') ?>" class="report-section" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+        <h2 id="report-<?= esc($section, 'attr') ?>"><?= $t($section) ?></h2>
+        <?php if ($section === 'drawer'): ?><p><?= $t('drawer_note') ?></p><?php endif ?>
+        <?php if ($section === 'aging'): ?><p><?= $t('estimates_note') ?></p><?php endif ?>
+        <?php if ($rows === []): ?>
+            <p><?= $t('empty') ?></p>
+        <?php else: ?>
+            <div class="report-overflow" tabindex="0">
+                <table class="table table-striped report-table" role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+                    <thead role="rowgroup"><tr role="row"><?php foreach ($columns as $heading): ?><th role="columnheader" scope="col"><?= $t($heading) ?></th><?php endforeach ?></tr></thead>
+                    <tbody role="rowgroup">
+                    <?php foreach ($rows as $row): ?>
+                        <tr role="row" data-supplier-id="<?= (int) ($row['supplier_id'] ?? 0) ?>" data-document-id="<?= (int) ($row['invoice_id'] ?? 0) ?>"
+                            data-currency="<?= esc($row['currency'] ?? 'YER', 'attr') ?>" data-event="<?= esc($row['kind'] ?? '', 'attr') ?>">
+                            <?php foreach ($columns as $key => $heading):
+                                $value = $row[$key] ?? null;
+                                $display = match ($key) {
+                                    'kind', 'bucket' => $value === null ? '—' : $t($value),
+                                    default => $value === null ? '—' : esc((string) $value),
+                                };
+                                if ($section === 'aging' && $key === 'estimate_yer' && $value === null) {
+                                    $display = $t('missing');
+                                }
+                                ?>
+                                <td role="cell"><span class="report-label" aria-hidden="true"><?= $t($heading) ?></span><bdi data-amount="<?= esc($key, 'attr') ?>"><?= $display ?></bdi></td>
+                            <?php endforeach ?>
+                        </tr>
+                    <?php endforeach ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif ?>
+    </section>
+    <?php
+};
+?>
+<?php if ($print): ?>
+<!doctype html>
+<html lang="<?= esc($locale, 'attr') ?>" dir="<?= $direction ?>">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= $t('title') ?></title>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
+</head>
+<body>
+<?php else: ?>
+<?= view('partial/header') ?>
+<link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
+<?php endif ?>
+<main class="pos-stock-page pos-supplier-report" dir="<?= $direction ?>">
+    <h1><?= $t('title') ?></h1>
+    <p><?= $t('intro') ?></p>
+    <p><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
+    <?php if ($print): ?>
+        <button class="print_hide" type="button" onclick="window.print()"><?= $t('print_now') ?></button>
+    <?php else: ?>
+        <div class="report-actions print_hide">
+            <?= anchor('receivings', $t('back'), ['class' => 'btn btn-default']) ?>
+            <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default']) ?>
+            <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
+        </div>
+        <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters print_hide">
+            <label><?= $t('from') ?><input class="form-control" type="date" name="from" required value="<?= esc($filters['from'], 'attr') ?>"></label>
+            <label><?= $t('through') ?><input class="form-control" type="date" name="through" required value="<?= esc($filters['through'], 'attr') ?>"></label>
+            <label><?= $t('supplier_id') ?><input class="form-control" name="supplier_id" inputmode="numeric" pattern="[1-9][0-9]{0,9}"
+                list="purchase-report-suppliers" value="<?= esc($filters['supplier_id'], 'attr') ?>"></label>
+            <datalist id="purchase-report-suppliers">
+                <?php foreach ($suppliers as $supplier): ?>
+                    <option value="<?= (int) $supplier['person_id'] ?>" label="<?= esc($supplier['company_name'], 'attr') ?>"></option>
+                <?php endforeach ?>
+            </datalist>
+            <label><?= $t('currency') ?>
+                <select class="form-control" name="currency">
+                    <option value=""><?= $t('all') ?></option>
+                    <?php foreach (['YER', 'SAR', 'USD'] as $code): ?>
+                        <option value="<?= $code ?>" <?= $filters['currency'] === $code ? 'selected' : '' ?>><?= $code ?></option>
+                    <?php endforeach ?>
+                </select>
+            </label>
+            <p><button class="btn btn-primary" type="submit"><?= $t('filter') ?></button></p>
+        </form>
+    <?php endif ?>
+
+    <?php
+    $table('balances', ['supplier'=>'supplier','currency'=>'currency','opening'=>'opening','movement'=>'movement','closing'=>'closing',
+        'opening_yer'=>'opening_yer','movement_yer'=>'movement_yer','closing_yer'=>'closing_yer','payments_yer'=>'paid_yer','realized'=>'realized'], $totals);
+    $table('activity', ['date'=>'date','supplier'=>'supplier','reference'=>'invoice_ref','invoice_date'=>'invoice_date','kind'=>'kind','currency'=>'currency','amount'=>'movement',
+        'historical_yer'=>'historical_yer','payment_reference'=>'payment_ref','original_paid'=>'original_paid','actual_yer'=>'paid_yer','realized'=>'realized'],
+        array_map(static function (array $event): array {
+            return $event + ['original_paid' => isset($event['payment_amount']) ? $event['payment_amount'] . ' ' . $event['payment_currency'] : null];
+        }, $activity));
+    $table('aging_totals', ['supplier'=>'supplier','currency'=>'currency','current'=>'current','undated'=>'undated','day_1_30'=>'day_1_30',
+        'day_31_60'=>'day_31_60','day_61_90'=>'day_61_90','day_91'=>'day_91','closing'=>'closing'], $aging_totals);
+    $table('aging', ['supplier'=>'supplier','reference'=>'invoice_ref','recognized_date'=>'recognized_date','due_date'=>'due','bucket'=>'bucket','currency'=>'currency','open'=>'open',
+        'open_yer'=>'historical_yer','estimate_rate'=>'rate','estimate_yer'=>'estimate_yer','unrealized'=>'unrealized'], $aging);
+    if ($can_drawer) {
+        $table('drawer', ['cashup_id'=>'drawer_id','count'=>'count','out'=>'out','returned'=>'returned','net'=>'net'], $cash);
+        if ($cash_excluded !== []) {
+            echo '<p>' . $t('cash_excluded') . '</p><ul>';
+            foreach ($cash_excluded as $code => $amount) {
+                echo '<li><bdi>' . esc($amount . ' ' . $code) . '</bdi></li>';
+            }
+            echo '</ul>';
+        }
+    }
+    ?>
+</main>
+<?php if ($print): ?></body></html><?php else: ?><?= view('partial/footer') ?><?php endif ?>

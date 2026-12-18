@@ -391,6 +391,9 @@ class Sales extends Secure_Controller
      */
     public function postAddPayment(): ResponseInterface|string
     {
+        if ($this->pendingRetailPrices() !== []) {
+            return $this->reload();
+        }
         $data = [];
         $giftcard = model(Giftcard::class);
         $paymentType = $this->request->getPost('payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
@@ -816,6 +819,10 @@ class Sales extends Secure_Controller
             }
         }
 
+        if ($this->pendingRetailPrices() !== []) {
+            return $this->reload();
+        }
+
         $data['include_hsn'] = (bool)$this->config['include_hsn'];
         $time = time();
         $data['transaction_time'] = to_datetime($time);
@@ -1008,6 +1015,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
+                    return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
                     return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
@@ -1054,6 +1063,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
+                    return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
                     return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
@@ -1096,6 +1107,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
+                    return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
                     return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
@@ -1134,6 +1147,8 @@ class Sales extends Secure_Controller
             } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                 $data['error_message'] = lang('Sales.insufficient_reward_points');
                 return $this->reload($data);
+            } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
+                return $this->reload();
             } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
                 return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
             } elseif ($data['sale_id_num'] == NEW_ENTRY) {
@@ -1445,6 +1460,52 @@ class Sales extends Secure_Controller
             : null;
     }
 
+    private function pendingRetailPrices(): array
+    {
+        return $this->sale_lib->is_return_mode() ? [] : \App\Models\FxRetail::changedCatalogLines(db_connect(), $this->sale_lib->get_cart());
+    }
+
+    private function reviewPricesHash(array $cart, array $changed): string
+    {
+        return hash('sha256', serialize([$cart, $changed, $this->inventoryRequestKey()]));
+    }
+
+    public function postReviewRetailPrices(): string|ResponseInterface
+    {
+        $cart = $this->sale_lib->get_cart();
+        $changed = $this->pendingRetailPrices();
+        $review = $this->request->getPost('review');
+        if ($changed === [] || !is_string($review) || !hash_equals($this->reviewPricesHash($cart, $changed), $review)) {
+            return $this->reload();
+        }
+
+        foreach ($changed as $index => $quote) {
+            $line = &$cart[$index];
+            if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) {
+                return $this->reload(['error' => lang('Sales.not_authorized')]);
+            }
+            if ((int)$line['discount_type'] === FIXED
+                && bccomp((string)$line['discount'], bcmul(ltrim((string)$line['quantity'], '-'), $quote['unit_price'], 10), 10) > 0) {
+                return $this->reload(['error' => lang('Sales.discount_exceeds_item_total')]);
+            }
+            $line['price'] = $quote['unit_price'];
+            $line['fx_catalog_price'] = $quote['unit_price'];
+            $line['fx_catalog_revision'] = $quote['fx_retail_revision'];
+            $line['total'] = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int)$line['discount_type']);
+            $line['discounted_total'] = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int)$line['discount_type'], true);
+            unset($line);
+        }
+
+        $this->sale_lib->set_cart($cart);
+        $this->sale_lib->empty_payments();
+        $this->sale_lib->clear_cash_flags();
+        $this->sale_lib->clear_giftcard_remainder();
+        $this->sale_lib->clear_rewards_remainder();
+        $this->session->remove('inventory_sale_request_key');
+
+        return $this->reload();
+    }
+
     private function inventoryRequestKey(): string
     {
         $key = $this->session->get('inventory_sale_request_key');
@@ -1472,6 +1533,10 @@ class Sales extends Secure_Controller
         $data['cash_rounding'] = $cash_rounding;
 
         $data['cart'] = $this->sale_lib->get_cart();
+        $data['fx_price_changes'] = $this->pendingRetailPrices();
+        if ($data['fx_price_changes'] !== []) {
+            $data['fx_price_review'] = $this->reviewPricesHash($data['cart'], $data['fx_price_changes']);
+        }
         $customer_info = $this->_load_customer_data($this->sale_lib->get_customer(), $data, true);
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();

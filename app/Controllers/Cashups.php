@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\TransferObjects\Cashups\CashupAmounts;
 use App\Models\Cashup;
 use App\Models\Expense;
+use App\Models\SupplierPayable;
 use App\Models\Reports\Summary_payments;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
@@ -73,13 +74,22 @@ class Cashups extends Secure_Controller
 
         $cashUpsInfo = $this->normalizeCashupInfo($cashupId);
 
+        $data['supplier_revision'] = 0;
+        $supplierCash = '0';
+        if ($cashupId !== NEW_ENTRY && db_connect()->tableExists('purchase_supplier_payments')) {
+            $movements = model(SupplierPayable::class)->drawerMovements($cashupId);
+            $data['supplier_revision'] = $movements['revision'];
+            $supplierCash = $movements['total'];
+        }
+
         // Open cashup
         if ($cashUpsInfo->cashup_id == NEW_ENTRY) {
             $this->initializeNewCashup($cashUpsInfo);
         }
         // If all the amounts are null or 0 that means it's a close cashup
-        elseif ($this->isPendingClose($cashUpsInfo)) {
-            $this->closeCashup($cashUpsInfo);
+        elseif ($this->isPendingClose($cashUpsInfo) && ($data['supplier_revision'] === 0
+            || $cashUpsInfo->close_date === null || $cashUpsInfo->close_date === $cashUpsInfo->open_date)) {
+            $this->closeCashup($cashUpsInfo, $supplierCash);
         }
 
         $data['cash_ups_info'] = $cashUpsInfo;
@@ -128,7 +138,7 @@ class Cashups extends Secure_Controller
             && floatval($cashUpsInfo->closed_amount_check) == 0;
     }
 
-    private function closeCashup(object $cashUpsInfo): void
+    private function closeCashup(object $cashUpsInfo, string $supplierCash): void
     {
         // Set the close date and time to the actual as this is a close session
         $cashUpsInfo->close_date = date('Y-m-d H:i:s');
@@ -143,6 +153,10 @@ class Cashups extends Secure_Controller
         $this->applyPaymentTotals($cashUpsInfo, $reportsData);
 
         $this->subtractCashExpenses($cashUpsInfo, $inputs);
+        // Supplier payments are deliberately not duplicated in expenses or sales receipts.
+        if (bccomp($supplierCash, '0', 4) !== 0) {
+            $cashUpsInfo->closed_amount_cash = bcsub((string) $cashUpsInfo->closed_amount_cash, $supplierCash, 2);
+        }
 
         $cashUpsInfo->closed_amount_total = $this->calculateTotal(new CashupAmounts(
             $cashUpsInfo->open_amount_cash,
@@ -238,7 +252,15 @@ class Cashups extends Secure_Controller
         $amounts = $this->getCashupAmountsFromPost();
 
         $cashUpData = $this->buildCashupSaveData($amounts, $openDate, $closeDate);
-        $wasSaved = $this->cashup->save_value($cashUpData, $cashupId);
+        $rawRevision = $this->request->getPost('supplier_revision');
+        $revision = is_string($rawRevision) && ctype_digit($rawRevision) ? (int) $rawRevision : null;
+        try {
+            $wasSaved = $this->cashup->save_value($cashUpData, $cashupId, $revision);
+        } catch (\DomainException $e) {
+            return $this->response->setJSON([
+                'success' => false, 'message' => lang('SupplierPayables.error_drawer_revision'), 'id' => $cashupId,
+            ]);
+        }
 
         return $this->buildSaveResponse($wasSaved, $cashupId, $cashUpData);
     }
@@ -289,7 +311,7 @@ class Cashups extends Secure_Controller
     {
         $cashUpsToDelete = $this->request->getPost('ids', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
-        if ($this->cashup->delete_list($cashUpsToDelete)) {
+        if (is_array($cashUpsToDelete) && $this->cashup->delete_list($cashUpsToDelete)) {
             return $this->response->setJSON(['success' => true, 'message' => lang('Cashups.successful_deleted') . ' ' . count($cashUpsToDelete) . ' ' . lang('Cashups.one_or_multiple'), 'ids' => $cashUpsToDelete]);
         } else {
             return $this->response->setJSON(['success' => false, 'message' => lang('Cashups.cannot_be_deleted'), 'ids' => $cashUpsToDelete]);
