@@ -8,6 +8,7 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-report-result">
 
 <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || request()->getGet('debug') == 'true') : ?>
     <!-- inject:reportsgraphical:debug:css -->
@@ -48,4 +49,5 @@
     <?php } ?>
 </div>
 
+</section>
 <?= view('partial/footer') ?>

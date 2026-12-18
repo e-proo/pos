@@ -1,16 +1,16 @@
 <?= view('partial/header') ?>
-<h2><?= esc(lang('ReceivableAging.due_date')) ?> · POS <?= (int) $invoice['sale_id'] ?></h2>
-<p>
-    <a href="<?= esc(site_url('customers/statement/' . (int) $invoice['customer_id']), 'attr') ?>">
+<section class="pos-credit">
+<header class="pos-credit-hero"><h2><?= esc(lang('ReceivableAging.due_date')) ?> · POS <?= (int) $invoice['sale_id'] ?></h2>
+<a class="btn btn-default" href="<?= esc(site_url('customers/statement/' . (int) $invoice['customer_id']), 'attr') ?>">
         <?= esc(lang('Receivables.statement')) ?>
     </a>
-</p>
+</header>
 <p><strong><?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?></strong></p>
 <?php if ($error !== ''): ?>
     <p class="alert alert-warning" role="alert"><?= esc(lang($error)) ?></p>
 <?php endif ?>
 <?php if ($can_edit): ?>
-    <?= form_open('customers/receivableDueDate/' . (int) $invoice['sale_id']) ?>
+    <?= form_open('customers/receivableDueDate/' . (int) $invoice['sale_id'], ['class' => 'pos-credit-entry']) ?>
         <input type="hidden" name="expected_due_date" value="<?= esc($invoice['due_date'] ?? '', 'attr') ?>">
         <div class="form-group">
             <label for="due_date"><?= esc(lang('ReceivableAging.optional_due_date')) ?></label>
@@ -26,26 +26,27 @@
     <?= form_close() ?>
 <?php endif ?>
 <h3><?= esc(lang('ReceivableAging.history')) ?></h3>
-<div class="table-responsive">
-    <table class="table table-striped">
-        <thead><tr>
-            <th scope="col"><?= esc(lang('Receivables.date')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.actor')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.previous_due_date')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.due_date')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.reason')) ?></th>
+<div class="table-responsive pos-credit-table-wrap">
+    <table class="table table-striped pos-credit-table" role="table">
+        <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.actor')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.previous_due_date')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.due_date')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.reason')) ?></th>
         </tr></thead>
-        <tbody>
+        <tbody role="rowgroup">
         <?php foreach ($history as $change): ?>
-            <tr>
-                <td><?= esc($change['changed_at']) ?></td>
-                <td><?= esc(html_entity_decode(trim($change['first_name'] . ' ' . $change['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?> (#<?= (int) $change['employee_id'] ?>)</td>
-                <td><?= esc($change['previous_due_date'] ?? lang('ReceivableAging.undated')) ?></td>
-                <td><?= esc($change['new_due_date'] ?? lang('ReceivableAging.undated')) ?></td>
-                <td><?= esc($change['reason']) ?></td>
+            <tr role="row">
+                <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><?= esc($change['changed_at']) ?></td>
+                <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.actor')) ?></span><?= esc(html_entity_decode(trim($change['first_name'] . ' ' . $change['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?> (#<?= (int) $change['employee_id'] ?>)</td>
+                <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.previous_due_date')) ?></span><?= esc($change['previous_due_date'] ?? lang('ReceivableAging.undated')) ?></td>
+                <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.due_date')) ?></span><?= esc($change['new_due_date'] ?? lang('ReceivableAging.undated')) ?></td>
+                <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.reason')) ?></span><?= esc($change['reason']) ?></td>
             </tr>
         <?php endforeach ?>
         </tbody>
     </table>
 </div>
+</section>
 <?= view('partial/footer') ?>

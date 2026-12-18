@@ -19,10 +19,12 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
     .collection-panel { margin-top: 1em; }
     @media print { body { display: none !important; } }
 </style>
-<div class="collection-internal">
-    <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
-    <p><?= $label('internal') ?></p>
-    <p>
+<div class="collection-internal pos-credit">
+    <header class="pos-credit-hero"><div>
+        <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
+        <p class="pos-credit-kicker"><?= $label('internal') ?></p>
+    </div></header>
+    <p class="pos-credit-actions">
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= $label('queue') ?></a>
         <a class="btn btn-default" href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>
     </p>
@@ -33,7 +35,7 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
     <?php if ($current !== null): ?>
         <div class="well collection-panel">
             <strong><?= $label($open ? 'open' : 'closed') ?></strong>
-            <dl>
+            <dl class="pos-credit-detail">
                 <dt><?= $label('last_contact') ?></dt><dd><bdi><?= esc($current['contact_at']) ?></bdi></dd>
                 <dt><?= $label('outcome') ?></dt><dd><?= $label('outcome_' . $current['outcome']) ?></dd>
                 <dt><?= $label('next_on') ?></dt>

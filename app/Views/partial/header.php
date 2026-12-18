@@ -9,10 +9,14 @@
 use Config\Services;
 
 $request = Services::request();
+$modern = env('POS_MODERN_UI', 'on') !== 'off';
+$locale = current_language_code();
+$rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
 ?>
 
 <!doctype html>
-<html lang="<?= current_language_code() ?>">
+<html lang="<?= esc($locale, 'attr') ?>"<?= $modern && $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">
@@ -39,6 +43,15 @@ $request = Services::request();
         <!-- endinject -->
     <?php endif; ?>
 
+    <?php if ($modern): ?>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="theme-color" content="#103d31">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-customers.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern-stock.css'), 'attr') ?>">
+        <script src="<?= esc(base_url('js/pos-modern.js'), 'attr') ?>" defer></script>
+    <?php endif; ?>
+
     <?= view('partial/header_js') ?>
     <?= view('partial/lang_lines') ?>
 
@@ -49,7 +62,10 @@ $request = Services::request();
     </style>
 </head>
 
-<body>
+<body<?= $modern ? ' class="pos-modern"' : '' ?>>
+    <?php if ($modern): ?>
+        <a class="pos-skip" href="<?= esc(current_url() . '#pos-main', 'attr') ?>"><?= str_starts_with($locale, 'ar') ? 'انتقل إلى المحتوى' : 'Skip to content' ?></a>
+    <?php endif; ?>
     <div class="wrapper">
         <div class="topbar">
             <div class="container">
@@ -71,6 +87,9 @@ $request = Services::request();
             </div>
         </div>
 
+        <?php if ($modern): ?>
+            <?= view('partial/pos_modern_navigation', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'personId' => (int) $user_info->person_id]) ?>
+        <?php else: ?>
         <div class="navbar navbar-default" role="navigation">
             <div class="container">
                 <div class="navbar-header">
@@ -103,5 +122,7 @@ $request = Services::request();
             </div>
         </div>
 
-        <div class="container">
-            <div class="row">
+        <?php endif; ?>
+
+        <div class="container<?= $modern ? ' pos-content' : '' ?>">
+            <div class="row"<?= $modern ? ' id="pos-main" tabindex="-1"' : '' ?>>

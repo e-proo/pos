@@ -10,6 +10,7 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-report-result">
 
 <script type="text/javascript">
     dialog_support.init("a.modal-dlg");
@@ -78,4 +79,5 @@
     });
 </script>
 
+</section>
 <?= view('partial/footer') ?>

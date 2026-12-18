@@ -91,7 +91,9 @@ use App\Models\Employee;
 
 <?= view('partial/table_filter_persistence', ['additional_params' => ['stock_location']]) ?>
 
-<div id="title_bar" class="btn-toolbar print_hide">
+<section class="pos-stock-page pos-stock-catalog">
+<div id="title_bar" class="btn-toolbar print_hide pos-stock-actions">
+    <h1><?= esc(lang('Items.inventory')) ?></h1>
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/csvImport" ?>" title="<?= lang('Items.import_items_csv') ?>">
         <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
     </button>
@@ -99,13 +101,10 @@ use App\Models\Employee;
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new') ?>">
         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new') ?>
     </button>
-</div>
-
-<p>
     <a class="btn btn-default btn-sm" href="<?= esc(site_url('items/negativeStock'), 'attr') ?>">
         <?= esc(lang('NegativeStock.title')) ?>
     </a>
-</p>
+</div>
 
 <div id="toolbar">
     <div class="pull-left form-inline" role="toolbar">
@@ -149,4 +148,5 @@ use App\Models\Employee;
     <table id="table"></table>
 </div>
 
+</section>
 <?= view('partial/footer') ?>

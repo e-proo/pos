@@ -1,13 +1,16 @@
 <?= view('partial/header') ?>
-<h2><?= esc(lang('ReceivableAging.title')) ?></h2>
-<p><?= esc(lang('ReceivableAging.as_of', ['date' => $today])) ?></p>
-<p><a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>">
+<section class="pos-credit">
+<header class="pos-credit-hero">
+    <div><h2><?= esc(lang('ReceivableAging.title')) ?></h2>
+    <p class="pos-credit-kicker"><?= esc(lang('ReceivableAging.as_of', ['date' => $today])) ?></p></div>
+    <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>">
     <?= esc(lang('CollectionFollowup.queue')) ?>
-</a></p>
-<form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline">
+</a>
+</header>
+<form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline pos-credit-filters">
     <div class="form-group">
         <label for="debt-search"><?= esc(lang('ReceivableAging.search')) ?></label>
-        <input class="form-control" id="debt-search" name="q" maxlength="100" value="<?= esc($search, 'attr') ?>">
+        <input class="form-control" id="debt-search" type="search" enterkeyhint="search" name="q" maxlength="100" value="<?= esc($search, 'attr') ?>">
     </div>
     <div class="form-group">
         <label for="debt-filter"><?= esc(lang('ReceivableAging.filter')) ?></label>
@@ -31,22 +34,31 @@
     </div>
     <button class="btn btn-primary" type="submit"><?= esc(lang('ReceivableAging.apply')) ?></button>
 </form>
-<div class="table-responsive" style="margin-top: 1em">
-    <table class="table table-striped" id="receivables-table">
-        <thead><tr>
-            <th scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.open_invoices')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.balance')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.overdue')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.earliest')) ?></th>
+<?php if ($rows === []): ?>
+    <p class="well pos-credit-empty"><?= esc(lang('ReceivableAging.no_results')) ?></p>
+<?php else: ?>
+    <p class="pos-credit-kicker"><?= esc(lang('ReceivableAging.matching', ['count' => $count])) ?></p>
+    <dl class="pos-credit-kpis">
+        <div><dt><?= esc(lang('ReceivableAging.balance')) ?></dt><dd><bdi><?= esc(to_currency($outstanding)) ?></bdi></dd></div>
+        <div><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($overdue)) ?></bdi></dd></div>
+    </dl>
+<?php endif ?>
+<div class="table-responsive pos-credit-table-wrap" <?= $rows === [] ? 'hidden' : '' ?>>
+    <table class="table table-striped pos-credit-table" role="table" id="receivables-table">
+        <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.open_invoices')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.balance')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.overdue')) ?></th>
+            <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.earliest')) ?></th>
             <?php foreach ($buckets as $bucket): ?>
-                <th scope="col"><?= esc(lang('ReceivableAging.' . $bucket)) ?></th>
+                <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.' . $bucket)) ?></th>
             <?php endforeach ?>
         </tr></thead>
-        <tbody>
+        <tbody role="rowgroup">
             <?php foreach ($rows as $row): ?>
-                <tr data-customer-id="<?= (int) $row['customer_id'] ?>">
-                    <th scope="row">
+                <tr role="row" data-customer-id="<?= (int) $row['customer_id'] ?>">
+                    <th role="rowheader" scope="row">
                         <a href="<?= esc(site_url('customers/statement/' . (int) $row['customer_id']), 'attr') ?>">
                             <?= esc(html_entity_decode(trim($row['first_name'] . ' ' . $row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?>
                         </a>
@@ -54,27 +66,18 @@
                             <span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span>
                         <?php endif ?>
                     </th>
-                    <td><?= (int) $row['open_invoices'] ?></td>
-                    <td><?= esc(to_currency($row['outstanding'])) ?></td>
-                    <td><?= esc(to_currency($row['overdue'])) ?></td>
-                    <td><?= esc($row['earliest_due'] ?? '—') ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.open_invoices')) ?></span><?= (int) $row['open_invoices'] ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.balance')) ?></span><?= esc(to_currency($row['outstanding'])) ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.overdue')) ?></span><?= esc(to_currency($row['overdue'])) ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.earliest')) ?></span><?= esc($row['earliest_due'] ?? '—') ?></td>
                     <?php foreach ($buckets as $bucket): ?>
-                        <td><?= esc(to_currency($row[$bucket])) ?></td>
+                        <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.' . $bucket)) ?></span><?= esc(to_currency($row[$bucket])) ?></td>
                     <?php endforeach ?>
                 </tr>
             <?php endforeach ?>
         </tbody>
     </table>
 </div>
-<?php if ($rows === []): ?>
-    <p><?= esc(lang('ReceivableAging.no_results')) ?></p>
-<?php else: ?>
-    <p>
-        <?= esc(lang('ReceivableAging.matching', ['count' => $count])) ?> |
-        <?= esc(lang('ReceivableAging.balance')) ?>: <strong><?= esc(to_currency($outstanding)) ?></strong> |
-        <?= esc(lang('ReceivableAging.overdue')) ?>: <strong><?= esc(to_currency($overdue)) ?></strong>
-    </p>
-<?php endif ?>
 <?php
 $pageUrl = static fn (int $target): string => site_url('customers/receivables') . '?' . http_build_query([
     'q' => $search, 'filter' => $filter, 'sort' => $sort, 'page' => $target,
@@ -88,4 +91,5 @@ $pageUrl = static fn (int $target): string => site_url('customers/receivables') 
         <a class="btn btn-default" href="<?= esc($pageUrl($page + 1), 'attr') ?>"><?= esc(lang('ReceivableAging.next')) ?></a>
     <?php endif ?>
 </nav>
+</section>
 <?= view('partial/footer') ?>

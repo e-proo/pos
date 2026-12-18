@@ -1,0 +1,155 @@
+/* View-only components shared by the receivables, collections and customer screens. */
+@media screen {
+    .pos-modern .pos-credit {
+        --credit-surface: var(--pos-surface, #fff);
+        --credit-ink: var(--pos-ink, #142920);
+        --credit-muted: var(--pos-muted, #465e52);
+        --credit-border: var(--pos-border, #d1ded6);
+        --credit-tint: var(--pos-tint, #e4f4e9);
+        color: var(--credit-ink);
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+    }
+    .pos-modern .pos-credit-hero,
+    .pos-modern .pos-credit-actions,
+    .pos-modern .pos-credit nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+    }
+    .pos-modern .pos-credit-hero {
+        justify-content: space-between;
+        border: 1px solid var(--credit-border);
+        border-radius: 16px;
+        padding: clamp(14px, 3vw, 24px);
+        margin-block-end: 16px;
+        background: var(--credit-surface);
+    }
+    .pos-modern .pos-credit-hero h2,
+    .pos-modern .pos-credit-kicker,
+    .pos-modern .pos-credit-hero .pos-credit-kpis { margin: 0; }
+    .pos-modern .pos-credit-hero h2 { font-size: clamp(1.55em, 3vw, 2em); }
+    .pos-modern .pos-credit-kicker { color: var(--credit-muted); }
+    .pos-modern .pos-credit nav,
+    .pos-modern .pos-credit-filters { margin-block: 14px; }
+    .pos-modern .pos-credit-kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+        gap: 8px;
+        margin-block: 8px 16px;
+    }
+    .pos-modern .pos-credit-kpis > div {
+        border-radius: 12px;
+        padding: 10px 14px;
+        background: var(--credit-tint);
+        min-inline-size: 0;
+    }
+    .pos-modern .pos-credit-kpis dd {
+        font-size: clamp(1.15em, 2vw, 1.45em);
+        font-variant-numeric: tabular-nums;
+        font-weight: 750;
+        margin: 0;
+    }
+    .pos-modern .pos-credit-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 10px;
+    }
+    .pos-modern .pos-credit-filters .form-group {
+        display: grid;
+        gap: 4px;
+        min-inline-size: 0;
+    }
+    .pos-modern .pos-credit-filters .form-control { inline-size: 100%; max-inline-size: 100%; }
+    .pos-modern .pos-credit-entry {
+        max-inline-size: 40em;
+        padding: clamp(12px, 3vw, 22px);
+        border: 1px solid var(--credit-border);
+        border-radius: 16px;
+        background: var(--credit-surface);
+    }
+    .pos-modern .pos-credit-entry > [name="amount"] { margin-block-end: 12px; }
+    .pos-modern .pos-credit-detail {
+        display: grid;
+        grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+        column-gap: 12px;
+        row-gap: 8px;
+        margin-block: 12px;
+    }
+    .pos-modern .pos-credit-detail dd { margin: 0; }
+    .pos-modern .pos-credit-receipt .pos-credit-detail {
+        border-block: 1px solid var(--credit-border);
+        padding-block: 12px;
+    }
+    .pos-modern .pos-credit .btn,
+    .pos-modern .pos-credit summary {
+        min-block-size: 44px;
+        white-space: normal;
+        align-content: center;
+    }
+    .pos-modern .pos-credit summary { cursor: pointer; }
+    .pos-modern .pos-credit .form-control:not(textarea) {
+        min-block-size: 44px;
+    }
+    .pos-modern .pos-credit-table-wrap { margin-block: 12px; overflow-x: auto; }
+    .pos-modern .pos-credit-table :is(th,td) { text-align: start; }
+    .pos-modern .pos-credit-table th > a { font-weight: 750; }
+    .pos-modern .pos-credit-table td { font-variant-numeric: tabular-nums; }
+}
+.pos-credit-mobile-label { display: none; }
+@media screen and (max-width: 767px) {
+    .pos-modern .pos-credit-filters .form-group { flex: 1 1 140px; }
+    .pos-modern .pos-credit-filters button { align-self: end; }
+    .pos-modern .pos-credit .form-control { font-size: 16px; }
+    .pos-modern .pos-credit-entry .btn { inline-size: 100%; }
+    .pos-modern .pos-credit-table-wrap { overflow: visible; border: 0; }
+    .pos-modern .pos-credit-table { display: block; margin: 0; }
+    /* Keep column headers meaningful to assistive technology while rendering visible mobile labels. */
+    .pos-modern .pos-credit-table thead {
+        position: absolute; width: 1px; height: 1px; overflow: hidden;
+        clip-path: inset(50%); white-space: nowrap;
+    }
+    .pos-modern .pos-credit-table tbody { display: grid; gap: 12px; }
+    .pos-modern .pos-credit-table tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 12px;
+        padding: 12px;
+        background: var(--credit-surface);
+        border: 1px solid var(--credit-border);
+        border-radius: 14px;
+        min-inline-size: 0;
+    }
+    .pos-modern .pos-credit-table tbody tr > :is(td,th) {
+        display: block;
+        min-inline-size: 0;
+        border: 0;
+        padding: 0;
+        white-space: normal;
+        text-overflow: clip;
+    }
+    .pos-modern .pos-credit-table tbody tr > :is(:first-child,[data-action-cell]) {
+        grid-column: 1 / -1;
+    }
+    .pos-modern .pos-credit-table tbody tr > .pos-credit-no-action { display: none; }
+    .pos-modern .pos-credit-table [data-action-cell] a { inline-size: 100%; }
+    .pos-modern .pos-credit-mobile-label {
+        display: block;
+        font-size: .84em;
+        color: var(--credit-muted);
+    }
+    .pos-modern .pos-credit-table :is(td,th) > a:not(.btn) {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 44px;
+    }
+    .pos-modern .pos-credit-customer-form :is(#customer_basic_info, #customer_stats_info)
+        .form-group > :is([class^="col-"],[class*=" col-"]) {
+        float: none;
+        width: 100%;
+        text-align: start;
+    }
+    .pos-modern .pos-credit-customer-form .form-control { min-height: 44px; font-size: 16px; }
+}

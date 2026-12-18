@@ -13,10 +13,13 @@
 use Config\Services;
 
 $request = Services::request();
+$modern = env('POS_MODERN_UI', 'on') !== 'off';
+$locale = current_language_code();
+$rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
 ?>
 
 <!doctype html>
-<html lang="<?= current_language_code() ?>">
+<html lang="<?= esc($locale, 'attr') ?>"<?= $modern && $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">
@@ -34,10 +37,13 @@ $request = Services::request();
     ?>
     <link rel="stylesheet" href="resources/bootswatch5/<?= esc($theme, 'attr') ?>/bootstrap.min.css">
     <link rel="stylesheet" href="css/login.css">
-    <meta name="theme-color" content="#2c3e50">
+    <?php if ($modern): ?>
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern.css'), 'attr') ?>">
+    <?php endif; ?>
+    <meta name="theme-color" content="<?= $modern ? '#103d31' : '#2c3e50' ?>">
 </head>
 
-<body class="bg-secondary-subtle d-flex flex-column">
+<body class="bg-secondary-subtle d-flex flex-column<?= $modern ? ' pos-login' : '' ?>">
     <main class="d-flex justify-content-around align-items-center flex-grow-1">
         <div class="container-login container-fluid d-flex flex-column flex-md-row bg-body shadow rounded m-3 p-4 p-md-0">
             <div class="box-logo d-flex flex-column justify-content-center align-items-center border-end border-secondary-subtle px-4 pb-3 p-md-4">
@@ -106,11 +112,11 @@ $request = Services::request();
                 <div id="login-fields" class="w-100<?= $isNewInstall ? ' d-none' : '' ?>">
                     <?php if (empty($config['login_form']) || 'floating_labels' == ($config['login_form'])): ?>
                         <div class="form-floating mt-3">
-                            <input class="form-control" id="input-username" name="username" type="text" placeholder="<?= lang('Login.username') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
+                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
                             <label for="input-username"><?= lang('Login.username') ?></label>
                         </div>
                         <div class="form-floating mb-3">
-                            <input class="form-control" id="input-password" name="password" type="password" placeholder="<?= lang('Login.password') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
+                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
                             <label for="input-password"><?= lang('Login.password') ?></label>
                         </div>
                     <?php elseif ('input_groups' == ($config['login_form'])): ?>
@@ -121,7 +127,7 @@ $request = Services::request();
                                     <path d="M3 14s-1 0-1-1 1-4 6-4 6 3 6 4-1 1-1 1zm5-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6" />
                                 </svg>
                             </span>
-                            <input class="form-control" id="input-username" name="username" type="text" placeholder="<?= lang('Login.username'); ?>" aria-label="<?= lang('Login.username') ?>" aria-describedby="addon-username" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
+                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username'); ?>" aria-label="<?= lang('Login.username') ?>" aria-describedby="addon-username" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
                         </div>
                         <div class="input-group mb-3">
                             <span class="input-group-text" id="addon-password">
@@ -130,7 +136,7 @@ $request = Services::request();
                                     <path d="M3.5 11.5a3.5 3.5 0 1 1 3.163-5H14L15.5 8 14 9.5l-1-1-1 1-1-1-1 1-1-1-1 1H6.663a3.5 3.5 0 0 1-3.163 2M2.5 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2" />
                                 </svg>
                             </span>
-                            <input class="form-control" id="input-password" name="password" type="password" placeholder="<?= lang('Login.password') ?>" aria-label="<?= lang('Login.password') ?>" aria-describedby="addon-password" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
+                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" aria-label="<?= lang('Login.password') ?>" aria-describedby="addon-password" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
                         </div>
                     <?php endif; ?>
 

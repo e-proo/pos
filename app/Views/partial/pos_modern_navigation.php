@@ -1,0 +1,51 @@
+<?php
+
+/** @var iterable $allowed_modules */
+/** @var string $activeModule */
+/** @var int $personId */
+$isArabic = str_starts_with(current_language_code(), 'ar');
+$navigation = $isArabic ? 'أقسام النظام' : 'Modules';
+$primaryModules = ['sales', 'customers', 'items', 'receivings'];
+$quickModules = $allowed_modules;
+if ($quickModules === []) {
+    // A cashier can have operational grants without access to the Office hub.
+    // Keep the configured menu unchanged and offer only authorized quick links.
+    $employee = model(\App\Models\Employee::class);
+    foreach ($primaryModules as $moduleId) {
+        if ($employee->has_module_grant($moduleId, $personId)) {
+            $quickModules[] = (object) ['module_id' => $moduleId];
+        }
+    }
+}
+?>
+<nav class="pos-nav" aria-label="<?= esc($navigation, 'attr') ?>">
+    <div class="container pos-nav-inner">
+        <a class="pos-nav-home" href="<?= esc(site_url(), 'attr') ?>"<?= $activeModule === 'home' ? ' aria-current="page"' : '' ?>>
+            <span aria-hidden="true" class="pos-mark">▦</span>
+            <span><?= esc(lang('Module.home')) ?></span>
+        </a>
+        <div class="pos-nav-quick">
+            <?php foreach ($quickModules as $module): ?>
+                <?php if (in_array($module->module_id, $primaryModules, true)): ?>
+                    <a href="<?= esc(site_url($module->module_id), 'attr') ?>"<?= $module->module_id === $activeModule ? ' aria-current="page"' : '' ?>>
+                        <?= esc(lang('Module.' . $module->module_id)) ?>
+                    </a>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <?php if ($allowed_modules !== []): ?>
+        <details class="pos-nav-more">
+            <summary><?= $isArabic ? 'كل الأقسام' : 'All modules' ?></summary>
+            <ul>
+                <?php foreach ($allowed_modules as $module): ?>
+                    <li>
+                        <a href="<?= esc(site_url($module->module_id), 'attr') ?>"<?= $module->module_id === $activeModule ? ' aria-current="page"' : '' ?>>
+                            <?= esc(lang('Module.' . $module->module_id)) ?>
+                        </a>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </details>
+        <?php endif; ?>
+    </div>
+</nav>
