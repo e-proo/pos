@@ -1,0 +1,188 @@
+/* Bootstrap 3 uses physical floats and spacing even inside an RTL document. */
+@media screen {
+    [dir="rtl"] body {
+        text-align: start;
+    }
+
+    [dir="rtl"] :is(.form-horizontal .form-group, .modal-body .row, .pos-content .row)
+        > :is([class^="col-"], [class*=" col-"]):not([dir="ltr"], [dir="ltr"] *) {
+        float: right;
+    }
+
+    [dir="rtl"] .form-horizontal .control-label,
+    [dir="rtl"] .modal-footer,
+    [dir="rtl"] .dropdown-menu,
+    [dir="rtl"] .bootstrap-select .filter-option,
+    [dir="rtl"] .bootstrap-table :is(th, td):not([style*="text-align"]) {
+        text-align: start;
+    }
+
+    [dir="rtl"] :is(label.radio-inline, label.checkbox-inline):has(input) {
+        display: inline-flex;
+        align-items: center;
+        gap: .45em;
+        max-inline-size: 100%;
+        min-block-size: 32px;
+        padding-inline: 0;
+        margin: 0;
+        margin-inline-end: 1em;
+        vertical-align: middle;
+    }
+
+    [dir="rtl"] :is(label.radio-inline, label.checkbox-inline) input:is([type="radio"], [type="checkbox"]) {
+        position: static;
+        flex: none;
+        margin: 0;
+    }
+
+    [dir="rtl"] :is(.radio, .checkbox) > label {
+        padding-left: 0;
+        padding-inline-start: 20px;
+    }
+
+    [dir="rtl"] :is(.radio, .checkbox) > label input:is([type="radio"], [type="checkbox"]) {
+        margin-left: 0;
+        margin-inline-start: -20px;
+    }
+
+    [dir="rtl"] .form-control:is([type="email"], [type="tel"], #email, #phone_number, #postcode, #daterangepicker):not([dir]) {
+        direction: ltr;
+        text-align: right;
+    }
+
+    [dir="rtl"] .input-group > :is(.input-group-addon, .form-control) {
+        border-radius: 0;
+    }
+
+    [dir="rtl"] .input-group > :is(.input-group-addon, .form-control):first-child {
+        border-start-start-radius: 4px;
+        border-end-start-radius: 4px;
+    }
+
+    [dir="rtl"] .input-group > :is(.input-group-addon, .form-control):last-child {
+        border-start-end-radius: 4px;
+        border-end-end-radius: 4px;
+    }
+
+    [dir="rtl"] .input-group > .input-group-addon:first-child:not(:only-child) {
+        border-right-width: 1px;
+        border-inline-end-width: 0;
+    }
+
+    [dir="rtl"] .input-group > .input-group-addon:last-child:not(:only-child) {
+        border-left-width: 1px;
+        border-inline-start-width: 0;
+    }
+
+    [dir="rtl"] .nav-tabs:not(.nav-justified) > li {
+        float: right;
+    }
+
+    [dir="rtl"] .nav-tabs:not(.nav-justified) > li > a {
+        margin-right: 0;
+        margin-inline-end: 2px;
+    }
+
+    [dir="rtl"] .modal-header .close {
+        float: left;
+    }
+
+    [dir="rtl"] .modal-footer .btn + .btn {
+        margin-left: 0;
+        margin-inline-start: 5px;
+    }
+
+    [dir="rtl"] .bootstrap-select .dropdown-toggle .caret {
+        right: auto;
+        left: 12px;
+    }
+
+    [dir="rtl"] .bootstrap-select .dropdown-toggle .filter-option-inner {
+        padding-right: 0;
+    }
+
+    [dir="rtl"] .bootstrap-select > .dropdown-toggle {
+        padding-right: 12px;
+        padding-left: 25px;
+    }
+
+    [dir="rtl"] :is(.bootstrap-select, .bootstrap-table .fixed-table-pagination .page-list) .dropdown-menu {
+        right: 0;
+        left: auto;
+    }
+
+    [dir="rtl"] .bootstrap-table .fixed-table-pagination {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 12px;
+    }
+
+    [dir="rtl"] .bootstrap-table .fixed-table-pagination::before,
+    [dir="rtl"] .bootstrap-table .fixed-table-pagination::after {
+        display: none;
+    }
+
+    [dir="rtl"] .bootstrap-table .fixed-table-pagination > .pagination-detail {
+        margin-inline-end: auto;
+        text-align: start;
+    }
+
+    [dir="rtl"] .bootstrap-table .pagination-detail .pagination-info {
+        margin-right: 0;
+        margin-inline-end: 5px;
+    }
+
+    [dir="rtl"] .bootstrap-table .fixed-table-pagination ul.pagination {
+        display: flex;
+        flex-wrap: wrap;
+        padding-inline-start: 0;
+    }
+
+    [dir="rtl"] .bootstrap-table ul.pagination > li > a {
+        float: none;
+        display: block;
+        margin-left: 0;
+        margin-inline-start: -1px;
+    }
+
+    [dir="rtl"] .bootstrap-table ul.pagination > li:is(:first-child, :last-child) > a {
+        border-radius: 0;
+    }
+
+    [dir="rtl"] .bootstrap-table ul.pagination > li:first-child > a {
+        margin-inline-start: 0;
+        border-start-start-radius: 4px;
+        border-end-start-radius: 4px;
+    }
+
+    [dir="rtl"] .bootstrap-table ul.pagination > li:last-child > a {
+        border-start-end-radius: 4px;
+        border-end-end-radius: 4px;
+    }
+}
+
+@media screen and (max-width: 767px) {
+    [dir="rtl"] .modal-body .nav-tabs.nav-justified {
+        display: flex;
+    }
+
+    [dir="rtl"] .modal-body .nav-tabs.nav-justified > li {
+        flex: 1 1 0%;
+        min-inline-size: 0;
+    }
+
+    [dir="rtl"] .modal-body .nav-tabs.nav-justified > li > a {
+        padding-inline: .35em;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media screen and (max-width: 575px) {
+    [dir="rtl"] .form-horizontal .form-group > .control-label,
+    [dir="rtl"] .form-horizontal .form-group > .control-label + :is([class^="col-"], [class*=" col-"]) {
+        float: none;
+        width: 100%;
+        margin-inline: 0;
+    }
+}

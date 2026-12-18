@@ -133,3 +133,15 @@ footer a:not(:hover) {
         min-height: 86px;
     }
 }
+
+[dir="rtl"] #login-form .form-floating > label {
+    right: 0;
+    left: auto;
+    transform-origin: right top;
+    text-align: start;
+}
+
+[dir="rtl"] #login-form .form-floating > .form-control:focus ~ label,
+[dir="rtl"] #login-form .form-floating > .form-control:not(:placeholder-shown) ~ label {
+    transform: scale(.85) translateY(-.5rem) translateX(-.15rem);
+}

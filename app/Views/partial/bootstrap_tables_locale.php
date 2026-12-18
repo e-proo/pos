@@ -29,6 +29,12 @@
         formatPaginationSwitch: function() {
             return "<?= lang('Bootstrap_tables.hide_show_pagination') ?>";
         },
+        formatSRPaginationPreText: function() {
+            return <?= json_encode(lang('ReceivableAging.previous'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        },
+        formatSRPaginationNextText: function() {
+            return <?= json_encode(lang('ReceivableAging.next'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        },
         formatRefresh: function() {
             return "<?= lang('Bootstrap_tables.refresh') ?>";
         },

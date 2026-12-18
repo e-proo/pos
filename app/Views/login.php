@@ -19,7 +19,7 @@ $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
 ?>
 
 <!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>"<?= $modern && $rtl ? ' dir="rtl"' : '' ?>>
+<html lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">

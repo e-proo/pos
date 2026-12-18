@@ -78,9 +78,6 @@
 .pos-login #form-heading {color:var(--pos-deep);font-weight:750}
 .pos-login .btn-primary {background:var(--pos-brand);border-color:var(--pos-brand);min-height:var(--pos-touch)}
 .pos-login .footer {background:transparent!important;box-shadow:none!important;color:var(--pos-muted)}
-[dir=rtl] .pos-login .form-floating label {inset-inline-start:0;left:auto;right:0;transform-origin:100% 0;text-align:start}
-[dir=rtl] .pos-login .form-floating>.form-control:focus~label,
-[dir=rtl] .pos-login .form-floating>.form-control:not(:placeholder-shown)~label {transform:scale(.85) translateY(-.5rem) translateX(-.15rem)}
 }
 @media screen and (max-width:767px) {
 .pos-modern .pos-content {padding:12px 12px 8px}

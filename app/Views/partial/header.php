@@ -16,7 +16,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
 ?>
 
 <!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>"<?= $modern && $rtl ? ' dir="rtl"' : '' ?>>
+<html lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">
@@ -50,6 +50,10 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-customers.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern-stock.css'), 'attr') ?>">
         <script src="<?= esc(base_url('js/pos-modern.js'), 'attr') ?>" defer></script>
+    <?php endif; ?>
+
+    <?php if ($rtl): ?>
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
 
     <?= view('partial/header_js') ?>

@@ -30,13 +30,13 @@
 </div>
 
 <div class="form-group form-group-sm">
-    <?= form_label(lang('Common.gender'), 'gender', !empty($basic_version) ? ['class' => 'control-label col-xs-3 text-danger required'] : ['class' => 'control-label col-xs-3']) ?>
-    <div class="col-xs-4">
+    <span id="gender-label" class="control-label col-xs-3<?= !empty($basic_version) ? ' text-danger required' : '' ?>"><?= esc(lang('Common.gender')) ?></span>
+    <div class="col-xs-8" role="group" aria-labelledby="gender-label">
         <label class="radio-inline">
             <?= form_radio([
                 'name'    => 'gender',
                 'type'    => 'radio',
-                'id'      => 'gender',
+                'id'      => 'gender-male',
                 'value'   => 1,
                 'checked' => $person_info->gender === '1'
             ]) ?> <?= lang('Common.gender_male') ?>
@@ -45,7 +45,7 @@
             <?= form_radio([
                 'name'    => 'gender',
                 'type'    => 'radio',
-                'id'      => 'gender',
+                'id'      => 'gender-female',
                 'value'   => 0,
                 'checked' => $person_info->gender === '0'
             ]) ?> <?= lang('Common.gender_female') ?>
