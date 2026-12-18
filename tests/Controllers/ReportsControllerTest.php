@@ -92,6 +92,24 @@ class ReportsControllerTest extends CIUnitTestCase
         ]);
     }
 
+    public function testGetIndex_ShowsOnlyGrantedReportLinks(): void
+    {
+        $employeeId = $this->createNonAdminEmployee([
+            'grants' => [
+                ['permission_id' => 'reports', 'menu_group' => 'home'],
+                ['permission_id' => 'reports_sales', 'menu_group' => 'home'],
+            ],
+        ]);
+        $this->loginAs($employeeId);
+
+        $response = $this->get('/reports');
+
+        $response->assertStatus(200);
+        $response->assertSee('pos-report-directory');
+        $response->assertSee('reports/summary_sales');
+        $response->assertDontSee('reports/summary_customers');
+    }
+
     /**
      * A non-admin employee with no reports_customers grant must be denied
      * access to the summary_customers report.

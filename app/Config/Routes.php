@@ -39,6 +39,11 @@ $routes->get('collections/receipt/(:num)', 'Collections::getReceipt/$1');
 $routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
 $routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
 
+// Improved auto-routing excludes controllers that already have defined routes.
+$routes->get('reports', 'Reports::getIndex');
+$routes->get('reports/get_detailed_sales_row/(:num)', 'Reports::getGet_detailed_sales_row/$1');
+$routes->get('reports/get_detailed_receivings_row/(:num)', 'Reports::getGet_detailed_receivings_row/$1');
+
 $routes->get('reports/summary_payments/(:segment)/(:segment)', 'Reports::summary_payments/$1/$2');
 $routes->get('reports/summary_payments/(:segment)/(:segment)/0/all/0', 'Reports::summary_payments/$1/$2');
 

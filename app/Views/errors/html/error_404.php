@@ -1,84 +1,73 @@
-<!DOCTYPE html>
-<html lang="en">
+<?php
+
+use Config\App;
+
+$app = config(App::class);
+$basePath = trim((string) parse_url($app->baseURL, PHP_URL_PATH), '/');
+$indexPage = trim($app->indexPage, '/');
+$homePath = '/' . ($basePath === '' ? '' : $basePath . '/') . $indexPage;
+?>
+<!doctype html>
+<html lang="ar" dir="rtl">
 <head>
     <meta charset="utf-8">
-    <title><?= lang('Errors.pageNotFound') ?></title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>الصفحة غير موجودة | نقاط البيع</title>
     <style>
-        div.logo {
-            height: 200px;
-            width: 155px;
-            display: inline-block;
-            opacity: 0.08;
-            position: absolute;
-            top: 2rem;
-            left: 50%;
-            margin-left: -73px;
-        }
+        * { box-sizing: border-box; }
         body {
-            height: 100%;
-            background: #fafafa;
-            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-            color: #777;
-            font-weight: 300;
+            display: grid;
+            place-items: center;
+            min-height: 100vh;
+            min-height: 100svh;
+            margin: 0;
+            padding: 1rem;
+            background: #edf4f0;
+            color: #193c32;
+            font: 1rem/1.7 system-ui, Tahoma, Arial, sans-serif;
         }
-        h1 {
-            font-weight: lighter;
-            letter-spacing: normal;
-            font-size: 3rem;
-            margin-top: 0;
-            margin-bottom: 0;
-            color: #222;
-        }
-        .wrap {
-            max-width: 1024px;
-            margin: 5rem auto;
-            padding: 2rem;
+        main {
+            width: min(100%, 33rem);
+            padding: clamp(1.5rem, 6vw, 3rem);
+            border: 1px solid #cbded4;
+            border-radius: 1.25rem;
             background: #fff;
             text-align: center;
-            border: 1px solid #efefef;
-            border-radius: 0.5rem;
-            position: relative;
+            box-shadow: 0 12px 36px #193c3212;
         }
-        pre {
-            white-space: normal;
-            margin-top: 1.5rem;
+        p { margin: 0 0 1.25rem; }
+        .code {
+            display: inline-block;
+            margin-bottom: .5rem;
+            padding: .15rem .75rem;
+            border-radius: 2rem;
+            background: #e4f1ea;
+            color: #145440;
+            font-weight: 700;
         }
-        code {
-            background: #fafafa;
-            border: 1px solid #efefef;
-            padding: 0.5rem 1rem;
-            border-radius: 5px;
-            display: block;
+        h1 { margin: 0 0 .5rem; font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.4; }
+        .home {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            padding: .6rem 1.25rem;
+            border-radius: .65rem;
+            background: #105a43;
+            color: #fff;
+            font-weight: 700;
+            text-decoration: none;
         }
-        p {
-            margin-top: 1.5rem;
-        }
-        .footer {
-            margin-top: 2rem;
-            border-top: 1px solid #efefef;
-            padding: 1em 2em 0 2em;
-            font-size: 85%;
-            color: #999;
-        }
-        a:active,
-        a:link,
-        a:visited {
-            color: #dd4814;
-        }
+        .home:hover { background: #0b4634; }
+        .home:focus-visible { outline: 3px solid #105a43; outline-offset: 4px; }
     </style>
 </head>
 <body>
-    <div class="wrap">
-        <h1>404</h1>
-
-        <p>
-            <?php if (ENVIRONMENT !== 'production') : ?>
-                <?= nl2br(esc($message)) ?>
-            <?php else : ?>
-                <?= lang('Errors.sorryCannotFind') ?>
-            <?php endif; ?>
-        </p>
-    </div>
+    <main>
+        <p class="code" dir="ltr">404</p>
+        <h1>الصفحة غير موجودة</h1>
+        <p>قد يكون الرابط غير صحيح أو تغيّر عنوان الصفحة. ارجع إلى الشاشة الرئيسية واختر القسم من القائمة.</p>
+        <a class="home" href="<?= esc($homePath, 'attr') ?>">العودة إلى الشاشة الرئيسية</a>
+    </main>
 </body>
 </html>

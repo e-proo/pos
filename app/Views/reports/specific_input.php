@@ -90,7 +90,7 @@ if (isset($error)) {
 
         $("#generate_report").click(function() {
             let specific_input_data = $('#specific_input_data').val();
-            if (!$(".discount_percent").is(":visible")) {
+            if ($("#discount_fixed").length && !$(".discount_percent").is(":visible")) {
                 specific_input_data = $('#discount_fixed').val();
             }
 

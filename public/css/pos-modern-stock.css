@@ -35,6 +35,74 @@
         margin: 0;
     }
 
+    /* Bootstrap Table moves #toolbar into .bs-bars alongside its search and column controls. */
+    .pos-modern .pos-stock-catalog #title_bar {
+        height: auto;
+        margin-block-end: .75rem;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .5rem;
+        clear: both;
+        margin-block-end: .75rem;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar::before,
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar::after,
+    .pos-modern .pos-stock-catalog #title_bar::before,
+    .pos-modern .pos-stock-catalog #title_bar::after {
+        content: none;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar > :is(.bs-bars, .search, .columns),
+    .pos-modern .pos-stock-catalog #toolbar,
+    .pos-modern .pos-stock-catalog .pos-stock-catalog-controls {
+        float: none !important;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+        margin: 0;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar > .bs-bars {
+        flex: 0 0 100%;
+        order: -1;
+    }
+
+    .pos-modern .pos-stock-catalog .pos-stock-catalog-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+        align-items: center;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar > .search {
+        flex: 1 1 12rem;
+        order: 1;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar > .columns {
+        flex: 0 0 auto;
+        order: 2;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar > .columns .dropdown-menu {
+        inset-inline-end: 0;
+        inset-inline-start: auto;
+    }
+
+    .pos-modern .pos-stock-catalog .fixed-table-toolbar :is(.btn, .form-control) {
+        min-block-size: 44px;
+    }
+
+    .pos-modern .pos-stock-catalog #daterangepicker {
+        inline-size: min(15rem, 100%);
+        text-align: center;
+        direction: ltr;
+    }
+
     .pos-modern .pos-stock-page .pos-stock-filter,
     .pos-modern .pos-stock-page .pos-stock-form,
     .pos-modern .pos-stock-module {
