@@ -17,6 +17,7 @@ use App\Models\Employee;
 use App\Models\Giftcard;
 use App\Models\Item;
 use App\Models\Item_kit;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Sale;
 use App\Models\Stock_location;
 use App\Models\Tokens\Token_invoice_count;
@@ -743,7 +744,10 @@ class Sales extends Secure_Controller
         [$item, $location, $available, $required] = $shortfall;
         $locations = $this->stock_location->get_allowed_locations('sales');
 
-        return lang('InventoryPolicy.stock_shortfall_detail', [$item, $locations[$location] ?? $location, $available, $required]);
+        $message = lang('InventoryPolicy.stock_shortfall_detail', [$item, $locations[$location] ?? $location, $available, $required]);
+
+        return isset($shortfall[4]) && bccomp($shortfall[4], '0', 3) < 0
+            ? $message . ' ' . lang('InventoryScoped.floor', ['limit' => $shortfall[4]]) : $message;
     }
 
     /**
@@ -761,11 +765,22 @@ class Sales extends Secure_Controller
         $data['cart'] = $this->sale_lib->get_cart();
 
         $requestKey = $this->request->getPost('inventory_request_key');
-        $requestSignature = hash('sha256', serialize([
-            $this->request->getPost('receivable_due_date'),
-            $this->request->getPost('plugin_data'),
-        ]));
         $employeeId = (int) $this->session->get('person_id');
+        $submittedReason = $this->request->getPost('stock_exception_reason');
+        if ($submittedReason !== null && !is_string($submittedReason)) {
+            return $this->reload(['error' => lang('InventoryScoped.invalid_reason')]);
+        }
+        $stockExceptionReason = is_string($submittedReason) ? trim($submittedReason) : '';
+        if (mb_strlen($stockExceptionReason) > 240
+            || ($stockExceptionReason !== '' && !$this->employee->has_grant(InventoryScopedPolicy::EXCEPTION_PERMISSION, $employeeId))) {
+            return $this->reload(['error' => lang('InventoryScoped.invalid_reason')]);
+        }
+        // Preserve compatibility with receipts completed before scoped exceptions were introduced.
+        $signature = [$this->request->getPost('receivable_due_date'), $this->request->getPost('plugin_data')];
+        if ($stockExceptionReason !== '') {
+            $signature[] = $stockExceptionReason;
+        }
+        $requestSignature = hash('sha256', serialize($signature));
         if ($requestKey !== null) {
             if (!is_string($requestKey) || !preg_match('/\A[0-9a-f]{32}\z/D', $requestKey)) {
                 return $this->reload(['error' => lang('InventoryPolicy.request_invalid')]);
@@ -981,7 +996,7 @@ class Sales extends Secure_Controller
                 $invoiceView = $invoiceType;
 
                 // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate, inventoryRequestKey: $requestKey, inventoryRequestSignature: $requestSignature, stockShortfall: $stockShortfall);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate, inventoryRequestKey: $requestKey, inventoryRequestSignature: $requestSignature, stockShortfall: $stockShortfall, stockExceptionReason: $stockExceptionReason);
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing
@@ -1107,7 +1122,7 @@ class Sales extends Secure_Controller
 
             $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, null,
                 $managedReturn ? $this->sale_lib->getReturnOriginalSaleId() : null, $returnTotal,
-                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null, inventoryRequestKey: $managedReturn ? null : $requestKey, inventoryRequestSignature: $managedReturn ? null : $requestSignature, stockShortfall: $stockShortfall);
+                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null, inventoryRequestKey: $managedReturn ? null : $requestKey, inventoryRequestSignature: $managedReturn ? null : $requestSignature, stockShortfall: $stockShortfall, stockExceptionReason: $stockExceptionReason);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1444,6 +1459,7 @@ class Sales extends Secure_Controller
     private function reload(array $data = []): ResponseInterface|string
     {
         $data['inventory_request_key'] = $this->inventoryRequestKey();
+        $data['can_stock_exception'] = $this->employee->has_grant(InventoryScopedPolicy::EXCEPTION_PERMISSION, (int) $this->session->get('person_id'));
         $saleId = $this->session->get('sale_id');
 
         if ($saleId == '') {
@@ -1679,6 +1695,10 @@ class Sales extends Secure_Controller
             if (model(Customer_receivable::class)->containsAny((array)$saleIds)) {
                 return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
             }
+            if ($this->sale->hasPostedSale((array) $saleIds)) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('InventoryScoped.sale_correction')]);
+            }
+
 
             if ($this->sale->delete_list($saleIds, $employeeId, $updateInventory)) {
                 return $this->response->setJSON([
@@ -1705,6 +1725,10 @@ class Sales extends Secure_Controller
             if (model(Customer_receivable::class)->containsAny((array)$saleIds)) {
                 return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
             }
+            if ($this->sale->hasPostedSale((array) $saleIds)) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('InventoryScoped.sale_correction')]);
+            }
+
 
             if ($this->sale->restore_list($saleIds, $employeeId, $updateInventory)) {
                 return $this->response->setJSON([
@@ -1738,11 +1762,18 @@ class Sales extends Secure_Controller
         $newdate = $this->request->getPost('date', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
         $submittedEmployeeId = $this->request->getPost('employee_id', FILTER_SANITIZE_NUMBER_INT);
-        $dateFormatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $newdate);
-        $saleTime = $dateFormatter->format('Y-m-d H:i:s');
+        $originalTime = $this->sale->readOriginalTime($saleId);
+        if ($originalTime === null) {
+            return $this->response->setStatusCode(404)->setJSON(['success' => false, 'message' => lang('InventoryScoped.sale_missing')]);
+        }
+        if ($newdate !== null && $newdate !== '') {
+            $existingTime = strtotime($originalTime);
+            if (!is_string($newdate) || $existingTime === false || to_datetime($existingTime) !== $newdate) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('InventoryScoped.sale_date_protected')]);
+            }
+        }
 
         $saleData = [
-            'sale_time'      => $saleTime,
             'customer_id'    => $this->request->getPost('customer_id') != '' ? $this->request->getPost('customer_id', FILTER_SANITIZE_NUMBER_INT) : null,
             'comment'        => $this->request->getPost('comment', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
             'invoice_number' => $this->request->getPost('invoice_number') != '' ? $this->request->getPost('invoice_number', FILTER_SANITIZE_FULL_SPECIAL_CHARS) : null

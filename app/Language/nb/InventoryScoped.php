@@ -1,0 +1,25 @@
+<?php
+
+return [
+    'category' => '',
+    'effective' => '',
+    'exception' => '',
+    'exception_permission' => '',
+    'explanation' => '',
+    'floor' => '',
+    'general' => '',
+    'inherit' => '',
+    'invalid_reason' => '',
+    'invalid_rule' => '',
+    'item' => '',
+    'limit' => '',
+    'limit_help' => '',
+    'reason' => '',
+    'reason_help' => '',
+    'sale_correction' => '',
+    'sale_date_protected' => '',
+    'sale_missing' => '',
+    'scope' => '',
+    'target' => '',
+    'title' => '',
+];

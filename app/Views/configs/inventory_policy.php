@@ -15,5 +15,7 @@
         <button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
         <a href="<?= esc(site_url('config'), 'attr') ?>"><?= esc(lang('Common.close')) ?></a>
     <?= form_close() ?>
+    <p><a href="<?= esc(site_url('config/inventoryRules'), 'attr') ?>"><?= esc(lang('InventoryScoped.title')) ?></a></p>
+    <p><a href="<?= esc(site_url('inventorycosting'), 'attr') ?>"><?= esc(lang('InventoryCosting.title')) ?></a></p>
 </main>
 <?= view('partial/footer') ?>

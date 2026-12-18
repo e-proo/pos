@@ -1,0 +1,25 @@
+<?php
+
+return [
+    'category' => 'Category',
+    'effective' => 'Effective mode: {mode}. Source: {source}.',
+    'exception' => 'Exception for this checkout',
+    'exception_permission' => 'Authorize a stock exception for a sale',
+    'explanation' => 'An item rule takes priority over its current category, then the general setting. Changing the category changes any inherited policy.',
+    'floor' => 'Lowest permitted balance: {limit}.',
+    'general' => 'General',
+    'inherit' => 'Inherit',
+    'invalid_reason' => 'A stock exception requires the dedicated permission and a reason of at most 240 characters.',
+    'invalid_rule' => 'Check the rule, item ID, exact category name, and quantity precision.',
+    'item' => 'Item',
+    'limit' => 'Maximum deficit in base units',
+    'limit_help' => 'Use up to three decimal places, for example 2.500. Blank means no additional limit; Block always stops at zero.',
+    'reason' => 'Reason for the exception',
+    'reason_help' => 'Recorded only if this sale exceeds a stock limit. This permission does not grant access to other locations.',
+    'sale_correction' => 'Use an authorized linked return for a posted sale. The original receipt cannot be canceled here.',
+    'sale_date_protected' => 'Sales cannot be redated. Record a separate authorized correction.',
+    'sale_missing' => 'Sale not found.',
+    'scope' => 'Rule scope',
+    'target' => 'Item ID or exact category name',
+    'title' => 'Stock policy by item and category',
+];

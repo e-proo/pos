@@ -1,0 +1,145 @@
+<?php
+$ar = str_starts_with(current_language_code(), 'ar');
+$t = static fn (string $english, string $arabic): string => esc($ar ? $arabic : $english);
+$base = 'quick_receipts/';
+$states = ['draft' => ['Draft', 'مسودة'], 'received' => ['Received', 'مستلم'], 'reversed' => ['Reversed', 'معكوس']];
+$errors = [
+    'invalid' => ['Check the required fields, supplier and item.', 'تحقق من الحقول والمورد والصنف.'],
+    'invalid_quantity' => ['Check the quantity precision and unit price.', 'تحقق من الكمية ودقتها وسعر الوحدة.'],
+    'invalid_date' => ['Check the date or time; the arrival must be within the last seven days.', 'تحقق من التاريخ والوقت؛ يجب أن يكون الوصول خلال الأيام السبعة الماضية.'],
+    'forbidden' => ['You are not authorised for this action.', 'لا تملك صلاحية لهذا الإجراء.'],
+    'not_found' => ['Receipt not found.', 'لم يوجد الاستلام.'],
+    'reference_conflict' => ['This supplier reference already records different details.', 'هذا المرجع للمورد مسجل ببيانات مختلفة.'],
+    'allocation_exceeds' => ['Invoiced quantity exceeds the remaining receipt quantity.', 'الكمية المفوترة تتجاوز الكمية المتبقية.'],
+    'state_conflict' => ['This action is not available in the current state.', 'هذا الإجراء غير متاح في الحالة الحالية.'],
+    'linked_reversal' => ['This receipt has invoice allocations. Use the governed correction process.', 'استلام مرتبط بفاتورة. يلزم تصحيح موثق وفق إجراءات النظام.'],
+    'active_cost' => ['Reverse active cost settlements before cancelling this allocation.', 'اعكس تسويات التكلفة النشطة قبل إلغاء هذا التخصيص.'],
+    'historical_window' => ['Only an administrator may post a prior-day draft in an open inventory window with a reason.', 'الاستلام المؤرخ بيوم سابق يتطلب نافذة مخزون مفتوحة واعتماد المدير مع ذكر السبب.'],
+    'would_create_deficit' => ['This reversal would cause an inventory deficit.', 'عكس الاستلام سيؤدي إلى عجز في المخزون.'],
+    'write_failed' => ['Nothing was committed. Reload and retry.', 'لم يعتمد أي تغيير. أعد تحميل الصفحة وحاول مجددًا.'],
+];
+?>
+<?= view('partial/header') ?>
+<main class="container-fluid" dir="<?= $ar ? 'rtl' : 'ltr' ?>" style="max-width: 74rem;">
+    <h1><?= $t('Quick receiving', 'الاستلام السريع') ?></h1>
+    <p><a href="<?= site_url('receivings') ?>"><?= $t('Receiving register', 'شاشة التوريد') ?></a></p>
+    <?php if (isset($errorKey)): ?>
+        <p role="alert" class="alert alert-danger"><?= $t(...($errors[$errorKey] ?? $errors['write_failed'])) ?></p>
+        <p><a href="<?= site_url('quick_receipts') ?>"><?= $t('Quick receiving list', 'قائمة الاستلام السريع') ?></a></p>
+    <?php elseif ($receipt === null): ?>
+        <?php if ($locations !== []): ?>
+            <p><?= $t('Use one stock item and a unique delivery-line reference per supplier. The draft does not affect stock. The item’s receiving factor is captured when the draft is saved.', 'استخدم صنفًا واحدًا ومرجع سطر توريد فريدًا لكل مورد. المسودة لا تؤثر في المخزون. يُحفظ معامل استلام الصنف عند حفظ المسودة.') ?></p>
+            <?= form_open($base . 'draft', ['id' => 'quick-receipt-draft']) ?>
+                <p><label><?= $t('Find a supplier by name', 'ابحث عن المورد بالاسم') ?> <input type="search" id="quick-supplier-search" autocomplete="off"></label>
+                    <label><?= $t('Supplier ID', 'رقم المورد') ?> <input type="number" name="supplier_id" id="quick-supplier-id" min="1" required></label></p>
+                <p><label><?= $t('Find an item by name or barcode', 'ابحث عن الصنف بالاسم أو الباركود') ?> <input type="search" id="quick-item-search" autocomplete="off"></label>
+                    <label><?= $t('Stock item ID', 'رقم الصنف المخزني') ?> <input type="number" name="item_id" id="quick-item-id" min="1" required></label></p>
+                <p><label><?= $t('Location', 'الموقع') ?> <?= form_dropdown('location_id', $locations) ?></label></p>
+                <p><label><?= $t('Delivery-line reference', 'مرجع سطر التوريد') ?> <input name="receiving_reference" maxlength="80" required></label></p>
+                <p><label><?= $t('Received packages', 'عدد العبوات المستلمة') ?> <input type="number" name="units_received" step=".001" min=".001" required></label></p>
+                <p><label><?= $t('Arrival time', 'وقت الوصول الفعلي') ?> <input type="datetime-local" name="effective_at" value="<?= esc(date('Y-m-d\TH:i'), 'attr') ?>" required></label></p>
+                <p><label><?= $t('Known provisional cost per base unit (optional)', 'التكلفة المبدئية المعروفة للوحدة الأساسية (اختياري)') ?> <input type="number" name="provisional_unit_cost" step=".0001" min="0"></label></p>
+                <button type="submit" class="btn btn-primary"><?= $t('Save draft', 'حفظ مسودة') ?></button>
+            <?= form_close() ?>
+        <?php endif ?>
+        <section aria-labelledby="quick-recent">
+            <h2 id="quick-recent"><?= $t('Recent receipts', 'آخر الاستلامات') ?></h2>
+            <ul id="quick-receipts"><?php foreach ($receipts as $row): ?>
+                <li><a href="<?= site_url($base . 'view/' . (int) $row['quick_receipt_id']) ?>">#<?= (int) $row['quick_receipt_id'] ?> · <?= esc($row['receiving_reference']) ?></a>, <?= $t(...$states[$row['state']]) ?></li>
+            <?php endforeach ?></ul>
+        </section>
+    <?php else:
+        $id = (int) $receipt['quick_receipt_id'];
+        $allocated = '0.000';
+        foreach ($invoiceLines as $line) {
+            if ($line['reversed_at'] === null) {
+                $allocated = bcadd($allocated, $line['base_quantity'], 3);
+            }
+        }
+        $remaining = bcsub($receipt['base_quantity'], $allocated, 3);
+    ?>
+        <p><a href="<?= site_url('quick_receipts') ?>"><?= $t('Quick receiving list', 'قائمة الاستلام السريع') ?></a></p>
+        <h2>#<?= $id ?> · <?= esc($receipt['receiving_reference']) ?></h2>
+        <dl id="quick-receipt">
+            <dt><?= $t('State', 'الحالة') ?></dt><dd><?= $t(...$states[$receipt['state']]) ?></dd>
+            <dt><?= $t('Supplier / item / location', 'المورد / الصنف / الموقع') ?></dt><dd><?= esc($supplierName) ?> #<?= (int) $receipt['supplier_id'] ?> / <?= esc($itemName) ?> #<?= (int) $receipt['item_id'] ?> / #<?= (int) $receipt['location_id'] ?></dd>
+            <dt><?= $t('Packages × captured factor = base units', 'العبوات × المعامل المحفوظ = الوحدات الأساسية') ?></dt><dd><bdi><?= esc($receipt['units_received']) ?> × <?= esc($receipt['pack_factor']) ?> = <?= esc($receipt['base_quantity']) ?> <?= esc($receipt['base_unit']) ?></bdi></dd>
+            <dt><?= $t('Provisional cost per base unit', 'التكلفة المبدئية للوحدة الأساسية') ?></dt><dd><?= $receipt['provisional_unit_cost'] === null ? $t('Unknown', 'غير معروفة') : esc($receipt['provisional_unit_cost']) ?></dd>
+            <dt><?= $t('Arrival / draft recording / stock posting', 'الوصول / تسجيل المسودة / اعتماد المخزون') ?></dt><dd><bdi><?= esc($receipt['effective_at']) ?> / <?= esc($receipt['recorded_at']) ?> / <?= esc($receipt['authorised_at'] ?? '') ?></bdi></dd>
+            <?php if ($receipt['historical_reason'] !== null): ?>
+                <dt><?= $t('Historical posting reason', 'سبب القيد بتاريخ سابق') ?></dt><dd><?= esc($receipt['historical_reason']) ?></dd>
+            <?php endif ?>
+            <?php if ($receipt['state'] === 'reversed'): ?>
+                <dt><?= $t('Reversal', 'العكس') ?></dt><dd><?= esc($receipt['reversed_at']) ?> : <?= esc($receipt['reversal_reason']) ?></dd>
+            <?php endif ?>
+        </dl>
+
+        <?php if ($receipt['state'] === 'draft' && $canManage): ?>
+            <?= form_open($base . 'authorise/' . $id, ['id' => 'quick-authorise']) ?>
+                <?php if (substr($receipt['effective_at'], 0, 10) < date('Y-m-d')): ?>
+                    <p><label><?= $t('Historical posting reason', 'سبب القيد بتاريخ سابق') ?> <input name="historical_reason" maxlength="250" required></label></p>
+                <?php endif ?>
+                <button type="submit" class="btn btn-primary"><?= $t('Authorise stock posting', 'اعتماد وإضافة المخزون') ?></button>
+            <?= form_close() ?>
+        <?php endif ?>
+
+        <?php if ($invoiceLines !== [] || $receipt['state'] === 'received'): ?>
+            <h3><?= $t('Supplier invoice allocations', 'تخصيصات فواتير المورد') ?></h3>
+            <p><?= $t('Invoiced / remaining base units', 'المفوترة / المتبقية بالوحدة الأساسية') ?>: <bdi><?= esc($allocated) ?> / <?= esc($remaining) ?></bdi></p>
+            <ul><?php foreach ($invoiceLines as $line): ?>
+                <li><?= esc($line['invoice_reference']) ?> · <bdi><?= esc($line['base_quantity']) ?> × <?= esc($line['net_unit_price']) ?></bdi>
+                    <?php if ($line['reversed_at'] !== null): ?>
+                        <p><?= $t('Cancelled with supplier credit', 'ملغى مقابل مرجع إشعار دائن') ?>: <?= esc($line['credit_reference']) ?> · <?= esc($line['reason']) ?></p>
+                    <?php elseif ($canManage && $receipt['state'] === 'received'): ?>
+                        <?= form_open($base . 'reverseInvoice/' . $id . '/' . (int) $line['invoice_line_id'], ['class' => 'quick-invoice-reverse']) ?>
+                            <p><label><?= $t('Supplier credit reference', 'مرجع إشعار المورد الدائن') ?> <input name="credit_reference" maxlength="80" required></label></p>
+                            <p><label><?= $t('Cancellation reason', 'سبب الإلغاء') ?> <input name="reason" maxlength="250" required></label></p>
+                            <button type="submit" class="btn btn-default"><?= $t('Cancel invoice allocation (no stock movement)', 'إلغاء تخصيص الفاتورة (دون حركة مخزون)') ?></button>
+                        <?= form_close() ?>
+                    <?php endif ?>
+                </li>
+            <?php endforeach ?></ul>
+        <?php endif ?>
+
+        <?php if ($receipt['state'] === 'received' && $canManage && bccomp($remaining, '0', 3) > 0): ?>
+            <p><?= $t('Linking an invoice does not add stock. Enter the net price per base unit after line discounts.', 'ربط الفاتورة لا يضيف مخزونًا. أدخل السعر الصافي للوحدة الأساسية بعد خصم السطر.') ?></p>
+            <?= form_open($base . 'invoice/' . $id, ['id' => 'quick-invoice']) ?>
+                <p><label><?= $t('Invoice reference', 'مرجع الفاتورة') ?> <input name="invoice_reference" maxlength="80" required></label></p>
+                <p><label><?= $t('Invoice date', 'تاريخ الفاتورة') ?> <input name="invoice_date" type="date" value="<?= esc(date('Y-m-d'), 'attr') ?>" required></label></p>
+                <p><label><?= $t('Allocated base units', 'الكمية المخصصة بالوحدة الأساسية') ?> <input name="base_quantity" type="number" min=".001" max="<?= esc($remaining, 'attr') ?>" step=".001" required></label></p>
+                <p><label><?= $t('Net unit cost', 'التكلفة الصافية للوحدة') ?> <input name="net_unit_price" type="number" min="0" step=".0001" required></label></p>
+                <button type="submit" class="btn btn-primary"><?= $t('Link invoice', 'ربط الفاتورة') ?></button>
+            <?= form_close() ?>
+        <?php endif ?>
+
+        <?php if ($receipt['state'] === 'received' && $canManage): ?>
+            <?php if (bccomp($allocated, '0', 3) > 0): ?>
+                <p><?= $t(...$errors['linked_reversal']) ?></p>
+            <?php else: ?>
+                <?= form_open($base . 'reverse/' . $id, ['id' => 'quick-reverse']) ?>
+                    <p><label><?= $t('Reversal reason', 'سبب العكس') ?> <input name="reason" maxlength="250" required></label></p>
+                    <button type="submit" class="btn btn-danger"><?= $t('Reverse posted stock', 'عكس المخزون المعتمد') ?></button>
+                <?= form_close() ?>
+            <?php endif ?>
+        <?php endif ?>
+    <?php endif ?>
+</main>
+<script>
+    $(function () {
+        const configure = (search, id, url) => {
+            $(search).on('input', function () { $(id).val(''); }).autocomplete({
+                source: url,
+                minLength: 2,
+                delay: 150,
+                select: function (event, result) {
+                    $(search).val(result.item.label);
+                    $(id).val(result.item.value);
+                    return false;
+                }
+            });
+        };
+        configure('#quick-supplier-search', '#quick-supplier-id', <?= json_encode(site_url($base . 'supplierMatches'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+        configure('#quick-item-search', '#quick-item-id', <?= json_encode(site_url($base . 'stockMatches'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+    });
+</script>
+<?= view('partial/footer') ?>

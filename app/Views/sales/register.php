@@ -532,6 +532,14 @@ helper('url');
 
             <?= form_open("$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
             <?= form_hidden('inventory_request_key', $inventory_request_key ?? '') ?>
+            <?php if (!empty($can_stock_exception) && in_array($mode, ['sale', 'sale_invoice'], true) && !empty($cart)) { ?>
+                <details class="form-group">
+                    <summary><?= esc(lang('InventoryScoped.exception')) ?></summary>
+                    <label for="stock_exception_reason"><?= esc(lang('InventoryScoped.reason')) ?></label>
+                    <input class="form-control input-sm" id="stock_exception_reason" name="stock_exception_reason" maxlength="240">
+                    <small><?= esc(lang('InventoryScoped.reason_help')) ?></small>
+                </details>
+            <?php } ?>
             <?php if ($mode === 'sale_invoice' && isset($customer) && !$payments_cover_total) { ?>
                 <div class="form-group">
                     <label for="receivable_due_date"><?= esc(lang('ReceivableAging.optional_due_date')) ?></label>

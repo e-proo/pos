@@ -21,6 +21,7 @@ class Inventory extends Model
         'trans_items',
         'trans_user',
         'trans_date',
+        'trans_effective_date',
         'trans_comment',
         'trans_inventory',
         'trans_location'
@@ -90,11 +91,28 @@ class Inventory extends Model
             ->getResultArray();
     }
 
-    /**
-     * Retrieves the earliest transaction date (date added) for an item.
-     *
-     * @return string|null The earliest trans_date in Y-m-d H:i:s format, or null if no transactions exist
-     */
+    public function stockAsOf(int $itemId, int $locationId, string $date): array
+    {
+        $records = $this->db->table('inventory')->select(
+            'COALESCE(trans_effective_date, DATE(trans_date)) AS effective_date, trans_date AS recorded_at, trans_comment, trans_inventory', false
+        )->where('trans_items', $itemId)->where('trans_location', $locationId);
+        $rows = $records->orderBy('trans_id', 'DESC')->limit(50)->get()->getResultArray();
+        $totals = $this->db->table('inventory')
+            ->select('COALESCE(SUM(trans_inventory), 0) AS all_movements', false)
+            ->select('COALESCE(SUM(CASE WHEN COALESCE(trans_effective_date, DATE(trans_date)) <= '
+                . $this->db->escape($date) . ' THEN trans_inventory ELSE 0 END), 0) AS as_of_balance', false)
+            ->where('trans_items', $itemId)->where('trans_location', $locationId)->get()->getRowArray();
+        $current = (string) model(Item_quantity::class)->get_item_quantity($itemId, $locationId)->quantity;
+
+        return [
+            'as_of' => $date,
+            'ledger_balance' => $totals['as_of_balance'],
+            'current_stock' => $current,
+            'reconciled_current' => bccomp($current, $totals['all_movements'], 3) === 0,
+            'recent_movements' => $rows,
+        ];
+    }
+
     public function getDateAdded(int $itemId): ?string
     {
         $result = $this->db->table('inventory')

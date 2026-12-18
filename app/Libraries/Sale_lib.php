@@ -9,6 +9,7 @@ use App\Models\Item;
 use App\Models\Item_kit_items;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Enums\Rounding_mode;
 use App\Models\Sale;
 use CodeIgniter\Session\Session;
@@ -986,8 +987,10 @@ class Sale_lib
                 $quantity_added = $this->get_quantity_already_added($item_id, $itemLocation);
 
                 if ($item_quantity - $quantity_added < 0) {
-                    return ($this->config['inventory_sale_policy'] ?? 'warn') === 'silent'
-                        ? '' : lang('Sales.quantity_less_than_zero');
+                    $policy = model(InventoryScopedPolicy::class)->resolve($item_id, (string) $item_info->category,
+                        $this->config['inventory_sale_policy'] ?? 'warn');
+
+                    return $policy['mode'] === 'silent' ? '' : lang('Sales.quantity_less_than_zero');
                 } elseif ($item_quantity - $quantity_added < $item_info->reorder_level) {
                     return lang('Sales.quantity_less_than_reorder_level');
                 }

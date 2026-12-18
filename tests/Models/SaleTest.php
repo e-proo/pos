@@ -1107,7 +1107,7 @@ class SaleTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(-3.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
     }
 
-    public function testDeleteRestoresStockOnCanceledSale(): void
+    public function testCompletedStockSaleCannotBeCanceledOrReopenedDirectly(): void
     {
         $employeeId = $this->createEmployee();
         $itemId     = $this->createTestItem(HAS_STOCK);
@@ -1153,8 +1153,11 @@ class SaleTest extends CIUnitTestCase
 
         $deleteResult = $saleModel->delete($saleId, false, true, $employeeId);
 
-        $this->assertTrue($deleteResult);
-        $this->assertEqualsWithDelta(10.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
+        $this->assertFalse($deleteResult);
+        $this->assertFalse($saleModel->restore_list([$saleId], $employeeId));
+        $this->assertEqualsWithDelta(7.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
+        $this->assertSame((string) COMPLETED, (string) \Config\Database::connect()
+            ->table('sales')->select('sale_status')->where('sale_id', $saleId)->get()->getRowArray()['sale_status']);
     }
 
     public function testGetAllSuspended_ReturnsEmptyArrayWhenQueryFails(): void

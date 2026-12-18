@@ -6,6 +6,7 @@ use App\Libraries\Barcode_lib;
 use App\Libraries\Item_lib;
 use App\Models\Attribute;
 use App\Models\Inventory;
+use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Item_quantity;
@@ -24,12 +25,16 @@ use Config\Database;
 use Config\OSPOS;
 use Config\Services;
 use Exception;
+use DomainException;
+use Throwable;
 use ReflectionException;
 
 require_once('Secure_Controller.php');
 
 class Items extends Secure_Controller
 {
+    use InventoryDeficitEndpoints;
+
     private BaseConnection $db;
     private BaseHandler $image;
     private Barcode_lib $barcode_lib;
@@ -591,28 +596,25 @@ class Items extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getInventory(int $item_id = NEW_ENTRY): string
+    public function getInventory(int $item_id = NEW_ENTRY): ResponseInterface|string
     {
-        $item_info = $this->item->getInfo($item_id);
-
-        foreach (get_object_vars($item_info) as $property => $value) {
-            $item_info->$property = $value;
+        $actorId = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($actorId) || !$this->item->exists((string) $item_id)) {
+            return $this->response->setStatusCode(403);
         }
-
-        $data['item_info'] = $item_info;
-        $data['stock_locations'] = [];
-        $stock_locations = $this->stock_location->getUndeletedAll()->getResultArray();
-
-        foreach ($stock_locations as $location) {
-            $quantity = $this->item_quantity->get_item_quantity($item_id, $location['location_id'])->quantity;
-
-            $data['stock_locations'][$location['location_id']] = $location['location_name'];
-            $data['item_quantities'][$location['location_id']] = $quantity;
+        $locations = $this->stock_location->get_allowed_locations('items');
+        if ($locations === []) {
+            return $this->response->setStatusCode(403);
         }
-
-        $data['stock_location'] = $this->stock_location->getDefaultLocationId();
-
-        return view('items/form_inventory', $data);
+        $quantities = [];
+        foreach ($locations as $locationId => $label) {
+            $quantities[$locationId] = $this->item_quantity->get_item_quantity($item_id, (int) $locationId)->quantity;
+        }
+        return view('items/form_inventory', [
+            'item_info' => $this->item->getInfo($item_id), 'stock_locations' => $locations,
+            'item_quantities' => $quantities, 'stock_location' => $this->stock_location->getDefaultLocationId(),
+            'inventory_count_key' => bin2hex(random_bytes(16)),
+        ]);
     }
 
     /**
@@ -1171,46 +1173,28 @@ class Items extends Secure_Controller
      */
     public function postSaveInventory($item_id = NEW_ENTRY): ResponseInterface
     {
-        $employee_id = $this->employee->get_logged_in_employee_info()->person_id;
-        $cur_item_info = $this->item->getInfo($item_id);
-        $raw_location = $this->request->getPost('stock_location');
-        if (!is_string($raw_location) && !is_int($raw_location)) {
+        $actorId = (int) $this->session->get('person_id');
+        $itemId = filter_var($item_id, FILTER_VALIDATE_INT);
+        $locationId = filter_var($this->request->getPost('stock_location'), FILTER_VALIDATE_INT);
+        if (!$this->employee->isAdmin($actorId) || $locationId === false || $locationId < 1
+            || !$this->stock_location->is_allowed_location($locationId, 'items')) {
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized')]);
         }
-
-        $location_id = filter_var($raw_location, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($location_id === false || !$this->stock_location->is_allowed_location($location_id, 'items')) {
-            return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized')]);
+        $quantity = $this->request->getPost('counted_quantity');
+        $expected = $this->request->getPost('expected_quantity');
+        $key = $this->request->getPost('inventory_count_key');
+        $reason = Inventory_control::parseReason($this->request->getPost('trans_comment'));
+        if ($itemId === false || $itemId < 1 || !is_string($quantity) || !is_string($expected) || !is_string($key) || $reason === null) {
+            return $this->response->setStatusCode(422)->setJSON(['success' => false, 'message' => lang('InventoryControl.input')]);
         }
-
-        $new_quantity = $this->request->getPost('newquantity');
-        $inv_data = [
-            'trans_date'      => date('Y-m-d H:i:s'),
-            'trans_items'     => $item_id,
-            'trans_user'      => $employee_id,
-            'trans_location'  => $location_id,
-            'trans_comment'   => $this->request->getPost('trans_comment'),
-            'trans_inventory' => parse_quantity($new_quantity)
-        ];
-
-        $this->inventory->insert($inv_data, false);
-
-        // Update stock quantity
-        $item_quantity = $this->item_quantity->get_item_quantity($item_id, $location_id);
-        $item_quantity_data = [
-            'item_id'     => $item_id,
-            'location_id' => $location_id,
-            'quantity'    => $item_quantity->quantity + parse_quantity($this->request->getPost('newquantity'))
-        ];
-
-        if ($this->item_quantity->save_value($item_quantity_data, $item_id, $location_id)) {
-            $message = lang('Items.successful_updating') . " $cur_item_info->name";
-
-            return $this->response->setJSON(['success' => true, 'message' => $message, 'id' => $item_id]);
-        } else {
-            $message = lang('Items.error_adding_updating') . " $cur_item_info->name";
-
-            return $this->response->setJSON(['success' => false, 'message' => $message, 'id' => NEW_ENTRY]);
+        try {
+            model(Inventory_control::class)->countStock($itemId, $locationId, $actorId, $quantity, $expected, $reason, $key);
+            return $this->response->setJSON(['success' => true, 'message' => lang('InventoryControl.ok'), 'id' => $itemId]);
+        } catch (DomainException) {
+            return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('InventoryControl.blocked')]);
+        } catch (Throwable $error) {
+            log_message('error', $error->getMessage());
+            return $this->response->setStatusCode(500)->setJSON(['success' => false, 'message' => lang('InventoryControl.blocked')]);
         }
     }
 

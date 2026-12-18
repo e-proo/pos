@@ -23,6 +23,7 @@ class TestDatabaseBootstrapSeeder extends Seeder
 
         $serverConn = Database::connect([
             'hostname' => $group['hostname'],
+            'port'     => (int) ($group['port'] ?? 3306),
             'username' => $group['username'],
             'password' => $group['password'],
             'DBDriver' => $group['DBDriver'],

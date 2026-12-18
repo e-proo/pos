@@ -454,12 +454,13 @@ class Sale extends Model
         $builder = $this->db->table('sales');
         $builder->where('sale_id', $saleId);
         $update_data = $sale_data;
-        unset($update_data['payments']);
-        $success = $builder->update($update_data);
-        if ($success && isset($update_data['sale_time'])) {
-            $success = $this->db->table('inventory')->where('trans_comment', 'POS ' . $saleId)
-                ->update(['trans_date' => $update_data['sale_time']]);
+        if (array_key_exists('sale_time', $update_data) && $this->readOriginalTime((int) $saleId) !== $update_data['sale_time']) {
+            $this->db->transRollback();
+
+            return false;
         }
+        unset($update_data['payments'], $update_data['sale_time']);
+        $success = $update_data === [] || $builder->update($update_data);
 
         // Touch payment only if update sale is successful and there is a payments object otherwise the result would be to delete all the payments associated to the sale
         if ($success && !empty($sale_data['payments'])) {
@@ -540,7 +541,8 @@ class Sale extends Model
         ?string $receivableDueDate = null,
         ?string $inventoryRequestKey = null,
         ?string $inventoryRequestSignature = null,
-        ?array  &$stockShortfall = null
+        ?array  &$stockShortfall = null,
+        ?string $stockExceptionReason = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -622,6 +624,9 @@ class Sale extends Model
                 }
             }
 
+            $balanceBefore = [];
+            $stockOverrides = [];
+            $scopedPolicy = model(InventoryScopedPolicy::class);
             if ((int) $saleStatus === COMPLETED && $saleType !== SALE_TYPE_RETURN) {
                 $mode = model(Inventory_policy_change::class)->modeForSale();
                 if ($mode === null || ($inventoryRequestKey !== null
@@ -632,7 +637,8 @@ class Sale extends Model
                 }
                 $salesData['inventory_request_key'] = $inventoryRequestKey;
                 $salesData['inventory_request_signature'] = $inventoryRequestSignature;
-                if ($mode === 'block' && !$this->hasStockForSale($items, $item, $itemQuantity, $stockShortfall)) {
+                if (!$this->evaluateStockForSale($items, $itemQuantity, $scopedPolicy, $mode, $employeeId,
+                    $stockExceptionReason, $stockShortfall, $stockOverrides, $balanceBefore)) {
                     $this->db->transRollback();
 
                     return INSUFFICIENT_STOCK;
@@ -726,6 +732,14 @@ class Sale extends Model
 
             $customer = $customer->getInfo($customerId);
 
+            foreach ($stockOverrides as $override) {
+                if (!$scopedPolicy->saveException($saleId, $employeeId, (string) $stockExceptionReason, $override)) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+            }
+
             foreach ($items as $line => $itemData) {
                 $curItemInfo = $item->getInfo($itemData['item_id']);
 
@@ -749,7 +763,11 @@ class Sale extends Model
                 ];
 
                 $builder = $this->db->table('sales_items');
-                $builder->insert($salesItemsData);
+                if (!$builder->insert($salesItemsData)) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
 
                 if ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
                     // Update stock quantity if item type is a standard stock item and the sale is a standard sale
@@ -761,6 +779,20 @@ class Sale extends Model
                         $this->db->transRollback();
 
                         return INSUFFICIENT_STOCK;
+                    }
+
+                    $soldId = (int) $itemData['item_id'];
+                    $soldLocation = (int) $itemData['item_location'];
+                    $soldQuantity = number_format((float) $itemData['quantity'], 3, '.', '');
+                    if ($saleType !== SALE_TYPE_RETURN && bccomp($soldQuantity, '0', 3) > 0) {
+                        $before = $balanceBefore[$soldId][$soldLocation];
+                        if (!model(Inventory_costing::class)->recordDeficit($saleId, (int) $itemData['line'], $soldId,
+                            $soldLocation, $soldQuantity, (string) $itemData['cost_price'], $before)) {
+                            $this->db->transRollback();
+
+                            return NEW_ENTRY;
+                        }
+                        $balanceBefore[$soldId][$soldLocation] = bcsub($before, $soldQuantity, 3);
                     }
 
                     // If an items was deleted but later returned it's restored with this rule
@@ -827,29 +859,66 @@ class Sale extends Model
         }
     }
 
-    private function hasStockForSale(array $items, Item $item, Item_quantity $quantities, ?array &$shortfall): bool
-    {
+    private function evaluateStockForSale(
+        array $items,
+        Item_quantity $quantities,
+        InventoryScopedPolicy $policies,
+        string $globalMode,
+        int $employeeId,
+        ?string $reason,
+        ?array &$shortfall,
+        array &$overrides,
+        array &$balances
+    ): bool {
         $demand = [];
+        $details = [];
         foreach ($items as $line) {
-            $id = (int) $line['item_id'];
+            $itemId = (int) $line['item_id'];
             $location = (int) $line['item_location'];
             $quantity = number_format((float) $line['quantity'], 3, '.', '');
-            if (bccomp($quantity, '0', 3) <= 0 || (int) $item->getInfo($id)->stock_type !== HAS_STOCK) {
+            if (!isset($details[$itemId])) {
+                // Current catalogue reads are protected by the shared item locks already held.
+                $query = $this->db->table('items')->select('name, category, stock_type')->where('item_id', $itemId);
+                $result = $this->db->query($query->getCompiledSelect() . ' LOCK IN SHARE MODE');
+                $details[$itemId] = $result === false ? null : $result->getRowArray();
+                if ($details[$itemId] === null) {
+                    return false;
+                }
+            }
+            if ((int) $details[$itemId]['stock_type'] !== HAS_STOCK) {
                 continue;
             }
-
-            $demand[$id][$location] = bcadd($demand[$id][$location] ?? '0', $quantity, 3);
+            if (bccomp($quantity, '0', 3) < 0) {
+                return false;
+            }
+            if (bccomp($quantity, '0', 3) > 0) {
+                $demand[$itemId][$location] = bcadd($demand[$itemId][$location] ?? '0', $quantity, 3);
+            }
         }
 
         ksort($demand, SORT_NUMERIC);
-        foreach ($demand as $id => $locations) {
+        foreach ($demand as $itemId => $locations) {
+            $rule = $policies->resolve($itemId, (string) $details[$itemId]['category'], $globalMode, true);
+            $floor = InventoryScopedPolicy::floor($rule);
             ksort($locations, SORT_NUMERIC);
             foreach ($locations as $location => $required) {
-                $available = $quantities->lockForSale($id, $location);
-                if ($available === null || bccomp($available, $required, 3) < 0) {
-                    $shortfall = [$item->getInfo($id)->name, $location, $available ?? '0.000', $required];
+                $available = $quantities->lockForSale($itemId, $location);
+                if ($available === null) {
                     return false;
                 }
+                $balances[$itemId][$location] = $available;
+                if ($floor === null || bccomp(bcsub($available, $required, 3), $floor, 3) >= 0) {
+                    continue;
+                }
+                $shortfall = [$details[$itemId]['name'], $location, $available, $required, $floor];
+                if ($reason === null || trim($reason) === '' || mb_strlen($reason) > 240 || !$policies->mayOverride($employeeId, $location)) {
+                    return false;
+                }
+
+                $overrides[] = [
+                    'item_id' => $itemId, 'location_id' => $location, 'mode' => $rule['mode'],
+                    'policy_source' => $rule['source'], 'available' => $available, 'required' => $required, 'floor' => $floor,
+                ];
             }
         }
 
@@ -985,13 +1054,33 @@ class Sale extends Model
      */
     public function delete_list(array $sale_ids, int $employee_id, bool $update_inventory = true): bool
     {
-        $result = true;
-
-        foreach ($sale_ids as $saleId) {
-            $result &= $this->delete($saleId, false, $update_inventory, $employee_id);
+        $ids = array_values(array_unique(array_map('intval', $sale_ids)));
+        if ($ids === [] || !$this->db->transBegin()) {
+            return false;
         }
+        sort($ids, SORT_NUMERIC);
+        try {
+            foreach ($ids as $id) {
+                if (!$this->lockMutableSale($id) || $this->hasPostedSale([$id])) {
+                    $this->db->transRollback();
+                    return false;
+                }
+            }
+            foreach ($ids as $id) {
+                $this->update_sale_status($id, CANCELED);
+            }
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                $this->db->transRollback();
+                return false;
+            }
 
-        return $result;
+            return true;
+        } catch (\Throwable $error) {
+            $this->db->transRollback();
+            log_message('error', 'Cannot cancel draft sale: {message}', ['message' => $error->getMessage()]);
+
+            return false;
+        }
     }
 
     /**
@@ -1002,7 +1091,7 @@ class Sale extends Model
         $this->db->transStart();
         sort($sale_ids, SORT_NUMERIC);
         foreach ($sale_ids as $saleId) {
-            if (!$this->lockMutableSale($saleId)) {
+            if (!$this->lockMutableSale((int) $saleId) || $this->hasPostedSale([$saleId])) {
                 $this->db->transRollback();
                 return false;
             }
@@ -1015,7 +1104,7 @@ class Sale extends Model
     /**
      * Delete sale.  Hard deletes are not supported for sales transactions.
      * When a sale is "deleted" it is simply changed to a status of canceled.
-     * However, if applicable the inventory still needs to be updated
+     * Only unposted drafts can be canceled; posted sales require linked returns.
      * @throws ReflectionException
      */
     public function getReturnOriginalId(int $saleId): int
@@ -1031,6 +1120,38 @@ class Sale extends Model
                 ->orWhere('return_sale_id',$saleId)->groupEnd()->countAllResults() > 0;
     }
 
+    public function readOriginalTime(int $saleId): ?string
+    {
+        $row = $this->builder()->select('sale_time')->where('sale_id', $saleId)->get()->getRowArray();
+
+        return $row['sale_time'] ?? null;
+    }
+
+    public function hasPostedSale(array $saleIds): bool
+    {
+        if ($saleIds === []) {
+            return false;
+        }
+
+        $ids = array_values(array_filter(array_map('intval', $saleIds), static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return false;
+        }
+        if ($this->builder()->whereIn('sale_id', $ids)->where('sale_status', COMPLETED)->countAllResults() > 0) {
+            return true;
+        }
+
+        // Legacy cancellations can still have an original stock movement. They cannot be
+        // reopened as reusable drafts after a new immutable receipt has been introduced.
+        $labels = [];
+        foreach ($ids as $id) {
+            $labels[] = 'POS ' . $id;
+            $labels[] = 'Deleting sale ' . $id;
+        }
+
+        return $this->db->table('inventory')->whereIn('trans_comment', $labels)->countAllResults() > 0;
+    }
+
     private function lockMutableSale(int $saleId): bool
     {
         $sales = $this->db->protectIdentifiers('sales', true);
@@ -1039,56 +1160,13 @@ class Sale extends Model
         }
 
         return !$this->hasLinkedReturn($saleId)
+            && (!$this->db->tableExists('inventory_deficit_sales') || !model(Inventory_costing::class)->hasDeficitSale($saleId))
             && (!$this->db->tableExists('customer_receivables') || !model(Customer_receivable::class)->containsAny([$saleId]));
     }
 
     public function delete($saleId = null, bool $purge = false, bool $update_inventory = true, $employee_id = null): bool
     {
-        $this->db->transStart();
-        if (!$this->lockMutableSale((int)$saleId)) {
-            $this->db->transRollback();
-            return false;
-        }
-
-        $sale_status = $this->getSaleStatus($saleId);
-
-        if ($update_inventory && $sale_status == COMPLETED) {
-            // Defect, not all item deletions will be undone?
-            // Get array with all the items involved in the sale to update the inventory tracking
-            $inventory = model('Inventory');
-            $item = model(Item::class);
-            $item_quantity = model(Item_quantity::class);
-
-            $items = $this->getSaleItems($saleId)->getResultArray();
-
-            foreach ($items as $item_data) {
-                $cur_item_info = $item->getInfo($item_data['item_id']);
-
-                if ($cur_item_info->stock_type == HAS_STOCK) {
-                    // Create query to update inventory tracking
-                    $inv_data = [
-                        'trans_date'      => date('Y-m-d H:i:s'),
-                        'trans_items'     => $item_data['item_id'],
-                        'trans_user'      => $employee_id,
-                        'trans_comment'   => 'Deleting sale ' . $saleId,
-                        'trans_location'  => $item_data['item_location'],
-                        'trans_inventory' => $item_data['quantity_purchased']
-                    ];
-                    // Update inventory
-                    $inventory->insert($inv_data, false);
-
-                    // Update quantities
-                    $item_quantity->changeQuantity($item_data['item_id'], $item_data['item_location'], $item_data['quantity_purchased']);
-                }
-            }
-        }
-
-        $this->update_sale_status($saleId, CANCELED);
-
-        // Execute transaction
-        $this->db->transComplete();
-
-        return $this->db->transStatus();
+        return $this->delete_list([(int) $saleId], (int) $employee_id, $update_inventory);
     }
 
     /**

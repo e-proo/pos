@@ -15,8 +15,16 @@
  * @var array $config
  */
 ?>
-
 <?= view('partial/header') ?>
+<?php if (!empty($effective_date)) { ?>
+    <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
+<?php } ?>
+<?php if (!empty($reverses_receiving_id)) { ?>
+    <p><?= esc(lang('InventoryControl.reverse')) ?>: <?= esc('RECV ' . $reverses_receiving_id) ?></p>
+<?php } ?>
+
+
+
 
 <?php
 if (isset($error_message)) {

@@ -8,6 +8,7 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
 <section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-report">
     <h1><?= esc(lang('NegativeStock.title')) ?></h1>
     <p><a href="<?= esc(site_url('items'), 'attr') ?>"><?= esc(lang('Items.inventory')) ?></a></p>
+    <p><a class="btn btn-default" href="<?= esc(site_url('items/inventoryDeficitPeriods'), 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a></p>
     <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline">
         <label for="negative-stock-location"><?= esc(lang('Items.stock_location')) ?></label>
         <select id="negative-stock-location" name="location" class="form-control">

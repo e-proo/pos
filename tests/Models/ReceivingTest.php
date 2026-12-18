@@ -10,11 +10,12 @@ use Config\Database;
 use Config\OSPOS;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
+use Tests\Support\DatabaseBootstrapTrait;
 use Tests\Support\EmployeeFixtureTrait;
 use Tests\Support\ItemFixtureTrait;
 
 /**
- * Regression tests: Receiving::delete_value() must
+ * Regression tests: Receiving::reverse() must
  * correctly reverse the stock quantity change it applied via
  * Item_quantity::changeQuantity(), using the same atomic upsert as the
  * sale-checkout and sale-cancel paths.
@@ -22,18 +23,21 @@ use Tests\Support\ItemFixtureTrait;
 class ReceivingTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use DatabaseBootstrapTrait;
     use EmployeeFixtureTrait;
     use ItemFixtureTrait;
 
     protected $migrate     = true;
     protected $migrateOnce = true;
-    protected $refresh     = true;
+    protected $seedOnce    = true;
+    protected $refresh     = false;
     protected $namespace   = 'App';
 
     private const LOCATION_ID = 1;
 
     protected function setUp(): void
     {
+        $this->resetDatabaseOnce();
         parent::setUp();
     }
 
@@ -82,7 +86,7 @@ class ReceivingTest extends CIUnitTestCase
         ];
     }
 
-    public function testDeleteValueRestoresStockAfterReceiving(): void
+    public function testReverse_RestoresStockAndPreservesOriginal(): void
     {
         $employeeId = $this->createEmployee();
         $supplierId = $this->createSupplier();
@@ -105,9 +109,10 @@ class ReceivingTest extends CIUnitTestCase
         $this->assertGreaterThan(0, $receivingId);
         $this->assertEqualsWithDelta(5.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
 
-        $deleteResult = $receivingModel->delete_value($receivingId, $employeeId, true);
+        $reversal = $receivingModel->reverse($receivingId, $employeeId, 'Test correction', [self::LOCATION_ID => 'Stock']);
 
-        $this->assertTrue($deleteResult);
+        $this->assertNotNull($reversal);
+        $this->assertTrue($receivingModel->exists($receivingId));
         $this->assertEqualsWithDelta(0.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
     }
 
@@ -155,10 +160,11 @@ class ReceivingTest extends CIUnitTestCase
 
         $this->assertGreaterThan(0, $id);
         $this->assertSame(2.5, $this->getItemQuantity($itemId, self::LOCATION_ID));
-        $this->assertTrue($receiving->delete_value($id, $employeeId));
-        $this->assertTrue($receiving->delete_value($id, $employeeId));
+        $undo = $receiving->reverse($id, $employeeId, 'Legacy unit factor correction', [self::LOCATION_ID => 'Stock']);
+        $this->assertNotNull($undo);
+        $this->assertSame($undo, $receiving->reverse($id, $employeeId, 'Legacy unit factor correction', [self::LOCATION_ID => 'Stock']));
         $this->assertSame(0.0, $this->getItemQuantity($itemId, self::LOCATION_ID));
-        $reversed = Database::connect()->table('inventory')->where('trans_comment', 'Deleting receiving ' . $id)->get()->getResultArray();
+        $reversed = Database::connect()->table('inventory')->where('trans_comment', 'RECV ' . $undo)->get()->getResultArray();
         $this->assertCount(1, $reversed);
         $this->assertSame(-2.5, (float) $reversed[0]['trans_inventory']);
     }

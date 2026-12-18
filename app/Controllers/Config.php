@@ -12,6 +12,7 @@ use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
 use App\Models\Item;
 use App\Models\Inventory_policy_change;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Module;
 use App\Models\Enums\Rounding_mode;
 use App\Models\Stock_location;
@@ -289,6 +290,64 @@ class Config extends Secure_Controller
             'mode' => $this->appconfig->get_value('inventory_sale_policy', 'warn'),
             'modes' => Inventory_policy_change::MODES,
         ]);
+    }
+
+    public function getInventoryRules(): string|ResponseInterface
+    {
+        if (!$this->employee->isAdmin((int) $this->session->get('person_id'))) {
+            return $this->response->setStatusCode(403);
+        }
+
+        $policy = model(InventoryScopedPolicy::class);
+        $scope = $this->request->getGet('scope');
+        $input = $this->request->getGet('target');
+        $scope = in_array($scope, ['item', 'category'], true) ? $scope : 'item';
+        $target = is_string($input) ? $policy->target($scope, $input) : null;
+        $settings = ['mode' => InventoryScopedPolicy::INHERIT, 'max_deficit' => null];
+        $effective = $item = null;
+        if ($target !== null) {
+            $settings = $policy->stored($scope, $target);
+            if ($scope === 'item') {
+                $item = model(Item::class)->getInfo((int) $target);
+                $effective = $policy->resolve((int) $target, (string) $item->category,
+                    $this->appconfig->get_value('inventory_sale_policy', 'warn'));
+            }
+        }
+
+        return view('configs/inventory_rules', [
+            'scope' => $scope, 'target' => $target, 'input' => is_string($input) ? $input : '',
+            'settings' => $settings, 'item' => $item, 'effective' => $effective,
+            'modes' => [InventoryScopedPolicy::INHERIT, ...Inventory_policy_change::MODES],
+        ]);
+    }
+
+    public function postInventoryRules(): ResponseInterface
+    {
+        $actor = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($actor)) {
+            return $this->response->setStatusCode(403);
+        }
+
+        $policy = model(InventoryScopedPolicy::class);
+        $scope = $this->request->getPost('scope');
+        $input = $this->request->getPost('target');
+        $mode = $this->request->getPost('mode');
+        $rawLimit = $this->request->getPost('max_deficit') ?? '';
+        if (!is_string($scope) || !is_string($input) || !is_string($mode) || !is_string($rawLimit)
+            || !in_array($mode, [InventoryScopedPolicy::INHERIT, ...Inventory_policy_change::MODES], true)) {
+            return $this->response->setStatusCode(422)->setBody(lang('InventoryScoped.invalid_rule'));
+        }
+
+        $target = $policy->target($scope, $input);
+        $limit = trim($rawLimit) === '' ? null : InventoryScopedPolicy::normalizeLimit(trim($rawLimit));
+        if ($target === null || (trim($rawLimit) !== '' && ($limit === null || $scope !== 'item'))) {
+            return $this->response->setStatusCode(422)->setBody(lang('InventoryScoped.invalid_rule'));
+        }
+        if (!$policy->saveRule($scope, $target, $mode, $limit, $actor)) {
+            return $this->response->setStatusCode(500)->setBody(lang('Config.saved_unsuccessfully'));
+        }
+
+        return redirect()->to(site_url('config/inventoryRules') . '?' . http_build_query(['scope' => $scope, 'target' => $target]), 303);
     }
 
     public function postInventoryPolicy(): ResponseInterface

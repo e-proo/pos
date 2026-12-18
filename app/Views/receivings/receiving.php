@@ -19,6 +19,13 @@
 ?>
 
 <?= view('partial/header') ?>
+<?php if (!empty($can_control_inventory)) { ?>
+    <p><?= anchor('receivings/stockControl', esc(lang('InventoryControl.title'))) ?></p>
+<?php } ?>
+
+<p><a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
+    <?= str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving' ?>
+</a></p>
 
 <?php
 if (isset($error)) {
@@ -323,6 +330,12 @@ if (isset($success)) {
 
                     <?= form_open("$controller_name/requisitionComplete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal']) ?>
                     <?= form_hidden('receiving_request_key', $receiving_request_key) ?>
+                    <?php if (!empty($can_control_inventory) && $mode === 'receive') { ?>
+                        <label for="historical_effective_date"><?= esc(lang('InventoryControl.effective')) ?></label>
+                        <input type="date" name="effective_date" id="historical_effective_date" class="form-control input-sm">
+                        <label for="historical_reason"><?= esc(lang('InventoryControl.reason')) ?></label>
+                        <input type="text" name="historical_reason" id="historical_reason" maxlength="250" class="form-control input-sm">
+                    <?php } ?>
 
                     <div class="form-group form-group-sm">
                         <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>

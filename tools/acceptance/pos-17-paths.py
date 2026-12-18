@@ -55,7 +55,8 @@ def complete(route, expected_id, page):
     fields = {'receiving_request_key':key,'payment_type':'Cash'}
     first = post(route, fields, page)
     repeated = post(route,fields,first)
-    reference = f'RECV {expected_id}'
+    receipt_id = db(f"SELECT receiving_id FROM T_receivings WHERE request_key='{key}'")[0][0]
+    reference = f'RECV {receipt_id}'
     check(reference in first and reference in repeated
           and db(f"SELECT COUNT(*) FROM T_receivings WHERE request_key='{key}'") == [['1']],
           f'POS-17 completion/replay uses same {reference}')
@@ -90,10 +91,21 @@ page = add_line(page,5,price=175,discount=2)
 wrong = post('receivings/complete',{'receiving_request_key':key_from(page)},page)
 check('RECV 2' not in wrong and db('SELECT COUNT(*) FROM T_receivings') == [['1']] and quantity()=={source:20,other:0},
       'POS-17 transfer cannot be posted as a one-leg intake')
-transfer = complete('receivings/requisitionComplete',2,wrong)
+# Synthetic schema-only fault injection: fail the second (destination) line.
+db(f'CREATE TRIGGER test_pos23_second_leg BEFORE INSERT ON T_receivings_items FOR EACH ROW '
+   f'SET NEW.item_location = IF(NEW.item_location={other},NULL,NEW.item_location)')
+try:
+    failed = post('receivings/requisitionComplete', {'receiving_request_key':key_from(wrong)}, wrong)
+    check('RECV 2' not in failed and quantity()=={source:20,other:0}
+          and db('SELECT COUNT(*) FROM T_receivings')==[['1']],
+          'POS-23 failed destination leg rolls back source, document, and movement')
+finally:
+    db('DROP TRIGGER test_pos23_second_leg')
+transfer = complete('receivings/requisitionComplete',2,failed)
 check(quantity()=={source:15,other:5} and movement(transfer)=={source:-5,other:5} and movement_count(transfer)==2,
       'POS-17 transfer was exactly two opposite legs, no additional stock', [quantity(), movement(transfer), movement_count(transfer)])
-rows = db('SELECT line,receiving_quantity,item_unit_price,discount FROM T_receivings_items WHERE receiving_id=2 ORDER BY line')
+transfer_id = int(transfer.split()[1])
+rows = db(f'SELECT line,receiving_quantity,item_unit_price,discount FROM T_receivings_items WHERE receiving_id={transfer_id} ORDER BY line')
 check(len(rows)==2 and rows[0][0]!=rows[1][0]
       and all(tuple(map(Decimal,row[1:]))==(1,175,2) for row in rows),
       'POS-17 transfer retained chosen x1, price, discount and distinct leg lines', rows)
@@ -104,12 +116,13 @@ page = post('receivings/changeMode',{'mode':'return'},get('receivings'))
 page = post('receivings/changeMode',{'mode':'return','stock_source':source},page)
 page = post('receivings/selectSupplier',{'supplier':supplier},page)
 returned = complete('receivings/complete',3,add_line(page,-2))
+returned_id = int(returned.split()[1])
 check(quantity()=={source:13,other:5} and movement(returned)=={source:-2} and movement_count(returned)==1
-      and db('SELECT supplier_id FROM T_receivings WHERE receiving_id=3')==[[str(supplier)]],
+      and db(f'SELECT supplier_id FROM T_receivings WHERE receiving_id={returned_id}')==[[str(supplier)]],
       'POS-17 supplier return reduced original site by two once')
 
 for i in range(2):
-    result = json_ok(post('receivings/delete/3',{},get('receivings')),'POS-17 authorized native correction' if i==0 else 'POS-17 correction replay acknowledged')
-check(quantity()=={source:15,other:5} and movement('Deleting receiving 3')=={source:2}
-      and movement_count('Deleting receiving 3')==1,
-      'POS-17 correction restored returned units once; native delete remains as before POS-23')
+    result = json_ok(post(f'receivings/delete/{returned_id}',{'reason':'Acceptance correction'},get('receivings')),'POS-17 authorized native correction' if i==0 else 'POS-17 correction replay acknowledged')
+check(quantity()=={source:15,other:5} and movement('RECV '+str(result['reversal_id']))=={source:2}
+      and movement_count('RECV '+str(result['reversal_id']))==1 and db(f'SELECT receiving_id FROM T_receivings WHERE receiving_id={returned_id}')==[[str(returned_id)]],
+      'POS-17 correction restored returned units once; original receipt remains')

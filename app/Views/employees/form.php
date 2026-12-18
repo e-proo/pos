@@ -141,6 +141,8 @@ use App\Libraries\CollectionFollowupInput;
                                     $lang_line = (lang(ucfirst($lang_key)) == $lang_line) ? ucwords(str_replace("_", " ", $exploded_permission[1])) : $lang_line;
                                     if ($permission->permission_id === CollectionFollowupInput::PERMISSION) {
                                         $lang_line = lang('CollectionFollowup.edit_permission');
+                                    } elseif ($permission->permission_id === 'sales_stock_exception') {
+                                        $lang_line = lang('InventoryScoped.exception_permission');
                                     }
                                     if (!empty($lang_line)) {
                             ?>

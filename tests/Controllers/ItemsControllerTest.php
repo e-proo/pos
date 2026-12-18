@@ -1937,15 +1937,7 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertTrue($this->stock_location->saveValue($locationA, NEW_ENTRY));
         $locAId = (int) $locationA['location_id'];
 
-        $permA = 'items_' . $locationA['location_name'];
-
-        $personId = $this->createEmployee(
-            grants: [
-                ['permission_id' => 'items', 'menu_group' => 'home'],
-                ['permission_id' => $permA, 'menu_group' => 'home'],
-            ]
-        );
-        $this->loginAsItemsEmployee($personId);
+        $this->loginAsItemsEmployee(1);
 
         $itemId = $this->createTestItem();
 
@@ -1953,7 +1945,9 @@ class ItemsControllerTest extends CIUnitTestCase
 
         $response = $this->post("/items/saveInventory/{$itemId}", [
             'stock_location' => $locAId,
-            'newquantity'    => 5,
+            'counted_quantity'=> '15',
+            'expected_quantity'=> '10',
+            'inventory_count_key' => bin2hex(random_bytes(16)),
             'trans_comment'  => 'authorized_test',
         ]);
 

@@ -82,7 +82,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true, string $stockMode = 'legacy', ?string $effectiveDate = null, ?string $reason = null): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -102,6 +102,8 @@ class Receiving extends Model
             'comment'        => $comment,
             'reference'      => $reference,
             'request_key'    => $requestKey,
+            'effective_date' => $effectiveDate,
+            'control_reason' => $reason,
         ];
 
         if (!$this->db->transBegin()) {
@@ -109,6 +111,10 @@ class Receiving extends Model
         }
 
         try {
+            if ($effectiveDate !== null && ($stockMode !== 'receive' || Inventory_control::parseReason($reason) === null
+                || !model(Inventory_control::class)->permitsHistoricalIntake($effectiveDate))) {
+                throw new RuntimeException('Historical receiving window is closed.');
+            }
             if (!$this->db->table('receivings')->insert($receivings_data)) {
                 throw new RuntimeException('Unable to store receiving header.');
             }
@@ -123,6 +129,16 @@ class Receiving extends Model
             foreach (array_unique(array_column($items, 'item_id')) as $itemId) {
                 if ($item->lockInventoryItem((int) $itemId, true) === null) {
                     throw new RuntimeException('Receiving item no longer exists.');
+                }
+            }
+
+            if (in_array($stockMode, ['return', 'requisition'], true)) {
+                $stockLines = array_map(static fn (array $line): array => [
+                    'item_id' => (int) $line['item_id'], 'item_location' => (int) $line['item_location'],
+                    'quantity_purchased' => $line['quantity'], 'receiving_quantity' => $line['receiving_quantity'],
+                ], $items);
+                if (!$this->allowsStockDeltas($stockLines, $itemQuantity)) {
+                    throw new RuntimeException('Stock movement would create or deepen a deficit.');
                 }
             }
 
@@ -149,13 +165,15 @@ class Receiving extends Model
                     'item_location'      => $locationId,
                 ];
                 $delta = self::stockDelta($line);
-                if (!$this->db->table('receivings_items')->insert($line)
-                    || ($updateAverage && (float) $oldCost !== (float) $itemData['price']
+                if (($stockMode === 'receive' && $delta <= 0) || ($stockMode === 'return' && $delta >= 0)
+                    || !$this->db->table('receivings_items')->insert($line)
+                    || ($updateAverage && $effectiveDate === null && $stockMode !== 'return' && (float) $oldCost !== (float) $itemData['price']
                         && !empty($config['receiving_calculate_average_price'])
                         && !$item->change_cost_price($itemId, $delta, (float) $itemData['price'], (float) $oldCost))
                     || !$itemQuantity->changeQuantity($itemId, $locationId, $delta)
                     || !$inventory->insert([
                         'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_effective_date' => $effectiveDate,
                         'trans_items'     => $itemId,
                         'trans_user'      => $employeeId,
                         'trans_location'  => $locationId,
@@ -196,75 +214,108 @@ class Receiving extends Model
         return round((float) $item['quantity_purchased'] * ($factor === 0.0 ? 1.0 : $factor), 3);
     }
 
-    public function delete_list(array $receiving_ids, int $employeeId, bool $updateInventory = true): bool
+    private function allowsStockDeltas(array $lines, Item_quantity $stock): bool
     {
-        if (!$this->db->transBegin()) {
-            return false;
+        $deltas = [];
+        foreach ($lines as $line) {
+            $item = (int) $line['item_id'];
+            $location = (int) $line['item_location'];
+            $delta = number_format(self::stockDelta($line), 3, '.', '');
+            $deltas[$item][$location] = bcadd($deltas[$item][$location] ?? '0', $delta, 3);
         }
-
-        try {
-            $ids = array_unique(array_map('intval', $receiving_ids));
-            sort($ids);
-            foreach ($ids as $receivingId) {
-                if (!$this->reverseWithinTransaction($receivingId, $employeeId, $updateInventory)) {
-                    throw new RuntimeException('Unable to reverse receiving.');
+        ksort($deltas, SORT_NUMERIC);
+        foreach ($deltas as $item => $locations) {
+            ksort($locations, SORT_NUMERIC);
+            foreach ($locations as $location => $delta) {
+                if (bccomp($delta, '0', 3) >= 0) {
+                    continue;
                 }
-            }
-
-            if (!$this->db->transStatus() || !$this->db->transCommit()) {
-                throw new RuntimeException('Unable to commit receiving reversal.');
-            }
-
-            return true;
-        } catch (Throwable $error) {
-            $this->db->transRollback();
-            log_message('error', 'Receiving reversal failed: {error}', ['error' => $error->getMessage()]);
-
-            return false;
-        }
-    }
-
-    public function delete_value(int $receivingId, int $employeeId, bool $updateInventory = true): bool
-    {
-        return $this->delete_list([$receivingId], $employeeId, $updateInventory);
-    }
-
-    private function reverseWithinTransaction(int $receivingId, int $employeeId, bool $updateInventory): bool
-    {
-        $query = $this->db->table('receivings')->select('receiving_id')->where('receiving_id', $receivingId)
-            ->getCompiledSelect();
-        $row = $this->db->query($query . ' FOR UPDATE')->getRowArray();
-        if ($row === null) {
-            return true; // Already reversed; no movement to repeat.
-        }
-
-        if ($updateInventory) {
-            $items = $this->db->table('receivings_items')->where('receiving_id', $receivingId)
-                ->orderBy('item_id')->orderBy('item_location')->orderBy('line')->get()->getResultArray();
-            $inventory = model(Inventory::class);
-            $itemQuantity = model(Item_quantity::class);
-
-            foreach ($items as $itemData) {
-                $itemId = (int) $itemData['item_id'];
-                $locationId = (int) $itemData['item_location'];
-                $delta = -self::stockDelta($itemData);
-
-                if (!$itemQuantity->changeQuantity($itemId, $locationId, $delta)
-                    || !$inventory->insert([
-                        'trans_date'      => date('Y-m-d H:i:s'),
-                        'trans_items'     => $itemId,
-                        'trans_user'      => $employeeId,
-                        'trans_location'  => $locationId,
-                        'trans_comment'   => 'Deleting receiving ' . $receivingId,
-                        'trans_inventory' => $delta,
-                    ], false)) {
+                $before = $stock->lockForSale($item, $location);
+                if ($before === null || bccomp(bcadd($before, $delta, 3), '0', 3) < 0) {
                     return false;
                 }
             }
         }
+        return true;
+    }
 
-        return $this->db->table('receivings_items')->where('receiving_id', $receivingId)->delete()
-            && $this->db->table('receivings')->where('receiving_id', $receivingId)->delete();
+    public function reverse(int $receivingId, int $employeeId, string $reason, array $allowedLocations): ?int
+    {
+        if ($receivingId < 1 || Inventory_control::parseReason($reason) === null || !$this->db->transBegin()) {
+            return null;
+        }
+        try {
+            $original = $this->db->table('receivings')->where('receiving_id', $receivingId)->getCompiledSelect();
+            $row = $this->db->query($original . ' FOR UPDATE')->getRowArray();
+            if ($row === null || $row['reverses_receiving_id'] !== null) {
+                throw new RuntimeException('Cannot reverse a missing receipt or a reversal.');
+            }
+            $lines = $this->db->table('receivings_items')->where('receiving_id', $receivingId)
+                ->orderBy('item_id')->orderBy('item_location')->orderBy('line')->get()->getResultArray();
+            foreach ($lines as &$line) {
+                if (!array_key_exists((int) $line['item_location'], $allowedLocations)) {
+                    throw new RuntimeException('Receiving site not allowed.');
+                }
+                $line['quantity_purchased'] = bcsub('0', (string) $line['quantity_purchased'], 3);
+                if ((int) $line['discount_type'] === FIXED) {
+                    $line['discount'] = bcsub('0', (string) $line['discount'], 2);
+                }
+            }
+            unset($line);
+
+            $prior = $this->db->table('receivings')->where('reverses_receiving_id', $receivingId)->getCompiledSelect();
+            $previous = $this->db->query($prior . ' FOR UPDATE')->getRowArray();
+            if ($previous !== null) {
+                if ($previous['control_reason'] !== $reason || (int) $previous['employee_id'] !== $employeeId
+                    || !$this->db->transCommit()) {
+                    throw new RuntimeException('Already reversed with different approval details.');
+                }
+                return (int) $previous['receiving_id'];
+            }
+            $item = model(Item::class);
+            foreach (array_unique(array_column($lines, 'item_id')) as $itemId) {
+                if ($item->lockInventoryItem((int) $itemId, true) === null) {
+                    throw new RuntimeException('Receiving item no longer exists.');
+                }
+            }
+            $stock = model(Item_quantity::class);
+            if (!$lines || !$this->allowsStockDeltas($lines, $stock) || !$this->db->table('receivings')->insert([
+                'receiving_time' => date('Y-m-d H:i:s'), 'supplier_id' => $row['supplier_id'], 'employee_id' => $employeeId,
+                'payment_type' => $row['payment_type'], 'comment' => $reason,
+                'control_reason' => $reason, 'reverses_receiving_id' => $receivingId,
+            ])) {
+                throw new RuntimeException('Reversal would create a deficit or could not be stored.');
+            }
+            $reversalId = (int) $this->db->insertID();
+            foreach ($lines as $line) {
+                $line['receiving_id'] = $reversalId;
+                $delta = self::stockDelta($line);
+                if (!$this->db->table('receivings_items')->insert($line)
+                    || !$stock->changeQuantity((int) $line['item_id'], (int) $line['item_location'], $delta)
+                    || !model(Inventory::class)->insert([
+                        'trans_date' => date('Y-m-d H:i:s'), 'trans_items' => $line['item_id'], 'trans_user' => $employeeId,
+                        'trans_location' => $line['item_location'], 'trans_comment' => 'RECV ' . $reversalId,
+                        'trans_inventory' => $delta,
+                    ], false)) {
+                    throw new RuntimeException('Cannot apply receiving reversal.');
+                }
+            }
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new RuntimeException('Unable to commit receiving reversal.');
+            }
+            return $reversalId;
+        } catch (Throwable $error) {
+            $this->db->transRollback();
+            log_message('error', 'Receiving reversal failed: {error}', ['error' => $error->getMessage()]);
+            return null;
+        }
+    }
+
+    public function isControlledReceiving(int $receivingId): bool
+    {
+        return $this->db->table('receivings')->groupStart()
+            ->where('receiving_id', $receivingId)->where('control_reason IS NOT NULL', null, false)->groupEnd()
+            ->orWhere('reverses_receiving_id', $receivingId)->countAllResults() > 0;
     }
 
     public function get_receiving_items(int $receivingId): ResultInterface

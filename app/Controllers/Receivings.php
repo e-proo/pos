@@ -6,6 +6,7 @@ use App\Libraries\Receiving_lib;
 use App\Libraries\Token_lib;
 use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
+use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Receiving;
@@ -16,6 +17,8 @@ use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
 use Config\Services;
 use ReflectionException;
+use DomainException;
+use Throwable;
 
 class Receivings extends Secure_Controller
 {
@@ -278,24 +281,76 @@ class Receivings extends Secure_Controller
      */
     public function postDelete(int $receiving_id = -1, bool $update_inventory = true): ResponseInterface
     {
-        $personId = $this->session->get('person_id');
-
-        if (!$this->employee->has_grant('reports_receivings', $personId)) {
-            return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Receivings.cannot_be_deleted')]);
+        $personId = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($personId) || !$this->employee->has_grant('reports_receivings', $personId)) {
+            return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Receivings.not_authorized')]);
         }
-
-        $employee_id = $this->employee->get_logged_in_employee_info()->person_id;
-        $receiving_ids = $receiving_id == -1 ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$receiving_id];
-
-        if ($this->receiving->delete_list($receiving_ids, $employee_id, $update_inventory)) {
-            return $this->response->setJSON([
-                'success' => true,
-                'message' => lang('Receivings.successfully_deleted') . ' ' . count($receiving_ids) . ' ' . lang('Receivings.one_or_multiple'),
-                'ids'     => $receiving_ids
-            ]);
-        } else {
-            return $this->response->setJSON(['success' => false, 'message' => lang('Receivings.cannot_be_deleted')]);
+        $reason = Inventory_control::parseReason($this->request->getPost('reason'));
+        $id = $receiving_id > 0 ? $receiving_id : filter_var($this->request->getPost('receiving_id'), FILTER_VALIDATE_INT);
+        if (!$update_inventory || $reason === null || $id === false || $id < 1) {
+            return $this->response->setStatusCode(422)->setJSON(['success' => false, 'message' => lang('InventoryControl.input')]);
         }
+        $reverse = $this->receiving->reverse($id, $personId, $reason, $this->stock_location->get_allowed_locations('receivings'));
+        return $this->controlResponse($reverse === null ? 409 : 200, ['reversal_id' => $reverse]);
+    }
+
+    public function getStockControl(): ResponseInterface|string
+    {
+        $actor = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($actor)) {
+            return $this->response->setStatusCode(403);
+        }
+        return view('receivings/stock_control', [
+            'locations' => $this->stock_location->get_allowed_locations('receivings'),
+            'window' => model(Inventory_control::class)->window(),
+        ]);
+    }
+
+    public function postStockWindow(): ResponseInterface
+    {
+        $actor = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($actor)) {
+            return $this->response->setStatusCode(403);
+        }
+        $reason = Inventory_control::parseReason($this->request->getPost('reason'));
+        $date = Inventory_control::parseDate($this->request->getPost('effective_date'));
+        $kind = $this->request->getPost('kind');
+        if ($reason === null || $date === null || !is_string($kind)) {
+            return $this->controlResponse(422);
+        }
+        try {
+            model(Inventory_control::class)->configureWindow($kind, $date, $actor, $reason);
+            return $this->controlResponse(200);
+        } catch (DomainException) {
+            return $this->controlResponse(409);
+        } catch (Throwable $error) {
+            log_message('error', $error->getMessage());
+            return $this->controlResponse(500);
+        }
+    }
+
+    public function getStockAsOf(): ResponseInterface
+    {
+        $actor = (int) $this->session->get('person_id');
+        $item = filter_var($this->request->getGet('item_id'), FILTER_VALIDATE_INT);
+        $location = filter_var($this->request->getGet('location_id'), FILTER_VALIDATE_INT);
+        $date = Inventory_control::parseDate($this->request->getGet('as_of'));
+        if (!$this->employee->isAdmin($actor) || $location === false || $location < 1
+            || !$this->stock_location->is_allowed_location($location, 'receivings')) {
+            return $this->response->setStatusCode(403);
+        }
+        if ($date === null || $date > date('Y-m-d') || $item === false || $item < 1) {
+            return $this->controlResponse(422);
+        }
+        return $this->controlResponse(200, $this->inventory->stockAsOf($item, $location, $date));
+    }
+
+    private function controlResponse(int $status, array $data = []): ResponseInterface
+    {
+        return $this->response->setStatusCode($status)->setJSON($data + [
+            'success' => $status === 200,
+            'message' => lang('InventoryControl.' . ($status === 200 ? 'ok' : ($status === 422 ? 'input' : 'blocked'))),
+        ]);
     }
 
     /**
@@ -324,7 +379,19 @@ class Receivings extends Secure_Controller
             return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
         }
 
-        return $this->completeReceiving($key);
+        $rawDate = $this->request->getPost('effective_date');
+        $rawReason = $this->request->getPost('historical_reason');
+        $date = ($rawDate === null || $rawDate === '') ? null : Inventory_control::parseDate($rawDate);
+        $reason = Inventory_control::parseReason($rawReason);
+        if ($date === null && (($rawDate !== null && $rawDate !== '') || ($rawReason !== null && $rawReason !== ''))) {
+            return $this->_reload(['error' => lang('InventoryControl.input')]);
+        }
+        if ($date !== null && (!$this->employee->isAdmin((int) $this->session->get('person_id'))
+            || $this->receiving_lib->get_mode() !== 'receive' || $reason === null)) {
+            return $this->_reload(['error' => lang('InventoryControl.blocked')]);
+        }
+
+        return $this->completeReceiving($key, effectiveDate: $date, reason: $reason);
     }
 
     private function requestedCompletionKey(): ?string
@@ -334,7 +401,7 @@ class Receivings extends Secure_Controller
         return is_string($key) && preg_match('/^[a-f0-9]{32}$/D', $key) === 1 ? $key : null;
     }
 
-    private function replayReceiving(string $key, int $employeeId): ?string
+    private function replayReceiving(string $key, int $employeeId, ?string $effectiveDate = null, ?string $reason = null): ?string
     {
         // Do not overwrite a newer draft while rendering an older receipt.
         if ($this->receiving_lib->get_cart() !== []
@@ -346,6 +413,10 @@ class Receivings extends Secure_Controller
         if ($receivingId === null) {
             return null;
         }
+        $header = $this->receiving->get_info($receivingId)->getRowArray();
+        if ($header === null || $header['effective_date'] !== $effectiveDate || $header['control_reason'] !== $reason) {
+            return null;
+        }
         foreach ($this->receiving->get_receiving_items($receivingId)->getResultArray() as $item) {
             if (!$this->stock_location->is_allowed_location((int) $item['item_location'], 'receivings')) {
                 return null;
@@ -355,10 +426,10 @@ class Receivings extends Secure_Controller
         return $this->renderReceivingReceipt($receivingId);
     }
 
-    private function completeReceiving(string $key, bool $updateAverage = true): string
+    private function completeReceiving(string $key, bool $updateAverage = true, ?string $effectiveDate = null, ?string $reason = null): string
     {
         $employeeId = (int) $this->employee->get_logged_in_employee_info()->person_id;
-        $replay = $this->replayReceiving($key, $employeeId);
+        $replay = $this->replayReceiving($key, $employeeId, $effectiveDate, $reason);
         if ($replay !== null) {
             return $replay;
         }
@@ -373,6 +444,8 @@ class Receivings extends Secure_Controller
         $data['transaction_time'] = to_datetime(time());
         $data['mode'] = $this->receiving_lib->get_mode();
         $data['comment'] = $this->receiving_lib->get_comment();
+        $data['effective_date'] = $effectiveDate;
+        $data['control_reason'] = $reason;
         $data['reference'] = $this->receiving_lib->get_reference();
         $data['payment_type'] = $this->request->getPost('payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
@@ -406,9 +479,9 @@ class Receivings extends Secure_Controller
             }
         }
 
-        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage);
+        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage, stockMode: $data['mode'], effectiveDate: $effectiveDate, reason: $reason);
         if ($receivingId === NEW_ENTRY) {
-            return $this->replayReceiving($key, $employeeId)
+            return $this->replayReceiving($key, $employeeId, $effectiveDate, $reason)
                 ?? $this->_reload(['error' => lang('Receivings.transaction_failed')]);
         }
 
@@ -499,6 +572,11 @@ class Receivings extends Secure_Controller
             return redirect()->to('no_access/receivings/reports_receivings');
         }
 
+        foreach ($this->receiving->get_receiving_items((int) $receiving_id)->getResultArray() as $line) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'receivings')) {
+                return $this->response->setStatusCode(403);
+            }
+        }
         return $this->renderReceivingReceipt((int) $receiving_id);
     }
 
@@ -517,6 +595,9 @@ class Receivings extends Secure_Controller
         $data['payment_type'] = $receiving_info['payment_type'];
         $data['reference'] = $receiving_info['reference'];
         $data['receiving_id'] = 'RECV ' . $receiving_id;
+        $data['effective_date'] = $receiving_info['effective_date'] ?? null;
+        $data['control_reason'] = $receiving_info['control_reason'] ?? null;
+        $data['reverses_receiving_id'] = $receiving_info['reverses_receiving_id'] ?? null;
         $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
         $employee_info = $this->employee->getInfo($receiving_info['employee_id']);
         $data['employee'] = $employee_info->first_name . ' ' . $employee_info->last_name;
@@ -554,6 +635,7 @@ class Receivings extends Secure_Controller
             $this->session->set('receiving_request_key', $key);
         }
         $data['receiving_request_key'] = $key ?? '';
+        $data['can_control_inventory'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
         $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
         $data['mode'] = $this->receiving_lib->get_mode();
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('receivings');
@@ -602,30 +684,25 @@ class Receivings extends Secure_Controller
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Receivings.not_authorized')]);
         }
 
-        $newdate = $this->request->getPost('date', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-
-        $date_formatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $newdate);
-        $receiving_time = $date_formatter->format('Y-m-d H:i:s');
-
-        $current_employee_id = $this->employee->get_logged_in_employee_info()->person_id;
-        $submitted_employee_id = $this->request->getPost('employee_id', FILTER_SANITIZE_NUMBER_INT);
-
-        if (!$this->employee->has_grant('employees', $current_employee_id)) {
-            $existing_receiving = $this->receiving->get_info($receiving_id)->getRowArray();
-            $employee_id = $existing_receiving['employee_id'];
-        } else {
-            $employee_id = $submitted_employee_id;
+        $existing = $this->receiving->get_info($receiving_id)->getRowArray();
+        if ($existing === null || $this->receiving->isControlledReceiving($receiving_id)) {
+            return $this->controlResponse(409);
         }
-
+        foreach ($this->receiving->get_receiving_items($receiving_id)->getResultArray() as $line) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'receivings')) {
+                return $this->response->setStatusCode(403);
+            }
+        }
+        $newDate = $this->request->getPost('date');
+        $date = is_string($newDate) ? date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $newDate) : false;
+        if ($date === false || $date->format('Y-m-d H:i:s') !== $existing['receiving_time']) {
+            return $this->controlResponse(409);
+        }
         $receiving_data = [
-            'receiving_time' => $receiving_time,
-            'supplier_id'    => $this->request->getPost('supplier_id') ? $this->request->getPost('supplier_id', FILTER_SANITIZE_NUMBER_INT) : null,
-            'employee_id'    => $employee_id,
-            'comment'        => $this->request->getPost('comment', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-            'reference'      => $this->request->getPost('reference') != '' ? $this->request->getPost('reference', FILTER_SANITIZE_FULL_SPECIAL_CHARS) : null
+            'supplier_id' => $this->request->getPost('supplier_id') ? $this->request->getPost('supplier_id', FILTER_SANITIZE_NUMBER_INT) : null,
+            'comment' => $this->request->getPost('comment', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+            'reference' => $this->request->getPost('reference') != '' ? $this->request->getPost('reference', FILTER_SANITIZE_FULL_SPECIAL_CHARS) : null,
         ];
-
-        $this->inventory->update('RECV ' . $receiving_id, ['trans_date' => $receiving_time]);
         if ($this->receiving->update($receiving_id, $receiving_data)) {
             return $this->response->setJSON([
                 'success' => true,

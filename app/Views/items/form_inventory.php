@@ -12,6 +12,8 @@
 <ul id="error_message_box" class="error_message_box"></ul>
 
 <?= form_open("items/saveInventory/$item_info->item_id", ['id' => 'item_form', 'class' => 'form-horizontal']) ?>
+    <?= form_hidden('inventory_count_key', $inventory_count_key) ?>
+    <input type="hidden" name="expected_quantity" id="expected_quantity" value="<?= esc((string) ($item_quantities[$stock_location] ?? current($item_quantities)), 'attr') ?>">
     <fieldset id="inv_item_basic_info">
 
         <div class="form-group form-group-sm">
@@ -80,11 +82,11 @@
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.add_minus'), 'quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <?= form_label(lang('InventoryControl.counted'), 'quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
                 <?= form_input([
-                    'name'  => 'newquantity',
-                    'id'    => 'newquantity',
+                    'name'  => 'counted_quantity',
+                    'id'    => 'counted_quantity',
                     'class' => 'form-control input-sm'
                 ]) ?>
             </div>
@@ -121,14 +123,16 @@
             errorLabelContainer: '#error_message_box',
 
             rules: {
-                newquantity: {
+                counted_quantity: {
                     required: true,
-                    number: true
-                }
+                    number: true,
+                    min: 0
+                },
+                trans_comment: { required: true, maxlength: 250 }
             },
 
             messages: {
-                newquantity: {
+                counted_quantity: {
                     required: "<?= lang('Items.quantity_required') ?>",
                     number: "<?= lang('Items.quantity_number') ?>"
                 }
@@ -138,6 +142,7 @@
 
     function fill_quantity(val) {
         const item_quantities = <?= json_encode(esc($item_quantities, 'raw')) ?>;
+        document.getElementById('expected_quantity').value = item_quantities[val];
         document.getElementById('quantity').value = parseFloat(item_quantities[val]).toFixed(<?= quantity_decimals() ?>);
     }
 </script>
