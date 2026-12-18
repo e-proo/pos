@@ -19,13 +19,17 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-stock-register">
+<h1><?= esc(lang('Module.receivings')) ?></h1>
+<nav class="pos-stock-actions print_hide" aria-label="<?= esc(lang('Module.receivings'), 'attr') ?>">
 <?php if (!empty($can_control_inventory)) { ?>
-    <p><?= anchor('receivings/stockControl', esc(lang('InventoryControl.title'))) ?></p>
+    <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title')), ['class' => 'btn btn-default']) ?>
 <?php } ?>
 
-<p><a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
+<a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
     <?= str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving' ?>
-</a></p>
+</a>
+</nav>
 
 <?php
 if (isset($error)) {
@@ -110,24 +114,25 @@ if (isset($success)) {
 
     <!-- Receiving Items List -->
 
-    <table class="sales_table_100" id="register">
-        <thead>
-            <tr>
-                <th style="width: 5%;"><?= lang('Common.delete') ?></th>
-                <th style="width: 15%;"><?= lang('Sales.item_number') ?></th>
-                <th style="width: 23%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
-                <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.cost') ?></th>
-                <th style="width: 8%;"><?= lang(ucfirst($controller_name) . '.quantity') ?></th>
-                <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.ship_pack') ?></th>
-                <th style="width: 14%;"><?= lang(ucfirst($controller_name) . '.discount') ?></th>
-                <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.total') ?></th>
-                <th style="width: 5%;"><?= lang(ucfirst($controller_name) . '.update') ?></th>
+    <div class="pos-stock-register-scroll" role="region" tabindex="0" aria-label="<?= esc(lang('Module.receivings'), 'attr') ?>">
+    <table class="sales_table_100" id="register" role="table">
+        <thead role="rowgroup">
+            <tr role="row">
+                <th scope="col" role="columnheader" style="width: 5%;"><?= lang('Common.delete') ?></th>
+                <th scope="col" role="columnheader" style="width: 15%;"><?= lang('Sales.item_number') ?></th>
+                <th scope="col" role="columnheader" style="width: 23%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
+                <th scope="col" role="columnheader" style="width: 10%;"><?= lang(ucfirst($controller_name) . '.cost') ?></th>
+                <th scope="col" role="columnheader" style="width: 8%;"><?= lang(ucfirst($controller_name) . '.quantity') ?></th>
+                <th scope="col" role="columnheader" style="width: 10%;"><?= lang(ucfirst($controller_name) . '.ship_pack') ?></th>
+                <th scope="col" role="columnheader" style="width: 14%;"><?= lang(ucfirst($controller_name) . '.discount') ?></th>
+                <th scope="col" role="columnheader" style="width: 10%;"><?= lang(ucfirst($controller_name) . '.total') ?></th>
+                <th scope="col" role="columnheader" style="width: 5%;"><?= lang(ucfirst($controller_name) . '.update') ?></th>
             </tr>
         </thead>
 
-        <tbody id="cart_contents">
+        <tbody id="cart_contents" role="rowgroup">
             <?php if (count($cart) == 0) { ?>
-                <tr>
+                <tr role="row">
                     <td colspan="9">
                         <div class="alert alert-dismissible alert-info"><?= lang('Sales.no_items_in_cart') ?></div>
                     </td>
@@ -139,47 +144,48 @@ if (isset($success)) {
 
                     <?= form_open("$controller_name/editItem/$line", ['class' => 'form-horizontal', 'id' => "cart_$line"]) ?>
 
-                    <tr>
-                        <td><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash"></span>') ?></td>
-                        <td><?= esc($item['item_number']) ?></td>
-                        <td style="text-align: center;">
+                    <tr role="row" class="pos-stock-register-line">
+                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['aria-label' => lang('Common.delete')]) ?></td>
+                        <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
+                        <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
                             <?= '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']' ?>
                             <?= form_hidden('location', (string)$item['item_location']) ?>
                         </td>
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
-                            <td>
+                            <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
                                 <?= form_input([
                                     'name'    => 'price',
+                                    'aria-label' => lang('Receivings.cost'),
                                     'class'   => 'form-control input-sm',
                                     'value'   => to_currency_no_money($item['price']),
                                     'onClick' => 'this.select();'
                                 ]) ?>
                             </td>
                         <?php } else { ?>
-                            <td>
+                            <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
                                 <?= $item['price'] ?>
                                 <?= form_hidden('price', to_currency_no_money($item['price'])) ?>
                             </td>
                         <?php } ?>
 
-                        <td>
-                            <?= form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
+                        <td role="cell" class="pos-stock-register-cell is-quantity"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.quantity')) ?></span>
+                            <?= form_input(['name' => 'quantity', 'aria-label' => lang('Receivings.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
                         </td>
-                        <td>
+                        <td role="cell" class="pos-stock-register-cell is-pack"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.ship_pack')) ?></span>
                             <?= form_dropdown(
                                 'receiving_quantity',
                                 $item['receiving_quantity_choices'],
                                 $item['receiving_quantity'],
-                                ['class' => 'form-control input-sm']
+                                ['class' => 'form-control input-sm', 'aria-label' => lang('Receivings.ship_pack')]
                             ) ?>
                         </td>
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
-                            <td>
+                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span>
                                 <div class="input-group">
-                                    <?= form_input(['name' => 'discount', 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
+                                    <?= form_input(['name' => 'discount', 'aria-label' => lang('Receivings.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox([
                                             'id'           => 'discount_toggle',
@@ -197,19 +203,19 @@ if (isset($success)) {
                                 </div>
                             </td>
                         <?php } else { ?>
-                            <td><?= $item['discount'] ?></td>
+                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><?= $item['discount'] ?></td>
                             <?= form_hidden('discount', (string)$item['discount']) ?>
                         <?php } ?>
-                        <td>
+                        <td role="cell" class="pos-stock-register-cell is-total"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.total')) ?></span>
                             <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?>
                         </td>
-                        <td>
-                            <a href="javascript:$('#<?= esc("cart_$line", 'js') ?>').submit();" title=<?= lang(ucfirst($controller_name) . '.update') ?>>
+                        <td role="cell" class="pos-stock-register-cell is-update"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.update')) ?></span>
+                            <a href="javascript:$('#<?= esc("cart_$line", 'js') ?>').submit();" title="<?= esc(lang('Receivings.update'), 'attr') ?>" aria-label="<?= esc(lang('Receivings.update'), 'attr') ?>" >
                                 <span class="glyphicon glyphicon-refresh"></span>
                             </a>
                         </td>
                     </tr>
-                    <tr>
+                    <tr role="row" class="pos-stock-register-description">
                         <?php if ($item['allow_alt_description'] == 1) {
                         ?>
                             <td style="color: #2F4F4F;"><?= lang('Sales.description_abbrv') . ':' ?></td>
@@ -244,6 +250,7 @@ if (isset($success)) {
             ?>
         </tbody>
     </table>
+    </div>
 </div>
 
 <!-- Overall Receiving -->
@@ -556,4 +563,5 @@ if (isset($success)) {
     });
 </script>
 
+</section>
 <?= view('partial/footer') ?>

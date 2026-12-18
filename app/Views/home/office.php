@@ -10,6 +10,9 @@
     dialog_support.init("a.modal-dlg");
 </script>
 
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_module_grid', ['heading' => lang('Module.office'), 'allowed_modules' => $allowed_modules]) ?>
+<?php else: ?>
 <h3 class="text-center"><?= lang('Common.welcome_message') ?></h3>
 
 <div id="office_module_list">
@@ -26,5 +29,7 @@
         </div>
     <?php } ?>
 </div>
+
+<?php endif; ?>
 
 <?= view('partial/footer') ?>

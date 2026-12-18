@@ -11,6 +11,7 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-report-result">
 
 <div id="page_title"><?= esc($title) ?></div>
 
@@ -96,4 +97,5 @@
     });
 </script>
 
+</section>
 <?= view('partial/footer') ?>

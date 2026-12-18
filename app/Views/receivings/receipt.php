@@ -16,6 +16,7 @@
  */
 ?>
 <?= view('partial/header') ?>
+<section class="pos-stock-receipt">
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
 <?php } ?>
@@ -140,4 +141,5 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
     </div>
 </div>
 
+</section>
 <?= view('partial/footer') ?>

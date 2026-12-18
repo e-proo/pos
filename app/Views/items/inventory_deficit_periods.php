@@ -8,7 +8,7 @@ if ($manager) {
 }
 ?>
 <?= view('partial/header') ?>
-<section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-periods">
+<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-periods">
     <h1><?= esc(lang('InventoryDeficit.periods')) ?></h1>
     <p>
         <a href="<?= esc(site_url('items/negativeStock'), 'attr') ?>"><?= esc(lang('NegativeStock.title')) ?></a>
@@ -19,7 +19,7 @@ if ($manager) {
             · <a href="<?= esc(site_url('items/inventoryDeficitSettings'), 'attr') ?>"><?= esc(lang('InventoryDeficit.settings')) ?></a>
         <?php endif; ?>
     </p>
-    <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline">
+    <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline pos-stock-filter">
         <label for="deficit-location"><?= esc(lang('Items.stock_location')) ?></label>
         <select id="deficit-location" name="location" class="form-control">
             <option value=""><?= esc(lang('NegativeStock.all_locations')) ?></option>
@@ -39,30 +39,30 @@ if ($manager) {
         <p class="alert alert-info"><?= esc(lang('InventoryDeficit.empty')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table class="table table-striped">
-                <thead><tr>
-                    <th scope="col"><?= esc(lang('Items.name')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.item_number')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.stock_location')) ?></th>
-                    <th scope="col"><?= esc(lang('InventoryDeficit.started')) ?></th>
-                    <th scope="col"><?= esc(lang('InventoryDeficit.age_minutes')) ?></th>
-                    <th scope="col"><?= esc(lang('InventoryDeficit.ended')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.current_quantity')) ?></th>
-                    <?php if ($manager): ?><th scope="col"><?= esc(lang('InventoryDeficit.alerts')) ?></th><?php endif; ?>
+            <table role="table" class="table table-striped pos-stock-card-table">
+                <thead role="rowgroup"><tr role="row">
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.name')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.item_number')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.stock_location')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('InventoryDeficit.started')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('InventoryDeficit.age_minutes')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('InventoryDeficit.ended')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.current_quantity')) ?></th>
+                    <?php if ($manager): ?><th role="columnheader" scope="col"><?= esc(lang('InventoryDeficit.alerts')) ?></th><?php endif; ?>
                 </tr></thead>
-                <tbody>
+                <tbody role="rowgroup">
                 <?php foreach ($rows as $row): ?>
                     <?php $stage = (int) $row['pending_stage']; ?>
-                    <tr data-period="<?= (int) $row['id'] ?>">
-                        <td><a href="<?= esc(site_url('items/inventoryDeficitPeriod/' . (int) $row['id']), 'attr') ?>"><?= esc($row['name']) ?></a></td>
-                        <td><bdi><?= esc($row['item_number'] ?? '') ?></bdi></td>
-                        <td><?= esc($row['location_name']) ?></td>
-                        <td><bdi><?= esc($row['started_at'] ?? lang('InventoryDeficit.unknown_start')) ?></bdi></td>
-                        <td><bdi><?= esc($row['age_minutes'] ?? '—') ?></bdi></td>
-                        <td><bdi><?= esc($row['closed_at'] ?? '—') ?></bdi></td>
-                        <td><bdi><?= esc($row['quantity'] ?? '—') ?></bdi> <?= esc($row['pack_name'] ?: lang('Items.default_pack_name')) ?></td>
+                    <tr role="row" data-period="<?= (int) $row['id'] ?>">
+                        <td role="cell" class="pos-stock-card-title"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.name')) ?></span><div class="pos-stock-cell-value"><a href="<?= esc(site_url('items/inventoryDeficitPeriod/' . (int) $row['id']), 'attr') ?>"><?= esc($row['name']) ?></a></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.item_number')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['item_number'] ?? '') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.stock_location')) ?></span><div class="pos-stock-cell-value"><?= esc($row['location_name']) ?></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('InventoryDeficit.started')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['started_at'] ?? lang('InventoryDeficit.unknown_start')) ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('InventoryDeficit.age_minutes')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['age_minutes'] ?? '—') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('InventoryDeficit.ended')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['closed_at'] ?? '—') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.current_quantity')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['quantity'] ?? '—') ?></bdi> <?= esc($row['pack_name'] ?: lang('Items.default_pack_name')) ?></div></td>
                         <?php if ($manager): ?>
-                            <td>
+                            <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('InventoryDeficit.alerts')) ?></span><div class="pos-stock-cell-value">
                             <?php if ($stage > 0): ?>
                                 <?= form_open('items/inventoryDeficitAck/' . (int) $row['id']) ?>
                                 <input type="hidden" name="stage" value="<?= $stage ?>">
@@ -72,7 +72,7 @@ if ($manager) {
                             <?php else: ?>
                                 —
                             <?php endif; ?>
-                            </td>
+                            </div></td>
                         <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>

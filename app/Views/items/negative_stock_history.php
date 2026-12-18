@@ -4,7 +4,7 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
 ?>
 
 <?= view('partial/header') ?>
-<section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-history">
+<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-history">
     <h1><?= esc(lang('NegativeStock.history')) ?></h1>
     <p><?= esc($item->name) ?> · <?= esc($locationName) ?></p>
     <p><a href="<?= esc(site_url('items/negativeStock') . '?location=' . $locationId, 'attr') ?>"><?= esc(lang('NegativeStock.title')) ?></a></p>
@@ -12,18 +12,18 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
         <p class="alert alert-info"><?= esc(lang('NegativeStock.no_history')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table class="table table-striped">
-                <thead><tr>
-                    <th scope="col"><?= esc(lang('Items.inventory_date')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.inventory_in_out_quantity')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.inventory_remarks')) ?></th>
+            <table role="table" class="table table-striped pos-stock-card-table">
+                <thead role="rowgroup"><tr role="row">
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.inventory_date')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.inventory_in_out_quantity')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.inventory_remarks')) ?></th>
                 </tr></thead>
-                <tbody>
+                <tbody role="rowgroup">
                 <?php foreach ($rows as $row): ?>
-                    <tr>
-                        <td><bdi><?= esc($row['trans_date']) ?></bdi></td>
-                        <td><bdi><?= esc($row['trans_inventory']) ?></bdi></td>
-                        <td><?= esc($row['trans_comment']) ?></td>
+                    <tr role="row">
+                        <td role="cell" class="pos-stock-card-title"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.inventory_date')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['trans_date']) ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.inventory_in_out_quantity')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['trans_inventory']) ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.inventory_remarks')) ?></span><div class="pos-stock-cell-value"><?= esc($row['trans_comment']) ?></div></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

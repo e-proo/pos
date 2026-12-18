@@ -8,12 +8,13 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-report-filter" aria-labelledby="page_title">
 
 <script type="text/javascript">
     dialog_support.init("a.modal-dlg");
 </script>
 
-<div id="page_title"><?= lang('Reports.report_input') ?></div>
+<h1 id="page_title"><?= esc(lang('Reports.report_input')) ?></h1>
 
 <?php
 if (isset($error)) {
@@ -24,28 +25,28 @@ if (isset($error)) {
 <?= form_open('#', ['id' => 'item_form', 'enctype' => 'multipart/form-data', 'class' => 'form-horizontal']) ?>
 
     <div class="form-group form-group-sm">
-        <?= form_label(lang('Reports.date_range'), 'report_date_range_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label(lang('Reports.date_range'), 'daterangepicker', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div class="col-xs-3">
             <?= form_input(['name' => 'daterangepicker', 'class' => 'form-control input-sm', 'id' => 'daterangepicker']) ?>
         </div>
     </div>
 
     <div class="form-group form-group-sm" id="report_specific_input_data">
-        <?= form_label($specific_input_name, 'specific_input_name_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label($specific_input_name, 'specific_input_data', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div class="col-xs-3">
             <?= form_dropdown('specific_input_data', $specific_input_data, '', 'id="specific_input_data" class="form-control selectpicker" data-live-search="true"') ?>
         </div>
     </div>
 
     <div class="form-group form-group-sm">
-        <?= form_label(lang('Reports.sale_type'), 'reports_sale_type_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label(lang('Reports.sale_type'), 'input_type', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div id="report_sale_type" class="col-xs-3">
             <?= form_dropdown('sale_type', $sale_type_options, 'complete', 'id="input_type" class="form-control"') ?>
         </div>
     </div>
 
     <div class="form-group form-group-sm">
-        <?= form_label(lang('Reports.payment_type'), 'reports_payment_type_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label(lang('Reports.payment_type'), 'input_payment_type', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div class="col-xs-3">
             <?= form_dropdown('payment_type', $payment_type, '', 'id="input_payment_type" class="form-control"') ?>
         </div>
@@ -61,6 +62,7 @@ if (isset($error)) {
 
 <?= form_close() ?>
 
+</section>
 <?= view('partial/footer') ?>
 
 <script type="text/javascript">

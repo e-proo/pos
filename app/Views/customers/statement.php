@@ -1,7 +1,12 @@
 <?= view('partial/header') ?>
-<h2><?= esc(lang('Receivables.statement')) ?>: <?= esc($customer_name) ?></h2>
-<p><strong><?= esc(lang('Receivables.remaining')) ?>:</strong> <?= esc(to_currency($outstanding)) ?></p>
-<p>
+<section class="pos-credit">
+<header class="pos-credit-hero">
+    <div><p class="pos-credit-kicker"><?= esc(lang('Receivables.statement')) ?></p><h2><bdi><?= esc($customer_name) ?></bdi></h2></div>
+    <dl class="pos-credit-kpis">
+        <div><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($outstanding)) ?></bdi></dd></div>
+    </dl>
+</header>
+<p class="pos-credit-actions">
     <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
         <?= esc(lang('ReceivableStatement.period_statement')) ?>
     </a>
@@ -12,31 +17,34 @@
 <?php if (!empty($can_open_balances)): ?>
     <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
 <?php endif ?>
-<table class="table table-striped">
-    <thead><tr><th><?= esc(lang('ReceivableStatement.reference')) ?></th><th><?= esc(lang('Receivables.date')) ?></th><th><?= esc(lang('Receivables.opened_due')) ?></th><th><?= esc(lang('Receivables.collected')) ?></th><th><?= esc(lang('Receivables.credited')) ?></th><th><?= esc(lang('Receivables.remaining')) ?></th><th><?= esc(lang('ReceivableAging.due_date')) ?></th><th></th></tr></thead>
-    <tbody>
+<div class="table-responsive pos-credit-table-wrap">
+<table class="table table-striped pos-credit-table" role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><?= esc(lang('ReceivableStatement.reference')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.opened_due')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.collected')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.credited')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.remaining')) ?></th><th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.due_date')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Collections.title')) ?></th></tr></thead>
+    <tbody role="rowgroup">
     <?php foreach ($invoices as $invoice): ?>
-        <tr>
-            <td><?= !empty($invoice['opening_id']) ? esc(lang('OpeningBalances.record')) . ' · ' : '' ?><?= esc($invoice['invoice_number'] ?? $invoice['sale_id']) ?></td>
-            <td><?= esc($invoice['opened_at']) ?></td>
-            <td><?= esc(to_currency($invoice['original_due'])) ?></td>
-            <td><?= esc(to_currency($invoice['collected'])) ?></td>
-            <td><?= esc(to_currency($invoice['credited'])) ?></td>
-            <td><?= esc(to_currency($invoice['remaining'])) ?></td>
-            <td>
+        <tr role="row">
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableStatement.reference')) ?></span><?= !empty($invoice['opening_id']) ? esc(lang('OpeningBalances.record')) . ' · ' : '' ?><?= esc($invoice['invoice_number'] ?? $invoice['sale_id']) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><?= esc($invoice['opened_at']) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.opened_due')) ?></span><?= esc(to_currency($invoice['original_due'])) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.collected')) ?></span><?= esc(to_currency($invoice['collected'])) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.credited')) ?></span><?= esc(to_currency($invoice['credited'])) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.remaining')) ?></span><?= esc(to_currency($invoice['remaining'])) ?></td>
+            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.due_date')) ?></span>
                 <?php if (!empty($invoice['opening_id'])): ?>
                     <?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?>
                 <?php else: ?>
                     <a href="<?= esc(site_url('customers/receivableDueDate/' . (int) $invoice['sale_id']), 'attr') ?>"><?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?></a>
                 <?php endif ?>
             </td>
-            <td>
+            <td role="cell" data-action-cell<?= bccomp($invoice['remaining'], '0', 2) > 0 ? '' : ' class="pos-credit-no-action"' ?>>
               <?php if (bccomp($invoice['remaining'], '0', 2) > 0): ?>
-                  <a href="<?= site_url(!empty($invoice['opening_id']) ? 'collections/opening/' . (int)$invoice['opening_id'] : 'collections/collect/' . (int)$invoice['sale_id']) ?>"><?= esc(lang('Collections.title')) ?></a>
+                  <a class="btn btn-primary" href="<?= site_url(!empty($invoice['opening_id']) ? 'collections/opening/' . (int)$invoice['opening_id'] : 'collections/collect/' . (int)$invoice['sale_id']) ?>"><?= esc(lang('Collections.title')) ?></a>
               <?php endif ?>
             </td>
         </tr>
     <?php endforeach ?>
     </tbody>
 </table>
+</div>
+</section>
 <?= view('partial/footer') ?>

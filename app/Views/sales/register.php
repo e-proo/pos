@@ -45,6 +45,11 @@ use App\Models\Employee;
 ?>
 
 <?= view('partial/header') ?>
+<link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>">
+<section class="pos-sale-workspace" aria-labelledby="pos-sale-title">
+    <header class="pos-sale-intro">
+        <h1 id="pos-sale-title"><?= esc(lang('Sales.register')) ?></h1>
+    </header>
 
 <?php
 if (isset($error)) {
@@ -66,7 +71,8 @@ if (isset($success)) {
 helper('url');
 ?>
 
-<div id="register_wrapper">
+<div class="pos-sale-columns">
+<div id="register_wrapper" class="pos-sale-register">
 
     <!-- Top register controls -->
     <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'class' => 'form-horizontal panel panel-default']) ?>
@@ -96,7 +102,7 @@ helper('url');
                 <?php } ?>
 
                 <li class="pull-right">
-                    <button class="btn btn-default btn-sm modal-dlg" id="show_suspended_sales_button" data-href="<?= esc("$controller_name/suspended") ?>"
+                    <button class="btn btn-default btn-sm modal-dlg" type="button" id="show_suspended_sales_button" data-href="<?= esc("$controller_name/suspended") ?>"
                         title="<?= lang(ucfirst($controller_name) . '.suspended_sales') ?>">
                         <span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspended_sales') ?>
                     </button>
@@ -127,11 +133,11 @@ helper('url');
                     <label for="item" class="control-label"><?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex]) ?>
+                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => ++$tabindex]) ?>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
                 <li class="pull-right">
-                    <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
+                    <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
                         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_item") ?>
                     </button>
                 </li>
@@ -142,9 +148,9 @@ helper('url');
 
     <!-- Sale Items List -->
 
-    <table class="sales_table_100" id="register">
-        <thead>
-            <tr>
+    <table class="sales_table_100 pos-sale-cart" id="register" role="table">
+        <thead role="rowgroup">
+            <tr role="row">
                 <th style="width: 5%;"><?= lang('Common.delete') ?></th>
                 <th style="width: 15%;"><?= lang(ucfirst($controller_name) . '.item_number') ?></th>
                 <th style="width: 30%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
@@ -156,10 +162,10 @@ helper('url');
             </tr>
         </thead>
 
-        <tbody id="cart_contents">
+        <tbody id="cart_contents" role="rowgroup">
             <?php if (count($cart) == 0) { ?>
-                <tr>
-                    <td colspan="8">
+                <tr class="pos-sale-cart-empty" role="row">
+                    <td role="cell" colspan="8">
                         <div class="alert alert-dismissible alert-info"><?= lang(ucfirst($controller_name) . '.no_items_in_cart') ?></div>
                     </td>
                 </tr>
@@ -168,22 +174,22 @@ helper('url');
                 foreach (array_reverse($cart, true) as $line => $item) {
             ?>
                     <?= form_open("$controller_name/editItem/$line", ['class' => 'form-horizontal', 'id' => "cart_$line"]) ?>
-                        <tr>
-                            <td>
+                        <tr class="pos-sale-line" role="row">
+                            <td role="cell" class="pos-sale-delete" data-pos-label="<?= esc(lang('Common.delete'), 'attr') ?>">
                                 <?php
-                                echo anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash"></span>');
+                                echo anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['aria-label' => lang('Common.delete') . ': ' . $item['name']]);
                                 echo form_hidden('location', (string)$item['item_location']);
                                 echo form_input(['type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]);
                                 ?>
                             </td>
                             <?php if ($item['item_type'] == ITEM_TEMP) { ?>
-                                <td><?= form_input(['name' => 'item_number', 'id' => 'item_number', 'class' => 'form-control input-sm', 'value' => $item['item_number'], 'tabindex' => ++$tabindex]) ?></td>
-                                <td style="text-align: center;">
-                                    <?= form_input(['name' => 'name', 'id' => 'name', 'class' => 'form-control input-sm', 'value' => $item['name'], 'tabindex' => ++$tabindex]) ?>
+                                <td role="cell" class="pos-sale-sku" data-pos-label="<?= esc(lang('Sales.item_number'), 'attr') ?>"><?= form_input(['name' => 'item_number', 'aria-label' => lang('Sales.item_number'), 'id' => 'item_number', 'class' => 'form-control input-sm', 'value' => $item['item_number'], 'tabindex' => ++$tabindex]) ?></td>
+                                <td role="cell" class="pos-sale-name" data-pos-label="<?= esc(lang('Sales.item_name'), 'attr') ?>">
+                                    <?= form_input(['name' => 'name', 'aria-label' => lang('Sales.item_name'), 'id' => 'name', 'class' => 'form-control input-sm', 'value' => $item['name'], 'tabindex' => ++$tabindex]) ?>
                                 </td>
                             <?php } else { ?>
-                                <td><?= esc($item['item_number']) ?></td>
-                                <td style="text-align: center;">
+                                <td role="cell" class="pos-sale-sku" data-pos-label="<?= esc(lang('Sales.item_number'), 'attr') ?>"><?= esc($item['item_number']) ?></td>
+                                <td role="cell" class="pos-sale-name" data-pos-label="<?= esc(lang('Sales.item_name'), 'attr') ?>">
                                     <?= esc($item['name']) . ' ' . esc(implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?>
                                     <br>
                                     <?php if ($item['stock_type'] == '0'): echo '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']';
@@ -191,10 +197,10 @@ helper('url');
                                 </td>
                             <?php } ?>
 
-                            <td>
+                            <td role="cell" class="pos-sale-price" data-pos-label="<?= esc(lang('Sales.price'), 'attr') ?>">
                                 <?php
                                 if ($items_module_allowed && $change_price) {
-                                    echo form_input(['name' => 'price', 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['price']);
                                     echo form_hidden('price', to_currency_no_money($item['price']));
@@ -202,51 +208,51 @@ helper('url');
                                 ?>
                             </td>
 
-                            <td>
+                            <td role="cell" class="pos-sale-qty" data-pos-label="<?= esc(lang('Sales.quantity'), 'attr') ?>">
                                 <?php
                                 if ($item['is_serialized']) {
                                     echo to_quantity_decimals($item['quantity']);
                                     echo form_hidden('quantity', $item['quantity']);
                                 } else {
-                                    echo form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 }
                                 ?>
                             </td>
 
-                            <td>
+                            <td role="cell" class="pos-sale-discount" data-pos-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
                                 <div class="input-group">
-                                    <?= form_input(['name' => 'discount', 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
+                                    <?= form_input(['name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox(['id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => "toggle", 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] == 1]) ?>
                                     </span>
                                 </div>
                             </td>
 
-                            <td>
+                            <td role="cell" class="pos-sale-line-total" data-pos-label="<?= esc(lang('Sales.total'), 'attr') ?>">
                                 <?php
                                 if ($item['item_type'] == ITEM_AMOUNT_ENTRY) {
-                                    echo form_input(['name' => 'discounted_total', 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['discounted_total']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['name' => 'discounted_total', 'aria-label' => lang('Sales.total'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['discounted_total']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['discounted_total']);
                                 }
                                 ?>
                             </td>
 
-                            <td>
+                            <td role="cell" class="pos-sale-update" data-pos-label="<?= esc(lang('Sales.update'), 'attr') ?>">
                                 <a href="javascript:document.getElementById('<?= "cart_$line" ?>').submit();" title="<?= lang(ucfirst($controller_name) . '.update') ?>">
                                     <span class="glyphicon glyphicon-refresh"></span>
                                 </a>
                             </td>
                         </tr>
-                        <tr>
+                        <tr class="pos-sale-line-detail" role="row">
                             <?php if ($item['item_type'] == ITEM_TEMP) { ?>
-                                <td><?= form_input(['type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]) ?></td>
+                                <td class="pos-sale-blank"><?= form_input(['type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]) ?></td>
                                 <td style="text-align: center;" colspan="6">
-                                    <?= form_input(['name' => 'item_description', 'id' => 'item_description', 'class' => 'form-control input-sm', 'value' => $item['description'], 'tabindex' => ++$tabindex]) ?>
+                                    <?= form_input(['name' => 'item_description', 'aria-label' => lang('Sales.description'), 'id' => 'item_description', 'class' => 'form-control input-sm', 'value' => $item['description'], 'tabindex' => ++$tabindex]) ?>
                                 </td>
-                                <td> </td>
+                                <td class="pos-sale-blank"> </td>
                             <?php } else { ?>
-                                <td>&nbsp;</td>
+                                <td class="pos-sale-blank">&nbsp;</td>
                                 <?php if ($item['allow_alt_description']) { ?>
                                     <td style="color: #2F4F4F;"><?= lang(ucfirst($controller_name) . '.description_abbrv') ?></td>
                                 <?php } ?>
@@ -254,7 +260,7 @@ helper('url');
                                 <td colspan="2" style="text-align: left;">
                                     <?php
                                     if ($item['allow_alt_description']) {
-                                        echo form_input(['name' => 'description', 'class' => 'form-control input-sm', 'value' => $item['description'], 'onClick' => 'this.select();']);
+                                        echo form_input(['name' => 'description', 'aria-label' => lang('Sales.description'), 'class' => 'form-control input-sm', 'value' => $item['description'], 'onClick' => 'this.select();']);
                                     } else {
                                         if ($item['description'] != '') {
                                             echo esc($item['description']);
@@ -277,7 +283,7 @@ helper('url');
                                 <td colspan="4" style="text-align: left;">
                                     <?php
                                     if ($item['is_serialized']) {
-                                        echo form_input(['name' => 'serialnumber', 'class' => 'form-control input-sm', 'value' => $item['serialnumber'], 'onClick' => 'this.select();']);
+                                        echo form_input(['name' => 'serialnumber', 'aria-label' => lang('Sales.serial'), 'class' => 'form-control input-sm', 'value' => $item['serialnumber'], 'onClick' => 'this.select();']);
                                     } else {
                                         echo form_hidden('serialnumber', '');
                                     }
@@ -296,7 +302,7 @@ helper('url');
 
 <!-- Overall Sale -->
 
-<div id="overall_sale" class="panel panel-default">
+<div id="overall_sale" class="panel panel-default pos-sale-summary" tabindex="-1">
     <div class="panel-body">
         <?= form_open("$controller_name/selectCustomer", ['id' => 'select_customer_form', 'class' => 'form-horizontal']) ?>
             <?php if (isset($customer)) { ?>
@@ -401,7 +407,7 @@ helper('url');
                 </tr>
             </table>
 
-            <div id="payment_details">
+            <div id="payment_details" tabindex="-1">
                 <?php if ($payments_cover_total) { // Show Complete sale button instead of Add Payment if there is no amount due left ?>
                     <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'class' => 'form-horizontal']) ?>
                         <input type="hidden" name="complete_after_payment" value="0">
@@ -460,9 +466,9 @@ helper('url');
 
                         if (!$due_payment || ($due_payment && isset($customer))) {
                     ?>
-                            <div class="btn btn-sm btn-success pull-right" id="finish_sale_button" tabindex="<?= ++$tabindex ?>">
+                            <button type="button" class="btn btn-sm btn-success pull-right" id="finish_sale_button" tabindex="<?= ++$tabindex ?>">
                                 <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_sale') ?>
-                            </div>
+                            </button>
                     <?php
                         }
                     }
@@ -502,9 +508,9 @@ helper('url');
                         </table>
                     <?= form_close() ?>
 
-                    <div class="btn btn-sm btn-success pull-right" id="add_payment_button" tabindex="<?= ++$tabindex ?>">
+                    <button type="button" class="btn btn-sm btn-success pull-right" id="add_payment_button" tabindex="<?= ++$tabindex ?>">
                         <span class="glyphicon glyphicon-credit-card">&nbsp;</span><?= lang(ucfirst($controller_name) . '.add_payment') ?>
-                    </div>
+                    </button>
                 <?php } ?>
 
                 <?php if (count($payments) > 0) { // Only show this part if there is at least one payment entered. ?>
@@ -548,12 +554,12 @@ helper('url');
                 </div>
             <?php } ?>
             <div class="form-group" id="buttons_sale">
-                <div class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></div>
+                <button type="button" class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></button>
                 <?php if (!$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
-                    <div class="btn btn-sm btn-success" id="finish_invoice_quote_button"><span class="glyphicon glyphicon-ok">&nbsp;</span><?= esc($mode_label) ?></div>
+                    <button type="button" class="btn btn-sm btn-success" id="finish_invoice_quote_button"><span class="glyphicon glyphicon-ok">&nbsp;</span><?= esc($mode_label) ?></button>
                 <?php } ?>
 
-                <div class="btn btn-sm btn-danger pull-right" id="cancel_sale_button"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_sale') ?></div>
+                <button type="button" class="btn btn-sm btn-danger pull-right" id="cancel_sale_button"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_sale') ?></button>
             </div>
             <?= form_close() ?>
 
@@ -619,6 +625,24 @@ helper('url');
         ?>
     </div>
 </div>
+</div>
+<?php if (count($cart) > 0): ?>
+    <nav class="pos-sale-quick-actions" aria-label="<?= esc(lang('Sales.register'), 'attr') ?>">
+        <div class="pos-sale-quick-amount">
+            <span><?= esc(lang('Sales.total')) ?></span>
+            <strong><bdi><?= to_currency($total) ?></bdi></strong>
+        </div>
+        <a href="#item" class="btn btn-default" id="pos-sale-item-shortcut">
+            <span class="glyphicon glyphicon-barcode" aria-hidden="true"></span>
+            <span><?= esc(lang('Sales.item_name')) ?></span>
+        </a>
+        <a href="#overall_sale" class="btn btn-success" id="pos-sale-payment-shortcut">
+            <span class="glyphicon glyphicon-credit-card" aria-hidden="true"></span>
+            <span><?= esc(lang('Sales.payment')) ?></span>
+        </a>
+    </nav>
+<?php endif; ?>
+</section>
 
 <script type="text/javascript">
     const keyboardShortcuts = <?= json_encode($keyboardShortcuts ?? []) ?>;
@@ -638,6 +662,36 @@ helper('url');
     };
 
     $(document).ready(function() {
+        const item = document.getElementById('item');
+        $('#pos-sale-item-shortcut').on('click', function(event) {
+            if (item) {
+                event.preventDefault();
+                item.focus({ preventScroll: true });
+                item.scrollIntoView({ block: 'center' });
+            }
+        });
+        $('#pos-sale-payment-shortcut').on('click', function(event) {
+            const payment = document.getElementById('payment_details') ?? document.getElementById('overall_sale');
+            if (payment) {
+                event.preventDefault();
+                payment.focus({ preventScroll: true });
+                payment.scrollIntoView({ block: 'start' });
+            }
+        });
+        const viewport = window.visualViewport;
+        const workspace = document.querySelector('.pos-sale-workspace');
+        if (viewport && workspace) {
+            const adjustSaleKeyboard = function() {
+                const active = document.activeElement;
+                const editing = active && workspace.contains(active) && active.matches('input:not([type="checkbox"],[type="hidden"]), textarea');
+                workspace.classList.toggle('pos-sale-keyboard', Boolean(editing) && window.innerHeight - viewport.height > 160);
+            };
+            viewport.addEventListener('resize', adjustSaleKeyboard);
+            workspace.addEventListener('focusin', adjustSaleKeyboard);
+            workspace.addEventListener('focusout', function() {
+                window.requestAnimationFrame(adjustSaleKeyboard);
+            });
+        }
         const redirect = function() {
             window.location.href = "<?= site_url('sales'); ?>";
         };

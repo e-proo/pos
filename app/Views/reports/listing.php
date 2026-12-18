@@ -27,9 +27,19 @@ if (isset($error)) {
 }
 ?>
 
+<section class="pos-stock-page pos-report-directory" aria-labelledby="pos-report-heading">
+<h1 id="pos-report-heading"><?= esc(lang('Module.reports')) ?></h1>
+<nav class="pos-stock-actions pos-report-shortcuts print_hide" aria-label="<?= esc(lang('Module.reports'), 'attr') ?>">
+    <a class="btn btn-default" href="#pos-report-graphical_reports"><?= esc(lang('Reports.graphical_reports')) ?></a>
+    <a class="btn btn-default" href="#pos-report-summary_reports"><?= esc(lang('Reports.summary_reports')) ?></a>
+    <a class="btn btn-default" href="#pos-report-detailed_reports"><?= esc(lang('Reports.detailed_reports')) ?></a>
+    <?php if (in_array('reports_inventory', $permission_ids, true)): ?>
+        <a class="btn btn-default" href="#pos-report-inventory_reports"><?= esc(lang('Reports.inventory_reports')) ?></a>
+    <?php endif; ?>
+</nav>
 <div class="row">
     <div class="col-md-4">
-        <div class="panel panel-primary">
+        <div class="panel panel-primary" id="pos-report-graphical_reports">
             <div class="panel-heading">
                 <h3 class="panel-title"><span class="glyphicon glyphicon-stats">&nbsp;</span><?= lang('Reports.graphical_reports') ?></h3>
             </div>
@@ -48,7 +58,7 @@ if (isset($error)) {
     </div>
 
     <div class="col-md-4">
-        <div class="panel panel-primary">
+        <div class="panel panel-primary" id="pos-report-summary_reports">
             <div class="panel-heading">
                 <h3 class="panel-title"><span class="glyphicon glyphicon-list">&nbsp;</span><?= lang('Reports.summary_reports') ?></h3>
             </div>
@@ -67,7 +77,7 @@ if (isset($error)) {
     </div>
 
     <div class="col-md-4">
-        <div class="panel panel-primary">
+        <div class="panel panel-primary" id="pos-report-detailed_reports">
             <div class="panel-heading">
                 <h3 class="panel-title"><span class="glyphicon glyphicon-list-alt">&nbsp;</span><?= lang('Reports.detailed_reports') ?></h3>
             </div>
@@ -90,7 +100,7 @@ if (isset($error)) {
         </div>
 
         <?php if (in_array('reports_inventory', $permission_ids, true)) { ?>
-            <div class="panel panel-primary">
+            <div class="panel panel-primary" id="pos-report-inventory_reports">
                 <div class="panel-heading">
                     <h3 class="panel-title"><span class="glyphicon glyphicon-book">&nbsp;</span><?= lang('Reports.inventory_reports') ?></h3>
                 </div>
@@ -107,4 +117,5 @@ if (isset($error)) {
     </div>
 </div>
 
+</section>
 <?= view('partial/footer') ?>

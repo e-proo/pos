@@ -1,11 +1,11 @@
 <?= view('partial/header') ?>
-<main id="inventory-controls">
+<main id="inventory-controls" class="pos-stock-page">
 <div id="inventory-control-status" role="status" aria-live="polite"></div>
 <h1><?= esc(lang('InventoryControl.title')) ?></h1>
 <p><?= esc(lang('InventoryControl.window_note')) ?></p>
 <p><?= esc(lang('InventoryControl.open_from')) ?>: <?= esc($window['open_from'] ?? '—') ?>
    · <?= esc(lang('InventoryControl.closed_through')) ?>: <?= esc($window['closed_through'] ?? '—') ?></p>
-<?= form_open('receivings/stockWindow') ?>
+<?= form_open('receivings/stockWindow', ['class' => 'pos-stock-form']) ?>
 <label><?= esc(lang('InventoryControl.kind')) ?>
     <select name="kind"><option value="open"><?= esc(lang('InventoryControl.open_from')) ?></option>
         <option value="close"><?= esc(lang('InventoryControl.closed_through')) ?></option></select>
@@ -17,7 +17,7 @@
 
 <h2><?= esc(lang('InventoryControl.reverse')) ?></h2>
 <p><?= esc(lang('InventoryControl.reverse_note')) ?></p>
-<?= form_open('receivings/delete') ?>
+<?= form_open('receivings/delete', ['class' => 'pos-stock-form']) ?>
 <label><?= esc(lang('InventoryControl.receipt_number')) ?> <input name="receiving_id" type="number" min="1" required></label>
 <label><?= esc(lang('InventoryControl.reason')) ?> <input name="reason" maxlength="250" required></label>
 <button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
@@ -25,13 +25,13 @@
 
 <h2><?= esc(lang('InventoryControl.as_of')) ?></h2>
 <p><?= esc(lang('InventoryControl.balance_note')) ?></p>
-<form id="inventory-as-of-form" action="<?= esc(site_url('receivings/stockAsOf'), 'attr') ?>" method="get">
+<form id="inventory-as-of-form" class="pos-stock-form" action="<?= esc(site_url('receivings/stockAsOf'), 'attr') ?>" method="get">
 <label><?= esc(lang('Items.item_id')) ?> <input name="item_id" type="number" min="1" required></label>
 <label><?= esc(lang('Items.stock_location')) ?> <?= form_dropdown('location_id', $locations) ?></label>
 <label><?= esc(lang('InventoryControl.effective')) ?> <input type="date" name="as_of" required></label>
 <button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
 </form>
-<section id="inventory-as-of-result" hidden>
+<section id="inventory-as-of-result" class="pos-stock-module" hidden>
     <p><?= esc(lang('InventoryControl.ledger_balance')) ?>: <strong id="inventory-ledger-balance"></strong></p>
     <p><?= esc(lang('Items.current_quantity')) ?>: <strong id="inventory-current-balance"></strong></p>
     <p id="inventory-not-reconciled" role="alert" hidden><?= esc(lang('InventoryControl.balance_note')) ?></p>

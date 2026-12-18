@@ -5,11 +5,11 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
 ?>
 
 <?= view('partial/header') ?>
-<section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-report">
+<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-report">
     <h1><?= esc(lang('NegativeStock.title')) ?></h1>
     <p><a href="<?= esc(site_url('items'), 'attr') ?>"><?= esc(lang('Items.inventory')) ?></a></p>
     <p><a class="btn btn-default" href="<?= esc(site_url('items/inventoryDeficitPeriods'), 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a></p>
-    <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline">
+    <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline pos-stock-filter">
         <label for="negative-stock-location"><?= esc(lang('Items.stock_location')) ?></label>
         <select id="negative-stock-location" name="location" class="form-control">
             <option value=""><?= esc(lang('NegativeStock.all_locations')) ?></option>
@@ -23,29 +23,29 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
         <p class="alert alert-info"><?= esc(lang('NegativeStock.no_negative_stock')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table class="table table-striped">
-                <thead><tr>
-                    <th scope="col"><?= esc(lang('Items.name')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.item_number')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.stock_location')) ?></th>
-                    <th scope="col"><?= esc(lang('Items.current_quantity')) ?></th>
-                    <th scope="col"><?= esc(lang('NegativeStock.unit')) ?></th>
-                    <th scope="col"><?= esc(lang('NegativeStock.last_in')) ?></th>
-                    <th scope="col"><?= esc(lang('NegativeStock.last_out')) ?></th>
-                    <th scope="col"><?= esc(lang('NegativeStock.history')) ?></th>
+            <table role="table" class="table table-striped pos-stock-card-table">
+                <thead role="rowgroup"><tr role="row">
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.name')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.item_number')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.stock_location')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('Items.current_quantity')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.unit')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.last_in')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.last_out')) ?></th>
+                    <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.history')) ?></th>
                 </tr></thead>
-                <tbody>
+                <tbody role="rowgroup">
                 <?php foreach ($rows as $row): ?>
                     <?php $movement = $lastMovements[$row['item_id']][$row['location_id']] ?? []; ?>
-                    <tr>
-                        <td><?= esc($row['name']) ?></td>
-                        <td><bdi><?= esc($row['item_number'] ?? '') ?></bdi></td>
-                        <td><?= esc($row['location_name']) ?></td>
-                        <td><bdi><?= esc($row['quantity']) ?></bdi></td>
-                        <td><?= esc($row['pack_name'] ?: lang('Items.default_pack_name')) ?></td>
-                        <td><bdi><?= esc($movement['last_in'] ?? '—') ?></bdi></td>
-                        <td><bdi><?= esc($movement['last_out'] ?? '—') ?></bdi></td>
-                        <td><a href="<?= esc(site_url('items/negativeStockHistory/' . (int) $row['item_id'] . '/' . (int) $row['location_id']), 'attr') ?>"><?= esc(lang('NegativeStock.history')) ?></a></td>
+                    <tr role="row">
+                        <td role="cell" class="pos-stock-card-title"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.name')) ?></span><div class="pos-stock-cell-value"><?= esc($row['name']) ?></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.item_number')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['item_number'] ?? '') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.stock_location')) ?></span><div class="pos-stock-cell-value"><?= esc($row['location_name']) ?></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Items.current_quantity')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($row['quantity']) ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('NegativeStock.unit')) ?></span><div class="pos-stock-cell-value"><?= esc($row['pack_name'] ?: lang('Items.default_pack_name')) ?></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('NegativeStock.last_in')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($movement['last_in'] ?? '—') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('NegativeStock.last_out')) ?></span><div class="pos-stock-cell-value"><bdi><?= esc($movement['last_out'] ?? '—') ?></bdi></div></td>
+                        <td role="cell"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('NegativeStock.history')) ?></span><div class="pos-stock-cell-value"><a href="<?= esc(site_url('items/negativeStockHistory/' . (int) $row['item_id'] . '/' . (int) $row['location_id']), 'attr') ?>"><?= esc(lang('NegativeStock.history')) ?></a></div></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

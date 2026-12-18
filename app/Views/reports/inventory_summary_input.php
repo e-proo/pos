@@ -6,12 +6,13 @@
 ?>
 
 <?= view('partial/header') ?>
+<section class="pos-stock-page pos-report-filter" aria-labelledby="page_title">
 
 <script type="text/javascript">
     dialog_support.init("a.modal-dlg");
 </script>
 
-<div id="page_title"><?= lang('Reports.report_input') ?></div>
+<h1 id="page_title"><?= esc(lang('Reports.report_input')) ?></h1>
 
 <?php
 if (isset($error)) {
@@ -22,14 +23,14 @@ if (isset($error)) {
 <?= form_open('#', ['id' => 'item_form', 'enctype' => 'multipart/form-data', 'class' => 'form-horizontal']) ?>
 
     <div class="form-group form-group-sm">
-        <?= form_label(lang('Reports.stock_location'), 'reports_stock_location_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label(lang('Reports.stock_location'), 'location_id', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div id="report_stock_location" class="col-xs-3">
             <?= form_dropdown('stock_location', $stock_locations, 'all', 'id="location_id" class="form-control"') ?>
         </div>
     </div>
 
     <div class="form-group form-group-sm">
-        <?= form_label(lang('Reports.item_count'), 'reports_item_count_label', ['class' => 'control-label col-xs-2 text-danger required']) ?>
+        <?= form_label(lang('Reports.item_count'), 'item_count', ['class' => 'control-label col-xs-2 text-danger required']) ?>
         <div id="report_item_count" class="col-xs-3">
             <?= form_dropdown('item_count', $item_count, 'all', 'id="item_count" class="form-control"') ?>
         </div>
@@ -45,6 +46,7 @@ if (isset($error)) {
 
 <?= form_close() ?>
 
+</section>
 <?= view('partial/footer') ?>
 
 <script type="text/javascript">

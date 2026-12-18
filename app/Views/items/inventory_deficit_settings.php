@@ -1,5 +1,6 @@
 <?php $rtl = in_array(explode('-', current_language_code())[0], ['ar', 'ckb', 'fa', 'he', 'ur'], true); ?>
 <?= view('partial/header') ?>
+<div class="pos-stock-page">
 <section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-settings">
     <h1><?= esc(lang('InventoryDeficit.settings')) ?></h1>
     <p><a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?scope=alerts', 'attr') ?>"><?= esc(lang('InventoryDeficit.alerts')) ?></a></p>
@@ -22,4 +23,5 @@
         <?php endforeach; ?>
     </ul>
 </section>
+</div>
 <?= view('partial/footer') ?>

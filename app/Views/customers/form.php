@@ -28,7 +28,7 @@
         <?= pluginContent('customer_tab_nav', ['customer' => $person_info]) ?>
     </ul>
 
-    <div class="tab-content">
+    <div class="tab-content pos-credit-customer-form">
         <div class="tab-pane fade in active" id="customer_basic_info">
             <fieldset>
                 <?php if (!empty($person_info->person_id) && (int) $person_info->person_id > 0): ?>

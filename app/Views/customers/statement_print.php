@@ -41,6 +41,30 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
         .numeric { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .reference { overflow-wrap: anywhere; }
         .notice { padding: .6rem; border: 1px solid #9aa8b6; }
+        .movement-label { display: none; }
+        @media screen {
+            *, *::before, *::after { box-sizing: border-box; }
+            main { border-radius: 16px; }
+            .controls :is(a, button, input) { min-block-size: 44px; }
+            .controls a { display: inline-flex; align-items: center; }
+            .controls :is(button, input) { border: 1px solid #657e6e; border-radius: 8px; color: inherit; background: #fff; }
+            .controls :is(a, button, input):focus-visible { outline: 3px solid #0e64c0; outline-offset: 3px; }
+        }
+        @media screen and (max-width: 560px) {
+            main { margin: 0; border-radius: 0; }
+            .controls form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+            .controls :is(label, input) { min-inline-size: 0; inline-size: 100%; }
+            .controls form button { grid-column: 1 / -1; }
+            .table-wrap { overflow: visible; }
+            table { display: block; }
+            thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+            tbody { display: grid; gap: .7rem; }
+            tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; border: 1px solid #aeb9c4; border-radius: 10px; padding: .7rem; }
+            td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+            td.reference { grid-column: 1 / -1; }
+            td.numeric { text-align: start; white-space: normal; }
+            .movement-label { display: block; font-size: .84em; color: #465e52; }
+        }
         @page { size: A4; margin: 13mm; }
         @media print {
             :root { color: black; background: white; font-size: 10pt; }
@@ -98,29 +122,30 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
             <p class="notice"><?= $label('empty') ?></p>
         <?php else: ?>
             <div class="table-wrap">
-                <table aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
-                    <thead><tr>
-                        <th scope="col"><?= esc(lang('Receivables.date')) ?></th>
-                        <th scope="col"><?= $label('type') ?></th>
-                        <th scope="col"><?= $label('reference') ?></th>
-                        <th scope="col" class="numeric"><?= $label('amount') ?></th>
-                        <th scope="col" class="numeric"><?= $label('running') ?></th>
+                <table role="table" aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
+                    <thead role="rowgroup"><tr role="row">
+                        <th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th>
+                        <th role="columnheader" scope="col"><?= $label('type') ?></th>
+                        <th role="columnheader" scope="col"><?= $label('reference') ?></th>
+                        <th role="columnheader" scope="col" class="numeric"><?= $label('amount') ?></th>
+                        <th role="columnheader" scope="col" class="numeric"><?= $label('running') ?></th>
                     </tr></thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                     <?php foreach ($period['entries'] as $entry): ?>
                         <?php $invoice = ($entry['invoice_number'] ?? '') !== '' ? $entry['invoice_number'] : 'POS ' . $entry['sale_id']; ?>
-                        <tr data-kind="<?= esc($entry['kind'], 'attr') ?>">
-                            <td><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
-                            <td><?= $entry['kind'] === 'opening_entry' ? esc(lang('OpeningBalances.record')) : $label($entry['kind']) ?></td>
-                            <td class="reference">
+                        <tr role="row" data-kind="<?= esc($entry['kind'], 'attr') ?>">
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= $entry['kind'] === 'opening_entry' ? esc(lang('OpeningBalances.record')) : $label($entry['kind']) ?></td>
+                            <td role="cell" class="reference">
+                                <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
                                 <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>
                                     <bdi><?= $entry['kind'] === 'collection' ? '#' : 'POS ' ?><?= esc($entry['entry_id']) ?></bdi><br>
                                     <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
                                 <?php endif ?>
                                 <bdi><?= esc($invoice) ?></bdi>
                             </td>
-                            <td class="numeric"><bdi><?= $money($entry['amount']) ?></bdi></td>
-                            <td class="numeric"><bdi><?= $money($entry['balance']) ?></bdi></td>
+                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('amount') ?></span><bdi><?= $money($entry['amount']) ?></bdi></td>
+                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('running') ?></span><bdi><?= $money($entry['balance']) ?></bdi></td>
                         </tr>
                     <?php endforeach ?>
                     </tbody>

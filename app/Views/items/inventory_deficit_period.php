@@ -4,7 +4,7 @@ $url = site_url('items/inventoryDeficitPeriod/' . (int) $period['id']);
 $actor = static fn (array $row, string $field): string => trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')) ?: '#' . (int) $row[$field];
 ?>
 <?= view('partial/header') ?>
-<section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-period">
+<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-period">
     <h1><?= esc($period['name']) ?> · <?= esc($period['location_name']) ?></h1>
     <p>
         <a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id'], 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a>
