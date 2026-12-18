@@ -11,7 +11,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
         <?php if ($rows === []): ?>
             <p><?= $t('empty') ?></p>
         <?php else: ?>
-            <div class="report-overflow" tabindex="0">
+            <div class="report-overflow" tabindex="0" role="region" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                 <table class="table table-striped report-table" role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                     <thead role="rowgroup"><tr role="row"><?php foreach ($columns as $heading): ?><th role="columnheader" scope="col"><?= $t($heading) ?></th><?php endforeach ?></tr></thead>
                     <tbody role="rowgroup">
@@ -51,17 +51,18 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
 <body>
 <?php else: ?>
 <?= view('partial/header') ?>
+<?= view('receivings/workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
 <?php endif ?>
-<main class="pos-stock-page pos-supplier-report" dir="<?= $direction ?>">
-    <h1><?= $t('title') ?></h1>
-    <p><?= $t('intro') ?></p>
+<main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace recv-report' ?>" dir="<?= $direction ?>">
+    <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
+    <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'heading' => $t('title'),
+    'intro' => $t('intro'), 'backPath' => 'receivings']) ?><?php endif ?>
     <p><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
     <?php if ($print): ?>
         <button class="print_hide" type="button" onclick="window.print()"><?= $t('print_now') ?></button>
     <?php else: ?>
         <div class="report-actions print_hide">
-            <?= anchor('receivings', $t('back'), ['class' => 'btn btn-default']) ?>
             <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default']) ?>
             <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
         </div>
@@ -85,6 +86,11 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
             </label>
             <p><button class="btn btn-primary" type="submit"><?= $t('filter') ?></button></p>
         </form>
+        <nav class="recv-report-links print_hide" aria-label="<?= esc(lang('ReceivingUi.report_sections'), 'attr') ?>">
+            <?php foreach (['balances', 'activity', 'aging_totals', 'aging', ...($can_drawer ? ['drawer'] : [])] as $reportSection): ?>
+                <a href="#report-<?= esc($reportSection, 'attr') ?>"><?= $t($reportSection) ?></a>
+            <?php endforeach ?>
+        </nav>
     <?php endif ?>
 
     <?php

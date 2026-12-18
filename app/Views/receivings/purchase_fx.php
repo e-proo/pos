@@ -1,26 +1,31 @@
 <?php
 $t = static fn (string $key, array $args = []): string => esc(lang('PurchaseFx.' . $key, $args));
+$displayRate = static fn (string $value): string => str_contains($value, '.') ? rtrim(rtrim($value, '0'), '.') : $value;
 $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))
     ->setTimezone(new DateTimeZone($timezone))->format('Y-m-d H:i');
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page pos-stock-quick" aria-labelledby="purchase-fx-title">
-    <header>
-        <h1 id="purchase-fx-title"><?= $t('title') ?></h1>
-        <p><?= $t('scope') ?></p>
-        <p><?= anchor('receivings', $t('back'), ['class' => 'btn btn-default']) ?></p>
-    </header>
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-page recv-workspace" aria-labelledby="purchase-fx-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'heading' => $t('title'),
+    'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
     <section class="pos-stock-module" aria-labelledby="fx-current">
         <h2 id="fx-current"><?= $t('current') ?></h2>
-        <dl>
-            <dt><bdi>YER</bdi></dt><dd><?= $t('fixed') ?></dd>
+        <div class="recv-rate-grid">
+            <article class="recv-rate"><h3><bdi>YER</bdi></h3><p><?= $t('fixed') ?></p></article>
             <?php foreach ($current as $currency => $quote): ?>
-                <dt><bdi><?= esc($currency) ?></bdi></dt>
-                <dd><?= $quote === null ? $t('missing') : '<bdi>' . esc($quote['yer_per_unit']) . ' YER</bdi> · <bdi>' . esc($clock($quote['effective_at'])) . '</bdi>' ?></dd>
+                <article class="recv-rate">
+                    <h3><bdi><?= esc($currency) ?></bdi></h3>
+                    <?php if ($quote === null): ?><p><?= $t('missing') ?></p>
+                    <?php else: ?>
+                        <p><strong><bdi><?= esc($displayRate($quote['yer_per_unit'])) ?> YER</bdi></strong></p>
+                        <small><?= esc(lang('ReceivingUi.effective')) ?> <bdi><?= esc($clock($quote['effective_at'])) ?></bdi></small>
+                    <?php endif ?>
+                </article>
             <?php endforeach ?>
-        </dl>
+        </div>
     </section>
     <section class="pos-stock-module" aria-labelledby="fx-record-title">
         <h2 id="fx-record-title"><?= $t('new') ?></h2>
@@ -44,9 +49,13 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
     <section class="pos-stock-module" aria-labelledby="fx-recent-title">
         <h2 id="fx-recent-title"><?= $t('history') ?></h2>
         <?php if ($recent === []): ?><p><?= $t('no_history') ?></p><?php else: ?>
-            <ul id="purchase-fx-history">
+            <ul id="purchase-fx-history" class="recv-list recv-rate-history">
                 <?php foreach ($recent as $row): ?>
-                    <li>#<?= (int) $row['rate_id'] ?> · <bdi><?= esc($row['currency_code']) ?> / <?= esc($row['yer_per_unit']) ?> YER</bdi> · <bdi><?= esc($clock($row['effective_at'])) ?></bdi> · <?= esc($row['source_reference']) ?></li>
+                    <li>
+                        <strong><bdi><?= esc($row['currency_code']) ?> · <?= esc($displayRate($row['yer_per_unit'])) ?> YER</bdi></strong>
+                        <bdi><?= esc($clock($row['effective_at'])) ?></bdi>
+                        <span><bdi>#<?= (int) $row['rate_id'] ?></bdi> · <?= esc($row['source_reference']) ?></span>
+                    </li>
                 <?php endforeach ?>
             </ul>
         <?php endif ?>

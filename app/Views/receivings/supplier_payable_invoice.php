@@ -17,11 +17,9 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
 };
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page pos-stock-quick" aria-labelledby="supplier-invoice-title">
-    <header>
-        <h1 id="supplier-invoice-title"><?= esc($invoice['company_name']) ?> · <bdi><?= esc($invoice['invoice_reference']) ?></bdi></h1>
-        <?= anchor('supplier-payables', $t('title'), ['class' => 'btn btn-default']) ?>
-    </header>
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-page recv-workspace" aria-labelledby="supplier-invoice-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?>
         <?php $label = 'SupplierPayables.error_' . $error; ?>
@@ -36,8 +34,9 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
                 <dt><?= $t('due') ?></dt><dd><bdi><?= esc($invoice['due_date'] ?? lang('SupplierPayables.undated')) ?></bdi></dd>
                 <dt><?= $t('balance') ?></dt><dd data-testid="supplier-balance"><bdi><?= esc($balance . ' ' . $invoice['currency_code']) ?></bdi></dd>
                 <dt><?= $t('base_balance') ?></dt><dd><bdi><?= esc($base . ' YER') ?></bdi></dd>
-            <?php else: ?><dt><?= $t('unopened') ?></dt><?php endif ?>
+            <?php endif ?>
         </dl>
+        <?php if (!$opened): ?><p class="pos-stock-badge"><?= $t('unopened') ?></p><?php endif ?>
         <?php if (!$posted): ?><p class="alert alert-warning"><?= $t('not_posted') ?></p><?php endif ?>
     </section>
     <?php if ($posted && bccomp($balance, '0', 4) > 0): ?>

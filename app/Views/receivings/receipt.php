@@ -16,7 +16,8 @@
  */
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-receipt">
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-receipt recv-printed-receipt">
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
 <?php } ?>
@@ -36,9 +37,7 @@ if (isset($error_message)) {
 echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
 
 <div class="print_hide" id="control_buttons" style="text-align: right;">
-    <a href="javascript:printdoc();">
-        <div class="btn btn-info btn-sm" id="show_print_button"><?= '<span class="glyphicon glyphicon-print">&nbsp;</span>' . lang('Common.print') ?></div>
-    </a>
+    <button type="button" class="btn btn-info btn-sm" id="show_print_button" onclick="printdoc()"><span class="glyphicon glyphicon-print" aria-hidden="true"></span> <?= esc(lang('Common.print')) ?></button>
     <?= anchor("receivings", '<span class="glyphicon glyphicon-save">&nbsp;</span>' . lang('Receivings.register'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_sales_button']) ?>
 </div>
 

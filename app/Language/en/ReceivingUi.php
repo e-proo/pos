@@ -1,0 +1,27 @@
+<?php
+
+return [
+    'workspace' => 'Receiving workspace',
+    'register_intro' => 'Choose a receiving mode, add items, then review the supplier and total.',
+    'tools' => 'Purchasing tools',
+    'purchasing' => 'Receive stock',
+    'suppliers' => 'Supplier accounts',
+    'pricing' => 'Costs and pricing',
+    'summary' => 'Receiving summary',
+    'cart' => 'Items in this receipt',
+    'new_draft' => 'New receiving draft',
+    'no_recent' => 'No recent receipts at this location.',
+    'period' => 'Inventory dates',
+    'save_window' => 'Save date settings',
+    'reverse' => 'Reverse receipt',
+    'show_balance' => 'Show balance',
+    'stock_id' => 'Item ID',
+    'rate' => 'Rate per unit',
+    'effective' => 'Effective from',
+    'report_sections' => 'Report sections',
+    'search' => 'Search',
+    'no_pricing' => 'No pricing sources on this page.',
+    'no_batches' => 'No price changes have been published.',
+    'choices' => 'Select items for review',
+    'back' => 'Receiving register',
+];

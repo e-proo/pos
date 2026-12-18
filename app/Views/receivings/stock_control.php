@@ -1,7 +1,9 @@
 <?= view('partial/header') ?>
-<main id="inventory-controls" class="pos-stock-page">
-<div id="inventory-control-status" role="status" aria-live="polite"></div>
-<h1><?= esc(lang('InventoryControl.title')) ?></h1>
+<?= view('receivings/workspace_styles') ?>
+<main id="inventory-controls" class="pos-stock-page recv-workspace" aria-labelledby="recv-stock-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'recv-stock-title', 'heading' => esc(lang('InventoryControl.title')), 'backPath' => 'receivings']) ?>
+<section class="pos-stock-module">
+<h2><?= esc(lang('ReceivingUi.period')) ?></h2>
 <p><?= esc(lang('InventoryControl.window_note')) ?></p>
 <p><?= esc(lang('InventoryControl.open_from')) ?>: <?= esc($window['open_from'] ?? '—') ?>
    · <?= esc(lang('InventoryControl.closed_through')) ?>: <?= esc($window['closed_through'] ?? '—') ?></p>
@@ -12,26 +14,34 @@
 </label>
 <label><?= esc(lang('InventoryControl.effective')) ?> <input type="date" name="effective_date" required></label>
 <label><?= esc(lang('InventoryControl.reason')) ?> <input name="reason" maxlength="250" required></label>
-<button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
+<button type="submit" class="btn btn-primary"><?= esc(lang('ReceivingUi.save_window')) ?></button>
+<p class="recv-status" role="status" aria-live="polite"></p>
 <?= form_close() ?>
 
+</section>
+<section class="pos-stock-module recv-caution">
 <h2><?= esc(lang('InventoryControl.reverse')) ?></h2>
 <p><?= esc(lang('InventoryControl.reverse_note')) ?></p>
 <?= form_open('receivings/delete', ['class' => 'pos-stock-form']) ?>
 <label><?= esc(lang('InventoryControl.receipt_number')) ?> <input name="receiving_id" type="number" min="1" required></label>
 <label><?= esc(lang('InventoryControl.reason')) ?> <input name="reason" maxlength="250" required></label>
-<button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
+<button type="submit" class="btn btn-danger"><?= esc(lang('ReceivingUi.reverse')) ?></button>
+<p class="recv-status" role="status" aria-live="polite"></p>
 <?= form_close() ?>
 
+</section>
+<section class="pos-stock-module">
 <h2><?= esc(lang('InventoryControl.as_of')) ?></h2>
 <p><?= esc(lang('InventoryControl.balance_note')) ?></p>
 <form id="inventory-as-of-form" class="pos-stock-form" action="<?= esc(site_url('receivings/stockAsOf'), 'attr') ?>" method="get">
-<label><?= esc(lang('Items.item_id')) ?> <input name="item_id" type="number" min="1" required></label>
+<label><?= esc(lang('ReceivingUi.stock_id')) ?> <input name="item_id" type="number" min="1" required></label>
 <label><?= esc(lang('Items.stock_location')) ?> <?= form_dropdown('location_id', $locations) ?></label>
 <label><?= esc(lang('InventoryControl.effective')) ?> <input type="date" name="as_of" required></label>
-<button type="submit" class="btn btn-primary"><?= esc(lang('Common.submit')) ?></button>
+<button type="submit" class="btn btn-primary"><?= esc(lang('ReceivingUi.show_balance')) ?></button>
+<p class="recv-status" role="status" aria-live="polite"></p>
 </form>
-<section id="inventory-as-of-result" class="pos-stock-module" hidden>
+</section>
+<section id="inventory-as-of-result" class="pos-stock-module" tabindex="-1" hidden>
     <p><?= esc(lang('InventoryControl.ledger_balance')) ?>: <strong id="inventory-ledger-balance"></strong></p>
     <p><?= esc(lang('Items.current_quantity')) ?>: <strong id="inventory-current-balance"></strong></p>
     <p id="inventory-not-reconciled" role="alert" hidden><?= esc(lang('InventoryControl.balance_note')) ?></p>
@@ -53,7 +63,7 @@ document.getElementById('inventory-controls').addEventListener('submit', async f
     event.preventDefault();
     const form = event.target;
     const submit = form.querySelector('button[type="submit"]');
-    const status = document.getElementById('inventory-control-status');
+    const status = form.querySelector('.recv-status');
     const payload = new URLSearchParams(new FormData(form));
     const asOf = form.id === 'inventory-as-of-form';
     const result = document.getElementById('inventory-as-of-result');
@@ -97,6 +107,7 @@ document.getElementById('inventory-controls').addEventListener('submit', async f
             movements.appendChild(row);
         });
         result.hidden = false;
+        result.focus();
     } catch (error) {
         status.textContent = <?= json_encode(lang('InventoryControl.blocked'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     } finally {

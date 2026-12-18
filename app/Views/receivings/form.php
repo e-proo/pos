@@ -16,12 +16,12 @@
     <fieldset id="receiving_basic_info">
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Receivings.receipt_number'), 'supplier', ['class' => 'control-label col-xs-3']) ?>
-            <?= anchor('receivings/receipt/' . $receiving_info['receiving_id'], 'RECV ' . $receiving_info['receiving_id'], ['target' => '_blank', 'class' => 'control-label col-xs-8', "style" => "text-align: left"]) ?>
+            <?= '<span class="control-label col-xs-3">' . esc(lang('Receivings.receipt_number')) . '</span>' ?>
+            <?= anchor('receivings/receipt/' . $receiving_info['receiving_id'], 'RECV ' . $receiving_info['receiving_id'], ['target' => '_blank', 'class' => 'control-label col-xs-8', 'style' => 'text-align: start']) ?>
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Receivings.date'), 'date', ['class' => 'control-label col-xs-3']) ?>
+            <?= form_label(lang('Receivings.date'), 'datetime', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?= form_input([
                     'name'     => 'date',
@@ -34,7 +34,7 @@
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Receivings.supplier'), 'supplier', ['class' => 'control-label col-xs-3']) ?>
+            <?= form_label(lang('Receivings.supplier'), 'supplier_name', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?= form_input(['name' => 'supplier_name', 'value' => $selected_supplier_name, 'id' => 'supplier_name', 'class' => 'form-control input-sm']) ?>
                 <?= form_hidden('supplier_id', $selected_supplier_id ?? '') ?>
@@ -49,13 +49,13 @@
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Receivings.employee'), 'employee', ['class' => 'control-label col-xs-3']) ?>
+            <?= form_label(lang('Receivings.employee'), 'employee_id', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?php if ($can_assign_employee): ?>
                     <?= form_dropdown('employee_id', $employees, $receiving_info['employee_id'], 'id="employee_id" class="form-control"') ?>
                 <?php else: ?>
                     <?= form_hidden('employee_id', $receiving_info['employee_id']) ?>
-                    <?= form_input(['name' => 'employee_name', 'value' => $employees[$receiving_info['employee_id']] ?? '', 'class' => 'form-control input-sm', 'readonly' => 'readonly']) ?>
+                    <?= form_input(['name' => 'employee_name', 'id' => 'employee_id', 'value' => $employees[$receiving_info['employee_id']] ?? '', 'class' => 'form-control input-sm', 'readonly' => 'readonly']) ?>
                 <?php endif; ?>
             </div>
         </div>

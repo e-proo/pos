@@ -19,29 +19,42 @@
 ?>
 
 <?= view('partial/header') ?>
-<section class="pos-stock-page pos-stock-register">
-<h1><?= esc(lang('Module.receivings')) ?></h1>
-<nav class="pos-stock-actions print_hide" aria-label="<?= esc(lang('Module.receivings'), 'attr') ?>">
-<?php if (!empty($can_control_inventory)) { ?>
-    <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title')), ['class' => 'btn btn-default']) ?>
-<?php } ?>
-
-<?php if (model(\App\Models\Employee::class)->isAdmin((int)session()->get('person_id'))): ?>
-    <?= anchor('fx-retail', esc(lang('FxRetail.title')), ['class' => 'btn btn-default']) ?>
-<?php endif ?>
-<?php if (!empty($can_manage_purchase_fx)): ?>
-    <?= anchor('purchase-fx', esc(lang('PurchaseFx.title')), ['class' => 'btn btn-default']) ?>
-<?php endif ?>
-<?php if (!empty($can_view_purchase_supplier_reports)): ?>
-    <?= anchor('purchase-supplier-reports', esc(lang('PurchaseSupplierReports.title')), ['class' => 'btn btn-default']) ?>
-<?php endif ?>
-<?php if (!empty($can_manage_supplier_payables)): ?>
-    <?= anchor('supplier-payables', esc(lang('SupplierPayables.title')), ['class' => 'btn btn-default']) ?>
-<?php endif ?>
-<a class="btn btn-default" href="<?= site_url('quick_receipts') ?>">
-    <?= str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving' ?>
-</a>
-</nav>
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'recv-title', 'heading' => esc(lang('Module.receivings')),
+    'intro' => esc(lang('ReceivingUi.register_intro'))]) ?>
+<details class="recv-tools print_hide">
+    <summary><?= esc(lang('ReceivingUi.tools')) ?></summary>
+    <nav class="recv-tools-grid" aria-label="<?= esc(lang('ReceivingUi.tools'), 'attr') ?>">
+        <div><strong><?= esc(lang('ReceivingUi.purchasing')) ?></strong>
+            <?= anchor('quick_receipts', esc(str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving')) ?>
+            <?php if (!empty($can_control_inventory)): ?>
+                <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title'))) ?>
+            <?php endif ?>
+        </div>
+        <?php if (!empty($can_manage_supplier_payables) || !empty($can_view_purchase_supplier_reports)): ?>
+            <div><strong><?= esc(lang('ReceivingUi.suppliers')) ?></strong>
+                <?php if (!empty($can_manage_supplier_payables)): ?>
+                    <?= anchor('supplier-payables', esc(lang('SupplierPayables.title'))) ?>
+                <?php endif ?>
+                <?php if (!empty($can_view_purchase_supplier_reports)): ?>
+                    <?= anchor('purchase-supplier-reports', esc(lang('PurchaseSupplierReports.title'))) ?>
+                <?php endif ?>
+            </div>
+        <?php endif ?>
+        <?php $canPrice = model(\App\Models\Employee::class)->isAdmin((int) session()->get('person_id')); ?>
+        <?php if ($canPrice || !empty($can_manage_purchase_fx)): ?>
+            <div><strong><?= esc(lang('ReceivingUi.pricing')) ?></strong>
+                <?php if (!empty($can_manage_purchase_fx)): ?>
+                    <?= anchor('purchase-fx', esc(lang('PurchaseFx.title'))) ?>
+                <?php endif ?>
+                <?php if ($canPrice): ?>
+                    <?= anchor('fx-retail', esc(lang('FxRetail.title'))) ?>
+                <?php endif ?>
+            </div>
+        <?php endif ?>
+    </nav>
+</details>
 
 <?php
 if (isset($error)) {
@@ -57,6 +70,7 @@ if (isset($success)) {
 }
 ?>
 
+<div class="recv-register-grid">
 <div id="register_wrapper">
 
     <!-- Top register controls -->
@@ -125,8 +139,10 @@ if (isset($success)) {
     <?= form_close() ?>
 
     <!-- Receiving Items List -->
+    <section class="recv-cart" aria-labelledby="recv-cart-title">
+    <h2 id="recv-cart-title"><?= esc(lang('ReceivingUi.cart')) ?></h2>
 
-    <div class="pos-stock-register-scroll" role="region" tabindex="0" aria-label="<?= esc(lang('Module.receivings'), 'attr') ?>">
+    <div class="pos-stock-register-scroll" role="region" tabindex="0" aria-label="<?= esc(lang('ReceivingUi.cart'), 'attr') ?>">
     <table class="sales_table_100" id="register" role="table">
         <thead role="rowgroup">
             <tr role="row">
@@ -146,7 +162,7 @@ if (isset($success)) {
             <?php if (count($cart) == 0) { ?>
                 <tr role="row">
                     <td colspan="9">
-                        <div class="alert alert-dismissible alert-info"><?= lang('Sales.no_items_in_cart') ?></div>
+                        <p class="recv-empty"><?= esc(lang('Sales.no_items_in_cart')) ?></p>
                     </td>
                 </tr>
                 <?php
@@ -263,35 +279,37 @@ if (isset($success)) {
         </tbody>
     </table>
     </div>
+    </section>
 </div>
 
 <!-- Overall Receiving -->
 
-<div id="overall_sale" class="panel panel-default">
+<aside id="overall_sale" class="panel panel-default" aria-labelledby="recv-summary-title">
     <div class="panel-body">
+        <h2 id="recv-summary-title"><?= esc(lang('ReceivingUi.summary')) ?></h2>
         <?php if (isset($supplier)) { ?>
 
             <table class="sales_table_100">
                 <tr>
                     <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.supplier') ?></th>
-                    <th style="width: 45%; text-align: right;"><?= esc($supplier) ?></th>
+                    <th class="recv-value"><?= esc($supplier) ?></th>
                 </tr>
                 <?php if (!empty($supplier_email)) { ?>
                     <tr>
                         <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.supplier_email') ?></th>
-                        <th style="width: 45%; text-align: right;"><?= esc($supplier_email) ?></th>
+                        <th class="recv-value"><?= esc($supplier_email) ?></th>
                     </tr>
                 <?php } ?>
                 <?php if (!empty($supplier_address)) { ?>
                     <tr>
                         <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.supplier_address') ?></th>
-                        <th style="width: 45%; text-align: right;"><?= esc($supplier_address) ?></th>
+                        <th class="recv-value"><?= esc($supplier_address) ?></th>
                     </tr>
                 <?php } ?>
                 <?php if (!empty($supplier_location)) { ?>
                     <tr>
                         <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.supplier_location') ?></th>
-                        <th style="width: 45%; text-align: right;"><?= esc($supplier_location) ?></th>
+                        <th class="recv-value"><?= esc($supplier_location) ?></th>
                     </tr>
                 <?php } ?>
             </table>
@@ -311,7 +329,7 @@ if (isset($success)) {
             <?= form_open("$controller_name/selectSupplier", ['id' => 'select_supplier_form', 'class' => 'form-horizontal']) ?>
 
             <div class="form-group" id="select_customer">
-                <label id="supplier_label" for="supplier" class="control-label" style="margin-bottom: 1em; margin-top: -1em;">
+                <label id="supplier_label" for="supplier" class="control-label">
                     <?= lang(ucfirst($controller_name) . '.select_supplier') ?>
                 </label>
                 <?= form_input([
@@ -337,7 +355,7 @@ if (isset($success)) {
             <tr>
                 <?php if ($mode != 'requisition') { ?>
                     <th style="width: 55%;"><?= lang('Sales.total') ?></th>
-                    <th style="width: 45%; text-align: right;"><?= to_currency($total) ?></th>
+                    <th class="recv-value"><?= to_currency($total) ?></th>
                 <?php } else { ?>
                     <th style="width: 55%;"></th>
                     <th style="width: 45%; text-align: right;"></th>
@@ -368,11 +386,13 @@ if (isset($success)) {
                             'rows'  => '4'
                         ]) ?>
 
-                        <div class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
+                        <div class="recv-actions">
+                        <button type="button" class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
                             <span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_receiving') ?>
-                        </div>
-                        <div class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
                             <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_receiving') ?>
+                        </button>
                         </div>
                     </div>
 
@@ -476,11 +496,13 @@ if (isset($success)) {
                             </table>
                         </div>
 
-                        <div class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
+                        <div class="recv-actions">
+                        <button type="button" class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
                             <span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_receiving') ?>
-                        </div>
-                        <div class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
                             <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_receiving') ?>
+                        </button>
                         </div>
                     </div>
 
@@ -490,6 +512,7 @@ if (isset($success)) {
             </div>
         <?php } ?>
     </div>
+</aside>
 </div>
 
 <script type="text/javascript">

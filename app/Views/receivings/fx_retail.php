@@ -4,9 +4,10 @@ $money = static fn(string $value): string => '<bdi>' . esc(\App\Libraries\FxReta
 $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int)$row['item_id'] . ' ' . esc($row['sku'] ?? $row['item_number'] ?? '') . '</bdi> ' . esc($row['unit'] ?? $row['pack_name'] ?? '');
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page pos-stock-quick" aria-labelledby="fx-retail-title">
-<h1 id="fx-retail-title"><?= $t('title') ?></h1>
-<div class="print_hide"><p><?= $t('scope') ?></p><p><?= anchor('receivings', $t('back'), ['class' => 'btn btn-default']) ?></p></div>
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-page recv-workspace" aria-labelledby="fx-retail-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'fx-retail-title', 'heading' => $t('title'),
+    'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
 <?php if ($saved): ?><p class="alert alert-success print_hide" role="status"><?= $t('saved') ?></p><?php endif ?>
 <?php if ($error): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
 <?php if ($batch): ?>
@@ -84,11 +85,11 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <section class="pos-stock-module">
 <h2><?= $t('source') ?></h2><p><?= $t('guide') ?></p>
 <form action="<?= esc(site_url('fx-retail'), 'attr') ?>" method="get" class="pos-stock-form">
-<label for="fx-q"><?= $t('search') ?></label>
-<input id="fx-q" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required>
-<button type="submit" class="btn btn-default"><?= $t('search') ?></button>
+<p><label for="fx-q"><?= $t('search') ?></label>
+<input id="fx-q" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required></p>
+<button type="submit" class="btn btn-default"><?= esc(lang('ReceivingUi.search')) ?></button>
 </form>
-<?php if ($items): ?><ul><?php foreach ($items as $i): ?><li><?= $unit($i) ?></li><?php endforeach ?></ul><?php endif ?>
+<?php if ($items): ?><ul class="recv-list"><?php foreach ($items as $i): ?><li><?= $unit($i) ?></li><?php endforeach ?></ul><?php endif ?>
 <?= form_open('fx-retail/source', ['class' => 'pos-stock-form', 'id' => 'fx-source-form']) ?>
 <p><label for="fx-item"><?= $t('item') ?></label><input class="form-control" id="fx-item" name="item_id" inputmode="numeric" required value="<?= count($items) === 1 ? (int)$items[0]['item_id'] : '' ?>"></p>
 <p><label for="fx-invoice-line"><?= $t('invoice_line') ?></label>
@@ -114,19 +115,21 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <section class="pos-stock-module">
 <h2><?= $t('sources') ?></h2>
 <?php if ($sources): ?>
+<p><?= esc(lang('ReceivingUi.choices')) ?></p>
 <?= form_open('fx-retail/preview', ['class' => 'pos-stock-form', 'id' => 'fx-preview-form']) ?>
 <?php foreach ($sources as $row): ?>
-<label><input type="checkbox" name="items[]" value="<?= (int)$row['item_id'] ?>"> <?= $unit($row) ?> · <bdi><?= esc($row['currency_code']) ?></bdi> · <?= $money($row['unit_price']) ?></label>
+<label class="recv-check"><input type="checkbox" name="items[]" value="<?= (int)$row['item_id'] ?>"> <?= $unit($row) ?> · <bdi><?= esc($row['currency_code']) ?></bdi> · <?= $money($row['unit_price']) ?></label>
 <?php endforeach ?>
 <button class="btn btn-primary" type="submit"><?= $t('preview') ?></button>
 <?= form_close() ?>
-<?php endif ?>
+<?php else: ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_pricing')) ?></p><?php endif ?>
 <?php if ($next): ?><p><?= anchor('fx-retail?after=' . (int)$next, $t('next')) ?></p><?php endif ?>
 <?= anchor('fx-retail', $t('first')) ?>
 </section>
 <section class="pos-stock-module">
 <h2><?= $t('history') ?></h2>
-<ul><?php foreach ($recent as $row): ?>
+<?php if ($recent === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_batches')) ?></p><?php endif ?>
+<ul class="recv-list"><?php foreach ($recent as $row): ?>
 <li><?= anchor('fx-retail/batch/' . (int)$row['batch_id'], $t('batch') . ' #' . (int)$row['batch_id']) ?> · <bdi><?= esc($row['recorded_at']) ?> UTC</bdi></li>
 <?php endforeach ?></ul>
 </section>

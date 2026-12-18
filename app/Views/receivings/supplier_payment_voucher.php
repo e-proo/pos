@@ -1,6 +1,7 @@
 <?php $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page pos-stock-quick">
+<?= view('receivings/workspace_styles') ?>
+<section class="pos-stock-page recv-workspace">
     <article class="pos-stock-module">
         <h1><?= $payment['reversal_of_id'] === null ? $t('voucher') : $t('reversal') ?> #<?= (int) $payment['payment_id'] ?></h1>
         <dl>

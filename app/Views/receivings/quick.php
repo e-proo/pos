@@ -24,20 +24,23 @@ $errors = [
 ];
 ?>
 <?= view('partial/header') ?>
-<main class="container-fluid pos-stock-page pos-stock-quick" dir="<?= $ar ? 'rtl' : 'ltr' ?>" style="max-width: 74rem;">
-    <h1><?= $t('Quick receiving', 'الاستلام السريع') ?></h1>
-    <p><a href="<?= site_url('receivings') ?>"><?= $t('Receiving register', 'شاشة التوريد') ?></a></p>
+<?= view('receivings/workspace_styles') ?>
+<main class="pos-stock-page recv-workspace" dir="<?= $ar ? 'rtl' : 'ltr' ?>" aria-labelledby="quick-recv-title">
+<?= view('receivings/workspace_heading', ['headingId' => 'quick-recv-title', 'heading' => $t('Quick receiving', 'الاستلام السريع'), 'backPath' => 'receivings']) ?>
     <?php if (isset($errorKey)): ?>
         <p role="alert" class="alert alert-danger"><?= $t(...($errors[$errorKey] ?? $errors['write_failed'])) ?></p>
         <p><a href="<?= site_url('quick_receipts') ?>"><?= $t('Quick receiving list', 'قائمة الاستلام السريع') ?></a></p>
     <?php elseif ($receipt === null): ?>
+        <div class="recv-split">
         <?php if ($locations !== []): ?>
+            <section class="pos-stock-module" aria-labelledby="quick-draft-title">
+            <h2 id="quick-draft-title"><?= esc(lang('ReceivingUi.new_draft')) ?></h2>
             <p><?= $t('Use one stock item and a unique delivery-line reference per supplier. The draft does not affect stock. The item’s receiving factor is captured when the draft is saved.', 'استخدم صنفًا واحدًا ومرجع سطر توريد فريدًا لكل مورد. المسودة لا تؤثر في المخزون. يُحفظ معامل استلام الصنف عند حفظ المسودة.') ?></p>
             <?= form_open($base . 'draft', ['id' => 'quick-receipt-draft', 'class' => 'pos-stock-form']) ?>
-                <p><label><?= $t('Find a supplier by name', 'ابحث عن المورد بالاسم') ?> <input type="search" id="quick-supplier-search" autocomplete="off"></label>
-                    <label><?= $t('Supplier ID', 'رقم المورد') ?> <input type="number" name="supplier_id" id="quick-supplier-id" min="1" required></label></p>
-                <p><label><?= $t('Find an item by name or barcode', 'ابحث عن الصنف بالاسم أو الباركود') ?> <input type="search" id="quick-item-search" autocomplete="off"></label>
-                    <label><?= $t('Stock item ID', 'رقم الصنف المخزني') ?> <input type="number" name="item_id" id="quick-item-id" min="1" required></label></p>
+                <div class="recv-pair"><label><?= $t('Find a supplier by name', 'ابحث عن المورد بالاسم') ?> <input type="search" id="quick-supplier-search" autocomplete="off"></label>
+                    <label><?= $t('Supplier ID', 'رقم المورد') ?> <input type="number" name="supplier_id" id="quick-supplier-id" min="1" required></label></div>
+                <div class="recv-pair"><label><?= $t('Find an item by name or barcode', 'ابحث عن الصنف بالاسم أو الباركود') ?> <input type="search" id="quick-item-search" autocomplete="off"></label>
+                    <label><?= $t('Stock item ID', 'رقم الصنف المخزني') ?> <input type="number" name="item_id" id="quick-item-id" min="1" required></label></div>
                 <p><label><?= $t('Location', 'الموقع') ?> <?= form_dropdown('location_id', $locations) ?></label></p>
                 <p><label><?= $t('Delivery-line reference', 'مرجع سطر التوريد') ?> <input name="receiving_reference" maxlength="80" required></label></p>
                 <p><label><?= $t('Received packages', 'عدد العبوات المستلمة') ?> <input type="number" name="units_received" step=".001" min=".001" required></label></p>
@@ -45,13 +48,16 @@ $errors = [
                 <p><label><?= $t('Known provisional cost per base unit (optional)', 'التكلفة المبدئية المعروفة للوحدة الأساسية (اختياري)') ?> <input type="number" name="provisional_unit_cost" step=".0001" min="0"></label></p>
                 <button type="submit" class="btn btn-primary"><?= $t('Save draft', 'حفظ مسودة') ?></button>
             <?= form_close() ?>
+            </section>
         <?php endif ?>
         <section class="pos-stock-module pos-stock-recent" aria-labelledby="quick-recent">
             <h2 id="quick-recent"><?= $t('Recent receipts', 'آخر الاستلامات') ?></h2>
-            <ul id="quick-receipts"><?php foreach ($receipts as $row): ?>
-                <li><a href="<?= site_url($base . 'view/' . (int) $row['quick_receipt_id']) ?>">#<?= (int) $row['quick_receipt_id'] ?> · <?= esc($row['receiving_reference']) ?></a>, <?= $t(...$states[$row['state']]) ?></li>
+            <?php if ($receipts === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_recent')) ?></p><?php endif ?>
+            <ul id="quick-receipts" class="recv-list"><?php foreach ($receipts as $row): ?>
+                <li><a href="<?= site_url($base . 'view/' . (int) $row['quick_receipt_id']) ?>">#<?= (int) $row['quick_receipt_id'] ?> · <?= esc($row['receiving_reference']) ?></a><span class="pos-stock-badge" data-state="<?= esc($row['state'], 'attr') ?>"><?= $t(...$states[$row['state']]) ?></span></li>
             <?php endforeach ?></ul>
         </section>
+        </div>
     <?php else:
         $id = (int) $receipt['quick_receipt_id'];
         $allocated = '0.000';
@@ -63,7 +69,8 @@ $errors = [
         $remaining = bcsub($receipt['base_quantity'], $allocated, 3);
     ?>
         <p><a href="<?= site_url('quick_receipts') ?>"><?= $t('Quick receiving list', 'قائمة الاستلام السريع') ?></a></p>
-        <h2>#<?= $id ?> · <?= esc($receipt['receiving_reference']) ?></h2>
+        <section class="pos-stock-module">
+        <h2><bdi>#<?= $id ?> · <?= esc($receipt['receiving_reference']) ?></bdi></h2>
         <dl id="quick-receipt">
             <dt><?= $t('State', 'الحالة') ?></dt><dd><span class="pos-stock-badge" data-state="<?= esc($receipt['state'], 'attr') ?>"><?= $t(...$states[$receipt['state']]) ?></span></dd>
             <dt><?= $t('Supplier / item / location', 'المورد / الصنف / الموقع') ?></dt><dd><?= esc($supplierName) ?> #<?= (int) $receipt['supplier_id'] ?> / <?= esc($itemName) ?> #<?= (int) $receipt['item_id'] ?> / #<?= (int) $receipt['location_id'] ?></dd>
@@ -77,6 +84,7 @@ $errors = [
                 <dt><?= $t('Reversal', 'العكس') ?></dt><dd><?= esc($receipt['reversed_at']) ?> : <?= esc($receipt['reversal_reason']) ?></dd>
             <?php endif ?>
         </dl>
+        </section>
 
         <?php if ($receipt['state'] === 'draft' && $canManage): ?>
             <?= form_open($base . 'authorise/' . $id, ['id' => 'quick-authorise', 'class' => 'pos-stock-form']) ?>
@@ -102,7 +110,7 @@ $errors = [
                             <p><label><?= $t('Supplier credit reference', 'مرجع إشعار المورد الدائن') ?> <input name="credit_reference" maxlength="80" required></label></p>
                             <p><label><?= $t('Cancellation reason', 'سبب الإلغاء') ?> <input name="reason" maxlength="250" required></label></p>
                             <?php if ($line['currency_code'] !== null): ?>
-                                <p><label><input type="checkbox" name="full_purchase_invoice" value="1"> <?= esc(lang('PurchaseFx.invoice_full_void')) ?></label></p>
+                                <p><label class="recv-check"><input type="checkbox" name="full_purchase_invoice" value="1"> <?= esc(lang('PurchaseFx.invoice_full_void')) ?></label></p>
                             <?php endif ?>
                             <button type="submit" class="btn btn-default"><?= $t('Cancel invoice allocation (no stock movement)', 'إلغاء تخصيص الفاتورة (دون حركة مخزون)') ?></button>
                         <?= form_close() ?>
