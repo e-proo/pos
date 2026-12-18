@@ -26,14 +26,22 @@ class Customer_receivable extends Model
         $c = $this->tableName('customer_collection_receipts');
         $k = $this->tableName('customer_return_credits');
 
+        $opening = $this->tableName('customer_opening_balances');
+
         // Aggregate each child table before joining to prevent receipt/credit fan-out.
-        return "SELECT r.*, COALESCE(c.total, 0.00) AS collected,
+        return "SELECT r.sale_id, NULL AS opening_id, r.customer_id, r.original_due, r.opened_at, r.due_date, COALESCE(c.total, 0.00) AS collected,
                        COALESCE(k.total, 0.00) AS credited,
                        r.original_due - COALESCE(c.total, 0.00) - COALESCE(k.total, 0.00) AS remaining
                 FROM $r r
                 LEFT JOIN (SELECT sale_id, SUM(amount) total FROM $c GROUP BY sale_id) c ON c.sale_id = r.sale_id
                 LEFT JOIN (SELECT original_sale_id, SUM(amount) total FROM $k GROUP BY original_sale_id) k
-                  ON k.original_sale_id = r.sale_id";
+                  ON k.original_sale_id = r.sale_id
+                UNION ALL
+                SELECT NULL, o.opening_id, o.customer_id, o.original_due, o.opened_at, o.due_date,
+                       COALESCE(c.total, 0.00), 0.00, o.original_due - COALESCE(c.total, 0.00)
+                FROM $opening o
+                LEFT JOIN (SELECT opening_id, SUM(amount) total FROM $c WHERE opening_id IS NOT NULL GROUP BY opening_id) c
+                  ON c.opening_id = o.opening_id";
     }
 
     public function agingOverview(string $today, string $search, string $filter, string $sort, int $page): array
@@ -74,7 +82,8 @@ class Customer_receivable extends Model
                 FROM balances b CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
                 WHERE b.remaining > 0
              ), totals AS (
-                SELECT customer_id, COUNT(*) AS open_invoices, SUM(remaining) AS outstanding,
+                SELECT customer_id, COUNT(sale_id) AS open_invoices, COUNT(opening_id) AS open_opening_balances,
+                       SUM(remaining) AS outstanding,
                        SUM(overdue_amount) AS overdue, MIN(due_date) AS earliest_due, $bucketSql
                 FROM classified GROUP BY customer_id
              )
@@ -189,6 +198,7 @@ class Customer_receivable extends Model
         $c = $this->tableName('customer_collection_receipts');
         $k = $this->tableName('customer_return_credits');
         $s = $this->tableName('sales');
+        $openingTable = $this->tableName('customer_opening_balances');
         $start = $from . ' 00:00:00';
         $end = $to . ' 23:59:59';
 
@@ -198,6 +208,9 @@ class Customer_receivable extends Model
                 SELECT r.sale_id, r.original_due, r.opened_at, s.invoice_number
                 FROM $r r JOIN $s s ON s.sale_id = r.sale_id
                 WHERE r.customer_id = ? AND r.opened_at <= ?
+             ), old_balances AS (
+                SELECT opening_id, source_ref, opened_at, original_due FROM $openingTable
+                WHERE customer_id = ? AND opened_at <= ?
              ), entries AS (
                 SELECT 1 AS kind, sale_id AS entry_id, sale_id, invoice_number,
                        opened_at AS occurred_at, original_due AS amount
@@ -209,6 +222,11 @@ class Customer_receivable extends Model
                 SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount
                 FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
                 JOIN $s s ON s.sale_id = k.return_sale_id WHERE s.sale_time <= ?
+                UNION ALL
+                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due FROM old_balances
+                UNION ALL
+                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -c.amount
+                FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.received_at <= ?
              )
              SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
                     NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount
@@ -216,22 +234,23 @@ class Customer_receivable extends Model
              UNION ALL
              SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount
              FROM entries WHERE occurred_at >= ?
-             ORDER BY occurred_at, kind, entry_id",
-            [$customerId, $end, $end, $end, $start, $start]
+             ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id",
+            [$customerId, $end, $customerId, $end, $end, $end, $end, $start, $start]
         )->getResultArray();
         $opening = array_shift($rows)['amount'];
         $closing = $opening;
-        $totals = ['invoice' => '0.00', 'collection' => '0.00', 'return' => '0.00'];
+        $totals = ['invoice' => '0.00', 'collection' => '0.00', 'return' => '0.00', 'opening_entry' => '0.00'];
         foreach ($rows as &$row) {
             $row['kind'] = match ((int) $row['kind']) {
                 1 => 'invoice',
                 2 => 'collection',
                 3 => 'return',
+                4 => 'opening_entry',
             };
             $closing = bcadd($closing, $row['amount'], 2);
             $row['balance'] = $closing;
             $kind = $row['kind'];
-            $totals[$kind] = $kind === 'invoice'
+            $totals[$kind] = in_array($kind, ['invoice', 'opening_entry'], true)
                 ? bcadd($totals[$kind], $row['amount'], 2)
                 : bcsub($totals[$kind], $row['amount'], 2);
         }
@@ -244,11 +263,13 @@ class Customer_receivable extends Model
     {
         $balances = $this->balancesSql();
         $s = $this->tableName('sales');
+        $opening = $this->tableName('customer_opening_balances');
         $rows = $this->db->query(
-            "SELECT b.sale_id, s.invoice_number, b.original_due, b.opened_at, b.due_date,
+            "SELECT b.sale_id, b.opening_id, COALESCE(s.invoice_number, o.source_ref) AS invoice_number, b.original_due, b.opened_at, b.due_date,
                     b.collected, b.credited, b.remaining
-             FROM ($balances) b JOIN $s s ON s.sale_id = b.sale_id
-             WHERE b.customer_id = ? ORDER BY b.opened_at, b.sale_id",
+             FROM ($balances) b LEFT JOIN $s s ON s.sale_id = b.sale_id
+             LEFT JOIN $opening o ON o.opening_id = b.opening_id
+             WHERE b.customer_id = ? ORDER BY b.opened_at, b.sale_id, b.opening_id",
             [$customerId]
         )->getResultArray();
         $total = '0.00';

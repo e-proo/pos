@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use CodeIgniter\Model;
+use Config\OSPOS;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;
@@ -13,15 +14,17 @@ class Customer_collection extends Model
     protected $table = 'customer_collection_receipts';
     protected $primaryKey = 'receipt_id';
 
-    public function details(int $saleId): ?array
+    public function details(int $saleId, bool $opening = false): ?array
     {
-        $row = $this->db->table('customer_receivables')->where('sale_id', $saleId)->get()->getRowArray();
+        $table = $opening ? 'customer_opening_balances' : 'customer_receivables';
+        $column = $opening ? 'opening_id' : 'sale_id';
+        $row = $this->db->table($table)->where($column, $saleId)->get()->getRowArray();
         if (!$row) {
             return null;
         }
         $sum = $this->db->table($this->table)->selectSum('amount')
-            ->where('sale_id', $saleId)->get()->getRowArray()['amount'] ?? '0';
-        $row['balance'] = bcsub(bcsub((string)$row['original_due'], (string)$sum, 2), $this->returnCredits($saleId), 2);
+            ->where($column, $saleId)->get()->getRowArray()['amount'] ?? '0';
+        $row['balance'] = bcsub(bcsub((string)$row['original_due'], (string)$sum, 2), ($opening ? '0' : $this->returnCredits($saleId)), 2);
         return $row;
     }
 
@@ -39,13 +42,33 @@ class Customer_collection extends Model
     public function receipt(int $receiptId): ?array
     {
         return $this->db->table($this->table . ' AS receipt')
-            ->select('receipt.*, receivable.customer_id, sales.invoice_number')
-            ->join('customer_receivables AS receivable', 'receivable.sale_id = receipt.sale_id')
-            ->join('sales', 'sales.sale_id = receipt.sale_id')
+            ->select('receipt.*, COALESCE(receivable.customer_id, opening.customer_id) AS customer_id, COALESCE(sold.invoice_number, opening.source_ref) AS invoice_number', false)
+            ->join('customer_receivables AS receivable', 'receivable.sale_id = receipt.sale_id', 'LEFT')
+            ->join('sales AS sold', 'sold.sale_id = receipt.sale_id', 'LEFT')
+            ->join('customer_opening_balances AS opening', 'opening.opening_id = receipt.opening_id', 'LEFT')
             ->where('receipt.receipt_id', $receiptId)->get()->getRowArray();
     }
 
-    public function record(int $saleId, int $employeeId, string $amount, string $key): int
+    public function openingCash(string $start, string $end, ?string $search = null, bool $timestamps = false): array
+    {
+        $byDate = !$timestamps && empty(config(OSPOS::class)->settings['date_or_time_format']);
+        $date = $byDate ? 'DATE(receipt.received_at)' : 'receipt.received_at';
+        $builder = $this->db->table($this->table . ' receipt')
+            ->select('COUNT(*) AS count, COALESCE(SUM(receipt.amount), 0.00) AS amount', false)
+            ->where('receipt.opening_id IS NOT NULL', null, false)
+            ->where("$date >=", rawurldecode($start))
+            ->where("$date <=", rawurldecode($end));
+        if ($search !== null && $search !== '') {
+            $builder->join('customer_opening_balances o', 'o.opening_id = receipt.opening_id')
+                ->join('people p', 'p.person_id = o.customer_id')
+                ->join('customers c', 'c.person_id = o.customer_id')
+                ->groupStart()->like('o.source_ref', $search)->orLike('p.first_name', $search)
+                ->orLike('p.last_name', $search)->orLike('c.company_name', $search)->groupEnd();
+        }
+        return $builder->get()->getRowArray();
+    }
+
+    public function record(int $saleId, int $employeeId, string $amount, string $key, bool $opening = false): int
     {
         if (!preg_match('/\A(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?\z/D', $amount)
             || bccomp($amount, '0', 2) <= 0
@@ -61,16 +84,25 @@ class Customer_collection extends Model
         try {
             // An original sale is the shared serialization point for credit
             // allocation, cash collections and POS-5 returns.
-            $sale = $this->db->query("SELECT sale_id, customer_id, sale_status FROM $sales WHERE sale_id = ? FOR UPDATE",
-                [$saleId])->getRowArray();
-            $debt = $this->db->query("SELECT * FROM $receivables WHERE sale_id = ? FOR UPDATE", [$saleId])->getRowArray();
-            if (!$sale || !$debt || (int)$sale['sale_status'] !== COMPLETED
-                || (int)$sale['customer_id'] !== (int)$debt['customer_id']) {
-                throw new DomainException('missing');
+            $column = $opening ? 'opening_id' : 'sale_id';
+            if ($opening) {
+                $balances = $this->db->protectIdentifiers('customer_opening_balances', true);
+                $debt = $this->db->query("SELECT * FROM $balances WHERE opening_id = ? FOR UPDATE", [$saleId])->getRowArray();
+                if (!$debt) {
+                    throw new DomainException('missing');
+                }
+            } else {
+                $sale = $this->db->query("SELECT sale_id, customer_id, sale_status FROM $sales WHERE sale_id = ? FOR UPDATE",
+                    [$saleId])->getRowArray();
+                $debt = $this->db->query("SELECT * FROM $receivables WHERE sale_id = ? FOR UPDATE", [$saleId])->getRowArray();
+                if (!$sale || !$debt || (int)$sale['sale_status'] !== COMPLETED
+                    || (int)$sale['customer_id'] !== (int)$debt['customer_id']) {
+                    throw new DomainException('missing');
+                }
             }
             $existing = $this->db->table($this->table)->where('request_key', $key)->get()->getRowArray();
             if ($existing) {
-                if ((int)$existing['sale_id'] !== $saleId || (int)$existing['employee_id'] !== $employeeId
+                if ((int)$existing[$column] !== $saleId || (int)$existing['employee_id'] !== $employeeId
                     || bccomp((string)$existing['amount'], $amount, 2) !== 0) {
                     throw new DomainException('conflict');
                 }
@@ -80,29 +112,35 @@ class Customer_collection extends Model
                 return (int)$existing['receipt_id'];
             }
             $sum = $this->db->table($this->table)->selectSum('amount')
-                ->where('sale_id', $saleId)->get()->getRowArray()['amount'] ?? '0';
-            $remaining = bcsub(bcsub((string)$debt['original_due'], (string)$sum, 2), $this->returnCredits($saleId), 2);
+                ->where($column, $saleId)->get()->getRowArray()['amount'] ?? '0';
+            $remaining = bcsub(bcsub((string)$debt['original_due'], (string)$sum, 2), ($opening ? '0' : $this->returnCredits($saleId)), 2);
             if (bccomp($amount, $remaining, 2) > 0) {
                 throw new DomainException('balance');
             }
 
             $stamp = date('Y-m-d H:i:s');
-            if (!$this->db->table('sales_payments')->insert([
-                'sale_id' => $saleId,
-                'employee_id' => $employeeId,
-                'payment_type' => lang('Sales.cash'),
-                'payment_amount' => $amount,
-                'payment_time' => $stamp,
-                'cash_refund' => '0.00',
-                'cash_adjustment' => 0,
-                'reference_code' => '',
-            ])) {
-                throw new RuntimeException('Could not record native payment.');
+            $payment = null;
+            if (!$opening) {
+                if (!$this->db->table('sales_payments')->insert([
+                    'sale_id' => $saleId,
+                    'employee_id' => $employeeId,
+                    'payment_type' => lang('Sales.cash'),
+                    'payment_amount' => $amount,
+                    'payment_time' => $stamp,
+                    'cash_refund' => '0.00',
+                    'cash_adjustment' => 0,
+                    'reference_code' => '',
+                ])) {
+                    throw new RuntimeException('Could not record native payment.');
+                }
+                $payment = (int)$this->db->insertID();
+                if (!$payment) {
+                    throw new RuntimeException('Missing native payment ID.');
+                }
             }
-            $payment = (int)$this->db->insertID();
-            if (!$payment || !$this->db->table($this->table)->insert([
+            if (!$this->db->table($this->table)->insert([
                 'request_key' => $key,
-                'sale_id' => $saleId,
+                $column => $saleId,
                 'payment_id' => $payment,
                 'amount' => $amount,
                 'balance_after' => bcsub($remaining, $amount, 2),

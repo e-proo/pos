@@ -4,6 +4,9 @@
 <p><a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>">
     <?= esc(lang('CollectionFollowup.queue')) ?>
 </a></p>
+<?php if (!empty($can_open_balances)): ?>
+    <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
+<?php endif ?>
 <form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline">
     <div class="form-group">
         <label for="debt-search"><?= esc(lang('ReceivableAging.search')) ?></label>
@@ -35,7 +38,7 @@
     <table class="table table-striped" id="receivables-table">
         <thead><tr>
             <th scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
-            <th scope="col"><?= esc(lang('ReceivableAging.open_invoices')) ?></th>
+            <th scope="col"><?= esc(lang('OpeningBalances.open_entries')) ?></th>
             <th scope="col"><?= esc(lang('ReceivableAging.balance')) ?></th>
             <th scope="col"><?= esc(lang('ReceivableAging.overdue')) ?></th>
             <th scope="col"><?= esc(lang('ReceivableAging.earliest')) ?></th>
@@ -54,7 +57,7 @@
                             <span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span>
                         <?php endif ?>
                     </th>
-                    <td><?= (int) $row['open_invoices'] ?></td>
+                    <td><?= (int)$row['open_invoices'] + (int)$row['open_opening_balances'] ?></td>
                     <td><?= esc(to_currency($row['outstanding'])) ?></td>
                     <td><?= esc(to_currency($row['overdue'])) ?></td>
                     <td><?= esc($row['earliest_due'] ?? '—') ?></td>

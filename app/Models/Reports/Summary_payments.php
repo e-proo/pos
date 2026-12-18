@@ -2,6 +2,7 @@
 
 namespace App\Models\Reports;
 
+use App\Models\Customer_collection;
 use Config\OSPOS;
 
 class Summary_payments extends Summary_report
@@ -99,7 +100,7 @@ class Summary_payments extends Summary_report
         $giftCardCount = 0;
         $giftCardAmount = 0;
         foreach ($payments as $key => $payment) {
-            if (str_contains($payment['trans_type'], lang('Sales.giftcard'))) {
+            if (str_contains((string)$payment['trans_type'], lang('Sales.giftcard'))) {
                 $giftCardCount += $payment['trans_sales'];
                 $giftCardAmount += $payment['trans_amount'];
 
@@ -120,6 +121,26 @@ class Summary_payments extends Summary_report
             ];
         }
 
+        if (($inputs['location_id'] ?? 'all') === 'all'
+            && $this->db->fieldExists('opening_id', 'customer_collection_receipts')) {
+            $shift = isset($inputs['opening_cash_from'], $inputs['opening_cash_to']);
+            $openingCash = model(Customer_collection::class)->openingCash(
+                (string)($inputs['opening_cash_from'] ?? $inputs['start_date']),
+                (string)($inputs['opening_cash_to'] ?? $inputs['end_date']),
+                timestamps: $shift
+            );
+            if ((int)$openingCash['count'] > 0) {
+                $payments[] = [
+                    'trans_group' => lang('Reports.trans_payments'),
+                    'trans_type' => lang('OpeningBalances.cash'),
+                    'trans_sales' => 0,
+                    'trans_amount' => $openingCash['amount'],
+                    'trans_payments' => $openingCash['amount'],
+                    'trans_refunded' => '0.00',
+                    'trans_due' => '0.00',
+                ];
+            }
+        }
         return array_merge($sales, $separator, $payments);
     }
 
