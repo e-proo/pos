@@ -1,0 +1,30 @@
+PASS POS-6 isolated loopback and named test database
+PASS POS-6 expected accepted fixture only
+PASS POS-6 invoice and receipts fall on separate dates
+PASS POS-6 real Daily Sales: original tender 400 on day 1; net 600 on day 2
+PASS POS-6 cash movements: 400 / 0 then 800 / 200 [['2026-12-17', '400.00', '0.00'], ['2026-12-18', '800.00', '200.00']]
+PASS POS-6 opening cash 500, simulated counts 900 then 1500, difference zero
+PASS POS-6 one customer account in fixture
+PASS POS-6 actual customer statement and independent ledger totals agree: 400
+PASS POS-6 stock reconciles (A=16, B=9)
+POS-6 shift reconciliation passed
+PASS POS-7 desktop simulated device, public network blocked, Arabic, barcode checkout; ticket 6, paid 200, inventory -1, 6 external requests blocked
+PASS POS-7 mobile simulated device, public network blocked, Arabic, barcode checkout; ticket 7, paid 600, inventory -1, 5 external requests blocked
+PASS POS-7 fresh disposable independent restore: schema and ordered row dump are byte-identical
+Restore comparison database: pos_p1
+52
+7	0	NULL	2026-12-18 03:25:47
+400.00
+2000000000015	15.000
+2000000000022	8.000
+2
+2
+Restore comparison database: pos_p3_restore
+52
+7	0	NULL	2026-12-18 03:25:47
+400.00
+2000000000015	15.000
+2000000000022	8.000
+2
+2
+PASS POS-7 app authenticated against restored test DB: customer debt 400, last receipt POS 7
