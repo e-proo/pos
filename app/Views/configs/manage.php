@@ -72,6 +72,9 @@
         <?= view('configs/barcode_config') ?>
     </div>
     <div class="tab-pane" id="stock_tab">
+        <?php if (!empty($can_manage_inventory_policy)): ?>
+            <p><a class="btn btn-default" href="<?= esc(site_url('config/inventoryPolicy'), 'attr') ?>"><?= esc(lang('InventoryPolicy.title')) ?></a></p>
+        <?php endif; ?>
         <?= view('configs/stock_config') ?>
     </div>
     <div class="tab-pane" id="receipt_tab">

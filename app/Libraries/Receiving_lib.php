@@ -56,6 +56,7 @@ class Receiving_lib
     public function empty_cart(): void
     {
         $this->session->remove('recv_cart');
+        $this->session->remove('receiving_request_key');
     }
 
     public function get_supplier(): int
@@ -364,7 +365,7 @@ class Receiving_lib
 
     public function get_item_total(float $quantity, float $price, float $discount, ?int $discountType, float $receivingQuantity): string
     {
-        $extended_quantity = bcmul($quantity, $receivingQuantity);
+        $extended_quantity = bcmul($quantity, $receivingQuantity === 0.0 ? 1.0 : $receivingQuantity);
         $total = bcmul($extended_quantity, $price);
         $discount_amount = $discount;
 

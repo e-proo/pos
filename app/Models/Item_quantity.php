@@ -108,6 +108,21 @@ class Item_quantity extends Model
         return $builder->upsert() !== false;
     }
 
+    public function lockForSale(int $itemId, int $locationId): ?string
+    {
+        if (!$this->changeQuantity($itemId, $locationId, 0.0)) {
+            return null;
+        }
+
+        $builder = $this->db->table('item_quantities')->select('quantity')->where([
+            'item_id' => $itemId,
+            'location_id' => $locationId,
+        ]);
+        $result = $this->db->query($builder->getCompiledSelect() . ' FOR UPDATE');
+
+        return $result === false ? null : $result->getRow('quantity');
+    }
+
     /**
      * Set to 0 all quantity in the given item
      */

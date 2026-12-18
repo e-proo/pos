@@ -537,7 +537,10 @@ class Sale extends Model
         ?int    $returnOriginalSaleId = null,
         ?string $returnTotal = null,
         ?string $returnRequestKey = null,
-        ?string $receivableDueDate = null
+        ?string $receivableDueDate = null,
+        ?string $inventoryRequestKey = null,
+        ?string $inventoryRequestSignature = null,
+        ?array  &$stockShortfall = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -565,211 +568,303 @@ class Sale extends Model
         ];
 
         // Run these queries as a transaction, we want to make sure we do all or nothing
-        $this->db->transStart();
-
-        $linkedReturn = null;
-        if ($saleType === SALE_TYPE_RETURN && $returnOriginalSaleId !== null) {
-            if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
-                || $returnTotal === null || $returnRequestKey === null
-                || !preg_match('/\A[0-9a-f]{32}\z/D', $returnRequestKey)
-                || !model(Employee::class)->has_grant('sales_delete', $employeeId)
-                || !empty($salesTaxes[0]) || !empty($salesTaxes[1])) {
-                $this->db->transRollback();
-                return NEW_ENTRY;
-            }
-            $linkedReturn = \App\Libraries\Linked_sale_return::authorize($this->db,
-                $returnOriginalSaleId, $customerId, $items, $returnTotal);
-            if (!$linkedReturn || $this->db->table('pos_linked_returns')->where('request_key',$returnRequestKey)->countAllResults() > 0) {
-                $this->db->transRollback();
-                return NEW_ENTRY;
-            }
-            // Ignore/register-reject cashier-provided refunds: native payment rows
-            // are derived only from the validated original cash payment.
-            $payments = $linkedReturn['kind'] === 'cash_refund' ? [[
-                'payment_type'=>lang('Sales.cash'), 'payment_amount'=>'0.00',
-                'cash_refund'=>$linkedReturn['amount'], 'cash_adjustment'=>0,
-            ]] : [];
-        } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
-            $this->db->transRollback();
+        if (!$this->db->transBegin()) {
             return NEW_ENTRY;
         }
 
-        if ($saleId != NEW_ENTRY) {
-            if (!$this->lockSuspendedSale($saleId)) {
-                $this->db->transComplete();
+        try {
 
-                return -1;
-            }
-
-            $this->clear_suspended_sale_detail($saleId);
-        }
-
-        $builder = $this->db->table('sales');
-        if ($saleId == NEW_ENTRY) {
-            $builder->insert($salesData);
-            $saleId = $this->db->insertID();
-        } else {
-            $builder->where('sale_id', $saleId);
-            $builder->update($salesData);
-        }
-
-        if ($receivableAmount !== null) {
-            $valid = $saleType === SALE_TYPE_INVOICE
-                && (int) $saleStatus === COMPLETED
-                && $salesData['customer_id'] !== null
-                && preg_match('/^\d{1,13}\.\d{2}$/D', $receivableAmount) === 1
-                && bccomp($receivableAmount, '0.00', 2) > 0;
-            if (!$valid || !$this->db->table('customer_receivables')->insert([
-                'sale_id' => $saleId,
-                'customer_id' => $customerId,
-                'employee_id' => $employeeId,
-                'original_due' => $receivableAmount,
-                'opened_at' => $salesData['sale_time'],
-                'due_date' => $receivableDueDate,
-            ])) {
+            $linkedReturn = null;
+            if ($saleType === SALE_TYPE_RETURN && $returnOriginalSaleId !== null) {
+                if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
+                    || $returnTotal === null || $returnRequestKey === null
+                    || !preg_match('/\A[0-9a-f]{32}\z/D', $returnRequestKey)
+                    || !model(Employee::class)->has_grant('sales_delete', $employeeId)
+                    || !empty($salesTaxes[0]) || !empty($salesTaxes[1])) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+                $linkedReturn = \App\Libraries\Linked_sale_return::authorize($this->db,
+                    $returnOriginalSaleId, $customerId, $items, $returnTotal);
+                if (!$linkedReturn || $this->db->table('pos_linked_returns')->where('request_key',$returnRequestKey)->countAllResults() > 0) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+                // Ignore/register-reject cashier-provided refunds: native payment rows
+                // are derived only from the validated original cash payment.
+                $payments = $linkedReturn['kind'] === 'cash_refund' ? [[
+                    'payment_type'=>lang('Sales.cash'), 'payment_amount'=>'0.00',
+                    'cash_refund'=>$linkedReturn['amount'], 'cash_adjustment'=>0,
+                ]] : [];
+            } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
                 $this->db->transRollback();
-
                 return NEW_ENTRY;
             }
-        }
 
-        $totalAmount = 0;
-        $totalAmountUsed = 0;
-
-        foreach ($payments as $paymentId => $payment) {
-            $splitPayment = explode(':', $payment['payment_type'], 2);
-            $paymentPrefix = $splitPayment[0];
-
-            if ($paymentPrefix === lang('Sales.giftcard')) {
-                if (! $this->applyGiftcardPayment(
-                    $splitPayment[1] ?? null,
-                    (float) $payment['payment_amount'],
-                    $saleType,
-                    $saleStatus
-                )) {
+            if ($saleId != NEW_ENTRY) {
+                if (!$this->lockSuspendedSale($saleId)) {
                     $this->db->transRollback();
 
-                    return INSUFFICIENT_GIFTCARD_BALANCE;
+                    return -1;
                 }
-            } elseif ($paymentPrefix === lang('Sales.rewards')) {
-                if (! $customer->adjustRewardPoints($customerId, -(float) $payment['payment_amount'])) {
+
+                $this->clear_suspended_sale_detail($saleId);
+            }
+
+            // Receivings acquire exclusive catalogue locks in the same ID order.
+            // Take shared locks up front to avoid crossing item and quantity lock order.
+            $itemIds = array_unique(array_map('intval', array_column($items, 'item_id')));
+            sort($itemIds, SORT_NUMERIC);
+            foreach ($itemIds as $itemId) {
+                if ($item->lockInventoryItem($itemId) === null) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+            }
+
+            if ((int) $saleStatus === COMPLETED && $saleType !== SALE_TYPE_RETURN) {
+                $mode = model(Inventory_policy_change::class)->modeForSale();
+                if ($mode === null || ($inventoryRequestKey !== null
+                    && !preg_match('/\A[0-9a-f]{32}\z/D', $inventoryRequestKey))) {
                     $this->db->transRollback();
 
-                    return INSUFFICIENT_REWARD_POINTS;
+                    return NEW_ENTRY;
                 }
-
-                $totalAmountUsed = floatval($totalAmountUsed) + floatval($payment['payment_amount']);
-            }
-
-            $salesPaymentsData = [
-                'sale_id'         => $saleId,
-                'payment_type'    => $payment['payment_type'],
-                'payment_amount'  => $payment['payment_amount'],
-                'cash_refund'     => $payment['cash_refund'],
-                'cash_adjustment' => $payment['cash_adjustment'],
-                'employee_id'     => $employeeId,
-                'reference_code'  => $payment['reference_code'] ?? '',
-            ];
-
-            $builder = $this->db->table('sales_payments');
-            $builder->insert($salesPaymentsData);
-
-            $totalAmount = floatval($totalAmount) + floatval($payment['payment_amount']) - floatval($payment['cash_refund']);
-        }
-
-        if ($linkedReturn === null) {
-            $this->save_customer_rewards($customerId, $saleId, $totalAmount, $totalAmountUsed);
-        }
-
-        $customer = $customer->getInfo($customerId);
-
-        foreach ($items as $line => $itemData) {
-            $curItemInfo = $item->getInfo($itemData['item_id']);
-
-            if ($itemData['price'] == 0.00) {
-                $itemData['discount'] = 0.00;
-            }
-
-            $salesItemsData = [
-                'sale_id'            => $saleId,
-                'item_id'            => $itemData['item_id'],
-                'line'               => $itemData['line'],
-                'description'        => character_limiter($itemData['description'], 255),
-                'serialnumber'       => character_limiter($itemData['serialnumber'], 30),
-                'quantity_purchased' => $itemData['quantity'],
-                'discount'           => $itemData['discount'],
-                'discount_type'      => $itemData['discount_type'],
-                'item_cost_price'    => $itemData['cost_price'],
-                'item_unit_price'    => $itemData['price'],
-                'item_location'      => $itemData['item_location'],
-                'print_option'       => $itemData['print_option']
-            ];
-
-            $builder = $this->db->table('sales_items');
-            $builder->insert($salesItemsData);
-
-            if ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
-                // Update stock quantity if item type is a standard stock item and the sale is a standard sale
-                if (! $itemQuantity->changeQuantity(
-                    $itemData['item_id'],
-                    $itemData['item_location'],
-                    -(float) $itemData['quantity'],
-                )) {
+                $salesData['inventory_request_key'] = $inventoryRequestKey;
+                $salesData['inventory_request_signature'] = $inventoryRequestSignature;
+                if ($mode === 'block' && !$this->hasStockForSale($items, $item, $itemQuantity, $stockShortfall)) {
                     $this->db->transRollback();
 
                     return INSUFFICIENT_STOCK;
                 }
+            }
 
-                // If an items was deleted but later returned it's restored with this rule
-                if ($itemData['quantity'] < 0) {
-                    $item->undelete($itemData['item_id']);
+            $builder = $this->db->table('sales');
+            if ($saleId == NEW_ENTRY) {
+                if (!$builder->insert($salesData)) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+                $saleId = $this->db->insertID();
+            } else {
+                $builder->where('sale_id', $saleId);
+                if (!$builder->update($salesData)) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+            }
+
+            if ($receivableAmount !== null) {
+                $valid = $saleType === SALE_TYPE_INVOICE
+                    && (int) $saleStatus === COMPLETED
+                    && $salesData['customer_id'] !== null
+                    && preg_match('/^\d{1,13}\.\d{2}$/D', $receivableAmount) === 1
+                    && bccomp($receivableAmount, '0.00', 2) > 0;
+                if (!$valid || !$this->db->table('customer_receivables')->insert([
+                    'sale_id' => $saleId,
+                    'customer_id' => $customerId,
+                    'employee_id' => $employeeId,
+                    'original_due' => $receivableAmount,
+                    'opened_at' => $salesData['sale_time'],
+                    'due_date' => $receivableDueDate,
+                ])) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+            }
+
+            $totalAmount = 0;
+            $totalAmountUsed = 0;
+
+            foreach ($payments as $paymentId => $payment) {
+                $splitPayment = explode(':', $payment['payment_type'], 2);
+                $paymentPrefix = $splitPayment[0];
+
+                if ($paymentPrefix === lang('Sales.giftcard')) {
+                    if (! $this->applyGiftcardPayment(
+                        $splitPayment[1] ?? null,
+                        (float) $payment['payment_amount'],
+                        $saleType,
+                        $saleStatus
+                    )) {
+                        $this->db->transRollback();
+
+                        return INSUFFICIENT_GIFTCARD_BALANCE;
+                    }
+                } elseif ($paymentPrefix === lang('Sales.rewards')) {
+                    if (! $customer->adjustRewardPoints($customerId, -(float) $payment['payment_amount'])) {
+                        $this->db->transRollback();
+
+                        return INSUFFICIENT_REWARD_POINTS;
+                    }
+
+                    $totalAmountUsed = floatval($totalAmountUsed) + floatval($payment['payment_amount']);
                 }
 
-                // Inventory Count Details
-                $saleRemarks = 'POS ' . $saleId;
-                $invData = [
-                    'trans_date'      => date('Y-m-d H:i:s'),
-                    'trans_items'     => $itemData['item_id'],
-                    'trans_user'      => $employeeId,
-                    'trans_location'  => $itemData['item_location'],
-                    'trans_comment'   => $saleRemarks,
-                    'trans_inventory' => -$itemData['quantity']
+                $salesPaymentsData = [
+                    'sale_id'         => $saleId,
+                    'payment_type'    => $payment['payment_type'],
+                    'payment_amount'  => $payment['payment_amount'],
+                    'cash_refund'     => $payment['cash_refund'],
+                    'cash_adjustment' => $payment['cash_adjustment'],
+                    'employee_id'     => $employeeId,
+                    'reference_code'  => $payment['reference_code'] ?? '',
                 ];
 
-                $inventory->insert($invData, false);
+                $builder = $this->db->table('sales_payments');
+                $builder->insert($salesPaymentsData);
+
+                $totalAmount = floatval($totalAmount) + floatval($payment['payment_amount']) - floatval($payment['cash_refund']);
             }
 
-            $attribute->copy_attribute_links($itemData['item_id'], 'sale_id', $saleId);
-        }
-
-        if ($customerId == NEW_ENTRY || $customer->taxable) {
-            $this->save_sales_tax($saleId, $salesTaxes[0]);
-            $this->save_sales_items_taxes($saleId, $salesTaxes[1]);
-        }
-
-        if ($config['dinner_table_enable']) {
-            $dinnerTable = model(Dinner_table::class);
-            if ($saleStatus == COMPLETED) {
-                $dinnerTable->release($dinnerTableId);
-            } else {
-                $dinnerTable->occupy($dinnerTableId);
+            if ($linkedReturn === null) {
+                $this->save_customer_rewards($customerId, $saleId, $totalAmount, $totalAmountUsed);
             }
-        }
 
-        if ($linkedReturn !== null) {
-            $linkedReturn['return_sale_id'] = $saleId;
-            $linkedReturn['request_key'] = $returnRequestKey;
-            if (!$this->db->table('pos_linked_returns')->insert($linkedReturn)
-                || ($linkedReturn['kind'] === 'debt_credit' && !$this->db->table('customer_return_credits')->insert([
-                    'return_sale_id'=>$saleId, 'original_sale_id'=>$returnOriginalSaleId, 'amount'=>$linkedReturn['amount'],
-                ]))) {
+            $customer = $customer->getInfo($customerId);
+
+            foreach ($items as $line => $itemData) {
+                $curItemInfo = $item->getInfo($itemData['item_id']);
+
+                if ($itemData['price'] == 0.00) {
+                    $itemData['discount'] = 0.00;
+                }
+
+                $salesItemsData = [
+                    'sale_id'            => $saleId,
+                    'item_id'            => $itemData['item_id'],
+                    'line'               => $itemData['line'],
+                    'description'        => character_limiter($itemData['description'], 255),
+                    'serialnumber'       => character_limiter($itemData['serialnumber'], 30),
+                    'quantity_purchased' => $itemData['quantity'],
+                    'discount'           => $itemData['discount'],
+                    'discount_type'      => $itemData['discount_type'],
+                    'item_cost_price'    => $itemData['cost_price'],
+                    'item_unit_price'    => $itemData['price'],
+                    'item_location'      => $itemData['item_location'],
+                    'print_option'       => $itemData['print_option']
+                ];
+
+                $builder = $this->db->table('sales_items');
+                $builder->insert($salesItemsData);
+
+                if ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
+                    // Update stock quantity if item type is a standard stock item and the sale is a standard sale
+                    if (! $itemQuantity->changeQuantity(
+                        $itemData['item_id'],
+                        $itemData['item_location'],
+                        -(float) $itemData['quantity'],
+                    )) {
+                        $this->db->transRollback();
+
+                        return INSUFFICIENT_STOCK;
+                    }
+
+                    // If an items was deleted but later returned it's restored with this rule
+                    if ($itemData['quantity'] < 0) {
+                        $item->undelete($itemData['item_id']);
+                    }
+
+                    // Inventory Count Details
+                    $saleRemarks = 'POS ' . $saleId;
+                    $invData = [
+                        'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_items'     => $itemData['item_id'],
+                        'trans_user'      => $employeeId,
+                        'trans_location'  => $itemData['item_location'],
+                        'trans_comment'   => $saleRemarks,
+                        'trans_inventory' => -$itemData['quantity']
+                    ];
+
+                    if ($inventory->insert($invData, false) === false) {
+                        $this->db->transRollback();
+
+                        return NEW_ENTRY;
+                    }
+                }
+
+                $attribute->copy_attribute_links($itemData['item_id'], 'sale_id', $saleId);
+            }
+
+            if ($customerId == NEW_ENTRY || $customer->taxable) {
+                $this->save_sales_tax($saleId, $salesTaxes[0]);
+                $this->save_sales_items_taxes($saleId, $salesTaxes[1]);
+            }
+
+            if ($config['dinner_table_enable']) {
+                $dinnerTable = model(Dinner_table::class);
+                if ($saleStatus == COMPLETED) {
+                    $dinnerTable->release($dinnerTableId);
+                } else {
+                    $dinnerTable->occupy($dinnerTableId);
+                }
+            }
+
+            if ($linkedReturn !== null) {
+                $linkedReturn['return_sale_id'] = $saleId;
+                $linkedReturn['request_key'] = $returnRequestKey;
+                if (!$this->db->table('pos_linked_returns')->insert($linkedReturn)
+                    || ($linkedReturn['kind'] === 'debt_credit' && !$this->db->table('customer_return_credits')->insert([
+                        'return_sale_id'=>$saleId, 'original_sale_id'=>$returnOriginalSaleId, 'amount'=>$linkedReturn['amount'],
+                    ]))) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+            }
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
                 $this->db->transRollback();
+
                 return NEW_ENTRY;
             }
-        }
-        $this->db->transComplete();
 
-        return $this->db->transStatus() ? $saleId : -1;
+            return $saleId;
+        } catch (\Throwable $error) {
+            $this->db->transRollback();
+            throw $error;
+        }
+    }
+
+    private function hasStockForSale(array $items, Item $item, Item_quantity $quantities, ?array &$shortfall): bool
+    {
+        $demand = [];
+        foreach ($items as $line) {
+            $id = (int) $line['item_id'];
+            $location = (int) $line['item_location'];
+            $quantity = number_format((float) $line['quantity'], 3, '.', '');
+            if (bccomp($quantity, '0', 3) <= 0 || (int) $item->getInfo($id)->stock_type !== HAS_STOCK) {
+                continue;
+            }
+
+            $demand[$id][$location] = bcadd($demand[$id][$location] ?? '0', $quantity, 3);
+        }
+
+        ksort($demand, SORT_NUMERIC);
+        foreach ($demand as $id => $locations) {
+            ksort($locations, SORT_NUMERIC);
+            foreach ($locations as $location => $required) {
+                $available = $quantities->lockForSale($id, $location);
+                if ($available === null || bccomp($available, $required, 3) < 0) {
+                    $shortfall = [$item->getInfo($id)->name, $location, $available ?? '0.000', $required];
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public function getCompletedSaleByRequest(string $key, int $employeeId): ?array
+    {
+        $sale = $this->builder()->select('sale_id, inventory_request_signature')->getWhere([
+            'inventory_request_key' => $key,
+            'employee_id' => $employeeId,
+            'sale_status' => COMPLETED,
+        ])->getRowArray();
+
+        return $sale;
     }
 
     /**

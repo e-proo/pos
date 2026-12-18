@@ -101,6 +101,12 @@ use App\Models\Employee;
     </button>
 </div>
 
+<p>
+    <a class="btn btn-default btn-sm" href="<?= esc(site_url('items/negativeStock'), 'attr') ?>">
+        <?= esc(lang('NegativeStock.title')) ?>
+    </a>
+</p>
+
 <div id="toolbar">
     <div class="pull-left form-inline" role="toolbar">
         <button id="delete" class="btn btn-default btn-sm print_hide">

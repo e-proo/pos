@@ -322,6 +322,7 @@ if (isset($success)) {
                 <?php if ($mode == 'requisition') { ?>
 
                     <?= form_open("$controller_name/requisitionComplete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal']) ?>
+                    <?= form_hidden('receiving_request_key', $receiving_request_key) ?>
 
                     <div class="form-group form-group-sm">
                         <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>
@@ -346,6 +347,7 @@ if (isset($success)) {
                 <?php } else { ?>
 
                     <?= form_open("$controller_name/complete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal', 'data-plugin-form' => 'true']) ?>
+                    <?= form_hidden('receiving_request_key', $receiving_request_key) ?>
 
                     <div class="form-group form-group-sm">
                         <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>

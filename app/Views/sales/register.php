@@ -531,6 +531,7 @@ helper('url');
             </div>
 
             <?= form_open("$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?= form_hidden('inventory_request_key', $inventory_request_key ?? '') ?>
             <?php if ($mode === 'sale_invoice' && isset($customer) && !$payments_cover_total) { ?>
                 <div class="form-group">
                     <label for="receivable_due_date"><?= esc(lang('ReceivableAging.optional_due_date')) ?></label>

@@ -11,6 +11,7 @@ use App\Models\Attribute;
 use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
 use App\Models\Item;
+use App\Models\Inventory_policy_change;
 use App\Models\Module;
 use App\Models\Enums\Rounding_mode;
 use App\Models\Stock_location;
@@ -273,8 +274,40 @@ class Config extends Secure_Controller
             removeBackup();
         }
 
+        $data['can_manage_inventory_policy'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
+
         return view('configs/manage', $data);
     }
+
+    public function getInventoryPolicy(): string|ResponseInterface
+    {
+        if (!$this->employee->isAdmin((int) $this->session->get('person_id'))) {
+            return $this->response->setStatusCode(403);
+        }
+
+        return view('configs/inventory_policy', [
+            'mode' => $this->appconfig->get_value('inventory_sale_policy', 'warn'),
+            'modes' => Inventory_policy_change::MODES,
+        ]);
+    }
+
+    public function postInventoryPolicy(): ResponseInterface
+    {
+        $employeeId = (int) $this->session->get('person_id');
+        if (!$this->employee->isAdmin($employeeId)) {
+            return $this->response->setStatusCode(403);
+        }
+        $mode = $this->request->getPost('mode');
+        if (!is_string($mode) || !in_array($mode, Inventory_policy_change::MODES, true)) {
+            return $this->response->setStatusCode(422);
+        }
+        if (!model(Inventory_policy_change::class)->setMode($mode, $employeeId)) {
+            return $this->response->setStatusCode(500);
+        }
+
+        return redirect()->to(site_url('config/inventoryPolicy'), 303);
+    }
+
 
     /**
      * Saves company information. Used in app/Views/configs/info_config.php

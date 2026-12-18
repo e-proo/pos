@@ -51,6 +51,45 @@ class Inventory extends Model
         return $builder->get();
     }
 
+    public function lastMovementsByStockRows(array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        $builder = $this->db->table('inventory')
+            ->select('trans_items, trans_location')
+            ->select('MAX(CASE WHEN trans_inventory > 0 THEN trans_date END) AS last_in', false)
+            ->select('MAX(CASE WHEN trans_inventory < 0 THEN trans_date END) AS last_out', false)
+            ->groupStart();
+        foreach ($rows as $row) {
+            $builder->orGroupStart()
+                ->where('trans_items', (int) $row['item_id'])
+                ->where('trans_location', (int) $row['location_id'])
+                ->groupEnd();
+        }
+        $found = $builder->groupEnd()->groupBy(['trans_items', 'trans_location'])->get()->getResultArray();
+        $byLocation = [];
+        foreach ($found as $movement) {
+            $byLocation[$movement['trans_items']][$movement['trans_location']] = $movement;
+        }
+
+        return $byLocation;
+    }
+
+    public function stockHistoryPage(int $itemId, int $locationId, int $offset, int $limit): array
+    {
+        return $this->db->table('inventory')
+            ->select('trans_date, trans_comment, trans_inventory')
+            ->where('trans_items', $itemId)
+            ->where('trans_location', $locationId)
+            ->orderBy('trans_date', 'DESC')
+            ->orderBy('trans_id', 'DESC')
+            ->limit($limit, $offset)
+            ->get()
+            ->getResultArray();
+    }
+
     /**
      * Retrieves the earliest transaction date (date added) for an item.
      *

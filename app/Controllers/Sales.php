@@ -734,6 +734,18 @@ class Sales extends Secure_Controller
         return $this->reload();
     }
 
+    private function stockShortfallMessage(?array $shortfall): string
+    {
+        if ($shortfall === null) {
+            return lang('InventoryPolicy.stock_shortfall');
+        }
+
+        [$item, $location, $available, $required] = $shortfall;
+        $locations = $this->stock_location->get_allowed_locations('sales');
+
+        return lang('InventoryPolicy.stock_shortfall_detail', [$item, $locations[$location] ?? $location, $available, $required]);
+    }
+
     /**
      * Complete and finalize a sale. Used in app/Views/sales/register.php
      *
@@ -747,6 +759,47 @@ class Sales extends Secure_Controller
         $data['dinner_table'] = $this->sale_lib->get_dinner_table();
 
         $data['cart'] = $this->sale_lib->get_cart();
+
+        $requestKey = $this->request->getPost('inventory_request_key');
+        $requestSignature = hash('sha256', serialize([
+            $this->request->getPost('receivable_due_date'),
+            $this->request->getPost('plugin_data'),
+        ]));
+        $employeeId = (int) $this->session->get('person_id');
+        if ($requestKey !== null) {
+            if (!is_string($requestKey) || !preg_match('/\A[0-9a-f]{32}\z/D', $requestKey)) {
+                return $this->reload(['error' => lang('InventoryPolicy.request_invalid')]);
+            }
+            if ($data['cart'] === []) {
+                $prior = $this->sale->getCompletedSaleByRequest($requestKey, $employeeId);
+                if ($prior !== null) {
+                    if (!hash_equals((string) $prior['inventory_request_signature'], $requestSignature)) {
+                        return $this->reload(['error' => lang('InventoryPolicy.request_invalid')]);
+                    }
+                    $priorId = (int) $prior['sale_id'];
+                    foreach ($this->sale->getSaleItems($priorId)->getResultArray() as $line) {
+                        if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'sales')) {
+                            return $this->reload(['error' => lang('Sales.not_authorized')]);
+                        }
+                    }
+
+                    $saved = $this->_load_sale_data($priorId);
+                    $this->sale_lib->clear_all();
+
+                    return $saved['invoice_number']
+                        ? view('sales/' . $saved['invoice_view'], $saved)
+                        : view('sales/receipt', $saved);
+                }
+            } elseif (!hash_equals($this->inventoryRequestKey(), $requestKey)) {
+                return $this->reload(['error' => lang('InventoryPolicy.request_invalid')]);
+            }
+        }
+
+        foreach ($data['cart'] as $line) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'sales')) {
+                return $this->reload(['error' => lang('Sales.not_authorized')]);
+            }
+        }
 
         $data['include_hsn'] = (bool)$this->config['include_hsn'];
         $time = time();
@@ -900,6 +953,8 @@ class Sales extends Secure_Controller
         }
 
         $data['print_price_info'] = true;
+        $requestKey ??= $this->inventoryRequestKey();
+        $stockShortfall = null;
 
         if ($this->sale_lib->is_invoice_mode()) {
             $invoiceFormat = $this->config['sales_invoice_format'];
@@ -926,7 +981,7 @@ class Sales extends Secure_Controller
                 $invoiceView = $invoiceType;
 
                 // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate, inventoryRequestKey: $requestKey, inventoryRequestSignature: $requestSignature, stockShortfall: $stockShortfall);
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing
@@ -938,6 +993,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
                     return $this->reload($data);
@@ -982,6 +1039,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
                     return $this->reload($data);
@@ -1022,6 +1081,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
                     return $this->reload($data);
@@ -1046,7 +1107,7 @@ class Sales extends Secure_Controller
 
             $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, null,
                 $managedReturn ? $this->sale_lib->getReturnOriginalSaleId() : null, $returnTotal,
-                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null);
+                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null, inventoryRequestKey: $managedReturn ? null : $requestKey, inventoryRequestSignature: $managedReturn ? null : $requestSignature, stockShortfall: $stockShortfall);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1058,6 +1119,8 @@ class Sales extends Secure_Controller
             } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                 $data['error_message'] = lang('Sales.insufficient_reward_points');
                 return $this->reload($data);
+            } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
             } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                 $data['error_message'] = lang('Sales.transaction_failed');
                 return $this->reload($data);
@@ -1367,8 +1430,20 @@ class Sales extends Secure_Controller
             : null;
     }
 
+    private function inventoryRequestKey(): string
+    {
+        $key = $this->session->get('inventory_sale_request_key');
+        if (!is_string($key)) {
+            $key = bin2hex(random_bytes(16));
+            $this->session->set('inventory_sale_request_key', $key);
+        }
+
+        return $key;
+    }
+
     private function reload(array $data = []): ResponseInterface|string
     {
+        $data['inventory_request_key'] = $this->inventoryRequestKey();
         $saleId = $this->session->get('sale_id');
 
         if ($saleId == '') {

@@ -244,7 +244,7 @@ class Sale_lib
     public function empty_cart(): void
     {
         $this->session->remove('sales_cart');
-        $this->session->remove(['return_original_sale_id','return_request_key']);
+        $this->session->remove(['return_original_sale_id','return_request_key','inventory_sale_request_key']);
     }
 
     public function remove_temp_items(): void
@@ -728,7 +728,7 @@ class Sale_lib
         $this->session->set('sales_mode', $mode);
 
         if ($mode !== 'return') {
-            $this->session->remove(['return_original_sale_id','return_request_key']);
+            $this->session->remove(['return_original_sale_id','return_request_key','inventory_sale_request_key']);
         }
     }
 
@@ -986,7 +986,8 @@ class Sale_lib
                 $quantity_added = $this->get_quantity_already_added($item_id, $itemLocation);
 
                 if ($item_quantity - $quantity_added < 0) {
-                    return lang('Sales.quantity_less_than_zero');
+                    return ($this->config['inventory_sale_policy'] ?? 'warn') === 'silent'
+                        ? '' : lang('Sales.quantity_less_than_zero');
                 } elseif ($item_quantity - $quantity_added < $item_info->reorder_level) {
                     return lang('Sales.quantity_less_than_reorder_level');
                 }
@@ -1188,7 +1189,7 @@ class Sale_lib
         $this->empty_payments();
         $this->remove_customer();
         $this->clear_cash_flags();
-        $this->session->remove(['return_original_sale_id','return_request_key']);
+        $this->session->remove(['return_original_sale_id','return_request_key','inventory_sale_request_key']);
     }
 
     public function clear_cash_flags(): void

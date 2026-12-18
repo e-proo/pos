@@ -6,6 +6,8 @@ use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
 use Config\OSPOS;
 use ReflectionException;
+use RuntimeException;
+use Throwable;
 
 /**
  * Receiving class
@@ -23,7 +25,8 @@ class Receiving extends Model
         'comment',
         'receiving_id',
         'payment_type',
-        'reference'
+        'reference',
+        'request_key'
     ];
 
     public function get_info(int $receivingId): ResultInterface
@@ -79,7 +82,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -97,144 +100,171 @@ class Receiving extends Model
             'employee_id'    => $employeeId,
             'payment_type'   => $payment_type,
             'comment'        => $comment,
-            'reference'      => $reference
+            'reference'      => $reference,
+            'request_key'    => $requestKey,
         ];
 
-        // Run these queries as a transaction, we want to make sure we do all or nothing
-        $this->db->transStart();
-
-        $builder = $this->db->table('receivings');
-        $builder->insert($receivings_data);
-        $receivingId = $this->db->insertID();
-
-        $builder = $this->db->table('receivings_items');
-
-        foreach ($items as $line => $item_data) {
-            $config = config(OSPOS::class)->settings;
-            $cur_item_info = $item->getInfo($item_data['item_id']);
-
-            $receivings_items_data = [
-                'receiving_id'       => $receivingId,
-                'item_id'            => $item_data['item_id'],
-                'line'               => $item_data['line'],
-                'description'        => $item_data['description'],
-                'serialnumber'       => $item_data['serialnumber'],
-                'quantity_purchased' => $item_data['quantity'],
-                'receiving_quantity' => $item_data['receiving_quantity'],
-                'discount'           => $item_data['discount'],
-                'discount_type'      => $item_data['discount_type'],
-                'item_cost_price'    => $cur_item_info->cost_price,
-                'item_unit_price'    => $item_data['price'],
-                'item_location'      => $item_data['item_location']
-            ];
-
-            $builder->insert($receivings_items_data);
-
-            $items_received = $item_data['receiving_quantity'] != 0 ? $item_data['quantity'] * $item_data['receiving_quantity'] : $item_data['quantity'];
-
-            // Update cost price, if changed AND is set in config as wanted
-            if ($cur_item_info->cost_price != $item_data['price'] && $config['receiving_calculate_average_price']) {
-                $item->change_cost_price($item_data['item_id'], $items_received, $item_data['price'], $cur_item_info->cost_price);
-            }
-
-            // Update stock quantity
-            $item_quantity_value = $itemQuantity->get_item_quantity($item_data['item_id'], $item_data['item_location']);
-            $itemQuantity->save_value(
-                [
-                    'quantity'    => $item_quantity_value->quantity + $items_received,
-                    'item_id'     => $item_data['item_id'],
-                    'location_id' => $item_data['item_location']
-                ],
-                $item_data['item_id'],
-                $item_data['item_location']
-            );
-
-            $recv_remarks = 'RECV ' . $receivingId;
-            $invData = [
-                'trans_date'      => date('Y-m-d H:i:s'),
-                'trans_items'     => $item_data['item_id'],
-                'trans_user'      => $employeeId,
-                'trans_location'  => $item_data['item_location'],
-                'trans_comment'   => $recv_remarks,
-                'trans_inventory' => $items_received
-            ];
-
-            $inventory->insert($invData, false);
-            $attribute->copy_attribute_links($item_data['item_id'], 'receiving_id', $receivingId);
+        if (!$this->db->transBegin()) {
+            return NEW_ENTRY;
         }
 
-        $this->db->transComplete();
+        try {
+            if (!$this->db->table('receivings')->insert($receivings_data)) {
+                throw new RuntimeException('Unable to store receiving header.');
+            }
+            $receivingId = (int) $this->db->insertID();
+            $config = config(OSPOS::class)->settings;
 
-        return $this->db->transStatus() ? $receivingId : -1;
+            // Consistent lock order across receipts with several items/locations.
+            uasort($items, static fn (array $a, array $b): int => [(int) $a['item_id'], (int) $a['item_location'], (int) $a['line']]
+                <=> [(int) $b['item_id'], (int) $b['item_location'], (int) $b['line']]);
+
+            // Acquire catalogue locks before any quantity locks, as in sale completion.
+            foreach (array_unique(array_column($items, 'item_id')) as $itemId) {
+                if ($item->lockInventoryItem((int) $itemId, true) === null) {
+                    throw new RuntimeException('Receiving item no longer exists.');
+                }
+            }
+
+            foreach ($items as $itemData) {
+                $itemId = (int) $itemData['item_id'];
+                $locationId = (int) $itemData['item_location'];
+                $oldCost = $item->lockInventoryItem($itemId, true);
+                if ($oldCost === null) {
+                    throw new RuntimeException('Receiving item no longer exists.');
+                }
+
+                $line = [
+                    'receiving_id'       => $receivingId,
+                    'item_id'            => $itemId,
+                    'line'               => $itemData['line'],
+                    'description'        => $itemData['description'],
+                    'serialnumber'       => $itemData['serialnumber'],
+                    'quantity_purchased' => round((float) $itemData['quantity'], 3),
+                    'receiving_quantity' => round((float) $itemData['receiving_quantity'], 3),
+                    'discount'           => $itemData['discount'],
+                    'discount_type'      => $itemData['discount_type'],
+                    'item_cost_price'    => $oldCost,
+                    'item_unit_price'    => $itemData['price'],
+                    'item_location'      => $locationId,
+                ];
+                $delta = self::stockDelta($line);
+                if (!$this->db->table('receivings_items')->insert($line)
+                    || ($updateAverage && (float) $oldCost !== (float) $itemData['price']
+                        && !empty($config['receiving_calculate_average_price'])
+                        && !$item->change_cost_price($itemId, $delta, (float) $itemData['price'], (float) $oldCost))
+                    || !$itemQuantity->changeQuantity($itemId, $locationId, $delta)
+                    || !$inventory->insert([
+                        'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_items'     => $itemId,
+                        'trans_user'      => $employeeId,
+                        'trans_location'  => $locationId,
+                        'trans_comment'   => 'RECV ' . $receivingId,
+                        'trans_inventory' => $delta,
+                    ], false)) {
+                    throw new RuntimeException('Unable to store receiving item and inventory movement.');
+                }
+                $attribute->copy_attribute_links($itemId, 'receiving_id', $receivingId);
+            }
+
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new RuntimeException('Unable to commit receiving.');
+            }
+
+            return $receivingId;
+        } catch (Throwable $error) {
+            $this->db->transRollback();
+            log_message('error', 'Receiving save failed: {error}', ['error' => $error->getMessage()]);
+
+            return NEW_ENTRY;
+        }
     }
 
+    public function findCompletion(string $requestKey, int $employeeId): ?int
+    {
+        $row = $this->db->table('receivings')->select('receiving_id')
+            ->where('request_key', $requestKey)->where('employee_id', $employeeId)->get()->getRowArray();
 
-    /**
-     * @throws ReflectionException
-     */
+        return $row === null ? null : (int) $row['receiving_id'];
+    }
+
+    private static function stockDelta(array $item): float
+    {
+        // A legacy zero factor means a single base unit per purchased unit.
+        $factor = (float) $item['receiving_quantity'];
+
+        return round((float) $item['quantity_purchased'] * ($factor === 0.0 ? 1.0 : $factor), 3);
+    }
+
     public function delete_list(array $receiving_ids, int $employeeId, bool $updateInventory = true): bool
     {
-        $success = true;
-
-        // Start a transaction to assure data integrity
-        $this->db->transStart();
-
-        foreach ($receiving_ids as $receivingId) {
-            $success &= $this->delete_value($receivingId, $employeeId, $updateInventory);
+        if (!$this->db->transBegin()) {
+            return false;
         }
 
-        // Execute transaction
-        $this->db->transComplete();
+        try {
+            $ids = array_unique(array_map('intval', $receiving_ids));
+            sort($ids);
+            foreach ($ids as $receivingId) {
+                if (!$this->reverseWithinTransaction($receivingId, $employeeId, $updateInventory)) {
+                    throw new RuntimeException('Unable to reverse receiving.');
+                }
+            }
 
-        $success &= $this->db->transStatus();
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new RuntimeException('Unable to commit receiving reversal.');
+            }
 
-        return $success;
+            return true;
+        } catch (Throwable $error) {
+            $this->db->transRollback();
+            log_message('error', 'Receiving reversal failed: {error}', ['error' => $error->getMessage()]);
+
+            return false;
+        }
     }
 
-    /**
-     * @throws ReflectionException
-     */
     public function delete_value(int $receivingId, int $employeeId, bool $updateInventory = true): bool
     {
-        // Start a transaction to assure data integrity
-        $this->db->transStart();
+        return $this->delete_list([$receivingId], $employeeId, $updateInventory);
+    }
+
+    private function reverseWithinTransaction(int $receivingId, int $employeeId, bool $updateInventory): bool
+    {
+        $query = $this->db->table('receivings')->select('receiving_id')->where('receiving_id', $receivingId)
+            ->getCompiledSelect();
+        $row = $this->db->query($query . ' FOR UPDATE')->getRowArray();
+        if ($row === null) {
+            return true; // Already reversed; no movement to repeat.
+        }
 
         if ($updateInventory) {
-            $items = $this->get_receiving_items($receivingId)->getResultArray();
-
-            $inventory = model('Inventory');
+            $items = $this->db->table('receivings_items')->where('receiving_id', $receivingId)
+                ->orderBy('item_id')->orderBy('item_location')->orderBy('line')->get()->getResultArray();
+            $inventory = model(Inventory::class);
             $itemQuantity = model(Item_quantity::class);
 
-            foreach ($items as $item) {
-                // Create query to update inventory tracking
-                $invData = [
-                    'trans_date'      => date('Y-m-d H:i:s'),
-                    'trans_items'     => $item['item_id'],
-                    'trans_user'      => $employeeId,
-                    'trans_comment'   => 'Deleting receiving ' . $receivingId,
-                    'trans_location'  => $item['item_location'],
-                    'trans_inventory' => $item['quantity_purchased'] * (-$item['receiving_quantity'])
-                ];
-                // Update inventory
-                $inventory->insert($invData, false);
+            foreach ($items as $itemData) {
+                $itemId = (int) $itemData['item_id'];
+                $locationId = (int) $itemData['item_location'];
+                $delta = -self::stockDelta($itemData);
 
-                // Update quantities
-                $itemQuantity->changeQuantity($item['item_id'], $item['item_location'], $item['quantity_purchased'] * (-$item['receiving_quantity']));
+                if (!$itemQuantity->changeQuantity($itemId, $locationId, $delta)
+                    || !$inventory->insert([
+                        'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_items'     => $itemId,
+                        'trans_user'      => $employeeId,
+                        'trans_location'  => $locationId,
+                        'trans_comment'   => 'Deleting receiving ' . $receivingId,
+                        'trans_inventory' => $delta,
+                    ], false)) {
+                    return false;
+                }
             }
         }
 
-        // Delete all items
-        $builder = $this->db->table('receivings_items');
-        $builder->delete(['receiving_id' => $receivingId]);
-
-        // Delete sale itself
-        $builder = $this->db->table('receivings');
-        $builder->delete(['receiving_id' => $receivingId]);
-
-        // Execute transaction
-        $this->db->transComplete();
-
-        return $this->db->transStatus();
+        return $this->db->table('receivings_items')->where('receiving_id', $receivingId)->delete()
+            && $this->db->table('receivings')->where('receiving_id', $receivingId)->delete();
     }
 
     public function get_receiving_items(int $receivingId): ResultInterface
@@ -251,7 +281,7 @@ class Receiving extends Model
         $builder->where('receiving_id', $receivingId);
 
         $supplier = model(Supplier::class);
-        return $supplier->getInfo($builder->get()->getRow()->supplier_id);
+        return $supplier->getInfo((int) ($builder->get()->getRow()->supplier_id ?? NEW_ENTRY));
     }
 
     public function get_payment_options(): array

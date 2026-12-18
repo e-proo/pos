@@ -319,6 +319,52 @@ class Receivings extends Secure_Controller
      */
     public function postComplete(): string
     {
+        $key = $this->requestedCompletionKey();
+        if ($key === null || $this->receiving_lib->get_mode() === 'requisition') {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
+
+        return $this->completeReceiving($key);
+    }
+
+    private function requestedCompletionKey(): ?string
+    {
+        $key = $this->request->getPost('receiving_request_key');
+
+        return is_string($key) && preg_match('/^[a-f0-9]{32}$/D', $key) === 1 ? $key : null;
+    }
+
+    private function replayReceiving(string $key, int $employeeId): ?string
+    {
+        // Do not overwrite a newer draft while rendering an older receipt.
+        if ($this->receiving_lib->get_cart() !== []
+            && $this->session->get('receiving_request_key') !== $key) {
+            return null;
+        }
+
+        $receivingId = $this->receiving->findCompletion($key, $employeeId);
+        if ($receivingId === null) {
+            return null;
+        }
+        foreach ($this->receiving->get_receiving_items($receivingId)->getResultArray() as $item) {
+            if (!$this->stock_location->is_allowed_location((int) $item['item_location'], 'receivings')) {
+                return null;
+            }
+        }
+
+        return $this->renderReceivingReceipt($receivingId);
+    }
+
+    private function completeReceiving(string $key, bool $updateAverage = true): string
+    {
+        $employeeId = (int) $this->employee->get_logged_in_employee_info()->person_id;
+        $replay = $this->replayReceiving($key, $employeeId);
+        if ($replay !== null) {
+            return $replay;
+        }
+        if ($this->session->get('receiving_request_key') !== $key) {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
 
         $data = [];
 
@@ -336,8 +382,7 @@ class Receivings extends Secure_Controller
             $data['amount_change'] = to_currency($data['amount_tendered'] - $data['total']);
         }
 
-        $employee_id = $this->employee->get_logged_in_employee_info()->person_id;
-        $employee_info = $this->employee->getInfo($employee_id);
+        $employee_info = $this->employee->getInfo($employeeId);
         $data['employee'] = $employee_info->first_name . ' ' . $employee_info->last_name;
 
         $supplier_id = $this->receiving_lib->get_supplier();
@@ -355,22 +400,25 @@ class Receivings extends Secure_Controller
             }
         }
 
-        // SAVE receiving to database
-        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employee_id, $data['comment'], $data['reference'], $data['payment_type'], $data['stock_location']);
-        $data['receiving_id'] = 'RECV ' . $receivingId;
-
-        if ($receivingId === NEW_ENTRY) {
-            $data['error_message'] = lang('Receivings.transaction_failed');
-        } else {
-            $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
-            $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-            triggerPluginEvent('receiving_completed', $receivingId, $data['mode'], $pluginData);
+        foreach ($data['cart'] as $item) {
+            if (!$this->stock_location->is_allowed_location((int) $item['item_location'], 'receivings')) {
+                return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+            }
         }
 
+        $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage);
+        if ($receivingId === NEW_ENTRY) {
+            return $this->replayReceiving($key, $employeeId)
+                ?? $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
+
+        $data['receiving_id'] = 'RECV ' . $receivingId;
+        $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
+        $pluginData = decodePluginData($this->request->getPost('plugin_data'));
+        triggerPluginEvent('receiving_completed', $receivingId, $data['mode'], $pluginData);
         $data['print_after_sale'] = $this->receiving_lib->is_print_after_sale();
 
-        $view = view("receivings/receipt", $data);
-
+        $view = view('receivings/receipt', $data);
         $this->receiving_lib->clear_all();
 
         return $view;
@@ -384,14 +432,52 @@ class Receivings extends Secure_Controller
      */
     public function postRequisitionComplete(): string
     {
-        if ($this->receiving_lib->get_stock_source() != $this->receiving_lib->get_stock_destination()) {
-            foreach ($this->receiving_lib->get_cart() as $item) {
-                $this->receiving_lib->delete_item($item['line']);
-                $this->receiving_lib->add_item($item['item_id'], $item['quantity'], $this->receiving_lib->get_stock_destination(), $item['discount_type']);
-                $this->receiving_lib->add_item($item['item_id'], -$item['quantity'], $this->receiving_lib->get_stock_source(), $item['discount_type']);
+        $key = $this->requestedCompletionKey();
+        if ($key === null) {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
+        $replay = $this->replayReceiving($key, (int) $this->employee->get_logged_in_employee_info()->person_id);
+        if ($replay !== null) {
+            return $replay;
+        }
+
+        if ($this->receiving_lib->get_mode() !== 'requisition'
+            || $this->session->get('receiving_request_key') !== $key) {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
+        $source = $this->receiving_lib->get_stock_source();
+        $destination = $this->receiving_lib->get_stock_destination();
+        if ($source !== null && $destination !== null && $source !== (int) $destination
+            && $this->stock_location->is_allowed_location($source, 'receivings')
+            && $this->stock_location->is_allowed_location((int) $destination, 'receivings')) {
+            $originalCart = $this->receiving_lib->get_cart();
+            $legs = [];
+            foreach ($originalCart as $item) {
+                foreach ([(int) $destination => 1, $source => -1] as $locationId => $sign) {
+                    $lineId = count($legs) + 1;
+                    $leg = $item;
+                    $leg['line'] = $lineId;
+                    $leg['item_location'] = $locationId;
+                    $leg['stock_name'] = $this->stock_location->getLocationName($locationId);
+                    $leg['quantity'] = $sign * (float) $item['quantity'];
+                    $leg['total'] = $this->receiving_lib->get_item_total(
+                        $leg['quantity'], (float) $leg['price'], (float) $leg['discount'],
+                        (int) $leg['discount_type'], (float) $leg['receiving_quantity']
+                    );
+                    $legs[$lineId] = $leg;
+                }
+            }
+            $this->receiving_lib->set_cart($legs);
+
+            $view = $this->completeReceiving($key, updateAverage: false);
+            if ($this->session->get('receiving_request_key') === $key) {
+                // Failed requisition; retain the original draft, not the expanded two legs.
+                $this->receiving_lib->set_cart($originalCart);
+
+                return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
             }
 
-            return $this->postComplete();
+            return $view;
         } else {
             $data['error'] = lang('Receivings.error_requisition');
 
@@ -413,7 +499,15 @@ class Receivings extends Secure_Controller
             return redirect()->to('no_access/receivings/reports_receivings');
         }
 
+        return $this->renderReceivingReceipt((int) $receiving_id);
+    }
+
+    private function renderReceivingReceipt(int $receiving_id): string
+    {
         $receiving_info = $this->receiving->get_info($receiving_id)->getRowArray();
+        if ($receiving_info === null) {
+            return $this->_reload(['error' => lang('Receivings.transaction_failed')]);
+        }
         $this->receiving_lib->copy_entire_receiving($receiving_id);
         $data['cart'] = $this->receiving_lib->get_cart();
         $data['total'] = $this->receiving_lib->get_total();
@@ -421,7 +515,7 @@ class Receivings extends Secure_Controller
         $data['transaction_time'] = to_datetime(strtotime($receiving_info['receiving_time']));
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
         $data['payment_type'] = $receiving_info['payment_type'];
-        $data['reference'] = $this->receiving_lib->get_reference();
+        $data['reference'] = $receiving_info['reference'];
         $data['receiving_id'] = 'RECV ' . $receiving_id;
         $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['receiving_id']);
         $employee_info = $this->employee->getInfo($receiving_info['employee_id']);
@@ -454,6 +548,12 @@ class Receivings extends Secure_Controller
     private function _reload(array $data = []): string
     {
         $data['cart'] = $this->receiving_lib->get_cart();
+        $key = $this->session->get('receiving_request_key');
+        if ($data['cart'] !== [] && !is_string($key)) {
+            $key = bin2hex(random_bytes(16));
+            $this->session->set('receiving_request_key', $key);
+        }
+        $data['receiving_request_key'] = $key ?? '';
         $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
         $data['mode'] = $this->receiving_lib->get_mode();
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('receivings');

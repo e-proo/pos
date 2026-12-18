@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
+use App\Models\Negative_stock;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use App\Models\Tax_category;
@@ -98,6 +99,68 @@ class Items extends Secure_Controller
         $data = array_merge($data, restoreTableFilters($this->request));
 
         return view('items/manage', $data);
+    }
+
+    public function getNegativeStock(): ResponseInterface
+    {
+        $allowed = $this->stock_location->get_allowed_locations('items');
+        $location = $this->request->getGet('location');
+        if ($location !== null && $location !== '') {
+            $location = filter_var($location, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($location === false || !array_key_exists($location, $allowed)) {
+                return $this->response->setStatusCode(403);
+            }
+        } else {
+            $location = null;
+        }
+
+        $page = $this->negativeStockPage();
+        $rows = model(Negative_stock::class)->page(
+            $location === null ? array_keys($allowed) : [$location],
+            ($page - 1) * 50,
+            51
+        );
+        $hasNext = count($rows) > 50;
+        $rows = array_slice($rows, 0, 50);
+        $lastMovements = $this->inventory->lastMovementsByStockRows($rows);
+
+        return $this->response->setHeader('Cache-Control', 'no-store')->setBody(view('items/negative_stock', [
+            'locations' => $allowed,
+            'location' => $location,
+            'page' => $page,
+            'hasNext' => $hasNext,
+            'rows' => $rows,
+            'lastMovements' => $lastMovements,
+        ]));
+    }
+
+    public function getNegativeStockHistory(int $itemId, int $locationId): ResponseInterface
+    {
+        if (!$this->stock_location->is_allowed_location($locationId, 'items')) {
+            return $this->response->setStatusCode(403);
+        }
+        $item = $this->item->getInfo($itemId);
+        if (!(int) ($item->item_id ?? 0) || (int) $item->stock_type !== HAS_STOCK) {
+            return $this->response->setStatusCode(404);
+        }
+        $page = $this->negativeStockPage();
+        $rows = $this->inventory->stockHistoryPage($itemId, $locationId, ($page - 1) * 50, 51);
+
+        return $this->response->setHeader('Cache-Control', 'no-store')->setBody(view('items/negative_stock_history', [
+            'item' => $item,
+            'locationId' => $locationId,
+            'locationName' => $this->stock_location->get_allowed_locations('items')[$locationId] ?? '',
+            'page' => $page,
+            'rows' => array_slice($rows, 0, 50),
+            'hasNext' => count($rows) > 50,
+        ]));
+    }
+
+    private function negativeStockPage(): int
+    {
+        return filter_var($this->request->getGet('page'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 1000000],
+        ]) ?: 1;
     }
 
     /**

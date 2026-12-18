@@ -1,18 +1,18 @@
 <?php
 
 return [
-    'title' => 'Collect customer payment',
-    'sale' => 'Sale',
-    'customer' => 'Customer reference',
     'balance' => 'Remaining balance',
-    'cash_amount' => 'Cash amount',
-    'record' => 'Record collection',
-    'receipt' => 'Collection receipt',
-    'recorded_at' => 'Received at',
-    'collector' => 'Collected by',
-    'invalid' => 'Enter a valid amount.',
     'balance_exceeded' => 'The amount exceeds the remaining balance.',
+    'cash_amount' => 'Cash amount',
+    'collector' => 'Collected by',
     'conflict' => 'This request cannot be reused; reopen the collection form.',
-    'retry_same' => 'Could not confirm. To check or retry, resubmit the same form, not a new one.',
+    'customer' => 'Customer reference',
+    'invalid' => 'Enter a valid amount.',
     'print' => 'Print',
+    'receipt' => 'Collection receipt',
+    'record' => 'Record collection',
+    'recorded_at' => 'Received at',
+    'retry_same' => 'Could not confirm. To check or retry, resubmit the same form, not a new one.',
+    'sale' => 'Sale',
+    'title' => 'Collect customer payment',
 ];

@@ -1415,6 +1415,14 @@ class Item extends Model
      * caution: must be used before item_quantities gets updated, otherwise the average price is wrong!
      *
      */
+    public function lockInventoryItem(int $itemId, bool $write = false): ?string
+    {
+        $query = $this->db->table('items')->select('cost_price')->where('item_id', $itemId)->getCompiledSelect();
+        $row = $this->db->query($query . ($write ? ' FOR UPDATE' : ' LOCK IN SHARE MODE'))->getRowArray();
+
+        return $row === null ? null : (string) $row['cost_price'];
+    }
+
     public function change_cost_price(int $itemId, float $itemsReceived, float $newPrice, ?float $oldPrice = null): bool
     {
         if ($oldPrice === null) {
@@ -1422,15 +1430,29 @@ class Item extends Model
             $oldPrice = $itemInfo->cost_price;
         }
 
-        $builder = $this->db->table('item_quantities');
-        $builder->selectSum('quantity');
-        $builder->where('item_id', $itemId);
-        $builder->join('stock_locations', 'stock_locations.location_id=item_quantities.location_id');
-        $builder->where('stock_locations.deleted', 0);
-        $oldTotalQuantity = $builder->get()->getRow()->quantity;
+        $query = $this->db->table('item_quantities')->select('item_quantities.quantity')
+            ->where('item_id', $itemId)
+            ->join('stock_locations', 'stock_locations.location_id=item_quantities.location_id')
+            ->where('stock_locations.deleted', 0)
+            ->orderBy('item_quantities.location_id')
+            ->getCompiledSelect();
+        $oldTotalQuantity = '0.000';
+        foreach ($this->db->query($query . ' FOR UPDATE')->getResultArray() as $row) {
+            $oldTotalQuantity = bcadd($oldTotalQuantity, $row['quantity'], 3);
+        }
 
-        $totalQuantity = $oldTotalQuantity + $itemsReceived;
-        $averagePrice = bcdiv(bcadd(bcmul((string)$itemsReceived, (string)$newPrice), bcmul((string)$oldTotalQuantity, (string)$oldPrice)), (string)$totalQuantity);
+        $incoming = number_format($itemsReceived, 3, '.', '');
+        $totalQuantity = bcadd($oldTotalQuantity, $incoming, 3);
+
+        // Quantity and valuation are separate: never average over an existing
+        // deficit or a non-positive denominator, and never rewrite history.
+        if (bccomp($oldTotalQuantity, '0', 3) < 0 || bccomp($totalQuantity, '0', 3) <= 0) {
+            return true;
+        }
+
+        $incomingValue = bcmul($incoming, number_format($newPrice, 4, '.', ''), 7);
+        $existingValue = bcmul($oldTotalQuantity, number_format($oldPrice, 4, '.', ''), 7);
+        $averagePrice = bcdiv(bcadd($incomingValue, $existingValue, 7), $totalQuantity, 4);
 
         $data = ['cost_price' => $averagePrice];
 
