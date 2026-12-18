@@ -148,7 +148,7 @@ helper('url');
                     <label for="item" class="control-label"><?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => ++$tabindex]) ?>
+                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => ++$tabindex]) ?>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
                 <li class="pull-right">
@@ -377,12 +377,12 @@ helper('url');
                     <label id="customer_label" for="customer" class="control-label" style="margin-bottom: 1em; margin-top: -1em;">
                         <?= lang(ucfirst($controller_name) . '.select_customer') . esc(" $customer_required") ?>
                     </label>
-                    <?= form_input(['name' => 'customer', 'id' => 'customer', 'class' => 'form-control input-sm', 'value' => lang(ucfirst($controller_name) . '.start_typing_customer_name')]) ?>
+                    <?= form_input(['name' => 'customer', 'id' => 'customer', 'class' => 'form-control input-sm', 'placeholder' => lang('Sales.start_typing_customer_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search']) ?>
 
-                    <button class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "customers/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_customer") ?>">
+                    <button type="button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "customers/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_customer") ?>">
                         <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_customer") ?>
                     </button>
-                    <button class="btn btn-default btn-sm modal-dlg" id="show_keyboard_help" data-href="<?= esc("$controller_name/salesKeyboardHelp") ?>" title="<?= lang(ucfirst($controller_name) . '.key_title') ?>">
+                    <button type="button" class="btn btn-default btn-sm modal-dlg" id="show_keyboard_help" data-href="<?= esc("$controller_name/salesKeyboardHelp") ?>" title="<?= lang(ucfirst($controller_name) . '.key_title') ?>">
                         <span class="glyphicon glyphicon-share-alt">&nbsp;</span><?= lang(ucfirst($controller_name) . '.key_help') ?>
                     </button>
                 </div>
@@ -771,10 +771,6 @@ helper('url');
 
         $('#item').focus();
 
-        $('#item').blur(function() {
-            $(this).val("<?= lang(ucfirst($controller_name) . '.start_typing_item_name') ?>");
-        });
-
         $('#item').autocomplete({
             source: "<?= esc("$controller_name/itemSearch") ?>",
             minChars: 0,
@@ -787,25 +783,8 @@ helper('url');
             }
         });
 
-        $('#item').keypress(function(e) {
-            if (e.which == 13) {
-                $('#add_item_form').submit();
-                return false;
-            }
-        });
-
-        const clear_fields = function() {
-            if ($(this).val().match("<?= lang(ucfirst($controller_name) . '.start_typing_item_name') . '|' . lang(ucfirst($controller_name) . '.start_typing_customer_name') ?>")) {
-                $(this).val('');
-            }
-        };
-
-        $('#item, #customer').click(clear_fields).dblclick(function(event) {
+        $('#item, #customer').dblclick(function() {
             $(this).autocomplete('search');
-        });
-
-        $('#customer').blur(function() {
-            $(this).val("<?= lang(ucfirst($controller_name) . '.start_typing_customer_name') ?>");
         });
 
         $('#customer').autocomplete({
@@ -819,9 +798,11 @@ helper('url');
             }
         });
 
-        $('#customer').keypress(function(e) {
-            if (e.which == 13) {
-                $('#select_customer_form').submit();
+        $('#item, #customer').keypress(function(event) {
+            if (event.which === 13) {
+                if (this.value.trim() !== '') {
+                    $(this.form).submit();
+                }
                 return false;
             }
         });

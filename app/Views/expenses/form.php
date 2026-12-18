@@ -42,7 +42,8 @@
                     'name'  => 'supplier_name',
                     'id'    => 'supplier_name',
                     'class' => 'form-control input-sm',
-                    'value' => lang('Expenses.start_typing_supplier_name')
+                    'placeholder' => lang('Expenses.start_typing_supplier_name'),
+                    'autocomplete' => 'off'
                 ]);
                 echo form_input([
                     'type' => 'hidden',
@@ -169,10 +170,6 @@
     $(document).ready(function() {
         <?= view('partial/datepicker_locale') ?>
 
-        $('#supplier_name').click(function() {
-            $(this).attr('value', '');
-        });
-
         $('#supplier_name').autocomplete({
             source: '<?= "suppliers/suggest" ?>',
             minChars: 0,
@@ -186,10 +183,6 @@
             }
         });
 
-        $('#supplier_name').blur(function() {
-            $(this).attr('value', "<?= lang('Expenses.start_typing_supplier_name') ?>");
-        });
-
         $('#remove_supplier_button').css('display', 'none');
 
         $('#remove_supplier_button').click(function() {
@@ -199,7 +192,7 @@
             $(this).css('display', 'none');
         });
 
-        <?php if ($expenses_info->expense_id != -1) { ?>
+        <?php if (!empty($expenses_info->supplier_id)) { ?>
             $('#supplier_id').val('<?= $expenses_info->supplier_id ?>');
             $('#supplier_name').val('<?= esc($expenses_info->supplier_name, 'js') ?>').attr('readonly', 'readonly');
             $('#remove_supplier_button').css('display', 'inline-block');
@@ -221,7 +214,6 @@
             ignore: '',
 
             rules: {
-                supplier_name: 'required',
                 category: 'required',
                 expense_category_id: 'required',
                 date: {

@@ -111,11 +111,11 @@ if (isset($success)) {
             </li>
 
             <li class="pull-left">
-                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1']) ?>
+                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => '1']) ?>
             </li>
 
             <li class="pull-right">
-                <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
+                <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
                     <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang('Sales.new_item') ?>
                 </button>
             </li>
@@ -318,10 +318,12 @@ if (isset($success)) {
                     'name'  => 'supplier',
                     'id'    => 'supplier',
                     'class' => 'form-control input-sm',
-                    'value' => lang(ucfirst($controller_name) . '.start_typing_supplier_name')
+                    'placeholder' => lang('Receivings.start_typing_supplier_name'),
+                    'autocomplete' => 'off',
+                    'enterkeyhint' => 'search'
                 ]) ?>
 
-                <button id="new_supplier_button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
+                <button type="button" id="new_supplier_button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
                     <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new_supplier') ?>
                 </button>
 
@@ -506,15 +508,13 @@ if (isset($success)) {
 
         $('#item').focus();
 
-        $('#item').keypress(function(e) {
-            if (e.which == 13) {
-                $('#add_item_form').submit();
+        $('#item, #supplier').keypress(function(event) {
+            if (event.which === 13) {
+                if (this.value.trim() !== '') {
+                    $(this.form).submit();
+                }
                 return false;
             }
-        });
-
-        $('#item').blur(function() {
-            $(this).attr('value', "<?= lang('Sales.start_typing_item_name') ?>");
         });
 
         $('#comment').keyup(function() {
@@ -535,10 +535,6 @@ if (isset($success)) {
             });
         });
 
-        $('#item,#supplier').click(function() {
-            $(this).attr('value', '');
-        });
-
         $("#supplier").autocomplete({
             source: '<?= "suppliers/suggest" ?>',
             minChars: 0,
@@ -546,14 +542,11 @@ if (isset($success)) {
             select: function(a, ui) {
                 $(this).val(ui.item.value);
                 $("#select_supplier_form").submit();
+                return false;
             }
         });
 
         dialog_support.init("a.modal-dlg, button.modal-dlg");
-
-        $('#supplier').blur(function() {
-            $(this).attr('value', "<?= lang(ucfirst($controller_name) . '.start_typing_supplier_name') ?>");
-        });
 
         const purchaseCurrency = document.getElementById('purchase-currency');
         if (purchaseCurrency) {
