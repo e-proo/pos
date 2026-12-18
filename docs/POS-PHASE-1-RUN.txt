@@ -1,0 +1,43 @@
+Runtime evidence (2026-12-18, tested e9fcc7c1fffea72e870b8c43d3de70bf181db31c).
+Both commands exited 0; P1-07 detects a product gap, not an accounting pass.
+PASS isolation: loopback and valid prefix
+PASS isolation: exact explicitly named disposable test database
+PASS isolation: zero existing sales, items or customers
+PASS one stock location
+PASS authenticated stock application
+PASS form locale_config_form
+PASS P1-01 saved Arabic + YER 'Configuration save successful.'
+PASS form invoice_config_form
+PASS enabled native invoice option 'تم حفظ التهيئة بنجاح.'
+PASS P1-01 Arabic register wording
+PASS P1-01 currency and locale persisted
+PASS synthetic item TEST-P1-A 'لقد تم إضافة صنف بنجاح TEST-P1-A'
+PASS synthetic item TEST-P1-B 'لقد تم إضافة صنف بنجاح TEST-P1-B'
+PASS initial stock {'2000000000015': Decimal('20.000'), '2000000000022': Decimal('10.000')}
+PASS synthetic customer 'لقد أضفت عميل بنجاح Test-P1 Customer'
+PASS P1-02/P1-08 keyboard-entry scan simulation selects both SKUs
+PASS P1-03 unknown barcode leaves sale and stock unchanged
+PASS P1-02 cash sale committed once
+PASS P1-01/P1-02 displayed receipt items, amount and YER symbol
+PASS P1-02 actual cash and stock {'sale': 1, 'payments': '1000.00', 'stock': {'2000000000015': Decimal('18.000'), '2000000000022': Decimal('9.000')}}
+PASS P1-04 normal checkout refuses unpaid sale
+PASS P1-05 completed unpaid invoice deducts inventory once
+PASS P1-05 unpaid invoice linked, no cash {'sale': '2', 'status': '0', 'number': '0', 'receipt_items': True}
+PASS form sales_edit_form
+PASS P1-05 invoice edit shows 600 due
+PASS fixture: date the synthetic invoice one day earlier before receipt 'لقد تم تحديث بيانات عملية البيع بنجاح.'
+PASS form sales_edit_form
+PASS fixture: invoice date separated from collection date
+PASS P1-06 new 250 payment on same invoice 'لقد تم تحديث بيانات عملية البيع بنجاح.'
+PASS form sales_edit_form
+PASS P1-06 balance 350, no duplicate sale/deduction; invoice date preserved
+PASS P1-07 overall sales/cash/due in actual reports {'sale_id': '-', 'sale_time': 'المجموع', 'amount_due': 'ر.ي\xa01,600', 'amount_tendered': 'ر.ي\xa01,250', 'change_due': '-ر.ي\xa0350'}
+PASS P1-07 reproduced native accounting gap: payment row recorded on collection day, report books the 250 on prior invoice date {'invoice_date': '2026-12-17', 'collection_date': '2026-12-18', 'report_invoice_date': 'نقدى: ر.ي 250 المجموع: ر.ي 250', 'report_collection_date': 'نقدى: ر.ي 1,000 المجموع: ر.ي 1,000'}
+PASS P1-07 customer-specific actual report shows only the linked invoice; it is not a debt ledger
+OBSERVED P1-07: invoice edit tracks its balance; test customer-level independent ledger/statement separately, not equivalent to invoice arithmetic.
+PENDING P1-08: physical scanner and device output not exercised by numeric HTTP input.
+PASS browser keyboard scan 2000000000015 'ر.ي\xa0200'
+PASS browser keyboard scan 2000000000015 'ر.ي\xa0400'
+PASS browser keyboard scan 2000000000022 'ر.ي\xa01,000'
+PASS browser keyboard scan 2000000000039 'ر.ي\xa01,000'
+PASS browser scanner emulation: valid barcodes, duplicate quantity and unknown rejection; no checkout performed; DB unchanged

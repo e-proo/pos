@@ -1,6 +1,6 @@
 # Phase 1 — isolated OSPOS acceptance run (POS-1 / POS-2)
 
-Status: preparation and static review only; runtime acceptance pending. Baseline: 3aaf4bd92329f491e9225652beabf29959669016. Approved branch: pos/development (see Linear project P-POS-4).
+Status: runtime acceptance completed for software; the physical barcode scanner check remains pending. See [actual results and reproduction](POS-PHASE-1-RESULTS.md). Baseline: 3aaf4bd92329f491e9225652beabf29959669016. Approved branch: pos/development (see Linear project P-POS-4).
 
 ## Environment
 Use a separate checkout and empty test database, never the shop database. Follow [BUILD](BUILD.md) and [INSTALL](INSTALL.md). Composer requires PHP >=8.2.36 in 8.2, >=8.3.37 in 8.3, >=8.4.28 in 8.4 or >=8.5.13 in 8.5, ext-intl and CodeIgniter 4.7.6. Install other extensions per INSTALL, MySQL >=8.0.1 or MariaDB >=10.6, Node >=22. Run composer install, npm install, npm run build; configure a private .env from .env.example, unique test DB credentials and allowed hostname localhost; serve public/ on loopback only. Follow documented secret provisioning; do not commit secrets. Fresh schema is created by migrations on first access. Record git rev-parse HEAD, PHP/DB versions and app version. The default docker-compose.yml pulls an upstream master image, so it is not proof of testing this checkout. The development compose builds locally but uses fixed container names and port 80; check conflicts and isolate before use.
@@ -25,7 +25,7 @@ One stock location; customer TEST-P1 with no prior activity. A: TEST-P1-A, piece
 | P1-07 | Inspect customer statement and sales/cash reports | Desired one invoice 600, payment 250, debt 350; cash total 1250, sales 1600 (assuming P1-05 completed) |
 | P1-08 | Repeat barcode tests with actual scanner | Correct SKU, quantity, price, receipt and stock; record hardware |
 
-If an earlier case fails, stop dependent cases or reset to a fresh isolated baseline and record it. Never force a debt using direct SQL or bypass validation. For each case record actual values, sale ID, screenshots or sanitized report evidence, PASS/FAIL/BLOCKED and whether native/configuration/development is required. All cases currently NOT RUN. POS-1 blocks POS-3; POS-2 blocks POS-6 and POS-7.
+If an earlier case fails, stop dependent cases or reset to a fresh isolated baseline and record it. Never force a debt using direct SQL or bypass validation. For each case record actual values, sale ID, screenshots or sanitized report evidence, PASS/FAIL/BLOCKED and whether native/configuration/development is required. See the linked results for observed outcomes: P1-01 through P1-06 pass, P1-07 measured an accounting gap, and P1-08 passed in keyboard emulation but still needs the physical reader. POS-1 blocks POS-3; POS-2 blocks POS-6 and POS-7.
 
-## Current blocker
-Execution sandbox has PHP 8.4.24 (below required 8.4.28), no Composer, Docker or MySQL/MariaDB executables found, no checkout in /mnt/data, and git ls-remote failed DNS resolution for github.com. GitHub connector permits source inspection but not local app execution. Resume in an accessible isolated development environment; do not mark tasks Done until actual acceptance evidence exists.
+## Remaining hardware check
+The isolated runtime blocker was resolved. Run P1-08 with a physical reader on a disposable checkout and record the model, successful and unknown scans, totals and stock. No shop database should be used.
