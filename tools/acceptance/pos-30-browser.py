@@ -86,13 +86,9 @@ with sync_playwright() as playwright:
         p.locator("#pos-sale-item-shortcut").click()
         check(p.locator("#item").evaluate("(field)=>document.activeElement===field"),"mobile item shortcut focuses scan field")
         p.locator("#pos-sale-payment-shortcut").click()
-        check(p.locator("#payment_details").evaluate("(el)=>el===document.activeElement"),"payment shortcut moves focus to actual controls")
-        p.locator("#amount_tendered:enabled").fill("200")
-        with p.expect_response(lambda r:r.request.method=="POST" and "/sales/addPayment" in r.url):
-            p.locator("#add_payment_button").click()
-        p.locator("#finish_sale_button").wait_for()
+        check(p.locator("#checkout-amount").evaluate("(el)=>el===document.activeElement"),"payment shortcut moves focus to actual controls")
         with p.expect_response(lambda r:r.request.method=="POST" and "/sales/complete" in r.url):
-            p.locator("#finish_sale_button").click()
+            p.locator("[data-checkout-submit]:visible").click()
         p.locator(".pos-receipt-document").wait_for()
         check(name in p.locator("body").inner_text(),"cash sale finishes through mobile UI and renders actual receipt")
         c.close()

@@ -29,7 +29,7 @@
             <strong><?= esc($config['company']) ?></strong><br>
             <?= nl2br(esc($config['address'])) ?><br>
             <?= esc($config['phone']) ?><br>
-            <?= lang('Sales.receipt') ?><br>
+            <?= esc(lang(!empty($compact_checkout) && (float) $checkout_original_due > 0 ? 'SalesCheckout.credit_receipt' : 'Sales.receipt')) ?><br>
             <?= esc($transaction_time) ?><br>
         </div>
         <br/>
@@ -92,7 +92,25 @@
             <?php } ?>
        
             <div><?= lang('Sales.total') ?>: <?= to_currency($total); ?></div>
-           	<?php
+            <?php if (!empty($compact_checkout)): ?>
+                <?php
+                    $originalDue = (string) $checkout_original_due;
+                    $change = bccomp((string) $amount_change, '0', 2) > 0 ? (string) $amount_change : '0';
+                    $paid = '0';
+                    foreach ($payments as $payment) {
+                        if (empty($payment['cash_adjustment']) && $payment['payment_type'] !== lang('Sales.cash_adjustment')) {
+                            $paid = bcadd($paid, (string) $payment['payment_amount'], 2);
+                        }
+                    }
+                ?>
+                <div><?= esc(lang('SalesCheckout.paid')) ?>: <bdi><?= to_currency(bcsub($paid, $change, 2)) ?></bdi></div>
+                <?php if (bccomp($originalDue, '0', 2) > 0): ?>
+                    <div><?= esc(lang('SalesCheckout.unpaid')) ?>: <bdi><?= to_currency($originalDue) ?></bdi></div>
+                <?php elseif (bccomp($change, '0', 2) > 0): ?>
+                    <div><?= esc(lang('SalesCheckout.change')) ?>: <bdi><?= to_currency($change) ?></bdi></div>
+                <?php endif ?>
+            <?php else: ?>
+                <?php
                 $only_sale_check = false;
                 $show_giftcard_remainder = false;
                 foreach($payments as $payment_id => $payment) {
@@ -108,6 +126,7 @@
             <?php } ?>
             
             <div><?= lang($amount_change >= 0 ? ($only_sale_check ? 'Sales.check_balance' : 'Sales.change_due') : 'Sales.amount_due') ?>: <?= to_currency($amount_change); ?></div>
+            <?php endif ?>
         </div>
 
         <div class="center footer">

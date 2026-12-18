@@ -72,3 +72,19 @@
 @media print{
  .pos-modern .pos-sale-quick-actions,.pos-modern .pos-sale-intro{display:none!important}
 }
+
+.pos-checkout{display:grid;gap:.45rem;padding:.85rem;margin-block:.8rem;border:1px solid #adcdc1;border-radius:.75rem;background:#f0f8f4;min-width:0}
+.pos-checkout>label,.pos-checkout label{margin:0}
+.pos-checkout [hidden],.pos-checkout #checkout-feedback:empty{display:none!important}
+.pos-checkout #checkout-feedback{font-weight:700}
+.pos-checkout #checkout-short-note,.pos-checkout .pos-checkout-customer{color:#713906;margin:0}
+.pos-checkout .pos-checkout-confirm{display:flex;align-items:center;gap:.6rem}
+.pos-checkout .pos-checkout-confirm input{position:static;margin:0;min-inline-size:1.1rem;min-block-size:1.1rem;flex:none}
+.pos-checkout #checkout-credit-options:not([hidden]){display:grid;gap:.45rem}
+.pos-checkout-methods{margin-block:.8rem}
+.pos-checkout-methods summary{cursor:pointer;font-weight:600;padding-block:.4rem}
+.pos-checkout .btn-link{justify-self:start;padding-inline:0}
+@media(max-width:767px){
+ .pos-modern .pos-checkout-desktop{display:none}
+ .pos-modern .pos-sale-workspace.pos-sale-keyboard .pos-checkout-desktop{display:block}
+}

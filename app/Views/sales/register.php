@@ -69,6 +69,7 @@ if (isset($success)) {
 }
 
 helper('url');
+$quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 ?>
 
 <?php if (!empty($fx_price_changes)): ?>
@@ -94,7 +95,7 @@ helper('url');
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
-                    <label class="control-label"><?= lang(ucfirst($controller_name) . '.mode') ?></label>
+                    <label class="control-label"><?= esc(lang('SalesCheckout.operation')) ?></label>
                 </li>
                 <li class="pull-left">
                     <?= form_dropdown('mode', $modes, $mode, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
@@ -422,6 +423,11 @@ helper('url');
                 </tr>
             </table>
 
+            <?php if ($quickCheckout): ?>
+                <?= view('sales/checkout_controls') ?>
+                <details class="pos-checkout-methods" id="checkout-other-payments">
+                    <summary><?= esc(lang('SalesCheckout.additional_payments')) ?></summary>
+            <?php endif ?>
             <div id="payment_details" tabindex="-1">
                 <?php if (!empty($fx_price_changes)) { ?>
                     <a class="btn btn-default" href="#fx-sale-review"><?= esc(lang('FxRetail.cart_apply')) ?></a>
@@ -481,7 +487,7 @@ helper('url');
                             }
                         }
 
-                        if (!$due_payment || ($due_payment && isset($customer))) {
+                        if (!$quickCheckout && (!$due_payment || ($due_payment && isset($customer)))) {
                     ?>
                             <button type="button" class="btn btn-sm btn-success pull-right" id="finish_sale_button" tabindex="<?= ++$tabindex ?>">
                                 <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_sale') ?>
@@ -553,7 +559,12 @@ helper('url');
                 <?php } ?>
             </div>
 
-            <?= form_open("$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?php if ($quickCheckout): ?></details><?php endif ?>
+            <?= form_open($quickCheckout ? "$controller_name/complete" : "$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?php if ($quickCheckout): ?>
+                <?= form_hidden('checkout_review', $checkout_terms['review']) ?>
+                <input type="hidden" name="checkout_intent" id="checkout-intent" value="pay">
+            <?php endif ?>
             <?= form_hidden('inventory_request_key', $inventory_request_key ?? '') ?>
             <?php if (!empty($can_stock_exception) && in_array($mode, ['sale', 'sale_invoice'], true) && !empty($cart)) { ?>
                 <details class="form-group">
@@ -580,7 +591,7 @@ helper('url');
             </div>
             <?= form_close() ?>
 
-            <?php if ($payments_cover_total || !$pos_mode) { // Only show this part if the payment cover the total ?>
+            <?php if ($quickCheckout || $payments_cover_total || !$pos_mode) { // Only show this part if the payment cover the total ?>
                 <div class="container-fluid">
                     <div class="no-gutter row">
                         <div class="form-group form-group-sm">
@@ -653,14 +664,26 @@ helper('url');
             <span class="glyphicon glyphicon-barcode" aria-hidden="true"></span>
             <span><?= esc(lang('Sales.item_name')) ?></span>
         </a>
-        <a href="#overall_sale" class="btn btn-success" id="pos-sale-payment-shortcut">
-            <span class="glyphicon glyphicon-credit-card" aria-hidden="true"></span>
-            <span><?= esc(lang('Sales.payment')) ?></span>
-        </a>
+        <?php if ($quickCheckout): ?>
+            <a href="#checkout-amount" class="btn btn-default" id="pos-sale-payment-shortcut">
+                <?= esc(lang('Sales.payment')) ?>
+            </a>
+            <button type="submit" form="buttons_form" class="btn btn-success" data-checkout-submit>
+                <span><?= esc(lang('SalesCheckout.pay')) ?></span>
+            </button>
+        <?php else: ?>
+            <a href="#overall_sale" class="btn btn-success" id="pos-sale-payment-shortcut">
+                <span class="glyphicon glyphicon-credit-card" aria-hidden="true"></span>
+                <span><?= esc(lang('Sales.payment')) ?></span>
+            </a>
+        <?php endif ?>
     </nav>
 <?php endif; ?>
 </section>
 
+<?php if ($quickCheckout): ?>
+    <script src="<?= esc(base_url('js/pos-checkout.js'), 'attr') ?>" defer></script>
+<?php endif ?>
 <script type="text/javascript">
     const keyboardShortcuts = <?= json_encode($keyboardShortcuts ?? []) ?>;
     const paymentsCoverTotal = <?= json_encode((bool) $payments_cover_total) ?>;
@@ -688,7 +711,7 @@ helper('url');
             }
         });
         $('#pos-sale-payment-shortcut').on('click', function(event) {
-            const payment = document.getElementById('payment_details') ?? document.getElementById('overall_sale');
+            const payment = document.getElementById('checkout-amount') ?? document.getElementById('payment_details') ?? document.getElementById('overall_sale');
             if (payment) {
                 event.preventDefault();
                 payment.focus({ preventScroll: true });
@@ -1005,14 +1028,16 @@ helper('url');
                     $("#show_suspended_sales_button").click();
                     break;
                 case shortcutCodes.amount:
-                    $("#amount_tendered").focus();
-                    $("#amount_tendered").select();
+                    $("#checkout-amount, #amount_tendered").filter(":visible").first().trigger("focus").trigger("select");
                     break;
                 case shortcutCodes.payment:
                     $("#add_payment_button").click();
                     break;
                 case shortcutCodes.complete:
-                    if (paymentsCoverTotal && $("#finish_sale_button").length) {
+                    const quickFinish = document.querySelector('#pos-checkout [data-checkout-submit]');
+                    if (quickFinish) {
+                        quickFinish.click();
+                    } else if (paymentsCoverTotal && $("#finish_sale_button").length) {
                         $("#finish_sale_button").click();
                     } else {
                         $("#add_payment_button").click();

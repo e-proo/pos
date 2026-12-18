@@ -61,6 +61,12 @@ if (isset($error_message)) {
     <?php
     $employee = model(Employee::class);
     if ($employee->has_grant('reports_sales', session('person_id'))): ?>
+        <?php if (!empty($compact_checkout) && !empty($invoice_number)): ?>
+            <?= anchor("sales/invoice/$sale_id_num", esc(lang('SalesCheckout.open_invoice')), ['class' => 'btn btn-default btn-sm']) ?>
+        <?php endif ?>
+        <?php if (empty($compact_checkout) && empty($original_sale_id) && (int) ($sale_status ?? -1) === COMPLETED): ?>
+            <?= anchor("sales/receipt/$sale_id_num?compact=1", esc(lang('SalesCheckout.small_receipt')), ['class' => 'btn btn-default btn-sm']) ?>
+        <?php endif ?>
         <?= anchor('sales/manage', '<span class="glyphicon glyphicon-list-alt">&nbsp;</span>' . lang('Sales.takings'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_takings_button']) ?>
     <?php endif; ?>
 </div>

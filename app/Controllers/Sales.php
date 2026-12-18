@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\ReceivableDueDate;
+use App\Libraries\RegisterCheckout;
 
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
@@ -759,7 +760,7 @@ class Sales extends Secure_Controller
      * @throws ReflectionException
      * @noinspection PhpUnused
      */
-    public function postComplete(): string
+    public function postComplete(): ResponseInterface|string
     {
         $saleId = $this->sale_lib->get_sale_id();
         $data = [];
@@ -767,7 +768,20 @@ class Sales extends Secure_Controller
 
         $data['cart'] = $this->sale_lib->get_cart();
 
+        $checkout = $this->request->getPost('checkout_intent');
+        $checkoutAmount = $this->request->getPost('checkout_amount');
+        $checkoutMethod = $this->request->getPost('checkout_method') ?? 'cash';
+        $checkoutReview = $this->request->getPost('checkout_review');
+        if ($checkout !== null && (!in_array($checkout, ['pay', 'credit'], true)
+            || !in_array($checkoutMethod, ['cash', 'bank'], true)
+            || !is_string($checkoutAmount) || !is_string($checkoutReview)
+            || strlen($checkoutAmount) > 60 || strlen($checkoutReview) !== 64)) {
+            return $this->reload(['error' => lang('SalesCheckout.review_again')]);
+        }
         $requestKey = $this->request->getPost('inventory_request_key');
+        if ($checkout !== null && $requestKey === null) {
+            return $this->reload(['error' => lang('SalesCheckout.review_again')]);
+        }
         $employeeId = (int) $this->session->get('person_id');
         $submittedReason = $this->request->getPost('stock_exception_reason');
         if ($submittedReason !== null && !is_string($submittedReason)) {
@@ -782,6 +796,9 @@ class Sales extends Secure_Controller
         $signature = [$this->request->getPost('receivable_due_date'), $this->request->getPost('plugin_data')];
         if ($stockExceptionReason !== '') {
             $signature[] = $stockExceptionReason;
+        }
+        if ($checkout !== null) {
+            $signature[] = [$checkout, $checkoutMethod, $checkoutAmount, $checkoutReview];
         }
         $requestSignature = hash('sha256', serialize($signature));
         if ($requestKey !== null) {
@@ -804,6 +821,9 @@ class Sales extends Secure_Controller
                     $saved = $this->_load_sale_data($priorId);
                     $this->sale_lib->clear_all();
 
+                    if ($checkout !== null) {
+                        return $this->registerReceipt($saved);
+                    }
                     return $saved['invoice_number']
                         ? view('sales/' . $saved['invoice_view'], $saved)
                         : view('sales/receipt', $saved);
@@ -823,6 +843,11 @@ class Sales extends Secure_Controller
             return $this->reload();
         }
 
+        if ($checkout !== null && ($data['cart'] === [] || $this->sale_lib->get_mode() !== 'sale')) {
+            return $this->reload(['error' => lang('SalesCheckout.review_again')]);
+        }
+
+        $invoiceCheckout = $this->sale_lib->is_invoice_mode() || $checkout === 'credit';
         $data['include_hsn'] = (bool)$this->config['include_hsn'];
         $time = time();
         $data['transaction_time'] = to_datetime($time);
@@ -843,7 +868,7 @@ class Sales extends Secure_Controller
             $data['company_info'] .= "\n" . lang('Sales.tax_id') . ": " . $this->config['tax_id'];
         }
 
-        $data['invoice_number_enabled'] = $this->sale_lib->is_invoice_mode();
+        $data['invoice_number_enabled'] = $invoiceCheckout;
         $data['cur_giftcard_value'] = $this->sale_lib->get_giftcard_remainder();
         $data['cur_rewards_value'] = $this->sale_lib->get_rewards_remainder();
         $data['print_after_sale'] = $this->session->get('sales_print_after_sale');
@@ -869,6 +894,58 @@ class Sales extends Secure_Controller
 
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($taxDetails[0]);
+        if ($checkout !== null) {
+            $terms = $this->registerCheckoutTerms($totals, $data['payments']);
+            $checkoutTotal = $checkoutMethod === 'cash' ? $terms['cash_total'] : $terms['total'];
+            if (!hash_equals($terms['review'], $checkoutReview)) {
+                return $this->reload(['error' => lang('SalesCheckout.review_again')]);
+            }
+            if ($checkout === 'credit' && empty($this->config['invoice_enable'])) {
+                return $this->reload(['error' => lang('SalesCheckout.credit_disabled')]);
+            }
+            foreach ($data['payments'] as $payment) {
+                if ($payment['payment_type'] === lang('Sales.due')) {
+                    return $this->reload(['error' => lang('Receivables.due_tender_invalid')]);
+                }
+            }
+            try {
+                $entered = RegisterCheckout::tender($checkoutAmount, $terms['scale']);
+                $settlement = RegisterCheckout::settle(
+                    $entered, $terms['total'], $checkoutTotal, $terms['paid'],
+                    $checkout === 'credit', $terms['scale']
+                );
+            } catch (\DomainException $e) {
+                return $this->reload(['error' => lang($e->getMessage())]);
+            }
+
+            $cash = lang('Sales.cash');
+            $tenderType = $checkoutMethod === 'cash' ? $cash : lang('Sales.bank_transfer');
+            $change = bcsub('0', $settlement['due'], $terms['scale']);
+            if (($checkoutMethod === 'bank' && bccomp($change, '0', $terms['scale']) > 0)
+                || bccomp($change, bcadd($data['payments'][$cash]['payment_amount'] ?? '0',
+                    $checkoutMethod === 'cash' ? $settlement['tender'] : '0'), $terms['scale']) > 0) {
+                return $this->reload(['error' => lang('SalesCheckout.non_cash_overpayment')]);
+            }
+
+            // Keep uncommitted cash out of the session: stock or price conflicts must not add it again.
+            $adjustment = lang('Sales.cash_adjustment');
+            unset($data['payments'][$adjustment]);
+            if (bccomp($settlement['tender'], '0', $terms['scale']) > 0) {
+                $data['payments'][$tenderType] = $this->registerPayment(
+                    $tenderType, bcadd($data['payments'][$tenderType]['payment_amount'] ?? '0', $settlement['tender']),
+                    reference: $data['payments'][$tenderType]['reference_code'] ?? null
+                );
+            }
+            if ($checkout === 'pay' && bccomp($checkoutTotal, $terms['total'], $terms['scale']) !== 0) {
+                $data['payments'][$adjustment] = $this->registerPayment(
+                    $adjustment, bcsub($checkoutTotal, $terms['total'], $terms['scale']), CASH_ADJUSTMENT_TRUE
+                );
+            }
+            $totals['payment_total'] = $settlement['paid'];
+            $totals['payments_cover_total'] = $checkout === 'pay';
+            $totals['amount_due'] = $settlement['due'];
+            $totals['cash_amount_due'] = $settlement['due'];
+        }
         $data['subtotal'] = $totals['subtotal'];
         $data['total'] = $totals['total'];
         $data['payments_total'] = $totals['payment_total'];
@@ -880,6 +957,10 @@ class Sales extends Secure_Controller
         $data['non_cash_total'] = $totals['total'];
         $data['cash_amount_due'] = $totals['cash_amount_due'];
         $data['non_cash_amount_due'] = $totals['amount_due'];
+        if ($checkout !== null) {
+            $data['cash_mode'] = $checkoutMethod === 'cash' && $checkout === 'pay';
+            $data['total'] = $checkout === 'credit' ? $terms['total'] : $checkoutTotal;
+        }
 
         // Prevent negative total sales (fraud/theft vector) - returns can have negative totals for legitimate refunds
         if ($this->sale_lib->get_mode() != 'return' && bccomp($totals['total'], '0') < 0) {
@@ -907,7 +988,7 @@ class Sales extends Secure_Controller
             }
             $returnTotal = bcsub('0',$signedTotal,2);
         }
-        if (!$managedReturn && !$totals['payments_cover_total'] && !$this->sale_lib->is_invoice_mode() && !$this->sale_lib->is_quote_mode()) {
+        if (!$managedReturn && !$totals['payments_cover_total'] && !$invoiceCheckout && !$this->sale_lib->is_quote_mode()) {
             $data['error'] = lang('Sales.amount_due_not_covered');
             return $this->reload($data);
         }
@@ -928,7 +1009,7 @@ class Sales extends Secure_Controller
 
         $receivableAmount = null;
         $receivableDueDate = null;
-        if ($this->sale_lib->is_invoice_mode()) {
+        if ($invoiceCheckout) {
             foreach ($data['payments'] as $payment) {
                 if ($payment['payment_type'] === lang('Sales.due')) {
                     $data['error'] = lang('Receivables.due_tender_invalid');
@@ -978,7 +1059,7 @@ class Sales extends Secure_Controller
         $requestKey ??= $this->inventoryRequestKey();
         $stockShortfall = null;
 
-        if ($this->sale_lib->is_invoice_mode()) {
+        if ($invoiceCheckout) {
             $invoiceFormat = $this->config['sales_invoice_format'];
 
             // Generate final invoice number (if using the invoice in sales by receipt mode then the invoice number can be manually entered or altered in some way
@@ -1029,7 +1110,7 @@ class Sales extends Secure_Controller
                     triggerPluginEvent('sale_completed', $data['sale_id_num'], $saleType, $pluginData);
 
                     $this->sale_lib->clear_all();
-                    return view('sales/' . $invoiceView, $data);
+                    return $checkout !== null ? $this->registerReceipt($data) : view('sales/' . $invoiceView, $data);
                 }
             }
         } elseif ($this->sale_lib->is_work_order_mode()) {
@@ -1177,9 +1258,49 @@ class Sales extends Secure_Controller
                 }
 
                 $this->sale_lib->clear_all();
-                return view('sales/receipt', $data);
+                return $checkout !== null ? $this->registerReceipt($data) : view('sales/receipt', $data);
             }
         }
+    }
+
+    private function registerCheckoutTerms(array $totals, array $payments): array
+    {
+        $onlyCash = true;
+        foreach ($payments as $payment) {
+            if (!in_array($payment['payment_type'], [lang('Sales.cash'), lang('Sales.cash_adjustment')], true)) {
+                $onlyCash = false;
+            }
+        }
+        $scale = min(2, totals_decimals());
+        // Apply the existing register rounding at display precision, not the price list rounding.
+        $money = static fn ($value): string => number_format(round((float) $value, $scale, PHP_ROUND_HALF_UP), $scale, '.', '');
+        $total = $money($totals['total']);
+        $cashTotal = $money($onlyCash ? $totals['cash_total'] : $totals['total']);
+        $paid = $money($totals['payment_total']);
+        return [
+            'total' => $total, 'cash_total' => $cashTotal, 'paid' => $paid, 'scale' => $scale,
+            'review' => hash('sha256', serialize([
+                $this->sale_lib->get_cart(), $this->sale_lib->get_customer(), $payments, $total, $cashTotal, $scale,
+            ])),
+        ];
+    }
+
+    private function registerPayment(string $type, string $amount, int $adjustment = CASH_ADJUSTMENT_FALSE, ?string $reference = null): array
+    {
+        return [
+            'payment_type' => $type, 'payment_amount' => $amount, 'cash_refund' => 0,
+            'cash_adjustment' => $adjustment, 'reference_code' => $reference,
+        ];
+    }
+
+    private function registerReceipt(array $data): string
+    {
+        $data['compact_checkout'] = true;
+        // The receipt shows the original balance created by this sale, not today's account balance.
+        $receivable = model(Customer_receivable::class)->dueDateDetails((int) $data['sale_id_num']);
+        $data['checkout_original_due'] = $receivable['original_due'] ?? '0';
+        $data['receipt_template_view'] = 'receipt_58mm';
+        return view('sales/receipt', $data);
     }
 
     /**
@@ -1541,6 +1662,10 @@ class Sales extends Secure_Controller
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();
         $data['mode'] = $this->sale_lib->get_mode();
+        $data['modes']['sale'] = lang('SalesCheckout.new_sale');
+        if ($data['mode'] !== 'sale_invoice') {
+            unset($data['modes']['sale_invoice']);
+        }
         $data['selected_table'] = $this->sale_lib->get_dinner_table();
         $data['empty_tables'] = $this->sale_lib->get_empty_tables($data['selected_table']);
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('sales');
@@ -1554,6 +1679,9 @@ class Sales extends Secure_Controller
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($tax_details[0]);
 
+        if ($data['mode'] === 'sale' && $data['cart'] !== []) {
+            $data['checkout_terms'] = $this->registerCheckoutTerms($totals, $data['payments']);
+        }
         $data['item_count'] = $totals['item_count'];
         $data['total_units'] = $totals['total_units'];
         $data['subtotal'] = $totals['subtotal'];
@@ -1591,6 +1719,9 @@ class Sales extends Secure_Controller
             $data['payment_options'] = $this->sale->get_payment_options();
         }
 
+        if (isset($data['payment_options'][lang('Sales.bank_transfer')])) {
+            $data['payment_options'][lang('Sales.bank_transfer')] = lang('SalesCheckout.bank_transfer');
+        }
         $data['reference_code_payment_types'] = get_reference_code_payment_types();
 
         $data['items_module_allowed'] = $this->employee->has_grant('items', $this->employee->get_logged_in_employee_info()->person_id);
@@ -1653,7 +1784,9 @@ class Sales extends Secure_Controller
         $data['original_sale_id'] = $this->sale->getReturnOriginalId($saleId);
         $this->sale_lib->clear_all();
 
-        return view('sales/receipt', $data);
+        return $this->request->getGet('compact') === '1' && $data['original_sale_id'] === 0
+            && (int) $data['sale_status'] === COMPLETED
+            ? $this->registerReceipt($data) : view('sales/receipt', $data);
     }
 
     /**

@@ -56,12 +56,9 @@ with sync_playwright() as p:
         assert res.value.ok
         expect(page.locator('#cart_contents')).to_contain_text(item)
         expect(page.locator('#sale_total')).to_contain_text(str(price))
-        page.locator('#amount_tendered:enabled').fill(str(price))
-        with page.expect_response(lambda r:r.url==BASE+'/sales/addPayment' and r.request.method=='POST') as res:
-            page.locator('#add_payment_button').click()
-        assert res.value.ok
+        expect(page.locator('#checkout-amount')).to_have_value('')
         with page.expect_response(lambda r:r.url==BASE+'/sales/complete' and r.request.method=='POST') as res:
-            page.locator('#finish_sale_button').click()
+            page.locator('[data-checkout-submit]:visible').click()
         assert res.value.ok
         expect(page.locator('#sale_id')).to_contain_text('POS ')
         assert stock(code)==prior-1
