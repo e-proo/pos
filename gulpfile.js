@@ -271,7 +271,10 @@ gulp.task('debug-js', function() {
         './node_modules/jspdf/dist/jspdf.umd.js',
         './node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.js',
         './node_modules/xlsx/dist/xlsx.full.min.js',
-        './node_modules/tableexport.jquery.plugin/tableExport.min.js'
+        './node_modules/bidi-js/dist/bidi.min.js',
+        './node_modules/tableexport.jquery.plugin/tableExport.min.js',
+        './public/js/pos-export-fonts.js',
+        './public/js/pos-table-export.js'
     ]).pipe(rev()).pipe(gulp.dest('public/resources/js'));
 
     return pipeline(
@@ -326,7 +329,10 @@ gulp.task('prod-js', function() {
         './node_modules/jspdf/dist/jspdf.umd.min.js',
         './node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js',
         './node_modules/xlsx/dist/xlsx.full.min.js',
-        './node_modules/tableexport.jquery.plugin/tableExport.min.js'
+        './node_modules/bidi-js/dist/bidi.min.js',
+        './node_modules/tableexport.jquery.plugin/tableExport.min.js',
+        './public/js/pos-export-fonts.js',
+        './public/js/pos-table-export.js'
     ])
         .pipe(concat('opensourcepos-deferred.min.js'))
         .pipe(rev())
