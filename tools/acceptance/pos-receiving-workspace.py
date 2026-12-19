@@ -66,6 +66,39 @@ with sync_playwright() as pw:
 
         page.locator('.recv-section-nav [data-receiving-section="pricing"]').click()
         page.wait_for_url(url + "/fx-retail")
+        # Repricing configuration must not fall back to the generic seven-column form.
+        settings = page.locator("#fx-settings-form")
+        settings.locator("#fx-step").wait_for()
+        assert settings.locator("#fx-step").bounding_box()["height"] >= 44
+        search_form = page.locator(".recv-fx-search")
+        search_box = search_form.locator("#fx-q").bounding_box()
+        assert search_box["width"] >= (150 if width <= 390 else 400)
+        source = page.locator("#fx-source-form")
+        cost, reference = (source.locator(selector).bounding_box() for selector in ("#fx-cost", "#fx-ref"))
+        if width <= 390:
+            assert reference["y"] > cost["y"] and abs(reference["width"] - cost["width"]) <= 2
+        else:
+            assert abs(reference["y"] - cost["y"]) <= 3
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        if width in (390, 1440):
+            search_form.locator("#fx-q").fill("2000000000015")
+            search_form.locator('button[type="submit"]').click()
+            page.locator("#fx-source-results").wait_for()
+            assert page.locator("#fx-q").input_value() == "2000000000015"
+            assert page.locator("#fx-source-results tbody tr").count() == 1
+            assert "حليب مستورد" in page.locator("#fx-source-results").inner_text()
+            assert source.locator("#fx-item").input_value()
+            assert source.locator("#fx-invoice-line option").count() > 1
+            assert source.locator("#fx-invoice-line").get_attribute("aria-describedby") == "fx-invoice-help"
+            expected_keys = {"item_id", "invoice_line_id", "currency", "cost", "reference", "kind", "margin"}
+            assert expected_keys <= set(source.evaluate("form => Array.from(new FormData(form).keys())"))
+            if width == 1440:
+                settings.locator('button[type="submit"]').click()
+                page.wait_for_url(url + "/fx-retail")
+                assert page.locator(".alert-success").is_visible()
+            else:
+                go("fx-retail")
+        print(f"PASS {width}px: repricing configuration fields, layout and lookup", flush=True)
         choice = page.locator("#fx-candidate-table tbody tr").filter(has_text="حليب مستورد").first
         assert choice.locator("strong").is_visible()
         assert choice.locator("td").count() == 5

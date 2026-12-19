@@ -140,54 +140,126 @@ echo view('partial/pos_data_table', [
 </nav>
 </section>
 
-<section class="pos-stock-module">
-<h2><?= $t('settings') ?></h2>
-<?= form_open('fx-retail/settings', ['class' => 'pos-stock-form', 'id' => 'fx-settings-form']) ?>
-<p><label for="fx-step"><?= $t('step') ?></label><select name="step" class="form-control" id="fx-step">
-    <?php foreach ([100, 10] as $step): ?><option value="<?= $step ?>" <?= (int)$settings['rounding_step'] === $step ? 'selected' : '' ?>><?= $step ?> YER</option><?php endforeach ?>
-</select></p>
-<p><label for="fx-enable"><?= $t('enabled') ?></label><select name="enabled" class="form-control" id="fx-enable">
-    <option value="1" <?= $settings['enabled'] ? 'selected' : '' ?>><?= $t('on') ?></option>
-    <option value="0" <?= !$settings['enabled'] ? 'selected' : '' ?>><?= $t('off') ?></option>
-</select></p>
-<button class="btn btn-default" type="submit"><?= $t('save') ?></button>
-<?= form_close() ?>
+<div class="recv-fx-config">
+<section class="pos-stock-module recv-fx-settings" aria-labelledby="fx-settings-title">
+    <header class="recv-fx-intro">
+        <h2 id="fx-settings-title"><?= $t('settings') ?></h2>
+        <p><?= $t('settings_help') ?></p>
+    </header>
+    <?= form_open('fx-retail/settings', ['class' => 'recv-fx-settings-form', 'id' => 'fx-settings-form']) ?>
+        <div class="recv-fx-settings-fields">
+            <div class="recv-fx-field">
+                <label for="fx-step"><?= $t('step') ?></label>
+                <select name="step" class="form-control" id="fx-step">
+                    <?php foreach ([100, 10] as $step): ?>
+                        <option value="<?= $step ?>" <?= (int)$settings['rounding_step'] === $step ? 'selected' : '' ?>><?= $step ?> YER</option>
+                    <?php endforeach ?>
+                </select>
+            </div>
+            <div class="recv-fx-field">
+                <label for="fx-enable"><?= $t('enabled') ?></label>
+                <select name="enabled" class="form-control" id="fx-enable">
+                    <option value="1" <?= $settings['enabled'] ? 'selected' : '' ?>><?= $t('on') ?></option>
+                    <option value="0" <?= !$settings['enabled'] ? 'selected' : '' ?>><?= $t('off') ?></option>
+                </select>
+            </div>
+            <button class="btn btn-primary" type="submit"><?= $t('save_settings') ?></button>
+        </div>
+    <?= form_close() ?>
 </section>
 
-<section class="pos-stock-module" id="fx-cost-source">
-<h2><?= $t('source') ?></h2><p><?= $t('guide') ?></p>
-<form action="<?= esc(site_url('fx-retail') . '#fx-cost-source', 'attr') ?>" method="get" class="pos-stock-form">
-<p><label for="fx-q"><?= $t('search') ?></label>
-<input id="fx-q" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required></p>
-<button type="submit" class="btn btn-default"><?= esc(lang('ReceivingUi.search')) ?></button>
-</form>
-<?php if ($items): ?>
-<?= view('partial/pos_data_table', [
-    'id' => 'fx-source-results', 'headers' => ['item' => $itemLabel],
-    'rows' => array_map(static fn(array $row): array => ['item' => $unit($row)], $items),
-], ['saveData' => false]) ?>
-<?php endif ?>
-<?= form_open('fx-retail/source', ['class' => 'pos-stock-form', 'id' => 'fx-source-form']) ?>
-<p><label for="fx-item"><?= $t('item') ?></label><input class="form-control" id="fx-item" name="item_id" inputmode="numeric" required value="<?= count($items) === 1 ? (int)$items[0]['item_id'] : '' ?>"></p>
-<p><label for="fx-invoice-line"><?= $t('invoice_line') ?></label>
-<select class="form-control" id="fx-invoice-line" name="invoice_line_id">
-    <option value=""><?= $t('manual_reference') ?></option>
-    <?php foreach ($invoiceChoices as $line): ?>
-        <option value="<?= (int)$line['line_id'] ?>">#<?= (int)$line['item_id'] ?> · <?= esc($line['invoice_reference']) ?> · <?= esc($line['original_line_total']) ?> <?= esc($line['currency_code']) ?> / <?= esc($line['base_quantity']) ?></option>
-    <?php endforeach ?>
-</select><small><?= $t('invoice_line_help') ?></small></p>
-<p><label for="fx-cur"><?= $t('currency') ?></label><select class="form-control" id="fx-cur" name="currency">
-<?php foreach (['YER', 'SAR', 'USD'] as $currency): ?><option><?= $currency ?></option><?php endforeach ?>
-</select></p>
-<p><label for="fx-cost"><?= $t('cost') ?></label><input class="form-control" name="cost" id="fx-cost" dir="ltr" inputmode="decimal" maxlength="21"></p>
-<p><label for="fx-ref"><?= $t('reference') ?></label><input class="form-control" name="reference" id="fx-ref" maxlength="160"></p>
-<p><label for="fx-kind"><?= $t('kind') ?></label><select class="form-control" name="kind" id="fx-kind">
-<?php foreach (['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"><?= $t($kind) ?></option><?php endforeach ?>
-</select></p>
-<p><label for="fx-margin"><?= $t('margin') ?></label><input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21"></p>
-<button class="btn btn-default" type="submit"><?= $t('save') ?></button>
-<?= form_close() ?>
+<section class="pos-stock-module" id="fx-cost-source" aria-labelledby="fx-source-title">
+    <header class="recv-fx-intro">
+        <h2 id="fx-source-title"><?= $t('source') ?></h2>
+        <p><?= $t('guide') ?></p>
+    </header>
+    <div class="recv-fx-step" aria-labelledby="fx-find-title">
+        <h3 id="fx-find-title"><span aria-hidden="true">1</span><?= $t('find_product') ?></h3>
+        <form action="<?= esc(site_url('fx-retail') . '#fx-cost-source', 'attr') ?>" method="get" class="recv-fx-search">
+            <div class="recv-fx-field">
+                <label for="fx-q"><?= $t('search') ?></label>
+                <input id="fx-q" type="search" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required>
+            </div>
+            <button type="submit" class="btn btn-default"><?= $label('search') ?></button>
+        </form>
+        <?php if ($items): ?>
+            <?php if (count($items) > 1): ?><p class="recv-fx-hint"><?= $t('choose_result') ?></p><?php endif ?>
+            <?= view('partial/pos_data_table', [
+                'id' => 'fx-source-results', 'labelledBy' => 'fx-find-title',
+                'headers' => ['item' => $itemLabel, 'id' => $t('item')],
+                'rows' => array_map(static fn(array $row): array => [
+                    'item' => esc($row['name']) . (empty($row['item_number']) ? '' : ' · <bdi>' . esc($row['item_number']) . '</bdi>')
+                        . (empty($row['pack_name']) ? '' : '<small class="pos-table-unit">' . esc($row['pack_name']) . '</small>'),
+                    'id' => '<bdi>' . (int)$row['item_id'] . '</bdi>',
+                ], $items),
+                'mode' => 'style',
+            ], ['saveData' => false]) ?>
+        <?php elseif ($lookup !== ''): ?><p class="recv-empty" role="status"><?= $t('no_items_found') ?></p><?php endif ?>
+    </div>
+
+    <?= form_open('fx-retail/source', ['class' => 'recv-fx-source-form', 'id' => 'fx-source-form']) ?>
+        <div class="recv-fx-step" role="group" aria-labelledby="fx-source-step">
+            <h3 id="fx-source-step"><span aria-hidden="true">2</span><?= $t('record_cost') ?></h3>
+            <div class="recv-fx-identity-fields">
+                <div class="recv-fx-field">
+                    <label for="fx-item"><?= $t('item') ?></label>
+                    <input class="form-control" id="fx-item" name="item_id" dir="ltr" inputmode="numeric" required
+                           value="<?= count($items) === 1 ? (int)$items[0]['item_id'] : '' ?>">
+                </div>
+                <div class="recv-fx-field">
+                    <label for="fx-invoice-line"><?= $t('invoice_line') ?></label>
+                    <select class="form-control" id="fx-invoice-line" name="invoice_line_id" aria-describedby="fx-invoice-help">
+                        <option value=""><?= $t('manual_reference') ?></option>
+                        <?php foreach ($invoiceChoices as $line): ?>
+                            <option value="<?= (int)$line['line_id'] ?>">#<?= (int)$line['item_id'] ?> · <?= esc($line['invoice_reference']) ?> · <?= esc($line['original_line_total']) ?> <?= esc($line['currency_code']) ?> / <?= esc($line['base_quantity']) ?></option>
+                        <?php endforeach ?>
+                    </select>
+                    <small id="fx-invoice-help"><?= $t('invoice_line_help') ?></small>
+                </div>
+            </div>
+            <div class="recv-fx-manual" role="group" aria-labelledby="fx-manual-title">
+                <h4 id="fx-manual-title"><?= $t('manual_cost') ?></h4>
+                <p class="recv-fx-hint"><?= $t('manual_cost_help') ?></p>
+                <div class="recv-fx-cost-fields">
+                    <div class="recv-fx-field">
+                        <label for="fx-cur"><?= $t('currency') ?></label>
+                        <select class="form-control" id="fx-cur" name="currency">
+                            <?php foreach (['YER', 'SAR', 'USD'] as $currency): ?><option><?= $currency ?></option><?php endforeach ?>
+                        </select>
+                    </div>
+                    <div class="recv-fx-field">
+                        <label for="fx-cost"><?= $t('cost') ?></label>
+                        <input class="form-control" name="cost" id="fx-cost" dir="ltr" inputmode="decimal" maxlength="21">
+                    </div>
+                    <div class="recv-fx-field">
+                        <label for="fx-ref"><?= $t('reference') ?></label>
+                        <input class="form-control" name="reference" id="fx-ref" maxlength="160">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="recv-fx-step" role="group" aria-labelledby="fx-policy-title">
+            <h3 id="fx-policy-title"><span aria-hidden="true">3</span><?= $t('kind') ?></h3>
+            <div class="recv-fx-policy-fields">
+                <div class="recv-fx-field">
+                    <label class="sr-only" for="fx-kind"><?= $t('kind') ?></label>
+                    <select class="form-control" name="kind" id="fx-kind">
+                        <?php foreach (['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"><?= $t($kind) ?></option><?php endforeach ?>
+                    </select>
+                </div>
+                <div class="recv-fx-field">
+                    <label for="fx-margin"><?= $t('margin') ?></label>
+                    <input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21">
+                </div>
+            </div>
+        </div>
+        <div class="recv-fx-submit">
+            <p><?= $t('source_save_help') ?></p>
+            <button class="btn btn-primary" type="submit"><?= $t('save_source') ?></button>
+        </div>
+    <?= form_close() ?>
 </section>
+</div>
 
 <section class="pos-stock-module">
 <h2><?= $t('history') ?></h2>

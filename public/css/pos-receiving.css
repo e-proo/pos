@@ -214,3 +214,67 @@
     .recv-price-choice .recv-price-meta:nth-child(3) { grid-column: 2; }
     .recv-price-comparison { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+
+/* Repricing setup: bounded reading width, grouped input rows, and full-width mobile actions. */
+@media screen {
+    .recv-fx-config { max-inline-size: 74rem; margin-inline: auto; }
+    .recv-fx-config #fx-cost-source { scroll-margin-block-start: 6rem; }
+    .recv-fx-config .recv-fx-intro p {
+        max-inline-size: 68ch;
+        color: var(--recv-subtle);
+        margin-block: .35rem 0;
+        line-height: 1.65;
+    }
+    .recv-fx-settings {
+        display: grid; grid-template-columns: minmax(14rem, .85fr) minmax(0, 1.65fr);
+        gap: .8rem 1.5rem; align-items: center;
+    }
+    .recv-fx-config :is(.recv-fx-settings-fields, .recv-fx-search, .recv-fx-identity-fields,
+        .recv-fx-cost-fields, .recv-fx-policy-fields) { display: grid; gap: .7rem; }
+    .recv-fx-settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; }
+    .recv-fx-search { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+    .recv-fx-identity-fields { grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr); }
+    .recv-fx-cost-fields { grid-template-columns: minmax(7rem, 1fr) minmax(9rem, 1.3fr) minmax(0, 2fr); align-items: end; }
+    .recv-fx-policy-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+    .recv-fx-step { border-block-start: 1px solid var(--recv-border); padding-block-start: 1rem; margin-block-start: 1.2rem; }
+    .recv-fx-config .recv-fx-step h3 {
+        display: flex; gap: .55rem; align-items: center;
+        font-size: 1.45rem; margin: 0 0 .65rem;
+    }
+    .recv-fx-step h3 span {
+        display: inline-grid; place-items: center; flex: 0 0 2.3rem; block-size: 2.3rem;
+        border-radius: 50%; background: var(--recv-soft); color: var(--recv-ink);
+        font-variant-numeric: tabular-nums;
+    }
+    .recv-fx-field { min-inline-size: 0; }
+    .recv-fx-field > label:not(.sr-only) {
+        display: block; font-weight: 600; color: var(--recv-ink); margin-block-end: .3rem;
+    }
+    .recv-fx-config :is(.form-control, .btn) { min-block-size: 44px; }
+    .recv-fx-config .form-control { width: 100%; max-inline-size: 100%; }
+    .recv-fx-config .btn { white-space: normal; }
+    .recv-fx-config .recv-fx-field small, .recv-fx-config .recv-fx-hint {
+        display: block; color: var(--recv-subtle); margin-block: .4rem 0; line-height: 1.5;
+    }
+    .recv-fx-manual {
+        padding: .8rem; border: 1px solid var(--recv-border); border-radius: .65rem;
+        background: #f6faf7; margin-block-start: .75rem;
+    }
+    .recv-fx-manual h4 { font-size: 1.35rem; font-weight: 600; margin: 0; }
+    .recv-fx-manual .recv-fx-cost-fields { margin-block-start: .65rem; }
+    .recv-fx-config #fx-source-results { margin-block-start: .55rem; }
+    .recv-fx-submit {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
+        padding-block-start: .9rem; border-block-start: 1px solid var(--recv-border); margin-block-start: .95rem;
+    }
+    .recv-fx-submit p { color: var(--recv-subtle); margin: 0; }
+}
+@media screen and (max-width: 959px) {
+    .recv-fx-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media screen and (max-width: 599px) {
+    .recv-fx-config :is(.recv-fx-settings-fields, .recv-fx-identity-fields, .recv-fx-cost-fields, .recv-fx-policy-fields) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .recv-fx-submit .btn { inline-size: 100%; }
+}
