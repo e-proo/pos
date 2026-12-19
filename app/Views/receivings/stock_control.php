@@ -1,7 +1,7 @@
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <main id="inventory-controls" class="pos-stock-page recv-workspace" aria-labelledby="recv-stock-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'recv-stock-title', 'heading' => esc(lang('InventoryControl.title')), 'backPath' => 'receivings']) ?>
+<?= view('receivings/workspace_heading', ['headingId' => 'recv-stock-title', 'sectionKey' => 'controls', 'heading' => esc(lang('InventoryControl.title')), 'backPath' => 'receivings']) ?>
 <section class="pos-stock-module">
 <h2><?= esc(lang('ReceivingUi.period')) ?></h2>
 <p><?= esc(lang('InventoryControl.window_note')) ?></p>

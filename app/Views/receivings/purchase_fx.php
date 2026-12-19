@@ -7,7 +7,7 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace" aria-labelledby="purchase-fx-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'heading' => $t('title'),
+<?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'sectionKey' => 'rates', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>

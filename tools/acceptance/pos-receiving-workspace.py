@@ -22,6 +22,7 @@ pages = {
     "purchase-supplier-reports": ("#recv-report-title", "[data-report-section=balances]"),
 }
 
+section_keys = dict(zip(pages, ("register", "quick", "controls", "rates", "pricing", "payables", "reports")))
 with sync_playwright() as pw:
     browser = pw.chromium.launch(
         executable_path=os.environ["POS_CHROMIUM_EXECUTABLE"],
@@ -48,17 +49,45 @@ with sync_playwright() as pw:
             page.locator("#submit-button").click()
         page.wait_for_url(lambda target: not target.endswith("/login"))
 
+        go("receivings")
         for path, (title, content) in pages.items():
-            go(path)
+            if path != "receivings":
+                page.locator(f'.recv-section-nav [data-receiving-section="{section_keys[path]}"]').click()
+                page.wait_for_url(url + "/" + path)
             assert page.locator(title).is_visible(), (path, title)
             assert page.locator(content).first.is_visible(), (path, content)
             assert page.locator('link[href$="/pos-receiving.css"]').count() == 1
-            print(f"PASS RTL workspace {width}px: {path}", flush=True)
+            navigation = page.locator(".recv-section-nav")
+            assert navigation.locator("a").count() == 7
+            assert navigation.locator('a[aria-current]').get_attribute("data-receiving-section") == section_keys[path]
+            assert {urlparse(link).path.lstrip("/") for link in navigation.locator("a").evaluate_all("els => els.map(e => e.href)")} == set(pages)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+            print(f"PASS RTL workspace and direct navigation {width}px: {path}", flush=True)
 
-        go("receivings")
-        page.locator(".recv-tools summary").click()
-        assert page.locator(".recv-tools a").count() == 6
-        assert {urlparse(link).path.lstrip("/") for link in page.locator(".recv-tools a").evaluate_all("els => els.map(e => e.href)")} == set(pages) - {"receivings"}
+        page.locator('.recv-section-nav [data-receiving-section="pricing"]').click()
+        page.wait_for_url(url + "/fx-retail")
+        choice = page.locator(".recv-price-choice").filter(has_text="حليب مستورد").first
+        assert choice.locator(".recv-price-item").is_visible()
+        assert choice.locator(".recv-price-meta").count() == 2
+        preview_form = page.locator("#fx-preview-form")
+        preview_button = preview_form.locator('button[type="submit"]')
+        assert preview_button.is_disabled()
+        choice.locator("input").check()
+        assert not preview_button.is_disabled()
+        assert preview_form.locator("output").inner_text() == "1"
+        preview_button.click()
+        card = page.locator(".recv-review-card")
+        card.wait_for()
+        assert card.count() == 1 and card.locator(".recv-price-comparison > div").count() == 4
+        if card.locator("select").count():
+            assert card.locator("select").input_value() == "skip"
+        card.locator("details summary").click()
+        assert card.locator("details").get_attribute("open") is not None
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        print(f"PASS pricing selection and preview {width}px", flush=True)
+
+        page.locator('.recv-section-nav [data-receiving-section="register"]').click()
+        page.wait_for_url(url + "/receivings")
         item = page.locator("#item")
         item.wait_for()
         page.wait_for_function("document.querySelector('#item').classList.contains('ui-autocomplete-input')")
@@ -109,10 +138,12 @@ with sync_playwright() as pw:
         for invoice in invoice_links:
             go(urlparse(invoice).path.lstrip("/"))
             assert page.locator("#supplier-invoice-title").is_visible()
+            assert page.locator('.recv-section-nav a[aria-current]').get_attribute("data-receiving-section") == "payables"
             voucher = page.locator('section[aria-labelledby=supplier-history] a[href*="/voucher/"]').first
             if voucher.count() > 0:
                 go(urlparse(voucher.get_attribute("href")).path.lstrip("/"))
                 assert page.locator(".recv-workspace h1").is_visible()
+                assert page.locator('.recv-section-nav [data-receiving-section="rates"]').is_visible()
                 have_voucher = True
                 break
         assert have_voucher
@@ -123,6 +154,7 @@ with sync_playwright() as pw:
         assert page.locator('[data-report-section="balances"] .report-label').first.is_visible() == (width < 768)
         print_path = page.locator('.report-actions a[href*="/print"]').get_attribute("href")
         go(urlparse(print_path).path.lstrip("/") + "?" + urlparse(print_path).query)
+        assert page.locator(".recv-section-nav").count() == 0
         page.emulate_media(media="print")
         assert page.locator(".report-table").first.is_visible()
         assert page.locator("button.print_hide").is_hidden()

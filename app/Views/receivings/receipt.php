@@ -18,6 +18,7 @@
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-receipt recv-printed-receipt">
+<?= view('receivings/workspace_nav', ['sectionKey' => 'register']) ?>
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
 <?php } ?>

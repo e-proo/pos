@@ -21,40 +21,9 @@
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'recv-title', 'heading' => esc(lang('Module.receivings')),
+<?= view('receivings/workspace_heading', ['headingId' => 'recv-title', 'sectionKey' => 'register', 'heading' => esc(lang('Module.receivings')),
     'intro' => esc(lang('ReceivingUi.register_intro'))]) ?>
-<details class="recv-tools print_hide">
-    <summary><?= esc(lang('ReceivingUi.tools')) ?></summary>
-    <nav class="recv-tools-grid" aria-label="<?= esc(lang('ReceivingUi.tools'), 'attr') ?>">
-        <div><strong><?= esc(lang('ReceivingUi.purchasing')) ?></strong>
-            <?= anchor('quick_receipts', esc(str_starts_with(current_language_code(), 'ar') ? 'الاستلام السريع' : 'Quick receiving')) ?>
-            <?php if (!empty($can_control_inventory)): ?>
-                <?= anchor('receivings/stockControl', esc(lang('InventoryControl.title'))) ?>
-            <?php endif ?>
-        </div>
-        <?php if (!empty($can_manage_supplier_payables) || !empty($can_view_purchase_supplier_reports)): ?>
-            <div><strong><?= esc(lang('ReceivingUi.suppliers')) ?></strong>
-                <?php if (!empty($can_manage_supplier_payables)): ?>
-                    <?= anchor('supplier-payables', esc(lang('SupplierPayables.title'))) ?>
-                <?php endif ?>
-                <?php if (!empty($can_view_purchase_supplier_reports)): ?>
-                    <?= anchor('purchase-supplier-reports', esc(lang('PurchaseSupplierReports.title'))) ?>
-                <?php endif ?>
-            </div>
-        <?php endif ?>
-        <?php $canPrice = model(\App\Models\Employee::class)->isAdmin((int) session()->get('person_id')); ?>
-        <?php if ($canPrice || !empty($can_manage_purchase_fx)): ?>
-            <div><strong><?= esc(lang('ReceivingUi.pricing')) ?></strong>
-                <?php if (!empty($can_manage_purchase_fx)): ?>
-                    <?= anchor('purchase-fx', esc(lang('PurchaseFx.title'))) ?>
-                <?php endif ?>
-                <?php if ($canPrice): ?>
-                    <?= anchor('fx-retail', esc(lang('FxRetail.title'))) ?>
-                <?php endif ?>
-            </div>
-        <?php endif ?>
-    </nav>
-</details>
+
 
 <?php
 if (isset($error)) {

@@ -19,7 +19,7 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace" aria-labelledby="supplier-invoice-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
+<?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'sectionKey' => 'payables', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?>
         <?php $label = 'SupplierPayables.error_' . $error; ?>

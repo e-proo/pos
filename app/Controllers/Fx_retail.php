@@ -109,7 +109,7 @@ final class Fx_retail extends Secure_Controller
             ->orLike('item_number', $lookup)->groupEnd()->orderBy('name')->get(20)->getResultArray();
         $sources = $model->sources($after);
         return view('receivings/fx_retail', [
-            'settings' => $model->settings(), 'sources' => array_slice($sources, 0, 50), 'items' => $items,
+            'settings' => $model->settings(), 'paged' => $after > 0, 'sources' => array_slice($sources, 0, 50), 'items' => $items,
             'next' => isset($sources[50]) ? $sources[49]['item_id'] : null, 'lookup' => $lookup,
             'invoiceChoices' => $model->invoiceChoices($items), 'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
             'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,

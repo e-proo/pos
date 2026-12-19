@@ -6,7 +6,7 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace" aria-labelledby="fx-retail-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'fx-retail-title', 'heading' => $t('title'),
+<?= view('receivings/workspace_heading', ['headingId' => 'fx-retail-title', 'sectionKey' => 'pricing', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
 <?php if ($saved): ?><p class="alert alert-success print_hide" role="status"><?= $t('saved') ?></p><?php endif ?>
 <?php if ($error): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
@@ -38,35 +38,93 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <section class="pos-stock-module" aria-labelledby="fx-review">
 <h2 id="fx-review"><?= $t('preview') ?> · <bdi><?= (int)$preview['step'] ?> YER</bdi></h2>
 <?php if (!$preview['enabled']): ?><p class="alert alert-info"><?= $t('disabled') ?></p><?php endif ?>
-<?= form_open('fx-retail/approve', ['class' => 'pos-stock-form', 'id' => 'fx-approve-form']) ?>
+<?= form_open('fx-retail/approve', ['class' => 'recv-price-review', 'id' => 'fx-approve-form']) ?>
 <?= form_hidden('request_key', $preview['key']) ?>
-<?php foreach ($preview['lines'] as $row): ?>
-<fieldset class="pos-stock-module">
-    <legend><?= $unit($row) ?></legend>
-    <p><?= $t('price') ?>: <?= $money($row['old_price']) ?> · <?= $t($row['status']) ?></p>
-    <?php if ($row['status'] === 'ready'): $c = $row['calculation']; ?>
-        <ul>
-            <li><?= $t('reference') ?>: <?= esc($row['source']['source_reference']) ?> · <bdi><?= esc($row['source']['source_cost']) ?> <?= esc($row['source']['currency_code']) ?></bdi></li>
-            <li><bdi>1 <?= esc($row['rate']['currency_code']) ?> = <?= esc($row['rate']['yer_per_unit']) ?> YER</bdi> · <?= esc($row['rate']['source_reference']) ?> · <bdi><?= esc($row['rate']['effective_at']) ?> UTC</bdi></li>
-            <li><?= $t('replacement') ?>: <?= $money($c['replacement']) ?></li>
-            <li><?= $t('before') ?>: <?= $money($c['raw']) ?></li>
-            <li><?= $t('nearest') ?>: <?= $money($c['nearest']) ?> · <?= $t('gain') ?>: <?= $money($c['nearest_margin']) ?></li>
-            <li><?= $t('safe') ?>: <?= $money($c['safe']) ?> · <?= $t('gain') ?>: <?= $money($c['safe_margin']) ?></li>
-        </ul>
+<?php $hasChoices = false; ?>
+<?php foreach ($preview['lines'] as $row): $ready = $row['status'] === 'ready'; $hasChoices = $hasChoices || $ready; ?>
+<article class="recv-review-card">
+    <header>
+        <h3><?= $unit($row) ?></h3>
+        <span class="pos-stock-badge" data-state="<?= $ready ? 'received' : 'draft' ?>"><?= $t($row['status']) ?></span>
+    </header>
+    <div class="recv-price-comparison" aria-label="<?= esc(lang('ReceivingUi.price_choices'), 'attr') ?>">
+        <div><small><?= $t('price') ?></small><strong><?= $money($row['old_price']) ?></strong></div>
+        <?php if ($ready): $c = $row['calculation']; ?>
+            <div><small><?= $t('replacement') ?></small><strong><?= $money($c['replacement']) ?></strong></div>
+            <div<?= $c['nearest_eligible'] ? '' : ' class="recv-price-ineligible"' ?>>
+                <small><?= $t('nearest') ?></small><strong><?= $money($c['nearest']) ?></strong>
+                <small><?= $t('gain') ?>: <?= $money($c['nearest_margin']) ?></small>
+            </div>
+            <div class="recv-price-safe"><small><?= $t('safe') ?></small><strong><?= $money($c['safe']) ?></strong>
+                <small><?= $t('gain') ?>: <?= $money($c['safe_margin']) ?></small>
+            </div>
+        <?php endif ?>
+    </div>
+    <?php if ($ready): ?>
         <?php if (!$c['nearest_eligible']): ?><p class="alert alert-warning"><?= $t('below_target') ?></p><?php endif ?>
-        <label for="fx-choice-<?= (int)$row['item_id'] ?>"><?= $t('select') ?></label>
-        <select class="form-control" name="choice[<?= (int)$row['item_id'] ?>]" id="fx-choice-<?= (int)$row['item_id'] ?>">
-            <option value="skip"><?= $t('skip') ?></option>
-            <?php if ($c['nearest_eligible']): ?><option value="nearest"><?= $t('nearest') ?></option><?php endif ?>
-            <option value="safe"><?= $t('safe') ?></option>
-        </select>
+        <div class="recv-review-bottom">
+            <details>
+                <summary><?= esc(lang('ReceivingUi.rate_details')) ?></summary>
+                <p><?= $t('reference') ?>: <?= esc($row['source']['source_reference']) ?> · <bdi><?= esc($row['source']['source_cost']) ?> <?= esc($row['source']['currency_code']) ?></bdi></p>
+                <p><bdi>1 <?= esc($row['rate']['currency_code']) ?> = <?= esc($row['rate']['yer_per_unit']) ?> YER</bdi> · <?= esc($row['rate']['source_reference']) ?> · <bdi><?= esc($row['rate']['effective_at']) ?> UTC</bdi></p>
+                <p><?= $t('before') ?>: <?= $money($c['raw']) ?></p>
+            </details>
+            <?php if ($preview['enabled']): ?>
+                <div>
+                    <label for="fx-choice-<?= (int)$row['item_id'] ?>"><?= $t('select') ?></label>
+                    <select class="form-control" name="choice[<?= (int)$row['item_id'] ?>]" id="fx-choice-<?= (int)$row['item_id'] ?>">
+                        <option value="skip"><?= $t('skip') ?></option>
+                        <?php if ($c['nearest_eligible']): ?><option value="nearest"><?= $t('nearest') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['nearest'])) ?> YER</option><?php endif ?>
+                        <option value="safe"><?= $t('safe') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['safe'])) ?> YER</option>
+                    </select>
+                </div>
+            <?php endif ?>
+        </div>
     <?php endif ?>
-</fieldset>
+</article>
 <?php endforeach ?>
-<?php if ($preview['enabled']): ?><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button><?php endif ?>
+<?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
 <?= form_close() ?>
 </section>
 <?php endif ?>
+
+<section class="pos-stock-module" aria-labelledby="fx-candidates">
+<h2 id="fx-candidates"><?= $t('sources') ?></h2>
+<?php if ($sources): ?>
+<p><?= esc(lang('ReceivingUi.pick_hint')) ?></p>
+<?= form_open('fx-retail/preview', ['class' => 'recv-price-picker', 'id' => 'fx-preview-form']) ?>
+<div class="recv-price-list">
+<?php foreach ($sources as $row): ?>
+    <label class="recv-price-choice">
+        <input type="checkbox" name="items[]" value="<?= (int) $row['item_id'] ?>">
+        <span class="recv-price-item">
+            <strong><?= esc($row['name']) ?></strong>
+            <small><bdi>#<?= (int) $row['item_id'] ?><?= empty($row['item_number']) ? '' : ' · ' . esc($row['item_number']) ?></bdi>
+                <?= esc($row['pack_name'] ?? '') ?></small>
+        </span>
+        <span class="recv-price-meta">
+            <small><?= esc(lang('ReceivingUi.currency')) ?></small>
+            <bdi><?= esc($row['currency_code']) ?></bdi>
+        </span>
+        <span class="recv-price-meta">
+            <small><?= $t('price') ?></small>
+            <strong><?= $money($row['unit_price']) ?></strong>
+        </span>
+    </label>
+<?php endforeach ?>
+</div>
+<div class="recv-price-actions">
+    <button class="btn btn-primary" type="submit"><?= $t('preview') ?></button>
+    <span class="recv-price-count" hidden><?= esc(lang('ReceivingUi.picked')) ?>: <output>0</output></span>
+</div>
+<?= form_close() ?>
+<script src="<?= esc(base_url('js/pos-receiving-prices.js'), 'attr') ?>" defer></script>
+<?php else: ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_pricing')) ?></p><?php endif ?>
+<nav class="pos-stock-actions recv-price-pagination" aria-label="<?= $t('sources') ?>">
+    <?php if ($next): ?><?= anchor('fx-retail?after=' . (int)$next . '#fx-candidates', $t('next'), ['class' => 'btn btn-default']) ?><?php endif ?>
+    <?php if ($paged): ?><?= anchor('fx-retail#fx-candidates', $t('first'), ['class' => 'btn btn-default']) ?><?php endif ?>
+</nav>
+</section>
 
 <section class="pos-stock-module">
 <h2><?= $t('settings') ?></h2>
@@ -82,9 +140,9 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <?= form_close() ?>
 </section>
 
-<section class="pos-stock-module">
+<section class="pos-stock-module" id="fx-cost-source">
 <h2><?= $t('source') ?></h2><p><?= $t('guide') ?></p>
-<form action="<?= esc(site_url('fx-retail'), 'attr') ?>" method="get" class="pos-stock-form">
+<form action="<?= esc(site_url('fx-retail') . '#fx-cost-source', 'attr') ?>" method="get" class="pos-stock-form">
 <p><label for="fx-q"><?= $t('search') ?></label>
 <input id="fx-q" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required></p>
 <button type="submit" class="btn btn-default"><?= esc(lang('ReceivingUi.search')) ?></button>
@@ -112,20 +170,6 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <?= form_close() ?>
 </section>
 
-<section class="pos-stock-module">
-<h2><?= $t('sources') ?></h2>
-<?php if ($sources): ?>
-<p><?= esc(lang('ReceivingUi.choices')) ?></p>
-<?= form_open('fx-retail/preview', ['class' => 'pos-stock-form', 'id' => 'fx-preview-form']) ?>
-<?php foreach ($sources as $row): ?>
-<label class="recv-check"><input type="checkbox" name="items[]" value="<?= (int)$row['item_id'] ?>"> <?= $unit($row) ?> · <bdi><?= esc($row['currency_code']) ?></bdi> · <?= $money($row['unit_price']) ?></label>
-<?php endforeach ?>
-<button class="btn btn-primary" type="submit"><?= $t('preview') ?></button>
-<?= form_close() ?>
-<?php else: ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_pricing')) ?></p><?php endif ?>
-<?php if ($next): ?><p><?= anchor('fx-retail?after=' . (int)$next, $t('next')) ?></p><?php endif ?>
-<?= anchor('fx-retail', $t('first')) ?>
-</section>
 <section class="pos-stock-module">
 <h2><?= $t('history') ?></h2>
 <?php if ($recent === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_batches')) ?></p><?php endif ?>

@@ -10,7 +10,7 @@
         margin-inline: auto;
     }
 
-    .recv-workspace :is(.recv-heading, .recv-cart, .recv-tools, .recv-invoice, .pos-stock-module, .report-section) {
+    .recv-workspace :is(.recv-heading, .recv-cart, .recv-invoice, .pos-stock-module, .report-section) {
         border: 1px solid var(--recv-border);
         border-radius: .9rem;
         background: #fff;
@@ -34,12 +34,8 @@
     .recv-back { display: inline-flex; align-items: center; gap: .45rem; min-block-size: 44px; color: var(--recv-accent); font-weight: 700; }
     [dir="rtl"] .recv-arrow { transform: scaleX(-1); }
 
-    .recv-tools { margin-block-end: 1rem; }
-    .recv-tools summary { color: var(--recv-accent); font-weight: 700; cursor: pointer; padding-block: .3rem; min-block-size: 32px; }
-    .recv-tools-grid, .recv-rate-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 15rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
-    .recv-tools-grid > div, .recv-rate { background: #f5f9f7; border: 1px solid var(--recv-border); border-radius: .7rem; padding: .75rem; }
-    .recv-tools-grid a { display: flex; align-items: center; padding-inline: .35rem; min-block-size: 44px; color: var(--recv-accent); }
-    .recv-tools-grid a:hover { background: var(--recv-soft); text-decoration: underline; }
+    .recv-rate-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 15rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
+    .recv-rate { background: #f5f9f7; border: 1px solid var(--recv-border); border-radius: .7rem; padding: .75rem; }
 
     .recv-register-grid, .recv-split { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
     .recv-split > .pos-stock-module { margin-block-start: 0; }
@@ -141,7 +137,7 @@
     .recv-workspace #overall_sale .panel-body { overflow-wrap: anywhere; }
 }
 @media print {
-    .recv-tools, .recv-report-links { display: none !important; }
+    .recv-section-nav, .recv-report-links { display: none !important; }
 }
 
 @media screen {
@@ -152,4 +148,69 @@
     .recv-workspace .recv-status:not(:empty) { padding: .65rem; background: var(--recv-soft); border-radius: .6rem; }
     .recv-workspace #overall_sale { text-align: start; padding-block: 0; }
     .recv-workspace #payment_details { float: none; text-align: start; border-color: var(--recv-border); }
+}
+
+/* The same destinations remain visible as the operator moves through the workspace. */
+@media screen {
+    .recv-section-nav { margin-block: 0 1rem; }
+    .recv-section-nav ul {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,8.4rem),1fr));
+        gap: .3rem; list-style: none; margin: 0; padding: .35rem;
+        background: #fff; border: 1px solid #d2dfd8; border-radius: .8rem;
+    }
+    .recv-section-nav a {
+        display: flex; align-items: center; justify-content: center; text-align: center;
+        min-block-size: 44px; padding: .35rem .45rem; border-radius: .55rem;
+        color: #214e40; font-weight: 600;
+    }
+    .recv-section-nav a:hover { background: #f1f7f3; text-decoration: none; }
+    .recv-section-nav a[aria-current] { background: #dcefe5; color: #114235; box-shadow: inset 0 -2px #126049; }
+    .recv-section-nav a:focus-visible { outline: 2px solid #207663; outline-offset: 1px; }
+
+    .recv-price-list, .recv-price-review { display: grid; gap: .65rem; min-inline-size: 0; }
+    .recv-price-choice {
+        display: grid; grid-template-columns: auto minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);
+        align-items: center; gap: .55rem .9rem; margin: 0; padding: .75rem;
+        border: 1px solid var(--recv-border); border-radius: .7rem;
+        background: #fff; cursor: pointer;
+    }
+    .recv-price-choice:hover, .recv-price-choice:has(input:checked) { background: var(--recv-soft); }
+    .recv-price-choice:has(input:focus-visible) { outline: 2px solid #207663; outline-offset: 2px; }
+    .recv-price-choice input { inline-size: 1.25rem; block-size: 1.25rem; margin: 0; accent-color: var(--recv-accent); }
+    .recv-price-item, .recv-price-meta { display: grid; gap: .2rem; min-width: 0; }
+    .recv-price-meta small, .recv-price-item small, .recv-price-comparison small { color: var(--recv-subtle); font-weight: 500; }
+    .recv-price-meta bdi, .recv-price-comparison bdi { font-variant-numeric: tabular-nums; }
+    .recv-price-actions, .recv-price-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-block-start: .85rem !important; }
+    .recv-price-actions button { min-block-size: 44px; white-space: normal; }
+    .recv-price-pagination:empty { display: none; }
+    .recv-review-card {
+        border: 1px solid var(--recv-border); border-radius: .75rem;
+        min-inline-size: 0; padding: 1rem; background: #fff;
+    }
+    .recv-review-card > header {
+        display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+        gap: .35rem .7rem; margin-block-end: .65rem;
+    }
+    .recv-review-card h3 { margin: 0; }
+    .recv-price-comparison {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,10rem),1fr)); gap: .5rem;
+    }
+    .recv-price-comparison > div {
+        display: grid; align-content: start; gap: .3rem;
+        padding: .65rem; border-radius: .55rem; background: #f3f7f5;
+    }
+    .recv-price-comparison .recv-price-safe { background: #e3f1e9; }
+    .recv-price-comparison .recv-price-ineligible { background: #fff2df; }
+    .recv-review-card .alert { margin-block: .6rem 0; }
+    .recv-review-bottom { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,18rem),1fr)); gap: .7rem; margin-block-start: .65rem; }
+    .recv-review-bottom summary { padding-block: .55rem; }
+    .recv-review-bottom select { min-block-size: 44px; max-inline-size: 100%; }
+}
+@media screen and (max-width: 767px) {
+    .recv-section-nav ul { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .recv-section-nav a { font-size: .9em; padding-inline: .2rem; }
+    .recv-price-choice { grid-template-columns: auto repeat(2,minmax(0,1fr)); padding: .65rem; }
+    .recv-price-item { grid-column: 2 / -1; }
+    .recv-price-choice .recv-price-meta:nth-child(3) { grid-column: 2; }
+    .recv-price-comparison { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

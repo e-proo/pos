@@ -26,7 +26,7 @@ $errors = [
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <main class="pos-stock-page recv-workspace" dir="<?= $ar ? 'rtl' : 'ltr' ?>" aria-labelledby="quick-recv-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'quick-recv-title', 'heading' => $t('Quick receiving', 'الاستلام السريع'), 'backPath' => 'receivings']) ?>
+<?= view('receivings/workspace_heading', ['headingId' => 'quick-recv-title', 'sectionKey' => 'quick', 'heading' => $t('Quick receiving', 'الاستلام السريع'), 'backPath' => 'receivings']) ?>
     <?php if (isset($errorKey)): ?>
         <p role="alert" class="alert alert-danger"><?= $t(...($errors[$errorKey] ?? $errors['write_failed'])) ?></p>
         <p><a href="<?= site_url('quick_receipts') ?>"><?= $t('Quick receiving list', 'قائمة الاستلام السريع') ?></a></p>

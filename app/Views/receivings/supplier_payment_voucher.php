@@ -2,6 +2,7 @@
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace">
+    <?= view('receivings/workspace_nav', ['sectionKey' => 'payables']) ?>
     <article class="pos-stock-module">
         <h1><?= $payment['reversal_of_id'] === null ? $t('voucher') : $t('reversal') ?> #<?= (int) $payment['payment_id'] ?></h1>
         <dl>

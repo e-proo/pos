@@ -56,7 +56,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
 <?php endif ?>
 <main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace recv-report' ?>" dir="<?= $direction ?>">
     <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
-    <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'heading' => $t('title'),
+    <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'sectionKey' => 'reports', 'heading' => $t('title'),
     'intro' => $t('intro'), 'backPath' => 'receivings']) ?><?php endif ?>
     <p><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
     <?php if ($print): ?>
