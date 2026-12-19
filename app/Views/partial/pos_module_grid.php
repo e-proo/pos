@@ -2,7 +2,6 @@
 <?php $isArabic = str_starts_with(current_language_code(), 'ar'); ?>
 <section class="pos-home" aria-labelledby="pos-home-title">
     <div class="pos-home-hero">
-        <p class="pos-kicker">OSPOS</p>
         <h1 id="pos-home-title"><?= esc($heading) ?></h1>
         <p><?= $isArabic ? 'اختر القسم الذي تريد العمل عليه.' : 'Choose a module to get started.' ?></p>
     </div>
