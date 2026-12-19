@@ -40,6 +40,25 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 <script>document.getElementById('fx-print').addEventListener('click', () => window.print());</script>
 <?php endif ?>
 <div class="print_hide">
+<?php if ($showQueue): ?>
+<section class="pos-stock-module" id="fx-proposals" aria-labelledby="fx-proposals-title">
+    <h2 id="fx-proposals-title"><?= $t('automatic_proposals') ?></h2>
+    <p><?= $t('automatic_help') ?></p>
+    <nav class="pos-stock-actions" aria-label="<?= $t('automatic_proposals') ?>">
+        <?php foreach (['', 'SAR', 'USD'] as $code): ?>
+            <?= anchor('fx-retail' . ($code === '' ? '' : '?currency=' . $code) . '#fx-proposals',
+                $code === '' ? $t('all_currencies') : $code,
+                ['class' => 'btn ' . (($queueCurrency ?? '') === $code ? 'btn-primary' : 'btn-default'),
+                    'aria-current' => ($queueCurrency ?? '') === $code ? 'true' : 'false']) ?>
+        <?php endforeach ?>
+    </nav>
+    <?php if (!$preview): ?><p class="recv-empty"><?= $t('no_proposals') ?></p><?php endif ?>
+    <?php if ($queueNext): ?>
+        <?= anchor('fx-retail?queue_after=' . (int) $queueNext . ($queueCurrency ? '&currency=' . $queueCurrency : '') . '#fx-proposals',
+            $t('next'), ['class' => 'btn btn-default']) ?>
+    <?php endif ?>
+</section>
+<?php endif ?>
 <?php if ($preview): ?>
 <section class="pos-stock-module" aria-labelledby="fx-review">
 <h2 id="fx-review"><?= $t('preview') ?> · <bdi><?= (int)$preview['step'] ?> YER</bdi></h2>
@@ -59,6 +78,11 @@ foreach ($preview['lines'] as $row):
         'old' => $amount($row['old_price']),
     ];
     if ($ready):
+        $difference = bcsub($c['safe'], $row['old_price'], 2);
+        $percent = bccomp($row['old_price'], '0', 2) > 0 ? bcdiv(bcmul($difference, '100', 4), $row['old_price'], 2) : null;
+        $sign = bccomp($difference, '0', 2) > 0 ? '+' : '';
+        $line['delta'] = ['sort' => $difference, 'html' => '<bdi>' . $sign . esc(\App\Libraries\FxRetailMath::visible($difference))
+            . ' YER' . ($percent === null ? '' : ' · ' . $sign . esc(\App\Libraries\FxRetailMath::visible($percent)) . '%') . '</bdi>'];
         $line['cost'] = $amount($c['replacement']);
         $line['nearest'] = ['sort' => $c['nearest'], 'html' => $money($c['nearest'])
             . '<small class="pos-table-unit">' . $t('gain') . ': ' . $money($c['nearest_margin']) . '</small>'
@@ -81,7 +105,14 @@ foreach ($preview['lines'] as $row):
                         <option value="skip"><?= $t('skip') ?></option>
                         <?php if ($c['nearest_eligible']): ?><option value="nearest"><?= $t('nearest') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['nearest'])) ?> YER</option><?php endif ?>
                         <option value="safe"><?= $t('safe') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['safe'])) ?> YER</option>
+                        <option value="custom"><?= $t('custom_price') ?></option>
                     </select>
+                    <label>
+                        <span><?= $t('manual_value') ?></span>
+                        <input class="form-control" type="text" dir="ltr" inputmode="decimal" maxlength="16"
+                            name="custom_price[<?= (int)$row['item_id'] ?>]" autocomplete="off">
+                    </label>
+                    <small><?= $t('custom_warning') ?></small>
                 </div>
             <?php endif ?>
         </div>
@@ -93,12 +124,33 @@ endforeach;
 echo view('partial/pos_data_table', [
     'id' => 'fx-review-table', 'labelledBy' => 'fx-review',
     'headers' => ['item' => $itemLabel, 'status' => $label('table_status'), 'old' => $t('price'), 'cost' => $t('replacement'),
-        'nearest' => $t('nearest'), 'safe' => $t('safe'), 'actions' => $actionsLabel],
+        'nearest' => $t('nearest'), 'safe' => $t('safe'), 'delta' => $t('safe_delta'), 'actions' => $actionsLabel],
     'rows' => $reviewRows,
 ], ['saveData' => false]);
 ?>
 <?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
 <?= form_close() ?>
+</section>
+<?php endif ?>
+
+<?php if ($attention || $attentionNext): ?>
+<section class="pos-stock-module" id="fx-attention" aria-labelledby="fx-attention-title">
+    <h2 id="fx-attention-title"><?= $t('tracking_review') ?></h2>
+    <p><?= $t('tracking_review_help') ?></p>
+    <?= view('partial/pos_data_table', [
+        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'style',
+        'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('reason'), 'actions' => $actionsLabel],
+        'rows' => array_map(static fn (array $row): array => [
+            'item' => esc($row['name']),
+            'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
+            'reason' => $t($row['reason']),
+            'actions' => anchor('fx-retail?item=' . (int) $row['item_id'] . '&line=' . (int) $row['line_id'] . '#fx-cost-source',
+                $t('review_source'), ['class' => 'btn btn-default']),
+        ], $attention),
+    ], ['saveData' => false]) ?>
+    <?php if ($attentionNext): ?>
+        <?= anchor('fx-retail?attention_after=' . (int) $attentionNext . '#fx-attention', $t('next'), ['class' => 'btn btn-default']) ?>
+    <?php endif ?>
 </section>
 <?php endif ?>
 

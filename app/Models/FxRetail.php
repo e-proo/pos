@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Libraries\FxRetailMath;
 use App\Libraries\PurchaseFx;
+use App\Libraries\PurchaseInvoiceInput;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
 use DomainException;
@@ -62,10 +63,7 @@ final class FxRetail extends Model
                 $currency = $document['currency_code'];
                 $reference = '#' . $document['invoice_id'] . ' / ' . $document['invoice_reference'];
                 // One selling unit may represent multiple base units from the purchase invoice.
-                $perSellingUnit = bcdiv(
-                    bcmul($document['original_line_total'], $item['qty_per_pack'], 12), $document['base_quantity'], 12
-                );
-                $cost = bcadd($perSellingUnit, '0.000000005', 8);
+                $cost = self::sellingCost($document['original_line_total'], $document['base_quantity'], $item['qty_per_pack']);
             }
 
             PurchaseFx::currency($currency);
@@ -85,7 +83,147 @@ final class FxRetail extends Model
                 'revision' => (int)($prior['revision'] ?? 0) + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
             ];
             $this->write($prior === null ? $table->insert($record + ['item_id' => $id]) : $table->where('item_id', $id)->update($record));
+            $this->write($this->db->table('fx_retail_attention')->where('item_id', $id)->delete());
         });
+    }
+
+    /**
+     * Runs in the seller's existing invoice transaction after posting, with the pricing settings row locked first.
+     * Tracks each item once per invoice; never publishes a price or re-infers an existing margin.
+     */
+    public function trackPostedInvoice(int $invoiceId, int $actor, array $previousCosts = []): void
+    {
+        $header = $this->db->table('purchase_currency_invoices')->getWhere(['invoice_id' => $invoiceId, 'status' => 'posted'])->getRowArray();
+        if ($header === null) {
+            return;
+        }
+        $groups = [];
+        $invoiceLines = $this->db->table('purchase_currency_invoice_lines l')
+            ->select('l.*')
+            ->join('quick_invoice_line_reversals qr', 'qr.invoice_line_id = l.quick_invoice_line_id', 'left')
+            ->where('l.invoice_id', $invoiceId)->where('qr.invoice_line_id', null)
+            ->orderBy('l.item_id')->orderBy('l.line_id')->get()->getResultArray();
+        foreach ($invoiceLines as $line) {
+            $groups[(int) $line['item_id']][] = $line;
+        }
+        foreach ($groups as $id => $lines) {
+            $item = $this->item($id, true);
+            if (!$this->eligible($item) || bccomp($item['qty_per_pack'], '0', 3) <= 0) {
+                continue;
+            }
+            $source = $this->db->table('fx_retail_sources')->getWhere(['item_id' => $id])->getRowArray();
+            $prior = $this->invoiceAnchor($source['source_invoice_line_id'] ?? null);
+            $currency = $header['currency_code'];
+            if ($prior !== null && [$header['invoice_date'], $invoiceId] <= [$prior['invoice_date'], (int) $prior['invoice_id']]) {
+                continue;
+            }
+            if ($currency === 'YER' && ($source === null || $source['currency_code'] === 'YER')) {
+                continue;
+            }
+
+            $lineId = (int) $lines[0]['line_id'];
+            $reason = match (true) {
+                $source !== null && $source['margin_kind'] === 'manual' => 'tracking_manual',
+                $source !== null && ($prior === null || (int) $header['supplier_id'] !== (int) $prior['supplier_id']
+                    || $currency !== $source['currency_code']) => 'tracking_source',
+                $source !== null && ($source['source_unit_label'] !== (string) $item['pack_name']
+                    || bccomp($source['source_unit_qty'], $item['qty_per_pack'], 3) !== 0) => 'source_unit_changed',
+                default => null,
+            };
+
+            $kind = $source['margin_kind'] ?? 'fixed';
+            $margin = $source['margin_target'] ?? null;
+            if ($reason === null && $margin === null) {
+                // Ordinary receipts preserve the prior base-unit catalogue cost, even if weighted cost was updated.
+                // Quick receiving does not update that catalogue cost when an invoice is linked.
+                $previousCost = $previousCosts[$id] ?? $item['cost_price'];
+                $priorSellingCost = bcmul($previousCost, $item['qty_per_pack'], 8);
+                $margin = bcsub($item['unit_price'], $priorSellingCost, 8);
+                if (bccomp($priorSellingCost, '0', 8) <= 0 || bccomp($item['unit_price'], '0', 2) <= 0 || bccomp($margin, '0', 8) < 0) {
+                    $reason = 'tracking_margin';
+                }
+            }
+            $quantity = '0.000';
+            $total = '0.0000';
+            foreach ($lines as $line) {
+                $quantity = bcadd($quantity, $line['base_quantity'], 3);
+                $total = bcadd($total, $line['original_line_total'], 4);
+            }
+            $cost = bccomp($quantity, '0', 3) > 0 ? self::sellingCost($total, $quantity, $item['qty_per_pack']) : '0';
+            if ($reason === null) {
+                try {
+                    $cost = FxRetailMath::decimal($cost);
+                    $margin = FxRetailMath::decimal($margin);
+                    if (bccomp($cost, '0', 8) <= 0) {
+                        $reason = 'tracking_cost';
+                    }
+                } catch (InvalidArgumentException) {
+                    $reason = 'tracking_cost';
+                }
+            }
+            if ($reason !== null) {
+                $existing = $this->db->table('fx_retail_attention')->getWhere(['item_id' => $id])->getRowArray();
+                $pending = $this->invoiceAnchor($existing['line_id'] ?? null);
+                if ($pending === null || [$header['invoice_date'], $invoiceId] >= [$pending['invoice_date'], (int) $pending['invoice_id']]) {
+                    $this->write($this->db->table('fx_retail_attention')->upsert(['item_id' => $id, 'line_id' => $lineId, 'reason' => $reason]) !== false);
+                }
+                continue;
+            }
+
+            $this->write($this->db->table('fx_retail_sources')->upsert([
+                'item_id' => $id, 'currency_code' => $currency, 'source_invoice_line_id' => $lineId,
+                'source_cost' => $cost, 'source_reference' => '#' . $invoiceId . ' / ' . $header['invoice_reference'],
+                'source_unit_label' => (string) $item['pack_name'], 'source_unit_qty' => $item['qty_per_pack'],
+                'margin_kind' => $kind, 'margin_target' => $margin, 'actor_id' => $actor,
+                'revision' => (int) ($source['revision'] ?? 0) + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
+            ]) !== false);
+        }
+    }
+
+    private function invoiceAnchor(mixed $lineId): ?array
+    {
+        return $lineId === null ? null : $this->db->table('purchase_currency_invoice_lines l')
+            ->select('h.invoice_id,h.supplier_id,h.invoice_date')
+            ->join('purchase_currency_invoices h', 'h.invoice_id = l.invoice_id')
+            ->where('l.line_id', $lineId)->get()->getRowArray();
+    }
+
+    private static function sellingCost(string $total, string $quantity, string $pack): string
+    {
+        return bcadd(bcdiv(bcmul($total, $pack, 12), $quantity, 12), '0.000000005', 8);
+    }
+
+    public function attention(int $after): array
+    {
+        $rows = $this->db->table('fx_retail_attention a')
+            ->select('a.*,i.name,l.location_id,h.invoice_reference,h.currency_code')
+            ->join('items i', 'i.item_id = a.item_id')
+            ->join('purchase_currency_invoice_lines l', 'l.line_id = a.line_id')
+            ->join('purchase_currency_invoices h', 'h.invoice_id = l.invoice_id')
+            ->where('i.deleted', 0)->where('h.status', 'posted')->where('a.item_id >', $after)
+            ->orderBy('a.item_id')->get(51)->getResultArray();
+        return [array_values(array_filter(array_slice($rows, 0, 50), static fn (array $row): bool =>
+            model(Stock_location::class)->is_allowed_location((int) $row['location_id'], 'receivings'))),
+            isset($rows[50]) ? (int) $rows[49]['item_id'] : null];
+    }
+
+    public function proposalPage(?string $currency, int $after): array
+    {
+        $rows = $this->db->table('fx_retail_sources s')->select('s.item_id')
+            ->join('items i', 'i.item_id = s.item_id')->where('i.deleted', 0)->where('s.item_id >', $after)
+            ->whereIn('s.currency_code', $currency === null ? ['SAR', 'USD'] : [$currency])
+            ->whereIn('s.margin_kind', ['fixed', 'percentage'])->orderBy('s.item_id')->get(51)->getResultArray();
+        $ids = array_map('intval', array_column($rows, 'item_id'));
+        $next = isset($ids[50]) ? $ids[49] : null;
+        if ($ids === []) {
+            return [null, $next];
+        }
+
+        $preview = $this->preview(array_slice($ids, 0, 50));
+        $preview['ids'] = array_slice($ids, 0, 50);
+        $preview['lines'] = array_values(array_filter($preview['lines'], static fn (array $row): bool =>
+            $row['status'] !== 'ready' || bccomp($row['calculation']['safe'], $row['old_price'], 2) !== 0));
+        return [$preview, $next];
     }
 
     public function sources(int $after = 0): array
@@ -152,16 +290,20 @@ final class FxRetail extends Model
                 if ($choice === 'skip') {
                     continue;
                 }
-                if ($line['status'] !== 'ready' || !in_array($choice, ['safe', 'nearest'], true)
+                $custom = str_starts_with($choice, 'custom:');
+                if ($line['status'] !== 'ready' || (!$custom && !in_array($choice, ['safe', 'nearest'], true))
                     || ($choice === 'nearest' && !$line['calculation']['nearest_eligible'])) {
                     throw new DomainException('below_target');
                 }
-                $new = bcadd($line['calculation'][$choice], '0', 2);
+                $new = $custom ? PurchaseInvoiceInput::amount(substr($choice, 7), 2, 13) : bcadd($line['calculation'][$choice], '0', 2);
+                if (bccomp($new, '0', 2) <= 0) {
+                    throw new InvalidArgumentException('invalid');
+                }
                 if (bccomp($new, $line['old_price'], 2) === 0) {
                     continue;
                 }
                 $this->updatePrice($id, $new);
-                $changes[] = $line + ['selection' => $choice, 'new_price' => $new,
+                $changes[] = $line + ['selection' => $custom ? 'custom' : $choice, 'new_price' => $new,
                     'published_revision' => (int)$line['catalog_revision'] + 1, 'rounding_step' => $preview['step'],
                     'settings_revision' => (int)$settings['revision']];
             }
@@ -334,13 +476,33 @@ final class FxRetail extends Model
         $invoice = $this->db->query("SELECT supplier_id,invoice_reference,invoice_date,currency_code,status FROM `$table` WHERE invoice_id = ?"
             . ($lock ? ' FOR UPDATE' : ''), [(int)$line['invoice_id']])->getRowArray();
 
-        return $invoice !== null && $invoice['status'] === 'posted' ? $line + $invoice : null;
+        if ($invoice === null || $invoice['status'] !== 'posted') {
+            return null;
+        }
+        $lines = $this->db->table('purchase_currency_invoice_lines l')
+            ->select('l.line_id,l.location_id,l.base_quantity,l.original_line_total')
+            ->join('quick_invoice_line_reversals qr', 'qr.invoice_line_id = l.quick_invoice_line_id', 'left')
+            ->where('l.invoice_id', $line['invoice_id'])->where('l.item_id', $itemId)->where('qr.invoice_line_id', null)
+            ->orderBy('l.line_id')->get()->getResultArray();
+        $quantity = '0.000';
+        $total = '0.0000';
+        $active = false;
+        foreach ($lines as $part) {
+            if (!model(Stock_location::class)->is_allowed_location((int) $part['location_id'], 'receivings')) {
+                return null;
+            }
+            $active = $active || (int) $part['line_id'] === $lineId;
+            $quantity = bcadd($quantity, $part['base_quantity'], 3);
+            $total = bcadd($total, $part['original_line_total'], 4);
+        }
+        return $active && bccomp($quantity, '0', 3) > 0
+            ? array_replace($line + $invoice, ['base_quantity' => $quantity, 'original_line_total' => $total]) : null;
     }
 
     private function item(int $id, bool $lock): ?array
     {
         $table = $this->db->prefixTable('items');
-        return $this->db->query("SELECT item_id,name,item_number,pack_name,qty_per_pack,unit_price,item_type,stock_type,deleted,fx_retail_revision
+        return $this->db->query("SELECT item_id,name,item_number,pack_name,qty_per_pack,unit_price,cost_price,item_type,stock_type,deleted,fx_retail_revision
             FROM `$table` WHERE item_id = ?" . ($lock ? ' FOR UPDATE' : ''), [$id])->getRowArray();
     }
 

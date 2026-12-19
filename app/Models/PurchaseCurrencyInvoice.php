@@ -38,7 +38,7 @@ class PurchaseCurrencyInvoice extends Model
     /**
      * The caller already owns the receiving transaction; no independent commit or stock action here.
      */
-    public function recordOrdinary(int $receivingId, int $supplierId, int $employeeId, array $document): int
+    public function recordOrdinary(int $receivingId, int $supplierId, int $employeeId, array $document, array $previousCosts = []): int
     {
         if ($this->lockReference($supplierId, $document['reference']) !== null
             || $this->db->table('quick_receipt_invoices')->where('supplier_id', $supplierId)
@@ -56,6 +56,8 @@ class PurchaseCurrencyInvoice extends Model
                 'receipt_line' => $receiptLine,
             ] + $line));
         }
+
+        model(FxRetail::class)->trackPostedInvoice($invoiceId, $employeeId, $previousCosts);
 
         return $invoiceId;
     }
@@ -107,7 +109,7 @@ class PurchaseCurrencyInvoice extends Model
     }
 
     /** Caller holds the invoice lock and the legacy quick receipt transaction. */
-    public function appendQuick(array $header, int $quickLineId, array $line): void
+    public function appendQuick(array $header, int $quickLineId, array $line, int $actor): void
     {
         $invoiceId = (int) $header['invoice_id'];
         if ($header['status'] !== 'draft') {
@@ -130,6 +132,7 @@ class PurchaseCurrencyInvoice extends Model
         if ($comparison === 0) {
             $this->write($this->db->table($this->table)->where('invoice_id', $invoiceId)->where('status', 'draft')
                 ->update(['status' => 'posted', 'posted_at' => date('Y-m-d H:i:s')]));
+            model(FxRetail::class)->trackPostedInvoice($invoiceId, $actor);
         }
     }
 

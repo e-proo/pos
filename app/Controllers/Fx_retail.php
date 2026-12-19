@@ -76,12 +76,16 @@ final class Fx_retail extends Secure_Controller
 
     private function review(FxRetail $model, array $ids): string
     {
-        $preview = $model->preview($ids);
+        return $this->page(preview: $this->savePreview($model->preview($ids), $ids));
+    }
+
+    private function savePreview(array $preview, array $ids): array
+    {
         $key = bin2hex(random_bytes(24));
         $previews = $this->session->get('fx_retail_previews') ?? [];
-        $previews[$key] = ['ids' => $ids, 'hash' => $preview['hash'], 'time' => time(), 'actor' => $this->actor()];
+        $previews[$key] = ['ids' => $ids, 'hash' => $preview['hash'], 'visible' => array_column($preview['lines'], 'item_id'), 'time' => time(), 'actor' => $this->actor()];
         $this->session->set('fx_retail_previews', array_slice($previews, -10, null, true));
-        return $this->page(preview: $preview + ['key' => $key]);
+        return $preview + ['key' => $key];
     }
 
     public function postApprove(): string|ResponseInterface
@@ -94,9 +98,22 @@ final class Fx_retail extends Secure_Controller
             }
             $choices = $this->request->getPost('choice');
             if (!is_array($choices) || count($choices) > 50
-                || array_filter($choices, static fn($v): bool => !is_string($v)) !== []) {
+                || array_filter($choices, static fn($v): bool => !is_string($v)) !== []
+                || array_diff(array_keys($choices), $saved['visible'] ?? []) !== []) {
                 throw new InvalidArgumentException('invalid');
             }
+            $custom = $this->request->getPost('custom_price');
+            if ($custom !== null && (!is_array($custom) || count($custom) > 50)) {
+                throw new InvalidArgumentException('invalid');
+            }
+            foreach ($choices as $id => &$choice) {
+                if ($choice === 'custom' && is_string($custom[$id] ?? null) && strlen($custom[$id]) <= 32) {
+                    $choice .= ':' . $custom[$id];
+                } elseif (!in_array($choice, ['skip', 'safe', 'nearest'], true)) {
+                    throw new InvalidArgumentException('invalid');
+                }
+            }
+            unset($choice);
             ksort($choices, SORT_NUMERIC);
             return $this->success($model->approve($saved['ids'], $choices, $saved['hash'], $key, $this->actor()));
         });
@@ -129,6 +146,19 @@ final class Fx_retail extends Secure_Controller
         $policy = $linked ? db_connect()->table('fx_retail_sources')->select('margin_kind,margin_target')
             ->where('item_id', $item)->get()->getRowArray() : null;
         $sources = $model->sources($after);
+        $queueAfter = max(0, (int) $this->request->getGet('queue_after', FILTER_SANITIZE_NUMBER_INT));
+        $attentionAfter = max(0, (int) $this->request->getGet('attention_after', FILTER_SANITIZE_NUMBER_INT));
+        $currency = $this->request->getGet('currency');
+        $currency = in_array($currency, ['SAR', 'USD'], true) ? $currency : null;
+        $showQueue = $batch === null && $preview === null && $lookup === '' && !$linked;
+        $queueNext = null;
+        if ($showQueue) {
+            [$automatic, $queueNext] = $model->proposalPage($currency, $queueAfter);
+            if ($automatic !== null && $automatic['lines'] !== []) {
+                $preview = $this->savePreview($automatic, $automatic['ids']);
+            }
+        }
+        [$attention, $attentionNext] = $showQueue ? $model->attention($attentionAfter) : [[], null];
         return view('receivings/fx_retail', [
             'settings' => $model->settings(), 'paged' => $after > 0, 'sources' => array_slice($sources, 0, 50), 'items' => $items,
             'next' => isset($sources[50]) ? $sources[49]['item_id'] : null, 'lookup' => $lookup,
@@ -136,6 +166,8 @@ final class Fx_retail extends Secure_Controller
             'linkedMarginKind' => $linked ? (($policy['margin_kind'] ?? 'manual') === 'manual' ? 'fixed' : $policy['margin_kind']) : 'manual',
             'linkedMargin' => $linked && ($policy['margin_kind'] ?? 'manual') !== 'manual' ? $policy['margin_target'] : '',
             'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
+            'showQueue' => $showQueue, 'queueCurrency' => $currency, 'queueNext' => $queueNext,
+            'attention' => $attention, 'attentionNext' => $attentionNext,
             'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,
         ]);
     }

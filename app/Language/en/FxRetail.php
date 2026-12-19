@@ -1,6 +1,22 @@
 <?php
 
 return [
+    'review_currency' => 'Review proposed prices for this currency',
+    'automatic_proposals' => 'Automatic selling price proposals',
+    'automatic_help' => 'Proposals follow the current exchange rate and each item’s cost source. Prices can rise or fall but do not change until you approve.',
+    'all_currencies' => 'All foreign currencies',
+    'no_proposals' => 'No prices differ from the current price on this page.',
+    'custom_price' => 'Choose a custom price',
+    'manual_value' => 'Custom selling price in YER',
+    'custom_warning' => 'Only used when custom price is selected. It may be below the target margin.',
+    'safe_delta' => 'Change at the margin-preserving price',
+    'tracking_review' => 'Items requiring cost-source review',
+    'tracking_review_help' => 'Existing sources stayed unchanged. Review the invoice to explicitly choose a new source, or keep the current prices.',
+    'review_source' => 'Review invoice',
+    'tracking_manual' => 'The item has a manual pricing policy. That policy is unchanged.',
+    'tracking_source' => 'Different supplier or currency, or prior source is not linked to an invoice.',
+    'tracking_margin' => 'Valid prior cost is unavailable, or selling price is below prior cost.',
+    'tracking_cost' => 'The invoice has no usable net cost for repricing.',
     'approve'                => 'Publish the selected changes',
     'back'                   => 'Receiving',
     'batch'                  => 'Price-change batch',

@@ -62,7 +62,7 @@ class Purchase_fx extends Secure_Controller
             return $this->page('conflict', array_diff_key($input, ['request_key' => true]));
         }
 
-        $this->session->setFlashdata('purchase_fx_saved', true);
+        $this->session->setFlashdata('purchase_fx_saved', $currency);
 
         return redirect()->to(site_url('purchase-fx'))->setStatusCode(303);
     }
@@ -92,6 +92,7 @@ class Purchase_fx extends Secure_Controller
         return view('receivings/purchase_fx', [
             'error' => $error,
             'saved' => $this->session->getFlashdata('purchase_fx_saved'),
+            'canReviewPricing' => $this->employee->isAdmin((int) $this->session->get('person_id')),
             'input' => $input + [
                 'currency' => 'SAR', 'rate' => '', 'effective_at' => $now->format('Y-m-d\TH:i'),
                 'source_reference' => '', 'request_key' => bin2hex(random_bytes(24)),

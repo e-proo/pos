@@ -9,7 +9,12 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
 <section class="pos-stock-page recv-workspace" aria-labelledby="purchase-fx-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'sectionKey' => 'rates', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
-    <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
+    <?php if ($saved): ?>
+        <p class="alert alert-success" role="status"><?= $t('saved') ?></p>
+        <?php if ($canReviewPricing && in_array($saved, ['SAR', 'USD'], true)): ?>
+            <p><?= anchor('fx-retail?currency=' . $saved . '#fx-proposals', esc(lang('FxRetail.review_currency')), ['class' => 'btn btn-primary']) ?></p>
+        <?php endif ?>
+    <?php endif ?>
     <?php if ($error !== null): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
     <section class="pos-stock-module" aria-labelledby="fx-current">
         <h2 id="fx-current"><?= $t('current') ?></h2>

@@ -142,6 +142,9 @@ class Quick_receipt extends Model
         string $quantity, string $cost, int $employeeId, ?array $purchase = null): int
     {
         return $this->transaction(function () use ($id, $reference, $invoiceDate, $quantity, $cost, $employeeId, $purchase): int {
+            if ($purchase !== null) {
+                model(FxRetail::class)->settings(true);
+            }
             $row = $this->lockReceipt($id);
             if ($row['state'] !== 'received') {
                 throw new DomainException('state_conflict');
@@ -204,7 +207,7 @@ class Quick_receipt extends Model
             ]));
             $id = (int) $this->db->insertID();
             if ($purchaseLine !== null) {
-                $currencyInvoices->appendQuick($purchaseHeader, $id, $purchaseLine);
+                $currencyInvoices->appendQuick($purchaseHeader, $id, $purchaseLine, $employeeId);
             }
 
             return $id;

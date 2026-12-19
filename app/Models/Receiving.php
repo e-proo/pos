@@ -112,6 +112,9 @@ class Receiving extends Model
         }
 
         try {
+            if ($purchaseInvoice !== null) {
+                model(FxRetail::class)->settings(true);
+            }
             if ($effectiveDate !== null && ($stockMode !== 'receive' || Inventory_control::parseReason($reason) === null
                 || !model(Inventory_control::class)->permitsHistoricalIntake($effectiveDate))) {
                 throw new RuntimeException('Historical receiving window is closed.');
@@ -136,8 +139,10 @@ class Receiving extends Model
                 <=> [(int) $b['item_id'], (int) $b['item_location'], (int) $b['line']]);
 
             // Acquire catalogue locks before any quantity locks, as in sale completion.
+            $previousCosts = [];
             foreach (array_unique(array_column($items, 'item_id')) as $itemId) {
-                if ($item->lockInventoryItem((int) $itemId, true) === null) {
+                $previousCosts[(int) $itemId] = $item->lockInventoryItem((int) $itemId, true);
+                if ($previousCosts[(int) $itemId] === null) {
                     throw new RuntimeException('Receiving item no longer exists.');
                 }
             }
@@ -204,7 +209,7 @@ class Receiving extends Model
             }
 
             if ($purchaseInvoice !== null) {
-                $invoiceModel->recordOrdinary($receivingId, $supplier_id, $employeeId, $purchaseInvoice);
+                $invoiceModel->recordOrdinary($receivingId, $supplier_id, $employeeId, $purchaseInvoice, $previousCosts);
             }
 
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
