@@ -769,6 +769,13 @@ class Receivings extends Secure_Controller
             $this->session->set('receiving_request_key', $key);
         }
         $data['receiving_request_key'] = $key ?? '';
+        if (!empty($data['error']) && $key !== null && $this->requestedCompletionKey() === $key) {
+            $data['receivingDraft'] = $this->request->getPost([
+                'purchase_currency', 'purchase_invoice_reference', 'purchase_invoice_date',
+                'purchase_unit_price', 'purchase_discount', 'purchase_discount_type', 'purchase_charges',
+                'payment_type', 'amount_tendered', 'comment', 'recv_reference',
+            ]);
+        }
         $data['can_control_inventory'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
         $data['can_manage_purchase_fx'] = $this->canManagePurchaseInvoice();
         $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
@@ -788,6 +795,7 @@ class Receivings extends Secure_Controller
         $data['payment_options'] = $this->receiving->get_payment_options();
 
         $supplier_id = $this->receiving_lib->get_supplier();
+        $data['supplier_id'] = $supplier_id;
 
         if ($supplier_id != -1) {
             $supplier_info = $this->supplier->getInfo($supplier_id);

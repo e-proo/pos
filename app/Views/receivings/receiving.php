@@ -15,12 +15,27 @@
  * @var string $reference
  * @var array $payment_options
  * @var array $config
+ * @var array|null $receivingDraft
  */
+$receivingDraft = $receivingDraft ?? [];
+$draftValue = static function (string $name, string $default = '', ?int $line = null) use ($receivingDraft): string {
+    $value = $receivingDraft[$name] ?? null;
+    if ($line !== null) {
+        $value = is_array($value) ? ($value[$line] ?? null) : null;
+    }
+    return is_string($value) ? $value : $default;
+};
 ?>
 
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title">
+<script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
+<section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
+    data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
+    data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($receiving_request_key ?? '', 'attr') ?>"
+    data-pos-supplier="<?= (int) ($supplier_id ?? -1) ?>" data-pos-wait="<?= esc(lang('RegisterUpdate.wait'), 'attr') ?>"
+    data-pos-error="<?= esc(lang('RegisterUpdate.error'), 'attr') ?>">
+    <p class="alert alert-info" data-pos-register-status role="status" hidden></p>
 <?= view('receivings/workspace_heading', ['headingId' => 'recv-title', 'sectionKey' => 'register', 'heading' => esc(lang('Module.receivings')),
     'intro' => esc(lang('ReceivingUi.register_intro'))]) ?>
 
@@ -44,7 +59,7 @@ if (isset($success)) {
 
     <!-- Top register controls -->
 
-    <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'class' => 'form-horizontal panel panel-default']) ?>
+    <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
 
     <div class="panel-body form-group">
         <ul>
@@ -79,7 +94,7 @@ if (isset($success)) {
 
     <?= form_close() ?>
 
-    <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'class' => 'form-horizontal panel panel-default']) ?>
+    <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
 
     <div class="panel-body form-group">
         <ul>
@@ -112,6 +127,11 @@ if (isset($success)) {
     <h2 id="recv-cart-title"><?= esc(lang('ReceivingUi.cart')) ?></h2>
 
     <div class="pos-stock-register-scroll" role="region" tabindex="0" aria-label="<?= esc(lang('ReceivingUi.cart'), 'attr') ?>">
+    <?php foreach ($cart as $line => $item): ?>
+        <?= form_open("$controller_name/editItem/$line", ['id' => "cart_$line"]) ?>
+        <?= form_hidden('discount_type', (string) $item['discount_type']) ?>
+        <?= form_close() ?>
+    <?php endforeach ?>
     <table class="sales_table_100" id="register" role="table">
         <thead role="rowgroup">
             <tr role="row">
@@ -139,20 +159,21 @@ if (isset($success)) {
                 foreach (array_reverse($cart, true) as $line => $item) {
                 ?>
 
-                    <?= form_open("$controller_name/editItem/$line", ['class' => 'form-horizontal', 'id' => "cart_$line"]) ?>
+                    <?php $lineForm = 'cart_' . $line; ?>
 
                     <tr role="row" class="pos-stock-register-line">
-                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['aria-label' => lang('Common.delete')]) ?></td>
+                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete')]) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
                             <?= '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']' ?>
-                            <?= form_hidden('location', (string)$item['item_location']) ?>
+                            <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string)$item['item_location']]) ?>
                         </td>
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
                             <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
                                 <?= form_input([
+                                    'form' => $lineForm,
                                     'name'    => 'price',
                                     'aria-label' => lang('Receivings.cost'),
                                     'class'   => 'form-control input-sm',
@@ -163,28 +184,29 @@ if (isset($success)) {
                         <?php } else { ?>
                             <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
                                 <?= $item['price'] ?>
-                                <?= form_hidden('price', to_currency_no_money($item['price'])) ?>
+                                <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'price', 'value' => to_currency_no_money($item['price'])]) ?>
                             </td>
                         <?php } ?>
 
                         <td role="cell" class="pos-stock-register-cell is-quantity"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.quantity')) ?></span>
-                            <?= form_input(['name' => 'quantity', 'aria-label' => lang('Receivings.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
+                            <?= form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Receivings.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-pack"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.ship_pack')) ?></span>
                             <?= form_dropdown(
                                 'receiving_quantity',
                                 $item['receiving_quantity_choices'],
                                 $item['receiving_quantity'],
-                                ['class' => 'form-control input-sm', 'aria-label' => lang('Receivings.ship_pack')]
+                                ['class' => 'form-control input-sm', 'aria-label' => lang('Receivings.ship_pack'), 'form' => $lineForm]
                             ) ?>
                         </td>
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
                             <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span>
                                 <div class="input-group">
-                                    <?= form_input(['name' => 'discount', 'aria-label' => lang('Receivings.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
+                                    <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Receivings.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox([
+                                            'form' => $lineForm,
                                             'id'           => 'discount_toggle',
                                             'name'         => 'discount_toggle',
                                             'value'        => 1,
@@ -200,16 +222,17 @@ if (isset($success)) {
                                 </div>
                             </td>
                         <?php } else { ?>
-                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><?= $item['discount'] ?></td>
-                            <?= form_hidden('discount', (string)$item['discount']) ?>
+                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><?= $item['discount'] ?>
+                                <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => (string)$item['discount']]) ?>
+                            </td>
                         <?php } ?>
                         <td role="cell" class="pos-stock-register-cell is-total"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.total')) ?></span>
                             <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-update"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.update')) ?></span>
-                            <a href="javascript:$('#<?= esc("cart_$line", 'js') ?>').submit();" title="<?= esc(lang('Receivings.update'), 'attr') ?>" aria-label="<?= esc(lang('Receivings.update'), 'attr') ?>" >
-                                <span class="glyphicon glyphicon-refresh"></span>
-                            </a>
+                            <button type="button" class="btn btn-link" data-pos-update-line="<?= (int) $line ?>" title="<?= esc(lang('Receivings.update'), 'attr') ?>" aria-label="<?= esc(lang('Receivings.update'), 'attr') ?>">
+                                <span class="glyphicon glyphicon-refresh" aria-hidden="true"></span>
+                            </button>
                         </td>
                     </tr>
                     <tr role="row" class="pos-stock-register-description">
@@ -221,6 +244,7 @@ if (isset($success)) {
                             <?php
                             if ($item['allow_alt_description'] == 1) {
                                 echo form_input([
+                                    'form' => $lineForm,
                                     'name'  => 'description',
                                     'class' => 'form-control input-sm',
                                     'value' => $item['description']
@@ -228,10 +252,10 @@ if (isset($success)) {
                                 } else {
                                     if ($item['description'] != '') {
                                         echo esc($item['description']);
-                                        echo form_hidden('description', $item['description']);
+                                        echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'description', 'value' => $item['description']]);
                                     } else {
                                         echo '<i>' . lang('Sales.no_description') . '</i>';
-                                        echo form_hidden('description', '');
+                                        echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'description', 'value' => '']);
                                     }
                                 }
                             ?>
@@ -239,7 +263,6 @@ if (isset($success)) {
                         <td colspan="7"></td>
                     </tr>
 
-                    <?= form_close() ?>
 
             <?php
                 }
@@ -289,13 +312,14 @@ if (isset($success)) {
                 [
                     'class' => 'btn btn-danger btn-sm',
                     'id'    => 'remove_supplier_button',
+                    'data-pos-register-update' => '1',
                     'title' => lang('Common.remove') . ' ' . lang('Suppliers.supplier')
                 ]
             ) ?>
 
         <?php } else { ?>
 
-            <?= form_open("$controller_name/selectSupplier", ['id' => 'select_supplier_form', 'class' => 'form-horizontal']) ?>
+            <?= form_open("$controller_name/selectSupplier", ['id' => 'select_supplier_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
 
             <div class="form-group" id="select_customer">
                 <label id="supplier_label" for="supplier" class="control-label">
@@ -351,7 +375,7 @@ if (isset($success)) {
                             'name'  => 'comment',
                             'id'    => 'comment',
                             'class' => 'form-control input-sm',
-                            'value' => $comment,
+                            'value' => $draftValue('comment', $comment),
                             'rows'  => '4'
                         ]) ?>
 
@@ -378,7 +402,7 @@ if (isset($success)) {
                             'name'  => 'comment',
                             'id'    => 'comment',
                             'class' => 'form-control input-sm',
-                            'value' => $comment,
+                            'value' => $draftValue('comment', $comment),
                             'rows'  => '4'
                         ]) ?>
                         <?php if ($mode === 'receive' && !empty($can_manage_purchase_fx)): ?>
@@ -387,21 +411,23 @@ if (isset($success)) {
                                 <label for="purchase-currency"><?= esc(lang('PurchaseFx.currency')) ?></label>
                                 <select id="purchase-currency" name="purchase_currency" class="form-control">
                                     <option value=""><?= esc(lang('PurchaseFx.invoice_legacy')) ?></option>
-                                    <option value="YER">YER</option><option value="SAR">SAR</option><option value="USD">USD</option>
+                                    <?php foreach (['YER', 'SAR', 'USD'] as $currency): ?>
+                                        <option value="<?= $currency ?>"<?= $draftValue('purchase_currency') === $currency ? ' selected' : '' ?>><?= $currency ?></option>
+                                    <?php endforeach ?>
                                 </select>
                                 <fieldset id="purchase-invoice-fields" disabled hidden>
                                     <p><?= esc(lang('PurchaseFx.invoice_scope')) ?></p>
-                                    <p><label><?= esc(lang('Receivings.reference')) ?> <input class="form-control" name="purchase_invoice_reference" maxlength="80" required></label></p>
-                                    <p><label><?= esc(lang('PurchaseFx.invoice_date')) ?> <input class="form-control" type="date" name="purchase_invoice_date" value="<?= esc(date('Y-m-d'), 'attr') ?>" required></label></p>
+                                    <p><label><?= esc(lang('Receivings.reference')) ?> <input class="form-control" name="purchase_invoice_reference" value="<?= esc($draftValue('purchase_invoice_reference'), 'attr') ?>" maxlength="80" required></label></p>
+                                    <p><label><?= esc(lang('PurchaseFx.invoice_date')) ?> <input class="form-control" type="date" name="purchase_invoice_date" value="<?= esc($draftValue('purchase_invoice_date', date('Y-m-d')), 'attr') ?>" required></label></p>
                                     <?php foreach ($cart as $item): $invoiceLine = (int) $item['line']; ?>
-                                        <fieldset class="well well-sm">
+                                        <fieldset class="well well-sm" data-pos-invoice-line="<?= $invoiceLine ?>:<?= (int) $item['item_id'] ?>:<?= (int) $item['item_location'] ?>">
                                             <legend><?= esc($item['name']) ?></legend>
-                                            <p><label><?= esc(lang('PurchaseFx.invoice_unit')) ?> <input class="form-control" name="purchase_unit_price[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" required></label></p>
-                                            <p><label><?= esc(lang('Sales.discount')) ?> <input class="form-control" name="purchase_discount[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="0" required></label>
+                                            <p><label><?= esc(lang('PurchaseFx.invoice_unit')) ?> <input class="form-control" name="purchase_unit_price[<?= $invoiceLine ?>]" value="<?= esc($draftValue('purchase_unit_price', '', $invoiceLine), 'attr') ?>" inputmode="decimal" dir="ltr" required></label></p>
+                                            <p><label><?= esc(lang('Sales.discount')) ?> <input class="form-control" name="purchase_discount[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="<?= esc($draftValue('purchase_discount', '0', $invoiceLine), 'attr') ?>" required></label>
                                                 <select class="form-control" name="purchase_discount_type[<?= $invoiceLine ?>]" aria-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
-                                                    <option value="fixed"><?= esc(lang('PurchaseFx.invoice_fixed')) ?></option><option value="rate">%</option>
+                                                    <option value="fixed"><?= esc(lang('PurchaseFx.invoice_fixed')) ?></option><option value="rate"<?= $draftValue('purchase_discount_type', 'fixed', $invoiceLine) === 'rate' ? ' selected' : '' ?>>%</option>
                                                 </select></p>
-                                            <p><label><?= esc(lang('PurchaseFx.invoice_charges')) ?> <input class="form-control" name="purchase_charges[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="0" required></label></p>
+                                            <p><label><?= esc(lang('PurchaseFx.invoice_charges')) ?> <input class="form-control" name="purchase_charges[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="<?= esc($draftValue('purchase_charges', '0', $invoiceLine), 'attr') ?>" required></label></p>
                                         </fieldset>
                                     <?php endforeach ?>
                                 </fieldset>
@@ -429,7 +455,7 @@ if (isset($success)) {
                                                 'name'  => 'recv_reference',
                                                 'id'    => 'recv_reference',
                                                 'class' => 'form-control input-sm',
-                                                'value' => $reference,
+                                                'value' => $draftValue('recv_reference', $reference),
                                                 'size'  => 5
                                             ]) ?>
                                         </td>
@@ -441,7 +467,7 @@ if (isset($success)) {
                                         <?= form_dropdown(
                                             'payment_type',
                                             $payment_options,
-                                            [],
+                                            $draftValue('payment_type'),
                                             [
                                                 'id'         => 'payment_types',
                                                 'class'      => 'selectpicker show-menu-arrow',
@@ -456,7 +482,7 @@ if (isset($success)) {
                                     <td>
                                         <?= form_input([
                                             'name'  => 'amount_tendered',
-                                            'value' => '',
+                                            'value' => $draftValue('amount_tendered'),
                                             'class' => 'form-control input-sm',
                                             'size'  => '5'
                                         ]) ?>
@@ -484,8 +510,8 @@ if (isset($success)) {
 </aside>
 </div>
 
-<script type="text/javascript">
-    $(document).ready(function() {
+<script data-pos-register-init>
+    PosRegister.configure(function(root) {
         $("#item").autocomplete({
             source: '<?= esc("$controller_name/stockItemSearch") ?>',
             minChars: 0,
@@ -509,13 +535,13 @@ if (isset($success)) {
             }
         });
 
-        $('#comment').keyup(function() {
+        $('#comment').on('input', function() {
             $.post('<?= esc("$controller_name/setComment") ?>', {
                 comment: $('#comment').val()
             });
         });
 
-        $('#recv_reference').keyup(function() {
+        $('#recv_reference').on('input', function() {
             $.post('<?= esc("$controller_name/setReference") ?>', {
                 recv_reference: $('#recv_reference').val()
             });
@@ -554,9 +580,7 @@ if (isset($success)) {
         }
         $("#finish_receiving_button").click(function() {
             const form = document.getElementById('finish_receiving_form');
-            if (!purchaseCurrency || !purchaseCurrency.value || form.reportValidity()) {
-                $('#finish_receiving_form').submit();
-            }
+            form.requestSubmit();
         });
 
         $("#cancel_receiving_button").click(function() {
@@ -568,38 +592,41 @@ if (isset($success)) {
 
         $("#cart_contents input").keypress(function(event) {
             if (event.which == 13) {
-                $(this).parents("tr").prevAll("form:first").submit();
+                event.preventDefault();
+                if (this.form) $(this.form).submit();
             }
         });
 
-        table_support.handle_submit = function(resource, response, stay_open) {
+        table_support.handle_submit = function(resource, response) {
             if (response.success) {
                 if (resource.match(/suppliers$/)) {
                     $("#supplier").val(response.id);
                     $("#select_supplier_form").submit();
                 } else {
                     $("#item").val(response.id);
-                    if (stay_open) {
-                        $("#add_item_form").ajaxSubmit();
-                    } else {
-                        $("#add_item_form").submit();
-                    }
+                    $("#add_item_form").submit();
                 }
             }
         }
 
-        $('[name="price"],[name="quantity"],[name="receiving_quantity"],[name="discount"],[name="description"],[name="serialnumber"]').change(function() {
-            $(this).parents("tr").prevAll("form:first").submit()
+        $(root).find('[data-pos-update-line]').on('click', function() {
+            $('#cart_' + this.dataset.posUpdateLine).submit();
         });
 
-        $('[name="discount_toggle"]').change(function() {
-            const input = $("<input>").attr("type", "hidden").attr("name", "discount_type").val(($(this).prop('checked')) ? 1 : 0);
-            $('#cart_' + $(this).attr('data-line')).append($(input));
-            $('#cart_' + $(this).attr('data-line')).submit();
+        $(root).find('[name="price"],[name="quantity"],[name="receiving_quantity"],[name="discount"],[name="description"],[name="serialnumber"]').on('change', function() {
+            if (this.form?.id.startsWith('cart_')) $(this.form).submit();
+        });
+
+        $(root).find('[name="discount_toggle"]').on('change', function() {
+            const form = document.getElementById('cart_' + this.dataset.line);
+            if (!form) return;
+            form.elements.namedItem('discount_type').value = this.checked ? '1' : '0';
+            $(form).submit();
         });
 
     });
 </script>
 
 </section>
+<script>$(PosRegister.start);</script>
 <?= view('partial/footer') ?>

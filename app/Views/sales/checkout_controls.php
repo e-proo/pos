@@ -39,7 +39,7 @@ $due = bcsub($checkout_terms['cash_total'], $checkout_terms['paid'], $checkout_t
         <?php endif ?>
         <div id="checkout-credit-options" hidden>
             <label class="pos-checkout-confirm">
-                <input type="checkbox" id="checkout-credit-confirm">
+                <input type="checkbox" id="checkout-credit-confirm"<?= isset($customer) ? '' : ' disabled' ?>>
                 <?= esc(lang('SalesCheckout.confirm_credit')) ?>
             </label>
             <?php if (!isset($customer)): ?>

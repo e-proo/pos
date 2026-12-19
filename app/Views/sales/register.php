@@ -46,7 +46,14 @@ use App\Models\Employee;
 
 <?= view('partial/header') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>">
-<section class="pos-sale-workspace" aria-labelledby="pos-sale-title">
+<script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
+<script src="<?= esc(base_url('js/pos-checkout.js'), 'attr') ?>"></script>
+<section class="pos-sale-workspace" aria-labelledby="pos-sale-title" data-pos-register="sales"
+    data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
+    data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($inventory_request_key ?? '', 'attr') ?>"
+    data-pos-customer="<?= (int) ($customer_id ?? -1) ?>" data-pos-wait="<?= esc(lang('RegisterUpdate.wait'), 'attr') ?>"
+    data-pos-error="<?= esc(lang('RegisterUpdate.error'), 'attr') ?>">
+    <p class="alert alert-info" data-pos-register-status role="status" hidden></p>
     <header class="pos-sale-intro">
         <h1 id="pos-sale-title"><?= esc(lang('Sales.register')) ?></h1>
     </header>
@@ -80,7 +87,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
         <li><?= esc($cart[$idx]['name']) ?>: <bdi><?= esc($cart[$idx]['price']) ?> YER</bdi> → <bdi><?= esc($entry['unit_price']) ?> YER</bdi></li>
     <?php endforeach ?>
     </ul>
-    <?= form_open('sales/reviewRetailPrices', ['id' => 'fx-sale-review-form']) ?>
+    <?= form_open('sales/reviewRetailPrices', ['id' => 'fx-sale-review-form', 'data-pos-register-update' => '1']) ?>
     <?= form_hidden('review', $fx_price_review) ?>
     <button class="btn btn-default" type="submit"><?= esc(lang('FxRetail.cart_apply')) ?></button>
     <?= form_close() ?>
@@ -91,7 +98,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 <div id="register_wrapper" class="pos-sale-register">
 
     <!-- Top register controls -->
-    <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'class' => 'form-horizontal panel panel-default']) ?>
+    <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
@@ -142,7 +149,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
     <?php $tabindex = 0; ?>
 
-    <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'class' => 'form-horizontal panel panel-default']) ?>
+    <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
@@ -164,6 +171,11 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
     <!-- Sale Items List -->
 
+    <?php foreach ($cart as $line => $item): ?>
+        <?= form_open("$controller_name/editItem/$line", ['id' => "cart_$line"]) ?>
+        <?= form_hidden('discount_type', (string) $item['discount_type']) ?>
+        <?= form_close() ?>
+    <?php endforeach ?>
     <table class="sales_table_100 pos-sale-cart" id="register" role="table">
         <thead role="rowgroup">
             <tr role="row">
@@ -189,19 +201,19 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
             } else {
                 foreach (array_reverse($cart, true) as $line => $item) {
             ?>
-                    <?= form_open("$controller_name/editItem/$line", ['class' => 'form-horizontal', 'id' => "cart_$line"]) ?>
+                    <?php $lineForm = 'cart_' . $line; ?>
                         <tr class="pos-sale-line" role="row">
                             <td role="cell" class="pos-sale-delete" data-pos-label="<?= esc(lang('Common.delete'), 'attr') ?>">
                                 <?php
-                                echo anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['aria-label' => lang('Common.delete') . ': ' . $item['name']]);
-                                echo form_hidden('location', (string)$item['item_location']);
-                                echo form_input(['type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]);
+                                echo anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete') . ': ' . $item['name']]);
+                                echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string)$item['item_location']]);
+                                echo form_input(['form' => $lineForm, 'type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]);
                                 ?>
                             </td>
                             <?php if ($item['item_type'] == ITEM_TEMP) { ?>
-                                <td role="cell" class="pos-sale-sku" data-pos-label="<?= esc(lang('Sales.item_number'), 'attr') ?>"><?= form_input(['name' => 'item_number', 'aria-label' => lang('Sales.item_number'), 'id' => 'item_number', 'class' => 'form-control input-sm', 'value' => $item['item_number'], 'tabindex' => ++$tabindex]) ?></td>
+                                <td role="cell" class="pos-sale-sku" data-pos-label="<?= esc(lang('Sales.item_number'), 'attr') ?>"><?= form_input(['form' => $lineForm, 'name' => 'item_number', 'aria-label' => lang('Sales.item_number'), 'id' => 'item_number', 'class' => 'form-control input-sm', 'value' => $item['item_number'], 'tabindex' => ++$tabindex]) ?></td>
                                 <td role="cell" class="pos-sale-name" data-pos-label="<?= esc(lang('Sales.item_name'), 'attr') ?>">
-                                    <?= form_input(['name' => 'name', 'aria-label' => lang('Sales.item_name'), 'id' => 'name', 'class' => 'form-control input-sm', 'value' => $item['name'], 'tabindex' => ++$tabindex]) ?>
+                                    <?= form_input(['form' => $lineForm, 'name' => 'name', 'aria-label' => lang('Sales.item_name'), 'id' => 'name', 'class' => 'form-control input-sm', 'value' => $item['name'], 'tabindex' => ++$tabindex]) ?>
                                 </td>
                             <?php } else { ?>
                                 <td role="cell" class="pos-sale-sku" data-pos-label="<?= esc(lang('Sales.item_number'), 'attr') ?>"><?= esc($item['item_number']) ?></td>
@@ -216,10 +228,10 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             <td role="cell" class="pos-sale-price" data-pos-label="<?= esc(lang('Sales.price'), 'attr') ?>">
                                 <?php
                                 if ($items_module_allowed && $change_price) {
-                                    echo form_input(['name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['form' => $lineForm, 'name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['price']);
-                                    echo form_hidden('price', to_currency_no_money($item['price']));
+                                    echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'price', 'value' => to_currency_no_money($item['price'])]);
                                 }
                                 ?>
                             </td>
@@ -228,18 +240,18 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                 <?php
                                 if ($item['is_serialized']) {
                                     echo to_quantity_decimals($item['quantity']);
-                                    echo form_hidden('quantity', $item['quantity']);
+                                    echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'quantity', 'value' => $item['quantity']]);
                                 } else {
-                                    echo form_input(['name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 }
                                 ?>
                             </td>
 
                             <td role="cell" class="pos-sale-discount" data-pos-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
                                 <div class="input-group">
-                                    <?= form_input(['name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
+                                    <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
-                                        <?= form_checkbox(['id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => "toggle", 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] == 1]) ?>
+                                        <?= form_checkbox(['form' => $lineForm, 'id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => "toggle", 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] == 1]) ?>
                                     </span>
                                 </div>
                             </td>
@@ -247,7 +259,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             <td role="cell" class="pos-sale-line-total" data-pos-label="<?= esc(lang('Sales.total'), 'attr') ?>">
                                 <?php
                                 if ($item['item_type'] == ITEM_AMOUNT_ENTRY) {
-                                    echo form_input(['name' => 'discounted_total', 'aria-label' => lang('Sales.total'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['discounted_total']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['form' => $lineForm, 'name' => 'discounted_total', 'aria-label' => lang('Sales.total'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['discounted_total']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['discounted_total']);
                                 }
@@ -255,16 +267,16 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             </td>
 
                             <td role="cell" class="pos-sale-update" data-pos-label="<?= esc(lang('Sales.update'), 'attr') ?>">
-                                <a href="javascript:document.getElementById('<?= "cart_$line" ?>').submit();" title="<?= lang(ucfirst($controller_name) . '.update') ?>">
-                                    <span class="glyphicon glyphicon-refresh"></span>
-                                </a>
+                                <button type="button" class="btn btn-link" data-pos-update-line="<?= (int) $line ?>" title="<?= esc(lang('Sales.update'), 'attr') ?>" aria-label="<?= esc(lang('Sales.update'), 'attr') ?>">
+                                    <span class="glyphicon glyphicon-refresh" aria-hidden="true"></span>
+                                </button>
                             </td>
                         </tr>
                         <tr class="pos-sale-line-detail" role="row">
                             <?php if ($item['item_type'] == ITEM_TEMP) { ?>
-                                <td class="pos-sale-blank"><?= form_input(['type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]) ?></td>
+                                <td class="pos-sale-blank"><?= form_input(['form' => $lineForm, 'type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]) ?></td>
                                 <td style="text-align: center;" colspan="6">
-                                    <?= form_input(['name' => 'item_description', 'aria-label' => lang('Sales.description'), 'id' => 'item_description', 'class' => 'form-control input-sm', 'value' => $item['description'], 'tabindex' => ++$tabindex]) ?>
+                                    <?= form_input(['form' => $lineForm, 'name' => 'item_description', 'aria-label' => lang('Sales.description'), 'id' => 'item_description', 'class' => 'form-control input-sm', 'value' => $item['description'], 'tabindex' => ++$tabindex]) ?>
                                 </td>
                                 <td class="pos-sale-blank"> </td>
                             <?php } else { ?>
@@ -276,14 +288,14 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                 <td colspan="2" style="text-align: left;">
                                     <?php
                                     if ($item['allow_alt_description']) {
-                                        echo form_input(['name' => 'description', 'aria-label' => lang('Sales.description'), 'class' => 'form-control input-sm', 'value' => $item['description'], 'onClick' => 'this.select();']);
+                                        echo form_input(['form' => $lineForm, 'name' => 'description', 'aria-label' => lang('Sales.description'), 'class' => 'form-control input-sm', 'value' => $item['description'], 'onClick' => 'this.select();']);
                                     } else {
                                         if ($item['description'] != '') {
                                             echo esc($item['description']);
-                                            echo form_hidden('description', $item['description']);
+                                            echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'description', 'value' => $item['description']]);
                                         } else {
                                             echo lang(ucfirst($controller_name) . '.no_description');
-                                            echo form_hidden('description', '');
+                                            echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'description', 'value' => '']);
                                         }
                                     }
                                     ?>
@@ -299,15 +311,14 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                 <td colspan="4" style="text-align: left;">
                                     <?php
                                     if ($item['is_serialized']) {
-                                        echo form_input(['name' => 'serialnumber', 'aria-label' => lang('Sales.serial'), 'class' => 'form-control input-sm', 'value' => $item['serialnumber'], 'onClick' => 'this.select();']);
+                                        echo form_input(['form' => $lineForm, 'name' => 'serialnumber', 'aria-label' => lang('Sales.serial'), 'class' => 'form-control input-sm', 'value' => $item['serialnumber'], 'onClick' => 'this.select();']);
                                     } else {
-                                        echo form_hidden('serialnumber', '');
+                                        echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'serialnumber', 'value' => '']);
                                     }
                                     ?>
                                 </td>
                             <?php } ?>
                         </tr>
-                    <?= form_close() ?>
             <?php
                 }
             }
@@ -320,7 +331,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
 <div id="overall_sale" class="panel panel-default pos-sale-summary" tabindex="-1">
     <div class="panel-body">
-        <?= form_open("$controller_name/selectCustomer", ['id' => 'select_customer_form', 'class' => 'form-horizontal']) ?>
+        <?= form_open("$controller_name/selectCustomer", ['id' => 'select_customer_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
             <?php if (isset($customer)) { ?>
                 <table class="sales_table_100">
                     <tr>
@@ -370,7 +381,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                 <?= anchor(
                     "$controller_name/removeCustomer",
                     '<span class="glyphicon glyphicon-remove">&nbsp;</span>' . lang('Common.remove') . ' ' . lang('Customers.customer'),
-                    ['class' => 'btn btn-danger btn-sm', 'id' => 'remove_customer_button', 'title' => lang('Common.remove') . ' ' . lang('Customers.customer')]
+                    ['class' => 'btn btn-danger btn-sm', 'id' => 'remove_customer_button', 'data-pos-register-update' => '1', 'title' => lang('Common.remove') . ' ' . lang('Customers.customer')]
                 )
                 ?>
             <?php } else { ?>
@@ -432,7 +443,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                 <?php if (!empty($fx_price_changes)) { ?>
                     <a class="btn btn-default" href="#fx-sale-review"><?= esc(lang('FxRetail.cart_apply')) ?></a>
                 <?php } elseif ($payments_cover_total) { // Show Complete sale button instead of Add Payment if there is no amount due left ?>
-                    <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'class' => 'form-horizontal']) ?>
+                    <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
                         <input type="hidden" name="complete_after_payment" value="0">
                         <table class="sales_table_100">
                             <tr>
@@ -497,7 +508,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                     }
                     ?>
                 <?php } else { ?>
-                    <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'class' => 'form-horizontal']) ?>
+                    <?= form_open("$controller_name/addPayment", ['id' => 'add_payment_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
                         <input type="hidden" name="complete_after_payment" value="0">
                         <table class="sales_table_100">
                             <tr>
@@ -549,7 +560,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                         <tbody id="payment_contents">
                             <?php foreach ($payments as $payment_id => $payment) { ?>
                                 <tr>
-                                    <td><?= anchor("$controller_name/deletePayment/". esc(base64url_encode($payment_id), 'url'), '<span class="glyphicon glyphicon-trash"></span>') ?></td>
+                                    <td><?= anchor("$controller_name/deletePayment/". esc(base64url_encode($payment_id), 'url'), '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete')]) ?></td>
                                     <td><?= $payment['payment_type'] ?></td>
                                     <td style="text-align: right;"><?= to_currency($payment['payment_amount']) ?></td>
                                 </tr>
@@ -567,7 +578,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
             <?php endif ?>
             <?= form_hidden('inventory_request_key', $inventory_request_key ?? '') ?>
             <?php if (!empty($can_stock_exception) && in_array($mode, ['sale', 'sale_invoice'], true) && !empty($cart)) { ?>
-                <details class="form-group">
+                <details class="form-group" id="pos-stock-exception">
                     <summary><?= esc(lang('InventoryScoped.exception')) ?></summary>
                     <label for="stock_exception_reason"><?= esc(lang('InventoryScoped.reason')) ?></label>
                     <input class="form-control input-sm" id="stock_exception_reason" name="stock_exception_reason" maxlength="240">
@@ -679,12 +690,8 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
         <?php endif ?>
     </nav>
 <?php endif; ?>
-</section>
-
-<?php if ($quickCheckout): ?>
-    <script src="<?= esc(base_url('js/pos-checkout.js'), 'attr') ?>" defer></script>
-<?php endif ?>
-<script type="text/javascript">
+<script data-pos-register-init>
+PosRegister.configure(function(root) {
     const keyboardShortcuts = <?= json_encode($keyboardShortcuts ?? []) ?>;
     const paymentsCoverTotal = <?= json_encode((bool) $payments_cover_total) ?>;
     const referenceCodePaymentTypes = <?= json_encode($reference_code_payment_types) ?>;
@@ -701,7 +708,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
         cancel: keyboardShortcuts?.cancel?.code ?? null
     };
 
-    $(document).ready(function() {
+    {
         const item = document.getElementById('item');
         $('#pos-sale-item-shortcut').on('click', function(event) {
             if (item) {
@@ -726,30 +733,14 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                 const editing = active && workspace.contains(active) && active.matches('input:not([type="checkbox"],[type="hidden"]), textarea');
                 workspace.classList.toggle('pos-sale-keyboard', Boolean(editing) && window.innerHeight - viewport.height > 160);
             };
+            if (window.posSaleViewportListener) viewport.removeEventListener('resize', window.posSaleViewportListener);
+            window.posSaleViewportListener = adjustSaleKeyboard;
             viewport.addEventListener('resize', adjustSaleKeyboard);
             workspace.addEventListener('focusin', adjustSaleKeyboard);
             workspace.addEventListener('focusout', function() {
                 window.requestAnimationFrame(adjustSaleKeyboard);
             });
         }
-        const redirect = function() {
-            window.location.href = "<?= site_url('sales'); ?>";
-        };
-
-        $("#remove_customer_button").click(function() {
-            $.post("<?= site_url('sales/removeCustomer'); ?>", redirect);
-        });
-
-        $(".delete_item_button").click(function() {
-            const item_id = $(this).data('item-id');
-            $.post("<?= site_url('sales/deleteItem/'); ?>" + item_id, redirect);
-        });
-
-        $(".delete_payment_button").click(function() {
-            const item_id = $(this).data('payment-id');
-            $.post("<?= site_url('sales/deletePayment/'); ?>" + item_id, redirect);
-        });
-
         $("input[name='item_number']").change(function() {
             const item_id = $(this).parents('tr').find("input[name='item_id']").val();
             const item_number = $(this).val();
@@ -841,7 +832,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
             }
         });
 
-        $('#comment').keyup(function() {
+        $('#comment').on('input', function() {
             $.post("<?= esc(site_url("$controller_name/setComment")) ?>", {
                 comment: $('#comment').val()
             });
@@ -907,11 +898,13 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
             $('#add_payment_form').submit();
         });
 
-        $('#payment_types').change(check_payment_type).ready(check_payment_type);
+        $('#payment_types').change(check_payment_type);
+        check_payment_type();
 
         $('#cart_contents input').keypress(function(event) {
             if (event.which == 13) {
-                $(this).parents('tr').prevAll('form:first').submit();
+                event.preventDefault();
+                if (this.form) $(this.form).submit();
             }
         });
 
@@ -929,7 +922,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
         dialog_support.init('a.modal-dlg, button.modal-dlg');
 
-        table_support.handle_submit = function(resource, response, stay_open) {
+        table_support.handle_submit = function(resource, response) {
             $.notify({
                 message: response.message
             }, {
@@ -944,25 +937,26 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                     const $stock_location = $("select[name='stock_location']").val();
                     $('#item_location').val($stock_location);
                     $('#item').val(response.id);
-                    if (stay_open) {
-                        $('#add_item_form').ajaxSubmit();
-                    } else {
-                        $('#add_item_form').submit();
-                    }
+                    $('#add_item_form').submit();
                 }
             }
         }
 
-        $('[name="price"],[name="quantity"],[name="discount"],[name="description"],[name="serialnumber"],[name="discounted_total"]').change(function() {
-            $(this).parents('tr').prevAll('form:first').submit()
+        $(root).find('[data-pos-update-line]').on('click', function() {
+            $('#cart_' + this.dataset.posUpdateLine).submit();
         });
 
-        $('[name="discount_toggle"]').change(function() {
-            const input = $('<input>').attr('type', 'hidden').attr('name', 'discount_type').val(($(this).prop('checked')) ? 1 : 0);
-            $('#cart_' + $(this).attr('data-line')).append($(input));
-            $('#cart_' + $(this).attr('data-line')).submit();
+        $(root).find('[name="price"],[name="quantity"],[name="discount"],[name="description"],[name="serialnumber"],[name="discounted_total"]').on('change', function() {
+            if (this.form?.id.startsWith('cart_')) $(this.form).submit();
         });
-    });
+
+        $(root).find('[name="discount_toggle"]').on('change', function() {
+            const form = document.getElementById('cart_' + this.dataset.line);
+            if (!form) return;
+            form.elements.namedItem('discount_type').value = this.checked ? '1' : '0';
+            $(form).submit();
+        });
+    }
 
     function check_payment_type() {
         const cash_mode = <?= json_encode($cash_mode) ?>;
@@ -1058,6 +1052,9 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                 break;
         }
     }
+});
 </script>
+</section>
+<script>$(PosRegister.start);</script>
 
 <?= view('partial/footer') ?>
