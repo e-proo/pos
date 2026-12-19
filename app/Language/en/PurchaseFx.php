@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'inline_sar' => 'Cost (SAR)',
+    'inline_usd' => 'Cost (USD)',
+    'inline_yer' => 'Cost (YER)',
+    'inline_apply' => 'Use this cost',
+    'inline_applied' => 'Will save as the item cost when posted',
+    'inline_adjustments' => 'Discount & charges',
+    'inline_converted' => 'Converted net cost',
     'back' => 'Back to receivings',
     'conflict' => 'This submission was already recorded with different values. Review the history before saving again.',
     'currency' => 'Purchase currency',

@@ -19,6 +19,9 @@ final class FxRetail extends Model
     protected $table = 'fx_retail_batches';
     protected $primaryKey = 'batch_id';
 
+    // Reserved source marker for an owner-entered replacement cost on the item card.
+    private const ITEM_CARD_REFERENCE = 'Item card';
+
     public function settings(bool $lock = false): array
     {
         $table = $this->db->prefixTable('fx_retail_settings');
@@ -69,7 +72,7 @@ final class FxRetail extends Model
             PurchaseFx::currency($currency);
             $reference = trim($reference);
             $cost = $kind === 'manual' ? '0.00000000' : FxRetailMath::decimal($cost);
-            if ($kind !== 'manual' && (bccomp($cost, '0', 8) <= 0 || preg_match('/\A[^\p{C}]{1,160}\z/uD', $reference) !== 1)) {
+            if ($kind !== 'manual' && (bccomp($cost, '0', 8) <= 0 || $reference === self::ITEM_CARD_REFERENCE || preg_match('/\A[^\p{C}]{1,160}\z/uD', $reference) !== 1)) {
                 throw new InvalidArgumentException('invalid');
             }
             $table = $this->db->table('fx_retail_sources');
@@ -85,6 +88,72 @@ final class FxRetail extends Model
             $this->write($prior === null ? $table->insert($record + ['item_id' => $id]) : $table->where('item_id', $id)->update($record));
             $this->write($this->db->table('fx_retail_attention')->where('item_id', $id)->delete());
         });
+    }
+
+    /**
+     * Use the same source row as the existing repricing queue, never a second item price.
+     * Non-card sources (including invoice anchors and manual policies) stay read-only here.
+     */
+    public function itemCardSource(int $id): ?array
+    {
+        $source = $this->db->table('fx_retail_sources')->getWhere(['item_id' => $id])->getRowArray();
+        if ($source !== null) {
+            $source['item_card'] = $source['source_invoice_line_id'] === null
+                && $source['source_reference'] === self::ITEM_CARD_REFERENCE
+                && $source['margin_kind'] === 'fixed'
+                && in_array($source['currency_code'], ['SAR', 'USD'], true);
+        }
+
+        return $source;
+    }
+
+    /**
+     * Called inside Items' existing transaction with pricing settings locked before the item write.
+     * The revision check prevents an item form from replacing a source approved since it loaded.
+     */
+    public function saveItemCardSource(int $id, string $currency, string $cost, int $revision, int $actor): void
+    {
+        if (!in_array($currency, ['SAR', 'USD'], true)) {
+            throw new InvalidArgumentException('invalid');
+        }
+        $cost = FxRetailMath::decimal($cost);
+        if (bccomp($cost, '0', 8) <= 0) {
+            throw new InvalidArgumentException('invalid');
+        }
+        $prior = $this->itemCardSource($id);
+        if ($prior !== null && !$prior['item_card']) {
+            throw new DomainException('item_source_locked');
+        }
+        if ($revision !== (int) ($prior['revision'] ?? 0)) {
+            throw new DomainException('item_source_stale');
+        }
+        $item = $this->item($id, true);
+        if (!$this->eligible($item) || bccomp((string) $item['qty_per_pack'], '0', 3) <= 0) {
+            throw new DomainException('excluded');
+        }
+        if ($prior !== null && $prior['currency_code'] === $currency && bccomp($prior['source_cost'], $cost, 8) === 0) {
+            return; // An ordinary item edit does not re-infer the margin or approve a different selling pack.
+        }
+
+        // The card uses a replacement cost for one selling unit; catalog costs are per base unit.
+        $catalogCost = (string) $item['cost_price'];
+        $retail = (string) $item['unit_price'];
+        if (bccomp($catalogCost, '0', 4) < 0 || bccomp($retail, '0', 4) < 0) {
+            throw new InvalidArgumentException('invalid');
+        }
+        $unitCost = bcmul($catalogCost, (string) $item['qty_per_pack'], 8);
+        $margin = bcsub($retail, $unitCost, 8);
+        $margin = FxRetailMath::decimal(bccomp($margin, '0', 8) < 0 ? '0' : $margin);
+
+        $record = [
+            'currency_code' => $currency, 'source_cost' => $cost, 'source_reference' => self::ITEM_CARD_REFERENCE,
+            'source_invoice_line_id' => null, 'source_unit_label' => (string) $item['pack_name'],
+            'source_unit_qty' => (string) $item['qty_per_pack'], 'margin_kind' => 'fixed', 'margin_target' => $margin,
+            'actor_id' => $actor, 'revision' => $revision + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
+        ];
+        $table = $this->db->table('fx_retail_sources');
+        $this->write($prior === null ? $table->insert($record + ['item_id' => $id]) : $table->where('item_id', $id)->update($record));
+        $this->write($this->db->table('fx_retail_attention')->where('item_id', $id)->delete());
     }
 
     /**

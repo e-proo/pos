@@ -22,6 +22,7 @@
  * @var int $selected_low_sell_item_id
  * @var string $controller_name
  * @var array $config
+ * @var array|null $item_card_fx
  */
 ?>
 
@@ -194,6 +195,10 @@
                 </div>
             </div>
         </div>
+
+        <?php if (!empty($item_card_fx)): ?>
+            <?= view('items/foreign_replacement_cost', ['fx' => $item_card_fx, 'item' => $item_info, 'config' => $config]) ?>
+        <?php endif; ?>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.unit_price'), 'unit_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
@@ -526,6 +531,10 @@
                 submitHandler: function(form, event) { // Event is not used as a parameter here
                     $(form).ajaxSubmit({
                         success: function(response) {
+                            if (!response.success) {
+                                $('#error_message_box').empty().append($('<li>').text(response.message)).show();
+                                return;
+                            }
                             let stay_open = dialog_support.clicked_id() != 'submit';
                             if (stay_open) {
                                 // Set action of item_form to url without item id, so a new one can be created
@@ -535,6 +544,10 @@
                                     '#tax_percent_name_1, #category, #reference_number, #name, #cost_price, #unit_price, #taxed_cost_price, #taxed_unit_price, #definition_name, [name^="attribute_links"]').val('');
                                 // De-select any checkboxes, radios and drop-down menus
                                 $(':input', '#item_form').removeAttr('checked').removeAttr('selected');
+                                $('#fx_card_revision').val('0');
+                                $('#fx_card_currency').val('SAR');
+                                $('#fx_card_cost').val('').trigger('input');
+                                $('#fx_card_kept').remove();
                             } else {
                                 dialog_support.hide();
                             }

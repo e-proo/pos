@@ -5,12 +5,13 @@ window.PosRegister = (() => {
         '#comment', '#recv_reference', '#sales_invoice_number', '#checkout-amount', '#checkout-method',
         '#checkout-due-date', '#receivable_due_date', '#stock_exception_reason', '#historical_effective_date',
         '#historical_reason', '#payment_types', '[name="reference_code"]', '#amount_tendered',
-        '[name="amount_tendered"]', '#purchase-currency', '#purchase-invoice-fields input',
-        '#purchase-invoice-fields select', '#sales_print_after_sale', '#recv_print_after_sale',
+        '[name="amount_tendered"]', '#purchase-currency', '#purchase-invoice-fields input:not([name="purchase_preview_fingerprint"])',
+        '#purchase-invoice-fields select', '[data-pos-invoice-line] [name^="purchase_"]', '#sales_print_after_sale', '#recv_print_after_sale',
         '#email_receipt', '#price_work_orders', '#item'
     ].join(',');
     const fieldKey = (el, index) => {
-        const line = el.closest('[data-pos-invoice-line]')?.dataset.posInvoiceLine ?? '';
+        const row = el.closest('[data-pos-invoice-line]');
+        const line = row ? [row.dataset.posInvoiceLine, Number(row.dataset.purchaseFactor) || 1].join(':') : '';
         return [el.id, el.name, el.type, el.classList.contains('giftcard-input'), line, index].join('|');
     };
     function fields(root) {
@@ -56,7 +57,11 @@ window.PosRegister = (() => {
                 $(el).trigger('change');
                 if ($(el).data('selectpicker')) $(el).selectpicker('refresh');
             }
-            if (el.id === 'purchase-currency') el.dispatchEvent(new Event('change'));
+        }
+        const currency = root.querySelector('#purchase-currency');
+        if (currency) {
+            currency.dispatchEvent(new Event('pos:currency-restored'));
+            root.dispatchEvent(new Event('pos:restored'));
         }
         for (const id of openPanels || []) {
             const details = root.querySelector('#' + id);
@@ -106,7 +111,7 @@ window.PosRegister = (() => {
             if (el === active) focusKey = key;
             if (!sameOperation || (resetTender && el.closest('#add_payment_form'))
                 || (el.id === 'item' && el.value === submittedItem)
-                || (el.matches('#recv_reference, #purchase-currency, #purchase-invoice-fields *') && !sameSupplier)
+                || (el.matches('#recv_reference, #purchase-currency, #purchase-invoice-fields *, [data-pos-invoice-line] [name^="purchase_"]') && !sameSupplier)
                 || (el.matches('#email_receipt, #checkout-due-date, #receivable_due_date, #sales_invoice_number') && !sameCustomer)) continue;
             if (valueOf(el) !== renderBaseline.get(key)) draft.set(key, valueOf(el));
         }

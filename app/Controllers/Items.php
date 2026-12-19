@@ -4,7 +4,10 @@ namespace App\Controllers;
 
 use App\Libraries\Barcode_lib;
 use App\Libraries\Item_lib;
+use App\Libraries\FxRetailMath;
 use App\Models\Attribute;
+use App\Models\FxRetail;
+use App\Models\PurchaseFxRate;
 use App\Models\Inventory;
 use App\Models\Inventory_control;
 use App\Models\Item;
@@ -24,7 +27,9 @@ use CodeIgniter\Validation\FormatRules;
 use Config\Database;
 use Config\OSPOS;
 use Config\Services;
+use DateTimeImmutable;
 use Exception;
+use InvalidArgumentException;
 use DomainException;
 use Throwable;
 use ReflectionException;
@@ -456,6 +461,56 @@ class Items extends Secure_Controller
         return $this->response->setJSON($result);
     }
 
+    private function itemCardFxAvailable(): bool
+    {
+        return $this->db->tableExists('fx_retail_sources')
+            && $this->db->tableExists('fx_retail_attention')
+            && $this->db->tableExists('purchase_fx_rates');
+    }
+
+    private function itemCardFxView(object $item): ?array
+    {
+        if (!$this->employee->isAdmin((int) $this->session->get('person_id')) || !$this->itemCardFxAvailable()
+            || (int) $item->item_type !== ITEM || (int) $item->stock_type !== HAS_STOCK || !empty($item->deleted)) {
+            return null;
+        }
+        $source = $item->item_id === NEW_ENTRY ? null : model(FxRetail::class)->itemCardSource((int) $item->item_id);
+        $now = new DateTimeImmutable();
+        $rates = [];
+        foreach (['SAR', 'USD'] as $currency) {
+            try {
+                $rates[$currency] = model(PurchaseFxRate::class)->snapshot($currency, $now, $now)['yer_per_unit'];
+            } catch (DomainException) {
+                // A cost source may still be prepared; the review queue waits for a valid rate.
+            }
+        }
+
+        return ['source' => $source, 'rates' => $rates];
+    }
+
+    private function itemCardFxInput(): ?array
+    {
+        $cost = $this->request->getPost('fx_card_cost');
+        if ($cost === null || (is_string($cost) && trim($cost) === '')) {
+            return null;
+        }
+        if (!$this->employee->isAdmin((int) $this->session->get('person_id'))) {
+            throw new DomainException('item_source_forbidden');
+        }
+        $currency = $this->request->getPost('fx_card_currency');
+        $revision = filter_var($this->request->getPost('fx_card_revision'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if (!is_string($cost) || strlen($cost) > 40 || !in_array($currency, ['SAR', 'USD'], true)
+            || $revision === false || !$this->itemCardFxAvailable()) {
+            throw new InvalidArgumentException('invalid');
+        }
+        $amount = FxRetailMath::decimal($cost);
+        if (bccomp($amount, '0', 8) <= 0) {
+            throw new InvalidArgumentException('invalid');
+        }
+
+        return [$currency, $amount, $revision];
+    }
+
     public function getView(int $item_id = NEW_ENTRY): string
     {
         $item_id ??= NEW_ENTRY;
@@ -519,6 +574,7 @@ class Items extends Secure_Controller
         );
 
         $data['item_info'] = $item_info;
+        $data['item_card_fx'] = $this->itemCardFxView($item_info);
 
         $suppliers = ['' => lang('Items.none')];
 
@@ -903,6 +959,12 @@ class Items extends Secure_Controller
             return $validationError;
         }
 
+        try {
+            $fxInput = $this->itemCardFxInput();
+        } catch (DomainException|InvalidArgumentException $error) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.' . $error->getMessage()), 'id' => $itemId]);
+        }
+
         $uploadData = $this->upload_image();
         $uploadSuccess = empty($uploadData['error']);
 
@@ -967,6 +1029,16 @@ class Items extends Secure_Controller
         // Wrap the entire save sequence in a single transaction for atomicity
         $db = db_connect();
         $db->transBegin();
+        $fx = $fxInput === null ? null : model(FxRetail::class);
+        if ($fx !== null) {
+            // Use the same lock order as invoice tracking and retail repricing.
+            $fx->settings(true);
+            if ($itemId !== NEW_ENTRY && !$this->item->exists($itemId, true)) {
+                $db->transRollback();
+                return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.excluded'), 'id' => $itemId]);
+            }
+        }
+
 
         $success = $this->item->save_value($itemData, $itemId);
         $newItem = false;
@@ -1063,9 +1135,21 @@ class Items extends Secure_Controller
             $success = $success && $this->saveItemAttributes($itemId);
         }
 
+        if ($success && $uploadSuccess && $fx !== null) {
+            try {
+                $fx->saveItemCardSource($itemId, $fxInput[0], $fxInput[1], $fxInput[2], (int) $employeeId);
+            } catch (DomainException|InvalidArgumentException $error) {
+                $db->transRollback();
+                return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.' . $error->getMessage()), 'id' => $itemId]);
+            } catch (Throwable $error) {
+                $db->transRollback();
+                log_message('error', 'Unable to save the replacement cost with item {id}: {error}', ['id' => $itemId, 'error' => $error->getMessage()]);
+                return $this->response->setJSON(['success' => false, 'message' => lang('Items.error_adding_updating'), 'id' => $itemId]);
+            }
+        }
+
         // Check all success conditions before committing
-        if ($success && $uploadSuccess) {
-            $db->transCommit();
+        if ($success && $uploadSuccess && $db->transStatus() && $db->transCommit()) {
 
             $pluginData = decodePluginData($this->request->getPost('plugin_data'));
             triggerPluginEvent('item_saved', [$itemId], $pluginData, ['source' => 'form', 'new_item_ids' => $newItem ? [$itemId] : []]);

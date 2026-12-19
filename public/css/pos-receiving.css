@@ -297,3 +297,21 @@
 .recv-purchase-comparison dd { margin: 0; overflow-wrap: anywhere; }
 .recv-purchase-comparison dt { font-size: .9em; }
 .recv-purchase-comparison .alert { margin: .65rem 0 0; }
+
+/* Keep purchasing inputs inside, not below, the existing cart. */
+.recv-workspace :is([data-purchase-foreign], [data-purchase-yercost-label], [data-purchase-adjustments], [data-purchase-applied], [data-purchase-cart-total])[hidden] {
+    display: none !important;
+}
+.recv-inline-costs { display: flex; flex-wrap: wrap; align-items: start; gap: .45rem; text-align: start; }
+.recv-inline-costs > div { flex: 1 1 6.5rem; min-inline-size: 0; }
+.recv-inline-costs label { margin: 0 0 .15rem; font-size: .85em; }
+.recv-converted-cost { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; font-size: .85em; }
+.recv-workspace [data-purchase-adjustments] { min-inline-size: 0; text-align: start; }
+.recv-workspace [data-purchase-adjustments] summary { cursor: pointer; font-size: .9em; }
+.recv-workspace [data-purchase-adjustments] label { margin-block: .3rem .15rem; font-size: .85em; }
+.recv-workspace [data-purchase-applied] { color: #13614c; }
+@media screen and (max-width: 767px) {
+    .pos-modern .recv-workspace .pos-stock-register-line .is-price:has([data-purchase-foreign]:not([hidden])) {
+        grid-column: 1 / -1;
+    }
+}

@@ -437,12 +437,18 @@ class Receivings extends Secure_Controller
                     throw new DomainException('forbidden');
                 }
             }
-            $data = ['cart' => $cart];
-            $invoice = $this->buildPurchaseInvoice($submitted, $data);
+            $partial = $this->request->getPost('purchase_partial') === '1';
+            if ($partial && !$submitted['inline']) {
+                throw new DomainException('invalid');
+            }
+            $data = ['cart' => $partial
+                ? array_filter($cart, static fn (array $item): bool => isset($submitted['fields'][(int) $item['line']]))
+                : $cart];
+            $invoice = $this->buildPurchaseInvoice($submitted, $data, $partial);
             $comparison = $this->purchaseComparison($invoice);
 
             return $response->setJSON([
-                'fingerprint' => $this->purchasePreviewFingerprint($key, $supplierId, $invoice, $comparison),
+                'fingerprint' => $partial ? '' : $this->purchasePreviewFingerprint($key, $supplierId, $invoice, $comparison),
                 'currency' => $submitted['currency'],
                 'rate' => FxRetailMath::visible($invoice['quote']['yer_per_unit']),
                 'date' => $submitted['date'],
@@ -543,21 +549,43 @@ class Receivings extends Secure_Controller
         $currency = PurchaseFx::currency($currency);
         $reference = $preview ? '' : PurchaseInvoiceInput::reference($reference);
 
+        $inline = $this->request->getPost('purchase_inline') === '1';
+        $referenceCosts = [];
+        if (!$preview && $inline && $currency !== 'YER') {
+            $candidates = $this->request->getPost('purchase_reference_cost') ?? [];
+            if (!is_array($candidates) || array_diff_key($candidates, $fields) !== []) {
+                throw new DomainException('invalid');
+            }
+            foreach ($candidates as $line => $value) {
+                if ($value === '') {
+                    continue;
+                }
+                if (!$this->employee->isAdmin((int) $this->session->get('person_id'))
+                    || !$this->employee->has_grant('items', (int) $this->session->get('person_id'))) {
+                    throw new DomainException('forbidden');
+                }
+                $referenceCosts[$line] = PurchaseInvoiceInput::amount($value);
+            }
+        }
+
         return [
             'reference' => $reference,
+            'inline' => $inline,
+            'reference_costs' => $referenceCosts,
             'date_object' => $date,
             'date' => $invoiceDate,
             'currency' => $currency,
-            'request_hash' => hash('sha256', serialize([$currency, $invoiceDate, $reference, $fields])),
+            'request_hash' => hash('sha256', serialize($inline ? [$currency, $invoiceDate, $reference, $fields, $referenceCosts] : [$currency, $invoiceDate, $reference, $fields])),
             'fields' => $fields,
         ];
     }
 
-    private function buildPurchaseInvoice(array $submitted, array &$data): array
+    private function buildPurchaseInvoice(array $submitted, array &$data, bool $partial = false): array
     {
         $now = new DateTimeImmutable();
         $quote = model(PurchaseFxRate::class)->snapshot($submitted['currency'], PurchaseInvoiceInput::quoteTime($submitted['date_object'], $now), $now);
         $invoiceLines = [];
+        $catalogueCosts = [];
         $total = '0.0000';
         foreach ($data['cart'] as &$item) {
             $line = (int) $item['line'];
@@ -574,6 +602,15 @@ class Receivings extends Secure_Controller
                 'item_id' => (int) $item['item_id'],
                 'location_id' => (int) $item['item_location'],
             ] + $invoiceLine;
+            if (isset($submitted['reference_costs'][$line])) {
+                $id = (int) $item['item_id'];
+                $claimed = $submitted['reference_costs'][$line];
+                if ($claimed !== $invoiceLine['historical_yer_unit_cost']
+                    || (isset($catalogueCosts[$id]) && $catalogueCosts[$id] !== $claimed)) {
+                    throw new DomainException('preview_stale');
+                }
+                $catalogueCosts[$id] = $claimed;
+            }
             $item['price'] = $invoiceLine['historical_yer_unit_cost'];
             $item['total'] = $invoiceLine['historical_yer_total'];
             $item['discount'] = '0';
@@ -581,7 +618,7 @@ class Receivings extends Secure_Controller
             $total = bcadd($total, $invoiceLine['original_line_total'], 4);
         }
         unset($item);
-        if ($invoiceLines === [] || count($invoiceLines) !== count($submitted['fields']) || bccomp($total, '0', 4) <= 0) {
+        if ($invoiceLines === [] || count($invoiceLines) !== count($submitted['fields']) || (!$partial && bccomp($total, '0', 4) <= 0)) {
             throw new DomainException('invalid');
         }
         $data['reference'] = $submitted['reference'];
@@ -590,7 +627,7 @@ class Receivings extends Secure_Controller
         $data['payment_type'] = '';
         unset($data['amount_tendered'], $data['amount_change']);
 
-        return $submitted + ['quote' => $quote, 'lines' => $invoiceLines, 'total' => $total];
+        return $submitted + ['quote' => $quote, 'lines' => $invoiceLines, 'total' => $total, 'catalogue_costs' => $catalogueCosts];
     }
 
     private function canManagePurchaseInvoice(): bool
@@ -697,10 +734,13 @@ class Receivings extends Secure_Controller
                 || (int) ($supplier_info->person_id ?? 0) !== $supplier_id || (int) ($supplier_info->deleted ?? 1) !== 0) {
                 throw new DomainException('invalid');
             }
+            if ($effectiveDate !== null && $submittedInvoice['reference_costs'] !== []) {
+                throw new DomainException('invalid');
+            }
             $purchaseInvoice = $this->buildPurchaseInvoice($submittedInvoice, $data);
             $fingerprint = $this->request->getPost('purchase_preview_fingerprint');
             // Existing non-UI integrations can still post without requesting a preview.
-            if ($submittedInvoice['currency'] !== 'YER' && $fingerprint !== null
+            if ($submittedInvoice['currency'] !== 'YER' && ($submittedInvoice['inline'] || $fingerprint !== null)
                 && (!is_string($fingerprint) || !hash_equals(
                     $this->purchasePreviewFingerprint($key, $supplier_id, $purchaseInvoice, $this->purchaseComparison($purchaseInvoice)),
                     $fingerprint
@@ -890,7 +930,7 @@ class Receivings extends Secure_Controller
         if (!empty($data['error']) && $key !== null && $this->requestedCompletionKey() === $key) {
             $data['receivingDraft'] = $this->request->getPost([
                 'purchase_currency', 'purchase_invoice_reference', 'purchase_invoice_date',
-                'purchase_unit_price', 'purchase_discount', 'purchase_discount_type', 'purchase_charges',
+                'purchase_unit_price', 'purchase_discount', 'purchase_discount_type', 'purchase_charges', 'purchase_reference_cost',
                 'payment_type', 'amount_tendered', 'comment', 'recv_reference',
             ]);
         }
@@ -914,6 +954,11 @@ class Receivings extends Secure_Controller
 
         $supplier_id = $this->receiving_lib->get_supplier();
         $data['supplier_id'] = $supplier_id;
+        if ($data['mode'] === 'receive' && $data['can_manage_purchase_fx'] && $data['cart'] !== []) {
+            $data['purchasePriceDefaults'] = model(PurchaseCurrencyInvoice::class)->lastUnitPrices(
+                (int) $supplier_id, array_unique(array_map('intval', array_column($data['cart'], 'item_id')))
+            );
+        }
 
         if ($supplier_id != -1) {
             $supplier_info = $this->supplier->getInfo($supplier_id);

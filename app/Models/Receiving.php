@@ -186,7 +186,8 @@ class Receiving extends Model
                     throw new DomainException('invalid_quantity');
                 }
                 $shouldUpdateAverage = $updateAverage && $effectiveDate === null && $stockMode !== 'return'
-                    && !empty($config['receiving_calculate_average_price']);
+                    && !empty($config['receiving_calculate_average_price'])
+                    && (empty($purchaseInvoice['inline']) || $purchaseInvoice['currency'] === 'YER');
                 if (($stockMode === 'receive' && $delta <= 0) || ($stockMode === 'return' && $delta >= 0)
                     || !$this->db->table('receivings_items')->insert($line)
                     || ($shouldUpdateAverage && $invoiceLine !== null && bccomp($oldCost, $invoiceLine['historical_yer_unit_cost'], 4) !== 0
@@ -210,6 +211,11 @@ class Receiving extends Model
 
             if ($purchaseInvoice !== null) {
                 $invoiceModel->recordOrdinary($receivingId, $supplier_id, $employeeId, $purchaseInvoice, $previousCosts);
+                foreach ($purchaseInvoice['catalogue_costs'] ?? [] as $itemId => $cost) {
+                    if (!$this->db->table('items')->where('item_id', $itemId)->update(['cost_price' => $cost])) {
+                        throw new RuntimeException('Unable to save the chosen catalogue cost.');
+                    }
+                }
             }
 
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
