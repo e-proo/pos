@@ -87,6 +87,21 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
                 <?php endforeach ?>
             </ul>
         </section>
+        <?php if (!empty($canReviewRetail) && empty($reverses_receiving_id)): ?>
+            <section class="print_hide" id="purchase-price-review">
+                <h3><?= esc(lang('PurchaseFx.preview_link')) ?></h3>
+                <ul>
+                <?php $itemNames = array_column($cart, 'name', 'item_id'); ?>
+                <?php foreach ($purchaseInvoiceLines as $line): ?>
+                    <?php if ((int) $line['line_id'] > 0 && isset($itemNames[(int) $line['item_id']])): ?>
+                        <li><?= anchor('fx-retail?item=' . (int) $line['item_id'] . '&line=' . (int) $line['line_id'] . '#fx-cost-source',
+                            esc(lang('PurchaseFx.preview_reprice')) . ': ' . esc($itemNames[(int) $line['item_id']]),
+                            ['class' => 'btn btn-default']) ?></li>
+                    <?php endif ?>
+                <?php endforeach ?>
+                </ul>
+            </section>
+        <?php endif ?>
     <?php endif ?>
 
     <table id="receipt_items">

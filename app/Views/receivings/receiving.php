@@ -30,6 +30,7 @@ $draftValue = static function (string $name, string $default = '', ?int $line = 
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
+<script src="<?= esc(base_url('js/pos-purchase-preview.js'), 'attr') ?>"></script>
 <section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
     data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($receiving_request_key ?? '', 'attr') ?>"
@@ -161,7 +162,7 @@ if (isset($success)) {
 
                     <?php $lineForm = 'cart_' . $line; ?>
 
-                    <tr role="row" class="pos-stock-register-line">
+                    <tr role="row" class="pos-stock-register-line" data-pos-purchase-row="<?= (int) $line ?>">
                         <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete')]) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
@@ -172,18 +173,20 @@ if (isset($success)) {
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
                             <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
-                                <?= form_input([
+                                <div data-purchase-legacy><?= form_input([
                                     'form' => $lineForm,
                                     'name'    => 'price',
                                     'aria-label' => lang('Receivings.cost'),
                                     'class'   => 'form-control input-sm',
                                     'value'   => to_currency_no_money($item['price']),
                                     'onClick' => 'this.select();'
-                                ]) ?>
+                                ]) ?></div>
+                                <bdi data-purchase-cart-cost hidden>—</bdi>
                             </td>
                         <?php } else { ?>
                             <td role="cell" class="pos-stock-register-cell is-price"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
-                                <?= $item['price'] ?>
+                                <span data-purchase-legacy><?= esc($item['price']) ?></span>
+                                <bdi data-purchase-cart-cost hidden>—</bdi>
                                 <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'price', 'value' => to_currency_no_money($item['price'])]) ?>
                             </td>
                         <?php } ?>
@@ -202,7 +205,7 @@ if (isset($success)) {
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
                             <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span>
-                                <div class="input-group">
+                                <div class="input-group" data-purchase-legacy>
                                     <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Receivings.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox([
@@ -220,14 +223,16 @@ if (isset($success)) {
                                         ]) ?>
                                     </span>
                                 </div>
+                                <span data-purchase-only hidden>—</span>
                             </td>
                         <?php } else { ?>
-                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><?= $item['discount'] ?>
+                            <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><span data-purchase-legacy><?= esc($item['discount']) ?></span><span data-purchase-only hidden>—</span>
                                 <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => (string)$item['discount']]) ?>
                             </td>
                         <?php } ?>
                         <td role="cell" class="pos-stock-register-cell is-total"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.total')) ?></span>
-                            <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?>
+                            <span data-purchase-legacy><?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?></span>
+                            <bdi data-purchase-cart-total hidden>—</bdi>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-update"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.update')) ?></span>
                             <button type="button" class="btn btn-link" data-pos-update-line="<?= (int) $line ?>" title="<?= esc(lang('Receivings.update'), 'attr') ?>" aria-label="<?= esc(lang('Receivings.update'), 'attr') ?>">
@@ -344,7 +349,8 @@ if (isset($success)) {
 
         <?php } ?>
 
-        <table class="sales_table_100" id="sale_totals">
+        <p data-purchase-invoice-total hidden class="alert alert-info" role="status"></p>
+        <table class="sales_table_100" id="sale_totals" data-purchase-legacy>
             <tr>
                 <?php if ($mode != 'requisition') { ?>
                     <th style="width: 55%;"><?= lang('Sales.total') ?></th>
@@ -416,6 +422,19 @@ if (isset($success)) {
                                     <?php endforeach ?>
                                 </select>
                                 <fieldset id="purchase-invoice-fields" disabled hidden>
+                                    <div data-purchase-review hidden
+                                         data-url="<?= esc(site_url('receivings/purchasePreview'), 'attr') ?>"
+                                         data-csrf="<?= esc(csrf_token(), 'attr') ?>"
+                                         data-wait="<?= esc(lang('PurchaseFx.preview_wait'), 'attr') ?>"
+                                         data-check="<?= esc(lang('PurchaseFx.preview_check'), 'attr') ?>"
+                                         data-retry="<?= esc(lang('PurchaseFx.preview_retry'), 'attr') ?>"
+                                         data-rate-label="<?= esc(lang('PurchaseFx.preview_rate'), 'attr') ?>"
+                                         data-total-label="<?= esc(lang('PurchaseFx.preview_total'), 'attr') ?>">
+                                        <input type="hidden" name="purchase_preview_fingerprint" value="" disabled>
+                                        <p><?= esc(lang('PurchaseFx.preview_keep')) ?></p>
+                                        <p data-purchase-status role="status" aria-live="polite" tabindex="-1"></p>
+                                        <button type="button" data-purchase-refresh class="btn btn-default"><?= esc(lang('PurchaseFx.preview_refresh')) ?></button>
+                                    </div>
                                     <p><?= esc(lang('PurchaseFx.invoice_scope')) ?></p>
                                     <p><label><?= esc(lang('Receivings.reference')) ?> <input class="form-control" name="purchase_invoice_reference" value="<?= esc($draftValue('purchase_invoice_reference'), 'attr') ?>" maxlength="80" required></label></p>
                                     <p><label><?= esc(lang('PurchaseFx.invoice_date')) ?> <input class="form-control" type="date" name="purchase_invoice_date" value="<?= esc($draftValue('purchase_invoice_date', date('Y-m-d')), 'attr') ?>" required></label></p>
@@ -428,6 +447,17 @@ if (isset($success)) {
                                                     <option value="fixed"><?= esc(lang('PurchaseFx.invoice_fixed')) ?></option><option value="rate"<?= $draftValue('purchase_discount_type', 'fixed', $invoiceLine) === 'rate' ? ' selected' : '' ?>>%</option>
                                                 </select></p>
                                             <p><label><?= esc(lang('PurchaseFx.invoice_charges')) ?> <input class="form-control" name="purchase_charges[<?= $invoiceLine ?>]" inputmode="decimal" dir="ltr" value="<?= esc($draftValue('purchase_charges', '0', $invoiceLine), 'attr') ?>" required></label></p>
+                                            <section data-purchase-comparison hidden class="recv-purchase-comparison" aria-label="<?= esc(lang('PurchaseFx.preview_label'), 'attr') ?>">
+                                                <dl>
+                                                    <?php foreach (['old', 'new', 'delta', 'pack', 'retail', 'retail_cost', 'suggested'] as $value): ?>
+                                                        <div data-comparison-field="<?= $value ?>"<?= $value === 'suggested' ? ' hidden' : '' ?>>
+                                                            <dt><?= esc(lang('PurchaseFx.preview_' . $value)) ?></dt>
+                                                            <dd><bdi></bdi></dd>
+                                                        </div>
+                                                    <?php endforeach ?>
+                                                </dl>
+                                                <p class="alert alert-warning" data-purchase-below hidden><?= esc(lang('PurchaseFx.preview_below')) ?></p>
+                                            </section>
                                         </fieldset>
                                     <?php endforeach ?>
                                 </fieldset>
@@ -578,6 +608,7 @@ if (isset($success)) {
             purchaseCurrency.addEventListener('change', togglePurchaseFields);
             togglePurchaseFields();
         }
+        window.PosPurchasePreview.mount(root);
         $("#finish_receiving_button").click(function() {
             const form = document.getElementById('finish_receiving_form');
             form.requestSubmit();

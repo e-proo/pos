@@ -211,7 +211,7 @@ echo view('partial/pos_data_table', [
                     <select class="form-control" id="fx-invoice-line" name="invoice_line_id" aria-describedby="fx-invoice-help">
                         <option value=""><?= $t('manual_reference') ?></option>
                         <?php foreach ($invoiceChoices as $line): ?>
-                            <option value="<?= (int)$line['line_id'] ?>">#<?= (int)$line['item_id'] ?> · <?= esc($line['invoice_reference']) ?> · <?= esc($line['original_line_total']) ?> <?= esc($line['currency_code']) ?> / <?= esc($line['base_quantity']) ?></option>
+                            <option value="<?= (int)$line['line_id'] ?>"<?= $linkedInvoiceLine === (int)$line['line_id'] ? ' selected' : '' ?>>#<?= (int)$line['item_id'] ?> · <?= esc($line['invoice_reference']) ?> · <?= esc($line['original_line_total']) ?> <?= esc($line['currency_code']) ?> / <?= esc($line['base_quantity']) ?></option>
                         <?php endforeach ?>
                     </select>
                     <small id="fx-invoice-help"><?= $t('invoice_line_help') ?></small>
@@ -244,18 +244,22 @@ echo view('partial/pos_data_table', [
                 <div class="recv-fx-field">
                     <label class="sr-only" for="fx-kind"><?= $t('kind') ?></label>
                     <select class="form-control" name="kind" id="fx-kind">
-                        <?php foreach (['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"><?= $t($kind) ?></option><?php endforeach ?>
+                        <?php foreach (['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"<?= $linkedMarginKind === $kind ? ' selected' : '' ?>><?= $t($kind) ?></option><?php endforeach ?>
                     </select>
                 </div>
                 <div class="recv-fx-field">
                     <label for="fx-margin"><?= $t('margin') ?></label>
-                    <input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21">
+                    <input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21" value="<?= esc($linkedMargin, 'attr') ?>">
                 </div>
             </div>
         </div>
         <div class="recv-fx-submit">
             <p><?= $t('source_save_help') ?></p>
-            <button class="btn btn-primary" type="submit"><?= $t('save_source') ?></button>
+            <?php if ($linkedInvoiceLine !== null): ?>
+                <button class="btn btn-primary" type="submit" name="preview_after_source" value="1"><?= esc(lang('PurchaseFx.preview_save_and_review')) ?></button>
+            <?php else: ?>
+                <button class="btn btn-primary" type="submit"><?= $t('save_source') ?></button>
+            <?php endif ?>
         </div>
     <?= form_close() ?>
 </section>

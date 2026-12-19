@@ -278,3 +278,22 @@
     }
     .recv-fx-submit .btn { inline-size: 100%; }
 }
+
+/* Invoice comparison uses the same responsive flow as the receiving form. */
+[data-purchase-review][hidden], [data-purchase-legacy][hidden], [data-purchase-comparison][hidden], [data-comparison-field][hidden] { display: none !important; }
+.recv-purchase-comparison {
+    padding: .75rem;
+    border: 1px solid var(--pos-border, #ccdad3);
+    border-radius: .65rem;
+    background: var(--pos-surface, #fff);
+    margin-block-start: .75rem;
+}
+.recv-purchase-comparison dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: .65rem;
+    margin: 0;
+}
+.recv-purchase-comparison dd { margin: 0; overflow-wrap: anywhere; }
+.recv-purchase-comparison dt { font-size: .9em; }
+.recv-purchase-comparison .alert { margin: .65rem 0 0; }

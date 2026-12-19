@@ -47,12 +47,18 @@ final class Fx_retail extends Secure_Controller
 
     public function postSource(): string|ResponseInterface
     {
-        return $this->write(function (FxRetail $model): ResponseInterface {
+        return $this->write(function (FxRetail $model): string|ResponseInterface {
             $invoiceLine = $this->request->getPost('invoice_line_id');
             $lineId = $invoiceLine === null || $invoiceLine === '' ? null : $this->positive($invoiceLine);
-            $model->source($this->positive($this->field('item_id')), $this->field('currency'), $this->field('cost'),
-                $this->field('reference'), $this->field('kind'), $this->field('margin'), $this->actor(), $lineId);
-            return $this->success();
+            $itemId = $this->positive($this->field('item_id'));
+            $kind = $this->field('kind');
+            $preview = $this->request->getPost('preview_after_source') === '1';
+            if ($preview && ($lineId === null || $kind === 'manual')) {
+                throw new InvalidArgumentException('invalid');
+            }
+            $model->source($itemId, $this->field('currency'), $this->field('cost'),
+                $this->field('reference'), $kind, $this->field('margin'), $this->actor(), $lineId);
+            return $preview ? $this->review($model, [$itemId]) : $this->success();
         });
     }
 
@@ -64,13 +70,18 @@ final class Fx_retail extends Secure_Controller
                 throw new InvalidArgumentException('invalid');
             }
             $ids = array_map(fn($id): int => $this->positive($id), $input);
-            $preview = $model->preview($ids);
-            $key = bin2hex(random_bytes(24));
-            $previews = $this->session->get('fx_retail_previews') ?? [];
-            $previews[$key] = ['ids' => $ids, 'hash' => $preview['hash'], 'time' => time(), 'actor' => $this->actor()];
-            $this->session->set('fx_retail_previews', array_slice($previews, -10, null, true));
-            return $this->page(preview: $preview + ['key' => $key]);
+            return $this->review($model, $ids);
         });
+    }
+
+    private function review(FxRetail $model, array $ids): string
+    {
+        $preview = $model->preview($ids);
+        $key = bin2hex(random_bytes(24));
+        $previews = $this->session->get('fx_retail_previews') ?? [];
+        $previews[$key] = ['ids' => $ids, 'hash' => $preview['hash'], 'time' => time(), 'actor' => $this->actor()];
+        $this->session->set('fx_retail_previews', array_slice($previews, -10, null, true));
+        return $this->page(preview: $preview + ['key' => $key]);
     }
 
     public function postApprove(): string|ResponseInterface
@@ -107,11 +118,24 @@ final class Fx_retail extends Secure_Controller
         $items = $lookup === '' ? [] : db_connect()->table('items')
             ->select('item_id,name,item_number,pack_name,qty_per_pack')->where('deleted', 0)->groupStart()->like('name', $lookup)
             ->orLike('item_number', $lookup)->groupEnd()->orderBy('name')->get(20)->getResultArray();
+        $item = filter_var($this->request->getGet('item'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $line = filter_var($this->request->getGet('line'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($item && $line) {
+            $items = db_connect()->table('items')->select('item_id,name,item_number,pack_name,qty_per_pack')
+                ->where('deleted', 0)->where('item_id', $item)->get()->getResultArray();
+        }
+        $invoiceChoices = $model->invoiceChoices($items, $item && $line ? $line : null);
+        $linked = $item && $line && $invoiceChoices !== [];
+        $policy = $linked ? db_connect()->table('fx_retail_sources')->select('margin_kind,margin_target')
+            ->where('item_id', $item)->get()->getRowArray() : null;
         $sources = $model->sources($after);
         return view('receivings/fx_retail', [
             'settings' => $model->settings(), 'paged' => $after > 0, 'sources' => array_slice($sources, 0, 50), 'items' => $items,
             'next' => isset($sources[50]) ? $sources[49]['item_id'] : null, 'lookup' => $lookup,
-            'invoiceChoices' => $model->invoiceChoices($items), 'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
+            'invoiceChoices' => $invoiceChoices, 'linkedInvoiceLine' => $linked ? $line : null,
+            'linkedMarginKind' => $linked ? (($policy['margin_kind'] ?? 'manual') === 'manual' ? 'fixed' : $policy['margin_kind']) : 'manual',
+            'linkedMargin' => $linked && ($policy['margin_kind'] ?? 'manual') !== 'manual' ? $policy['margin_target'] : '',
+            'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
             'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,
         ]);
     }

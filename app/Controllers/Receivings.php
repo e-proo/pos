@@ -4,10 +4,12 @@ namespace App\Controllers;
 
 use App\Libraries\Receiving_lib;
 use App\Libraries\PurchaseFx;
+use App\Libraries\FxRetailMath;
 use App\Libraries\PurchaseInvoiceInput;
 use App\Libraries\Token_lib;
 use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
+use App\Models\FxRetail;
 use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
@@ -403,20 +405,122 @@ class Receivings extends Secure_Controller
         } catch (DomainException|InvalidArgumentException $error) {
             $this->response->setStatusCode(match ($error->getMessage()) {
                 'forbidden' => 403,
-                'reference_conflict' => 409,
+                'reference_conflict', 'preview_stale' => 409,
                 default => 422,
             });
 
             return $this->_reload(['error' => lang('PurchaseFx.' . match ($error->getMessage()) {
                 'purchase_rate_missing' => 'missing',
                 'reference_conflict' => 'invoice_conflict',
+                'preview_stale' => 'preview_stale',
                 'forbidden' => 'invoice_forbidden',
                 default => 'invoice_invalid',
             })]);
         }
     }
 
-    private function submittedPurchaseInvoice(): ?array
+    public function postPurchasePreview(): ResponseInterface
+    {
+        $response = $this->response->setHeader('Cache-Control', 'private, no-store');
+        try {
+            $submitted = $this->submittedPurchaseInvoice(preview: true);
+            $key = $this->requestedCompletionKey();
+            $cart = $this->receiving_lib->get_cart();
+            $supplierId = $this->receiving_lib->get_supplier();
+            if ($submitted === null || $submitted['currency'] === 'YER' || $key === null
+                || $this->session->get('receiving_request_key') !== $key
+                || $this->receiving_lib->get_mode() !== 'receive') {
+                throw new DomainException('invalid');
+            }
+            foreach ($cart as $item) {
+                if (!$this->stock_location->is_allowed_location((int) $item['item_location'], 'receivings')) {
+                    throw new DomainException('forbidden');
+                }
+            }
+            $data = ['cart' => $cart];
+            $invoice = $this->buildPurchaseInvoice($submitted, $data);
+            $comparison = $this->purchaseComparison($invoice);
+
+            return $response->setJSON([
+                'fingerprint' => $this->purchasePreviewFingerprint($key, $supplierId, $invoice, $comparison),
+                'currency' => $submitted['currency'],
+                'rate' => FxRetailMath::visible($invoice['quote']['yer_per_unit']),
+                'date' => $submitted['date'],
+                'original_total' => FxRetailMath::visible($invoice['total']),
+                'total' => FxRetailMath::visible($data['total']),
+                'lines' => $comparison,
+            ]);
+        } catch (DomainException|InvalidArgumentException $error) {
+            $code = $error->getMessage();
+
+            return $response->setStatusCode($code === 'forbidden' ? 403 : 422)->setJSON([
+                'message' => lang('PurchaseFx.' . match ($code) {
+                    'forbidden' => 'invoice_forbidden',
+                    'purchase_rate_missing' => 'preview_missing_rate',
+                    default => 'preview_check',
+                }),
+            ]);
+        }
+    }
+
+    private function purchasePreviewFingerprint(string $key, int $supplierId, array $invoice, array $comparison): string
+    {
+        return hash('sha256', serialize([$key, $supplierId, $invoice['currency'], $invoice['date'],
+            $invoice['quote'], $invoice['lines'], $comparison]));
+    }
+
+    private function purchaseComparison(array $invoice): array
+    {
+        $ids = array_values(array_unique(array_column($invoice['lines'], 'item_id')));
+        $db = db_connect();
+        $canReprice = $this->employee->isAdmin((int) $this->session->get('person_id'));
+        $catalogue = $db->table('items i')->select('i.item_id,i.cost_price,i.unit_price,i.qty_per_pack,i.pack_name');
+        if ($canReprice) {
+            $catalogue->select('s.margin_kind,s.margin_target,s.source_unit_label,s.source_unit_qty')
+                ->join('fx_retail_sources s', 's.item_id = i.item_id', 'left');
+        }
+        $items = array_column($catalogue->where('i.deleted', 0)->whereIn('i.item_id', $ids)->get()->getResultArray(), null, 'item_id');
+        $settings = $canReprice ? model(FxRetail::class)->settings() : null;
+        $result = [];
+        foreach ($invoice['lines'] as $index => $line) {
+            $item = $items[$line['item_id']] ?? null;
+            if ($item === null) {
+                throw new DomainException('invalid');
+            }
+            $new = $line['historical_yer_unit_cost'];
+            $delta = bcsub($new, $item['cost_price'], 4);
+            $pack = (string) $item['qty_per_pack'];
+            $retailCost = bcmul($new, $pack, 4);
+            $suggested = null;
+            if (!empty($settings['enabled']) && in_array($item['margin_kind'], ['fixed', 'percentage'], true)
+                && $item['source_unit_label'] === (string) $item['pack_name'] && bccomp($item['source_unit_qty'], $pack, 3) === 0) {
+                try {
+                    $source = bcadd(bcdiv(bcmul($line['original_line_total'], $pack, 12), $line['base_quantity'], 12), '0.000000005', 8);
+                    $calculation = FxRetailMath::calculate($invoice['currency'], $source, $invoice['quote']['yer_per_unit'],
+                        $item['margin_kind'], $item['margin_target'], (int) $settings['rounding_step']);
+                    $suggested = $calculation['nearest_eligible'] ? $calculation['nearest'] : $calculation['safe'];
+                } catch (InvalidArgumentException) {
+                    // A non-suggestible line does not prevent recording a valid purchase.
+                }
+            }
+            $result[] = [
+                'line' => $index,
+                'old' => FxRetailMath::visible($item['cost_price']),
+                'new' => FxRetailMath::visible($new),
+                'delta' => (bccomp($delta, '0', 4) > 0 ? '+' : '') . FxRetailMath::visible($delta),
+                'base_quantity' => FxRetailMath::visible($line['base_quantity']),
+                'line_total' => FxRetailMath::visible($line['historical_yer_total']),
+                'retail' => FxRetailMath::visible($item['unit_price']),
+                'retail_cost' => FxRetailMath::visible($retailCost),
+                'pack' => FxRetailMath::visible($pack),
+                'below_cost' => bccomp($item['unit_price'], $retailCost, 4) < 0,
+                'suggested' => $suggested,
+            ];
+        }
+        return $result;
+    }
+
+    private function submittedPurchaseInvoice(bool $preview = false): ?array
     {
         $currency = $this->request->getPost('purchase_currency');
         if ($currency === null || $currency === '') {
@@ -426,7 +530,7 @@ class Receivings extends Secure_Controller
             throw new DomainException('forbidden');
         }
         $invoiceDate = $this->request->getPost('purchase_invoice_date');
-        $reference = $this->request->getPost('purchase_invoice_reference');
+        $reference = $preview ? '' : $this->request->getPost('purchase_invoice_reference');
         if (!is_string($currency) || !is_string($invoiceDate) || !is_string($reference)) {
             throw new DomainException('invalid');
         }
@@ -437,7 +541,7 @@ class Receivings extends Secure_Controller
             $this->request->getPost('purchase_discount_type'), $this->request->getPost('purchase_charges'),
         );
         $currency = PurchaseFx::currency($currency);
-        $reference = PurchaseInvoiceInput::reference($reference);
+        $reference = $preview ? '' : PurchaseInvoiceInput::reference($reference);
 
         return [
             'reference' => $reference,
@@ -594,6 +698,15 @@ class Receivings extends Secure_Controller
                 throw new DomainException('invalid');
             }
             $purchaseInvoice = $this->buildPurchaseInvoice($submittedInvoice, $data);
+            $fingerprint = $this->request->getPost('purchase_preview_fingerprint');
+            // Existing non-UI integrations can still post without requesting a preview.
+            if ($submittedInvoice['currency'] !== 'YER' && $fingerprint !== null
+                && (!is_string($fingerprint) || !hash_equals(
+                    $this->purchasePreviewFingerprint($key, $supplier_id, $purchaseInvoice, $this->purchaseComparison($purchaseInvoice)),
+                    $fingerprint
+                ))) {
+                throw new DomainException('preview_stale');
+            }
         }
 
         $receivingId = $this->receiving->save_value($data['cart'], $supplier_id, $employeeId, $data['comment'], $data['reference'], $data['payment_type'], requestKey: $key, updateAverage: $updateAverage, stockMode: $data['mode'], effectiveDate: $effectiveDate, reason: $reason, purchaseInvoice: $purchaseInvoice);
@@ -757,7 +870,12 @@ class Receivings extends Secure_Controller
         $model = model(PurchaseCurrencyInvoice::class);
         $invoice = $model->forReceiving($id);
 
-        return ['purchaseInvoice' => $invoice, 'purchaseInvoiceLines' => $invoice === null ? [] : $model->lines((int) $invoice['invoice_id'])];
+        return [
+            'purchaseInvoice' => $invoice,
+            'purchaseInvoiceLines' => $invoice === null ? [] : $model->lines((int) $invoice['invoice_id']),
+            'canReviewRetail' => $this->employee->isAdmin((int) $this->session->get('person_id'))
+                && $invoice !== null && $invoice['status'] === 'posted' && $invoice['currency_code'] !== 'YER',
+        ];
     }
 
     private function _reload(array $data = []): string

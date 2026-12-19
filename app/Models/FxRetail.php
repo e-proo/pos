@@ -298,17 +298,21 @@ final class FxRetail extends Model
             'hash' => $this->fingerprint([$settings, $lines])];
     }
 
-    public function invoiceChoices(array $items): array
+    public function invoiceChoices(array $items, ?int $lineId = null): array
     {
         if ($items === [] || !$this->db->tableExists('purchase_currency_invoice_lines')) {
             return [];
         }
 
-        $rows = $this->db->table('purchase_currency_invoice_lines AS l')
+        $builder = $this->db->table('purchase_currency_invoice_lines AS l')
             ->select('l.line_id,l.item_id,l.location_id,l.original_line_total,l.base_quantity,h.invoice_reference,h.currency_code')
             ->join('purchase_currency_invoices AS h', 'h.invoice_id = l.invoice_id')
             ->where('h.status', 'posted')->whereIn('l.item_id', array_column($items, 'item_id'))
-            ->where('l.base_quantity >', 0)->limit(30)->orderBy('l.line_id', 'DESC')->get()->getResultArray();
+            ->where('l.base_quantity >', 0);
+        if ($lineId !== null) {
+            $builder->where('l.line_id', $lineId);
+        }
+        $rows = $builder->limit(30)->orderBy('l.line_id', 'DESC')->get()->getResultArray();
 
         return array_filter($rows, static fn(array $row): bool =>
             model(Stock_location::class)->is_allowed_location((int)$row['location_id'], 'receivings'));

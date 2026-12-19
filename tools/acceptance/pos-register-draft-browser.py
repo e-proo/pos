@@ -128,11 +128,10 @@ with sync_playwright() as playwright:
         expect(price).to_have_value("٠٫٧٠")
         stays_on_document(page)
 
-        # A date before any seeded SAR exchange rate must be rejected without losing a single field.
-        with page.expect_response(lambda r: urlsplit(r.url).path.endswith("/receivings/complete")) as response:
-            page.locator("#finish_receiving_button").click()
-        assert response.value.status == 422
-        expect(page.locator(".alert-danger")).to_be_visible()
+        # The preview detects a missing rate without ever submitting the receipt.
+        expect(page.locator("[data-purchase-status]")).to_contain_text("لا يوجد سعر صرف")
+        page.locator("#finish_receiving_button").click()
+        stays_on_document(page)
         expect(page.locator("#purchase-currency")).to_have_value("SAR")
         expect(price).to_have_value("٠٫٧٠")
         expect(discount_type).to_have_value("rate")

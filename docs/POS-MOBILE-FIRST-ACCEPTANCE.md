@@ -72,3 +72,11 @@ git pull --ff-only origin pos/development
 - تحديث الكمية والسعر والخصم وإضافة الأصناف أو حذفها واختيار العميل/المورد يعرض الإجماليات المعاد حسابها من الخادم دون تنقل كامل. تُعاد مدخلات الدفع غير المرسلة والملاحظات وحقول فاتورة الشراء إلى المسودة نفسها، ويرتبط سعر وتخفيض ومصاريف كل سطر بمعرّف الصنف والموقع ورقم السطر. لا تُنقل مراجع فاتورة من مورد إلى مورد آخر.
 - فشل تحديث السلة يعقبه طلب قراءة للمزامنة، لا إعادة إرسال التعديل. تظل إجراءات الإتمام والإلغاء منفصلة عن تحديث السلة. رفض اعتماد فاتورة الشراء (مثل غياب سعر صرف لتاريخها) يعرض الخطأ مع القيم المدخلة.
 - فحص: `python tools/acceptance/pos-register-draft-browser.py` مع متغيرات قبول المتصفح المعتادة وقاعدة عربية معزولة ومهيأة ببيانات تجربة. لا ترحيل جديد ولا تغيير في قواعد تسعير البيع أو احتساب تكلفة العملة.
+
+### Foreign purchase cost preview (native receiving)
+
+Choose SAR or USD on the receiving form, then enter the invoice date, unit prices, discounts and allocated charges. The cart shows the same YER costs and totals used by posting, using the applicable rate on the invoice date. The line comparison distinguishes recorded and new base-unit purchase costs from the price and cost of a selling unit. If a pricing margin is configured for the current selling unit, it shows an indicative price using that margin and store rounding; it is not a price publication. An outdated or missing quote cannot be accepted from the browser preview. Draft values survive corrections and quantity updates.
+
+Receiving leaves retail prices unchanged. The owner can open a posted line from the receipt, explicitly save it as the replacement-cost source, and review prices at the current rate before a separate publication approval. Local-currency receiving is unchanged. No schema changes are required.
+
+Browser acceptance: `POS_RECEIVING_DISPOSABLE=ospos_demo python tools/acceptance/pos-purchase-preview-browser.py` against the isolated seeded local app with the usual browser-test login variables. Tests cover SAR (390 px) and USD (1280 px), YER controls, the selected invoice rate, costs including discount and charges, changed quantities, stale-preview rejection, matching posted amounts and repricing approval separation. The register draft acceptance also covers missing rates without losing invoice values.
