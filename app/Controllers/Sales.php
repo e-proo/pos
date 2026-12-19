@@ -137,7 +137,10 @@ class Sales extends Secure_Controller
         }
 
         $saleInfo = $this->sale->getInfo($rowId)->getRow();
-        $dataRow = getSaleDataRow($saleInfo);
+        if ($saleInfo === null) {
+            return $this->response->setStatusCode(404)->setJSON([]);
+        }
+        $dataRow = getSaleDataRow($saleInfo, $this->dailySettlements([$saleInfo])[$rowId]);
 
         return $this->response->setJSON($dataRow);
     }
@@ -153,7 +156,7 @@ class Sales extends Secure_Controller
         $search = $this->request->getGet('search', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
-        $sort = $this->sanitizeSortColumn(salesHeaders(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'sale_id');
+        $sort = $this->sanitizeSortColumn(array_filter(salesHeaders(), static fn (array $column): bool => $column['sortable'] ?? true), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'sale_id');
         $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
         $filters = [
@@ -182,16 +185,53 @@ class Sales extends Secure_Controller
         $payments = $this->sale->getPaymentsSummary($search, $filters);
         $paymentSummary = getSalesManagePaymentsSummary($payments);
 
+        $salesRows = $sales->getResult();
+        $settlements = $this->dailySettlements($salesRows);
         $dataRows = [];
-        foreach ($sales->getResult() as $sale) {
-            $dataRows[] = getSaleDataRow($sale);
+        foreach ($salesRows as $sale) {
+            $dataRows[] = getSaleDataRow($sale, $settlements[$sale->sale_id]);
         }
 
-        if ($totalRows > 0) {
-            $dataRows[] = getSaleDataLastRow($sales);
+        return $this->response->setJSON([
+            'total' => $totalRows,
+            'rows' => $dataRows,
+            'page_summary' => $salesRows === [] ? null : getSaleDataLastRow($salesRows, $settlements),
+            'payment_summary' => $paymentSummary,
+        ]);
+    }
+
+    private function dailySettlements(array $sales): array
+    {
+        $saleIds = array_map(static fn (object $sale): int => (int) $sale->sale_id, $sales);
+        $payments = $this->sale->dailySalePayments($saleIds);
+        $balances = model(Customer_receivable::class)->balancesForSales($saleIds);
+        $result = [];
+        $scale = max(4, totals_decimals());
+
+        foreach ($sales as $sale) {
+            $payment = $payments[$sale->sale_id] ?? [];
+            $balance = $balances[$sale->sale_id] ?? null;
+            $paid = $payment['paid'] ?? '0';
+            $originalDue = $balance['original_due'] ?? $payment['legacy_due'] ?? '0';
+            $remaining = $balance['remaining'] ?? $originalDue;
+
+            // The sale keeps its original type after collection or a debt-reducing return.
+            $type = match (true) {
+                (int) $sale->sale_type === SALE_TYPE_RETURN => 'return',
+                bccomp($originalDue, '0', $scale) > 0 =>
+                    bccomp($paid, $balance['collected'] ?? '0', $scale) > 0 ? 'credit_partial' : 'credit_full',
+                (int) $sale->sale_type === SALE_TYPE_INVOICE => 'paid_invoice',
+                default => 'sale',
+            };
+            $result[$sale->sale_id] = [
+                'type' => $type,
+                'paid' => $paid,
+                'remaining' => $remaining,
+                'methods' => $payment['methods'] ?? null,
+            ];
         }
 
-        return $this->response->setJSON(['total' => $totalRows, 'rows' => $dataRows, 'payment_summary' => $paymentSummary]);
+        return $result;
     }
 
     /**

@@ -65,9 +65,10 @@ function salesHeaders(): array
         ['sale_id'         => lang('Common.id')],
         ['sale_time'       => lang('Sales.sale_time')],
         ['customer_name'   => lang('Customers.customer')],
-        ['amount_due'      => lang('Sales.amount_due')],
-        ['amount_tendered' => lang('Sales.amount_tendered')],
-        ['change_due'      => lang('Sales.change_due')],
+        ['operation_type' => lang('DailySales.operation_type'), 'sortable' => false],
+        ['amount_due' => lang('DailySales.sale_total')],
+        ['paid_amount' => lang('DailySales.paid'), 'sortable' => false],
+        ['remaining_amount' => lang('DailySales.remaining'), 'sortable' => false],
         ['payment_type'    => lang('Sales.payment_type')]
     ];
 }
@@ -93,7 +94,7 @@ function get_sales_manage_table_headers(): string
 /**
  * Get the html data row for the sales
  */
-function getSaleDataRow(object $sale): array
+function getSaleDataRow(object $sale, array $settlement): array
 {
     $uri = current_url(true);
     $controller = $uri->getSegment(1);
@@ -103,9 +104,10 @@ function getSaleDataRow(object $sale): array
         'sale_time'       => to_datetime(strtotime($sale->sale_time)),
         'customer_name'   => $sale->customer_name,
         'amount_due'      => to_currency($sale->amount_due),
-        'amount_tendered' => to_currency($sale->amount_tendered),
-        'change_due'      => to_currency($sale->change_due),
-        'payment_type'    => $sale->payment_type
+        'operation_type' => lang('DailySales.' . $settlement['type']),
+        'paid_amount' => to_currency($settlement['paid']),
+        'remaining_amount' => to_currency($settlement['remaining']),
+        'payment_type' => $settlement['methods'] ?? '—'
     ];
 
     $config = config(OSPOS::class)->settings;
@@ -143,24 +145,24 @@ function getSaleDataRow(object $sale): array
 /**
  * Get the html data last row for the sales
  */
-function getSaleDataLastRow(ResultInterface $sales): array
+function getSaleDataLastRow(array $sales, array $settlements): array
 {
-    $sum_amount_due = 0;
-    $sum_amount_tendered = 0;
-    $sum_change_due = 0;
+    $total = $paid = $remaining = '0';
+    $scale = max(4, totals_decimals());
 
-    foreach ($sales->getResult() as $key => $sale) {
-        $sum_amount_due += $sale->amount_due;
-        $sum_amount_tendered += $sale->amount_tendered;
-        $sum_change_due += $sale->change_due;
+    foreach ($sales as $sale) {
+        $settlement = $settlements[$sale->sale_id];
+        $total = bcadd($total, (string) $sale->amount_due, $scale);
+        $paid = bcadd($paid, $settlement['paid'], $scale);
+        $remaining = bcadd($remaining, $settlement['remaining'], $scale);
     }
 
     return [
-        'sale_id'         => '-',
-        'sale_time'       => lang('Sales.total'),
-        'amount_due'      => to_currency($sum_amount_due),
-        'amount_tendered' => to_currency($sum_amount_tendered),
-        'change_due'      => to_currency($sum_change_due)
+        'sale_id' => '-',
+        'sale_time' => lang('DailySales.page_total'),
+        'amount_due' => to_currency($total),
+        'paid_amount' => to_currency($paid),
+        'remaining_amount' => to_currency($remaining),
     ];
 }
 
@@ -174,11 +176,11 @@ function getSalesManagePaymentsSummary(array $payments): string
 
     foreach ($payments as $key => $payment) {
         $amount = $payment['payment_amount'];
-        $total = bcadd($total, $amount);
-        $table .= '<div class="summary_row">' . $payment['payment_type'] . ': ' . to_currency($amount) . '</div>';
+        $total = bcadd((string) $total, (string) $amount, max(4, totals_decimals()));
+        $table .= '<div class="summary_row">' . esc($payment['payment_type']) . ': ' . to_currency($amount) . '</div>';
     }
 
-    $table .= '<div class="summary_row">' . lang('Sales.total') . ': ' . to_currency($total) . '</div>';
+    $table .= '<div class="summary_row">' . lang('DailySales.period_payments') . ': ' . to_currency($total) . '</div>';
     $table .= '</div>';
 
     return $table;

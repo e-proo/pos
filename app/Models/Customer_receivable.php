@@ -44,6 +44,29 @@ class Customer_receivable extends Model
                   ON c.opening_id = o.opening_id";
     }
 
+    public function balancesForSales(array $saleIds): array
+    {
+        if ($saleIds === []) {
+            return [];
+        }
+
+        $collections = $this->db->table('customer_collection_receipts')
+            ->select('sale_id, SUM(amount) AS total')
+            ->whereIn('sale_id', $saleIds)->groupBy('sale_id')->getCompiledSelect();
+        $credits = $this->db->table('customer_return_credits')
+            ->select('original_sale_id, SUM(amount) AS total')
+            ->whereIn('original_sale_id', $saleIds)->groupBy('original_sale_id')->getCompiledSelect();
+
+        $rows = $this->db->table('customer_receivables AS r')
+            ->select('r.sale_id, r.original_due, COALESCE(c.total, 0) AS collected, '
+                . 'r.original_due - COALESCE(c.total, 0) - COALESCE(k.total, 0) AS remaining', false)
+            ->join("($collections) c", 'c.sale_id = r.sale_id', 'left', false)
+            ->join("($credits) k", 'k.original_sale_id = r.sale_id', 'left', false)
+            ->whereIn('r.sale_id', $saleIds)->get()->getResultArray();
+
+        return array_column($rows, null, 'sale_id');
+    }
+
     public function agingOverview(string $today, string $search, string $filter, string $sort, int $page): array
     {
         $balances = $this->balancesSql();

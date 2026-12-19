@@ -50,11 +50,12 @@
             pageSize: <?= $config['lines_per_page'] ?>,
             uniqueId: 'sale_id',
             onLoadSuccess: function(response) {
-                if ($("#table tbody tr").length > 1) {
-                    $("#payment_summary").html(response.payment_summary);
-                    $("#table tbody tr:last td:first").html("");
-                    $("#table tbody tr:last").css('font-weight', 'bold');
-                }
+                $("#payment_summary").html(response.payment_summary);
+                const totals = response.page_summary;
+                $("#daily-sales-page-summary").prop("hidden", !totals);
+                $("#daily-sales-total").text(totals?.amount_due ?? "");
+                $("#daily-sales-paid").text(totals?.paid_amount ?? "");
+                $("#daily-sales-remaining").text(totals?.remaining_amount ?? "");
             },
             queryParams: function() {
                 return $.extend(arguments[0], table_support.query_params());
@@ -101,7 +102,15 @@
     <table id="table"></table>
 </div>
 
-<div id="payment_summary">
+<div id="daily-sales-page-summary" class="well well-sm" hidden>
+    <strong><?= esc(lang('DailySales.page_total')) ?></strong>
+    <dl class="dl-horizontal">
+        <dt><?= esc(lang('DailySales.sale_total')) ?></dt><dd id="daily-sales-total"></dd>
+        <dt><?= esc(lang('DailySales.paid')) ?></dt><dd id="daily-sales-paid"></dd>
+        <dt><?= esc(lang('DailySales.remaining')) ?></dt><dd id="daily-sales-remaining"></dd>
+    </dl>
+    <p><?= esc(lang('DailySales.balance_note')) ?></p>
 </div>
+<div id="payment_summary"></div>
 
 <?= view('partial/footer') ?>

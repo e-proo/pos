@@ -47,7 +47,7 @@ class Sale extends Model
 
         $decimals = totals_decimals();
         $sales_tax = 'IFNULL(SUM(sales_items_taxes.sales_tax), 0)';
-        $cash_adjustment = 'IFNULL(SUM(payments.sale_cash_adjustment), 0)';
+        $cash_adjustment = 'IFNULL(MAX(payments.sale_cash_adjustment), 0)';
         $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
             . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
@@ -61,6 +61,7 @@ class Sale extends Model
                 MAX(sales.sale_time) AS sale_time,
                 MAX(sales.comment) AS comment,
                 MAX(sales.sale_status) AS sale_status,
+                MAX(sales.sale_type) AS sale_type,
                 MAX(sales.invoice_number) AS invoice_number,
                 MAX(sales.quote_number) AS quote_number,
                 MAX(sales.employee_id) AS employee_id,
@@ -142,7 +143,7 @@ class Sale extends Model
         $tax = 'IFNULL(SUM(`sales_items_taxes`.`tax`), 0)';
         $sales_tax = 'IFNULL(SUM(`sales_items_taxes`.`sales_tax`), 0)';
         $internal_tax = 'IFNULL(SUM(`sales_items_taxes`.`internal_tax`), 0)';
-        $cash_adjustment = 'IFNULL(SUM(`payments`.`sale_cash_adjustment`), 0)';
+        $cash_adjustment = 'IFNULL(MAX(`payments`.`sale_cash_adjustment`), 0)';
 
         $sale_subtotal = "ROUND(SUM($sale_price), $decimals) - $internal_tax";
         $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
@@ -161,6 +162,7 @@ class Sale extends Model
                 'MAX(`' . $db_prefix . 'sales`.`sale_time`) AS sale_time',
                 'MAX(`' . $db_prefix . 'sales`.`invoice_number`) AS invoice_number',
                 'MAX(`' . $db_prefix . 'sales`.`quote_number`) AS quote_number',
+                'MAX(`' . $db_prefix . 'sales`.`sale_type`) AS sale_type',
                 'SUM(`sales_items`.`quantity_purchased`) AS items_purchased',
                 'MAX(CONCAT(`customer_p`.`first_name`, " ", `customer_p`.`last_name`)) AS customer_name',
                 'MAX(`customer`.`company_name`) AS company_name',
@@ -207,6 +209,38 @@ class Sale extends Model
         return $builder->get();
     }
 
+    private function legacyDueTypes(): array
+    {
+        return array_values(array_unique([lang('Sales.due'), lang('Sales.due', [], 'en'), lang('Sales.due', [], 'ar-EG')]));
+    }
+
+    public function dailySalePayments(array $saleIds): array
+    {
+        if ($saleIds === []) {
+            return [];
+        }
+
+        $legacyTypes = implode(', ', $this->db->escape($this->legacyDueTypes()));
+        $isTender = "cash_adjustment = 0 AND payment_type NOT IN ($legacyTypes)";
+        $rows = $this->db->table('sales_payments')
+            ->select('sale_id', false)
+            ->select("SUM(CASE WHEN $isTender THEN payment_amount - cash_refund ELSE 0 END) AS paid", false)
+            ->select("SUM(CASE WHEN cash_adjustment = 0 AND payment_type IN ($legacyTypes) THEN payment_amount ELSE 0 END) AS legacy_due", false)
+            ->select("GROUP_CONCAT(CASE WHEN $isTender THEN CONCAT(payment_type, ' ', payment_amount - cash_refund) END ORDER BY payment_id SEPARATOR ', ') AS methods", false)
+            ->whereIn('sale_id', $saleIds)->groupBy('sale_id')->get()->getResultArray();
+
+        return array_column($rows, null, 'sale_id');
+    }
+
+    private function filterCreditSales(BaseBuilder $builder): void
+    {
+        $builder->groupStart()
+            ->whereIn('sales.sale_id', $this->db->table('customer_receivables')->select('sale_id'))
+            ->orWhereIn('sales.sale_id', $this->db->table('sales_payments')->select('sale_id')
+                ->whereIn('payment_type', $this->legacyDueTypes())->where('payment_amount >', 0))
+            ->groupEnd();
+    }
+
     /**
      * Get the payment summary for the takings (sales/manage) view
      */
@@ -220,6 +254,12 @@ class Sale extends Model
         $builder->join('sales_payments', 'sales_payments.sale_id = sales.sale_id');
         $builder->join('people AS customer_p', 'sales.customer_id = customer_p.person_id', 'LEFT');
         $builder->join('customers AS customer', 'sales.customer_id = customer.person_id', 'LEFT');
+
+        $builder->where('sales_payments.cash_adjustment', 0)
+            ->whereNotIn('sales_payments.payment_type', $this->legacyDueTypes());
+        if ($filters['selected_customer']) {
+            $builder->where('sales.customer_id', (new Sale_lib())->get_customer());
+        }
 
         // Native sale tenders retain their sale-date attribution. A linked
         // collection is a cash receipt on the actual collection date.
@@ -270,7 +310,7 @@ class Sale extends Model
         }
 
         if ($filters['only_due']) {
-            $builder->like('payment_type', lang('Sales.due'));
+            $this->filterCreditSales($builder);
         }
 
         if ($filters['only_check']) {
@@ -1843,10 +1883,7 @@ class Sale extends Model
         }
 
         if ($filters['only_cash']) {
-            $builder->groupStart();
             $builder->like('payments.payment_type', lang('Sales.cash'));
-            $builder->orWhere('payments.payment_type IS NULL');
-            $builder->groupEnd();
         }
 
         if ($filters['only_creditcard']) {
@@ -1858,7 +1895,7 @@ class Sale extends Model
         }
 
         if ($filters['only_due']) {
-            $builder->like('payments.payment_type', lang('Sales.due'));
+            $this->filterCreditSales($builder);
         }
 
         if ($filters['only_check']) {

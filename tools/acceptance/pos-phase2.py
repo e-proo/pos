@@ -150,6 +150,15 @@ def go():
           and statement()['outstanding']=='400.00' and db(f'SELECT original_sale_id,kind,amount FROM T_pos_linked_returns WHERE return_sale_id={refund_id}')
           ==[[str(cash_id),'cash_refund','200.00']],
           'POS-5 linked paid return refunds 200 cash, restores unit and does not create customer debt')
+    daily_rows = {int(row['sale_id']): row for row in report(today, today)['rows']}
+    debt = daily_rows[debt_id]
+    check(debt['operation_type']=='بيع آجل بالكامل' and money(debt['amount_due'])==600
+          and money(debt['paid_amount'])==0 and money(debt['remaining_amount'])==400,
+          'Daily Sales shows debt-reducing return without counting it as a payment')
+    refund = daily_rows[refund_id]
+    check(refund['operation_type']=='مرتجع' and money(refund['amount_due'])==-200
+          and money(refund['paid_amount'])==-200 and money(refund['remaining_amount'])==0,
+          'Daily Sales keeps a cash refund negative and separate from customer debt')
     print('Phase 2 runtime acceptance complete',flush=True)
 
 if __name__ == '__main__':
