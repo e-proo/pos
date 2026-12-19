@@ -47,7 +47,7 @@
     </dl>
 <?php endif ?>
 <div class="table-responsive pos-credit-table-wrap" <?= $rows === [] ? 'hidden' : '' ?>>
-    <table class="table table-striped pos-credit-table" role="table" id="receivables-table">
+    <table data-pos-grid="server" class="table table-striped pos-credit-table" role="table" id="receivables-table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('OpeningBalances.open_entries')) ?></th>

@@ -49,7 +49,9 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-customers.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern-stock.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-tables.css'), 'attr') ?>">
         <script src="<?= esc(base_url('js/pos-modern.js'), 'attr') ?>" defer></script>
+        <script src="<?= esc(base_url('js/pos-tables.js'), 'attr') ?>" defer></script>
     <?php endif; ?>
 
     <?php if ($rtl): ?>
@@ -67,6 +69,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
 </head>
 
 <body<?= $modern ? ' class="pos-modern"' : '' ?>>
+    <?php if ($modern): ?><?= view('partial/pos_table_config') ?><?php endif ?>
     <?php if ($modern): ?>
         <a class="pos-skip" href="<?= esc(current_url() . '#pos-main', 'attr') ?>"><?= str_starts_with($locale, 'ar') ? 'انتقل إلى المحتوى' : 'Skip to content' ?></a>
     <?php endif; ?>

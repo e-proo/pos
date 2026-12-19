@@ -2,7 +2,7 @@
 $t = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
 $locale = current_language_code();
 $direction = str_starts_with($locale, 'ar') ? 'rtl' : 'ltr';
-$table = static function (string $section, array $columns, array $rows) use ($t): void {
+$table = static function (string $section, array $columns, array $rows) use ($t, $print): void {
     ?>
     <section data-report-section="<?= esc($section, 'attr') ?>" class="report-section" aria-labelledby="report-<?= esc($section, 'attr') ?>">
         <h2 id="report-<?= esc($section, 'attr') ?>"><?= $t($section) ?></h2>
@@ -12,7 +12,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
             <p><?= $t('empty') ?></p>
         <?php else: ?>
             <div class="report-overflow" tabindex="0" role="region" aria-labelledby="report-<?= esc($section, 'attr') ?>">
-                <table class="table table-striped report-table" role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+                <table class="table table-striped report-table" <?= $print ? '' : 'data-pos-grid="local"' ?> role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                     <thead role="rowgroup"><tr role="row"><?php foreach ($columns as $heading): ?><th role="columnheader" scope="col"><?= $t($heading) ?></th><?php endforeach ?></tr></thead>
                     <tbody role="rowgroup">
                     <?php foreach ($rows as $row): ?>
@@ -28,7 +28,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t)
                                     $display = $t('missing');
                                 }
                                 ?>
-                                <td role="cell"><span class="report-label" aria-hidden="true"><?= $t($heading) ?></span><bdi data-amount="<?= esc($key, 'attr') ?>"><?= $display ?></bdi></td>
+                                <td role="cell"<?= is_numeric($value) ? ' data-sort-value="' . esc((string) $value, 'attr') . '"' : '' ?>><span class="report-label" aria-hidden="true"><?= $t($heading) ?></span><bdi data-amount="<?= esc($key, 'attr') ?>"><?= $display ?></bdi></td>
                             <?php endforeach ?>
                         </tr>
                     <?php endforeach ?>

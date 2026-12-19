@@ -12,7 +12,7 @@
         <a href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a>
     <?php elseif (isset($preview)): ?>
         <div class="table-responsive">
-            <table class="table table-striped">
+            <table data-pos-grid="local" class="table table-striped">
                 <thead><tr>
                     <?php foreach (['customer', 'reference', 'amount', 'effective', 'due'] as $label): ?>
                         <th scope="col"><?= esc(lang('OpeningBalances.' . $label)) ?></th>

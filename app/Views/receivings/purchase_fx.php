@@ -13,19 +13,24 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
     <?php if ($error !== null): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
     <section class="pos-stock-module" aria-labelledby="fx-current">
         <h2 id="fx-current"><?= $t('current') ?></h2>
-        <div class="recv-rate-grid">
-            <article class="recv-rate"><h3><bdi>YER</bdi></h3><p><?= $t('fixed') ?></p></article>
-            <?php foreach ($current as $currency => $quote): ?>
-                <article class="recv-rate">
-                    <h3><bdi><?= esc($currency) ?></bdi></h3>
-                    <?php if ($quote === null): ?><p><?= $t('missing') ?></p>
-                    <?php else: ?>
-                        <p><strong><bdi><?= esc($displayRate($quote['yer_per_unit'])) ?> YER</bdi></strong></p>
-                        <small><?= esc(lang('ReceivingUi.effective')) ?> <bdi><?= esc($clock($quote['effective_at'])) ?></bdi></small>
-                    <?php endif ?>
-                </article>
-            <?php endforeach ?>
-        </div>
+        <?php
+        $currentRows = [['currency' => 'YER', 'rate' => $t('fixed')]];
+        foreach ($current as $currency => $quote) {
+            $currentRows[] = [
+                'currency' => '<bdi>' . esc($currency) . '</bdi>',
+                'rate' => $quote === null ? $t('missing') : [
+                    'sort' => $quote['yer_per_unit'],
+                    'html' => '<strong><bdi class="pos-table-money">' . esc($displayRate($quote['yer_per_unit'])) . ' YER</bdi></strong>',
+                ],
+                'date' => $quote === null ? '—' : '<bdi class="pos-table-date">' . esc($clock($quote['effective_at'])) . '</bdi>',
+            ];
+        }
+        ?>
+        <?= view('partial/pos_data_table', [
+            'id' => 'purchase-fx-current', 'labelledBy' => 'fx-current', 'mode' => 'style',
+            'headers' => ['currency' => $t('currency'), 'rate' => $t('rate'), 'date' => esc(lang('ReceivingUi.effective'))],
+            'rows' => $currentRows,
+        ], ['saveData' => false]) ?>
     </section>
     <section class="pos-stock-module" aria-labelledby="fx-record-title">
         <h2 id="fx-record-title"><?= $t('new') ?></h2>
@@ -49,15 +54,18 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
     <section class="pos-stock-module" aria-labelledby="fx-recent-title">
         <h2 id="fx-recent-title"><?= $t('history') ?></h2>
         <?php if ($recent === []): ?><p><?= $t('no_history') ?></p><?php else: ?>
-            <ul id="purchase-fx-history" class="recv-list recv-rate-history">
-                <?php foreach ($recent as $row): ?>
-                    <li>
-                        <strong><bdi><?= esc($row['currency_code']) ?> · <?= esc($displayRate($row['yer_per_unit'])) ?> YER</bdi></strong>
-                        <bdi><?= esc($clock($row['effective_at'])) ?></bdi>
-                        <span><bdi>#<?= (int) $row['rate_id'] ?></bdi> · <?= esc($row['source_reference']) ?></span>
-                    </li>
-                <?php endforeach ?>
-            </ul>
+            <?= view('partial/pos_data_table', [
+                'id' => 'purchase-fx-history', 'labelledBy' => 'fx-recent-title',
+                'headers' => ['id' => esc(lang('Common.id')), 'currency' => $t('currency'), 'rate' => $t('rate'),
+                    'date' => esc(lang('ReceivingUi.effective')), 'source' => $t('source')],
+                'rows' => array_map(static fn (array $row): array => [
+                    'id' => (string) (int) $row['rate_id'],
+                    'currency' => '<bdi>' . esc($row['currency_code']) . '</bdi>',
+                    'rate' => ['sort' => $row['yer_per_unit'], 'html' => '<bdi>' . esc($displayRate($row['yer_per_unit'])) . ' YER</bdi>'],
+                    'date' => '<bdi class="pos-table-date">' . esc($clock($row['effective_at'])) . '</bdi>',
+                    'source' => esc($row['source_reference']),
+                ], $recent),
+            ], ['saveData' => false]) ?>
         <?php endif ?>
     </section>
 </section>

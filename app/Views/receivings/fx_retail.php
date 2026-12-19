@@ -2,6 +2,10 @@
 $t = static fn(string $name): string => esc(lang('FxRetail.' . $name));
 $money = static fn(string $value): string => '<bdi>' . esc(\App\Libraries\FxRetailMath::visible($value)) . ' YER</bdi>';
 $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int)$row['item_id'] . ' ' . esc($row['sku'] ?? $row['item_number'] ?? '') . '</bdi> ' . esc($row['unit'] ?? $row['pack_name'] ?? '');
+$label = static fn(string $key): string => esc(lang('ReceivingUi.' . $key));
+$amount = static fn(string $value): array => ['sort' => $value, 'html' => $money($value)];
+$itemLabel = esc(lang('Items.name'));
+$actionsLabel = esc(lang('ReceivingUi.table_actions'));
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
@@ -15,11 +19,13 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <h2><?= $t('batch') ?> #<?= (int)$batch['batch_id'] ?></h2>
 <p><bdi><?= esc($batch['recorded_at']) ?> UTC</bdi></p>
 <?php if ($batch['reason']): ?><p><?= $t('reason') ?>: <?= esc($batch['reason']) ?></p><?php endif ?>
-<ul id="fx-batch-lines">
-<?php foreach ($batch['lines'] as $line): ?>
-    <li><?= $unit($line) ?> · <?= $t('price') ?> <?= $money($line['old_price']) ?> · <?= $t('new') ?> <?= $money($line['new_price']) ?></li>
-<?php endforeach ?>
-</ul>
+<?= view('partial/pos_data_table', [
+    'id' => 'fx-batch-lines', 'mode' => 'style',
+    'headers' => ['item' => $itemLabel, 'old' => $t('price'), 'new' => $t('new')],
+    'rows' => array_map(static fn(array $line): array => [
+        'item' => $unit($line), 'old' => $amount($line['old_price']), 'new' => $amount($line['new_price']),
+    ], $batch['lines']),
+], ['saveData' => false]) ?>
 <button type="button" id="fx-print" class="btn btn-default print_hide"><?= $t('print') ?></button>
 <?php if ($batch['reversed']): ?><p class="print_hide"><?= $t('reversed') ?></p>
 <?php elseif ($batch['reverses_batch_id'] === null): ?>
@@ -40,29 +46,28 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <?php if (!$preview['enabled']): ?><p class="alert alert-info"><?= $t('disabled') ?></p><?php endif ?>
 <?= form_open('fx-retail/approve', ['class' => 'recv-price-review', 'id' => 'fx-approve-form']) ?>
 <?= form_hidden('request_key', $preview['key']) ?>
-<?php $hasChoices = false; ?>
-<?php foreach ($preview['lines'] as $row): $ready = $row['status'] === 'ready'; $hasChoices = $hasChoices || $ready; ?>
-<article class="recv-review-card">
-    <header>
-        <h3><?= $unit($row) ?></h3>
-        <span class="pos-stock-badge" data-state="<?= $ready ? 'received' : 'draft' ?>"><?= $t($row['status']) ?></span>
-    </header>
-    <div class="recv-price-comparison" aria-label="<?= esc(lang('ReceivingUi.price_choices'), 'attr') ?>">
-        <div><small><?= $t('price') ?></small><strong><?= $money($row['old_price']) ?></strong></div>
-        <?php if ($ready): $c = $row['calculation']; ?>
-            <div><small><?= $t('replacement') ?></small><strong><?= $money($c['replacement']) ?></strong></div>
-            <div<?= $c['nearest_eligible'] ? '' : ' class="recv-price-ineligible"' ?>>
-                <small><?= $t('nearest') ?></small><strong><?= $money($c['nearest']) ?></strong>
-                <small><?= $t('gain') ?>: <?= $money($c['nearest_margin']) ?></small>
-            </div>
-            <div class="recv-price-safe"><small><?= $t('safe') ?></small><strong><?= $money($c['safe']) ?></strong>
-                <small><?= $t('gain') ?>: <?= $money($c['safe_margin']) ?></small>
-            </div>
-        <?php endif ?>
-    </div>
-    <?php if ($ready): ?>
-        <?php if (!$c['nearest_eligible']): ?><p class="alert alert-warning"><?= $t('below_target') ?></p><?php endif ?>
-        <div class="recv-review-bottom">
+<?php
+$hasChoices = false;
+$reviewRows = [];
+foreach ($preview['lines'] as $row):
+    $ready = $row['status'] === 'ready';
+    $hasChoices = $hasChoices || $ready;
+    $c = $ready ? $row['calculation'] : null;
+    $line = [
+        'item' => $unit($row),
+        'status' => '<span class="pos-stock-badge" data-state="' . ($ready ? 'received' : 'draft') . '">' . $t($row['status']) . '</span>',
+        'old' => $amount($row['old_price']),
+    ];
+    if ($ready):
+        $line['cost'] = $amount($c['replacement']);
+        $line['nearest'] = ['sort' => $c['nearest'], 'html' => $money($c['nearest'])
+            . '<small class="pos-table-unit">' . $t('gain') . ': ' . $money($c['nearest_margin']) . '</small>'
+            . ($c['nearest_eligible'] ? '' : '<small class="text-danger">' . $t('below_target') . '</small>')];
+        $line['safe'] = ['sort' => $c['safe'], 'html' => $money($c['safe'])
+            . '<small class="pos-table-unit">' . $t('gain') . ': ' . $money($c['safe_margin']) . '</small>'];
+        ob_start();
+?>
+        <div class="pos-table-row-actions">
             <details>
                 <summary><?= esc(lang('ReceivingUi.rate_details')) ?></summary>
                 <p><?= $t('reference') ?>: <?= esc($row['source']['source_reference']) ?> · <bdi><?= esc($row['source']['source_cost']) ?> <?= esc($row['source']['currency_code']) ?></bdi></p>
@@ -80,9 +85,18 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
                 </div>
             <?php endif ?>
         </div>
-    <?php endif ?>
-</article>
-<?php endforeach ?>
+<?php
+        $line['actions'] = ob_get_clean();
+    endif;
+    $reviewRows[] = $line;
+endforeach;
+echo view('partial/pos_data_table', [
+    'id' => 'fx-review-table', 'labelledBy' => 'fx-review',
+    'headers' => ['item' => $itemLabel, 'status' => $label('table_status'), 'old' => $t('price'), 'cost' => $t('replacement'),
+        'nearest' => $t('nearest'), 'safe' => $t('safe'), 'actions' => $actionsLabel],
+    'rows' => $reviewRows,
+], ['saveData' => false]);
+?>
 <?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
 <?= form_close() ?>
 </section>
@@ -93,26 +107,26 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <?php if ($sources): ?>
 <p><?= esc(lang('ReceivingUi.pick_hint')) ?></p>
 <?= form_open('fx-retail/preview', ['class' => 'recv-price-picker', 'id' => 'fx-preview-form']) ?>
-<div class="recv-price-list">
-<?php foreach ($sources as $row): ?>
-    <label class="recv-price-choice">
-        <input type="checkbox" name="items[]" value="<?= (int) $row['item_id'] ?>">
-        <span class="recv-price-item">
-            <strong><?= esc($row['name']) ?></strong>
-            <small><bdi>#<?= (int) $row['item_id'] ?><?= empty($row['item_number']) ? '' : ' · ' . esc($row['item_number']) ?></bdi>
-                <?= esc($row['pack_name'] ?? '') ?></small>
-        </span>
-        <span class="recv-price-meta">
-            <small><?= esc(lang('ReceivingUi.currency')) ?></small>
-            <bdi><?= esc($row['currency_code']) ?></bdi>
-        </span>
-        <span class="recv-price-meta">
-            <small><?= $t('price') ?></small>
-            <strong><?= $money($row['unit_price']) ?></strong>
-        </span>
-    </label>
-<?php endforeach ?>
-</div>
+<?php
+$candidateRows = array_map(static function (array $row) use ($amount, $t): array {
+    $itemId = (int) $row['item_id'];
+    return [
+        'actions' => '<label class="pos-table-choice"><input type="checkbox" name="items[]" value="' . $itemId . '">'
+            . '<span class="sr-only">' . $t('select') . ' ' . esc($row['name']) . '</span></label>',
+        'item' => '<strong>' . esc($row['name']) . '</strong>'
+            . '<small class="pos-table-unit"><bdi>#' . $itemId . '</bdi> ' . esc($row['pack_name'] ?? '') . '</small>',
+        'barcode' => empty($row['item_number']) ? '—' : '<bdi>' . esc($row['item_number']) . '</bdi>',
+        'currency' => '<bdi>' . esc($row['currency_code']) . '</bdi>',
+        'price' => $amount($row['unit_price']),
+    ];
+}, $sources);
+echo view('partial/pos_data_table', [
+    'id' => 'fx-candidate-table', 'labelledBy' => 'fx-candidates', 'mode' => 'page', 'essential' => ['item'],
+    'headers' => ['actions' => $t('select'), 'item' => $itemLabel, 'barcode' => esc(lang('Items.item_number')),
+        'currency' => $label('currency'), 'price' => $t('price')],
+    'rows' => $candidateRows,
+], ['saveData' => false]);
+?>
 <div class="recv-price-actions">
     <button class="btn btn-primary" type="submit"><?= $t('preview') ?></button>
     <span class="recv-price-count" hidden><?= esc(lang('ReceivingUi.picked')) ?>: <output>0</output></span>
@@ -147,7 +161,12 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 <input id="fx-q" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required></p>
 <button type="submit" class="btn btn-default"><?= esc(lang('ReceivingUi.search')) ?></button>
 </form>
-<?php if ($items): ?><ul class="recv-list"><?php foreach ($items as $i): ?><li><?= $unit($i) ?></li><?php endforeach ?></ul><?php endif ?>
+<?php if ($items): ?>
+<?= view('partial/pos_data_table', [
+    'id' => 'fx-source-results', 'headers' => ['item' => $itemLabel],
+    'rows' => array_map(static fn(array $row): array => ['item' => $unit($row)], $items),
+], ['saveData' => false]) ?>
+<?php endif ?>
 <?= form_open('fx-retail/source', ['class' => 'pos-stock-form', 'id' => 'fx-source-form']) ?>
 <p><label for="fx-item"><?= $t('item') ?></label><input class="form-control" id="fx-item" name="item_id" inputmode="numeric" required value="<?= count($items) === 1 ? (int)$items[0]['item_id'] : '' ?>"></p>
 <p><label for="fx-invoice-line"><?= $t('invoice_line') ?></label>
@@ -172,10 +191,16 @@ $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int
 
 <section class="pos-stock-module">
 <h2><?= $t('history') ?></h2>
-<?php if ($recent === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_batches')) ?></p><?php endif ?>
-<ul class="recv-list"><?php foreach ($recent as $row): ?>
-<li><?= anchor('fx-retail/batch/' . (int)$row['batch_id'], $t('batch') . ' #' . (int)$row['batch_id']) ?> · <bdi><?= esc($row['recorded_at']) ?> UTC</bdi></li>
-<?php endforeach ?></ul>
+<?php if ($recent === []): ?><p class="recv-empty"><?= $label('no_batches') ?></p><?php else: ?>
+<?= view('partial/pos_data_table', [
+    'id' => 'fx-batch-history',
+    'headers' => ['batch' => $t('batch'), 'date' => esc(lang('Common.date'))],
+    'rows' => array_map(static fn(array $row): array => [
+        'batch' => ['sort' => $row['batch_id'], 'html' => anchor('fx-retail/batch/' . (int)$row['batch_id'], $t('batch') . ' #' . (int)$row['batch_id'])],
+        'date' => '<time class="pos-table-date"><bdi>' . esc($row['recorded_at']) . ' UTC</bdi></time>',
+    ], $recent),
+], ['saveData' => false]) ?>
+<?php endif ?>
 </section>
 </div>
 </section>

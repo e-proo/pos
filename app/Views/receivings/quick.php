@@ -52,10 +52,21 @@ $errors = [
         <?php endif ?>
         <section class="pos-stock-module pos-stock-recent" aria-labelledby="quick-recent">
             <h2 id="quick-recent"><?= $t('Recent receipts', 'آخر الاستلامات') ?></h2>
-            <?php if ($receipts === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_recent')) ?></p><?php endif ?>
-            <ul id="quick-receipts" class="recv-list"><?php foreach ($receipts as $row): ?>
-                <li><a href="<?= site_url($base . 'view/' . (int) $row['quick_receipt_id']) ?>">#<?= (int) $row['quick_receipt_id'] ?> · <?= esc($row['receiving_reference']) ?></a><span class="pos-stock-badge" data-state="<?= esc($row['state'], 'attr') ?>"><?= $t(...$states[$row['state']]) ?></span></li>
-            <?php endforeach ?></ul>
+            <?php if ($receipts === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_recent')) ?></p><?php else: ?>
+            <?= view('partial/pos_data_table', [
+                'id' => 'quick-receipts', 'labelledBy' => 'quick-recent',
+                'headers' => ['reference' => $t('Delivery-line reference', 'مرجع سطر التوريد'), 'state' => $t('State', 'الحالة')],
+                'rows' => array_map(static fn(array $row): array => [
+                    'reference' => [
+                        'sort' => $row['quick_receipt_id'],
+                        'html' => anchor($base . 'view/' . (int) $row['quick_receipt_id'],
+                            '<bdi>#' . (int) $row['quick_receipt_id'] . '</bdi> · ' . esc($row['receiving_reference'])),
+                    ],
+                    'state' => '<span class="pos-stock-badge" data-state="' . esc($row['state'], 'attr') . '">' . $t(...$states[$row['state']]) . '</span>',
+                ], $receipts),
+            ], ['saveData' => false]) ?>
+            <?php endif ?>
+
         </section>
         </div>
     <?php else:
@@ -98,11 +109,27 @@ $errors = [
         <?php if ($invoiceLines !== [] || $receipt['state'] === 'received'): ?>
             <h3><?= $t('Supplier invoice allocations', 'تخصيصات فواتير المورد') ?></h3>
             <p><?= $t('Invoiced / remaining base units', 'المفوترة / المتبقية بالوحدة الأساسية') ?>: <bdi><?= esc($allocated) ?> / <?= esc($remaining) ?></bdi></p>
-            <ul><?php foreach ($invoiceLines as $line): ?>
-                <li><?= esc($line['invoice_reference']) ?> · <bdi><?= esc($line['base_quantity']) ?> × <?= esc($line['net_unit_price']) ?></bdi>
-                    <?php if ($line['currency_code'] !== null): ?>
+            <?php if ($invoiceLines !== []): ?>
+            <div class="table-responsive pos-data-viewport">
+            <table id="quick-invoice-allocations" class="table table-striped table-hover table-bordered pos-data-table" data-pos-grid="local">
+                <thead><tr>
+                    <th scope="col"><?= $t('Invoice reference', 'مرجع الفاتورة') ?></th>
+                    <th scope="col"><?= $t('Base units', 'الوحدات الأساسية') ?></th>
+                    <th scope="col"><?= $t('Net unit price', 'صافي سعر الوحدة') ?></th>
+                    <th scope="col"><?= $t('Amount / state', 'المبلغ / الحالة') ?></th>
+                    <th scope="col" data-pos-essential data-pos-nosort><?= esc(lang('ReceivingUi.table_actions')) ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ($invoiceLines as $line): ?>
+                <tr>
+                    <td><?= esc($line['invoice_reference']) ?></td>
+                    <td><bdi><?= esc($line['base_quantity']) ?></bdi></td>
+                    <td><bdi><?= esc($line['net_unit_price']) ?></bdi></td>
+                    <td><?php if ($line['currency_code'] !== null): ?>
                         <p><bdi><?= esc($line['original_line_total'] . ' ' . $line['currency_code'] . ' → ' . $line['historical_yer_total'] . ' YER') ?></bdi> · <?= esc(lang('PurchaseFx.invoice_' . $line['invoice_status'])) ?></p>
                     <?php endif ?>
+                    </td>
+                    <td class="pos-table-row-actions">
                     <?php if ($line['reversed_at'] !== null): ?>
                         <p><?= $t('Cancelled with supplier credit', 'ملغى مقابل مرجع إشعار دائن') ?>: <?= esc($line['credit_reference']) ?> · <?= esc($line['reason']) ?></p>
                     <?php elseif ($canManage && $receipt['state'] === 'received' && ($line['currency_code'] === null || $canPurchaseInvoice)): ?>
@@ -115,8 +142,13 @@ $errors = [
                             <button type="submit" class="btn btn-default"><?= $t('Cancel invoice allocation (no stock movement)', 'إلغاء تخصيص الفاتورة (دون حركة مخزون)') ?></button>
                         <?= form_close() ?>
                     <?php endif ?>
-                </li>
-            <?php endforeach ?></ul>
+                    </td>
+                </tr>
+                <?php endforeach ?>
+                </tbody>
+            </table>
+            </div>
+            <?php endif ?>
         <?php endif ?>
 
         <?php if ($receipt['state'] === 'received' && $canManage && bccomp($remaining, '0', 3) > 0): ?>

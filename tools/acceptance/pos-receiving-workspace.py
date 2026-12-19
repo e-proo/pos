@@ -16,9 +16,9 @@ pages = {
     "receivings": ("#recv-title", ".recv-register-grid"),
     "quick_receipts": ("#quick-recv-title", "#quick-receipt-draft"),
     "receivings/stockControl": ("#recv-stock-title", "#inventory-as-of-form"),
-    "purchase-fx": ("#purchase-fx-title", ".recv-rate"),
+    "purchase-fx": ("#purchase-fx-title", "#purchase-fx-current"),
     "fx-retail": ("#fx-retail-title", "#fx-source-form"),
-    "supplier-payables": ("#supplier-payables-title", ".recv-invoice"),
+    "supplier-payables": ("#supplier-payables-title", "#supplier-invoices"),
     "purchase-supplier-reports": ("#recv-report-title", "[data-report-section=balances]"),
 }
 
@@ -66,9 +66,9 @@ with sync_playwright() as pw:
 
         page.locator('.recv-section-nav [data-receiving-section="pricing"]').click()
         page.wait_for_url(url + "/fx-retail")
-        choice = page.locator(".recv-price-choice").filter(has_text="حليب مستورد").first
-        assert choice.locator(".recv-price-item").is_visible()
-        assert choice.locator(".recv-price-meta").count() == 2
+        choice = page.locator("#fx-candidate-table tbody tr").filter(has_text="حليب مستورد").first
+        assert choice.locator("strong").is_visible()
+        assert choice.locator("td").count() == 5
         preview_form = page.locator("#fx-preview-form")
         preview_button = preview_form.locator('button[type="submit"]')
         assert preview_button.is_disabled()
@@ -76,9 +76,9 @@ with sync_playwright() as pw:
         assert not preview_button.is_disabled()
         assert preview_form.locator("output").inner_text() == "1"
         preview_button.click()
-        card = page.locator(".recv-review-card")
+        card = page.locator("#fx-review-table tbody tr")
         card.wait_for()
-        assert card.count() == 1 and card.locator(".recv-price-comparison > div").count() == 4
+        assert card.count() == 1 and card.locator("td").count() == 7
         if card.locator("select").count():
             assert card.locator("select").input_value() == "skip"
         card.locator("details summary").click()
@@ -133,7 +133,7 @@ with sync_playwright() as pw:
             print("PASS 390px: quick draft and read-only stock balance", flush=True)
 
         go("supplier-payables")
-        invoice_links = page.locator(".recv-invoice a").evaluate_all("els => els.map(e => e.href)")
+        invoice_links = page.locator("#supplier-invoices tbody a").evaluate_all("els => els.map(e => e.href)")
         have_voucher = False
         for invoice in invoice_links:
             go(urlparse(invoice).path.lstrip("/"))

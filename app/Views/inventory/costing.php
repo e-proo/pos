@@ -26,7 +26,7 @@ $pageUrl = static fn (int $p): string => esc($url . '?' . http_build_query(['loc
 
     <h2><?= $label('deficits') ?></h2>
     <div class="table-responsive">
-        <table role="table" class="table table-striped pos-stock-card-table">
+        <table data-pos-grid="local" role="table" class="table table-striped pos-stock-card-table">
             <thead role="rowgroup"><tr role="row"><th role="columnheader"><?= $label('deficit_id') ?></th><th role="columnheader"><?= $label('sale_line') ?></th><th role="columnheader"><?= esc(lang('Items.name')) ?></th><th role="columnheader"><?= $label('detected_at') ?></th><th role="columnheader"><?= $label('pending_quantity') ?></th><th role="columnheader"><?= $label('saved_cost') ?></th><th role="columnheader"><?= $label('status') ?></th></tr></thead>
             <tbody role="rowgroup">
             <?php foreach (array_slice($data['deficits'], 0, 50) as $d): ?>
@@ -46,7 +46,7 @@ $pageUrl = static fn (int $p): string => esc($url . '?' . http_build_query(['loc
 
     <h2><?= $label('sources') ?></h2>
     <div class="table-responsive">
-        <table role="table" class="table table-striped pos-stock-card-table">
+        <table data-pos-grid="local" role="table" class="table table-striped pos-stock-card-table">
             <thead role="rowgroup"><tr role="row"><th role="columnheader"><?= $label('invoice_line_id') ?></th><th role="columnheader"><?= $label('supplier_invoice') ?></th><th role="columnheader"><?= esc(lang('Items.name')) ?></th><th role="columnheader"><?= $label('pending_quantity') ?></th><th role="columnheader"><?= $label('net_cost') ?></th></tr></thead>
             <tbody role="rowgroup">
             <?php foreach (array_slice($data['sources'], 0, 50) as $s): ?>
@@ -73,7 +73,7 @@ $pageUrl = static fn (int $p): string => esc($url . '?' . http_build_query(['loc
     <h2><?= $label('adjustments') ?></h2>
     <p><?= $label('period_cost_delta') ?>: <strong id="inventory-cost-delta"><bdi><?= esc($data['total']) ?></bdi></strong></p>
     <div class="table-responsive">
-        <table role="table" class="table table-striped pos-stock-card-table">
+        <table data-pos-grid="local" role="table" class="table table-striped pos-stock-card-table">
             <thead role="rowgroup"><tr role="row"><th role="columnheader"><?= $label('entry_id') ?></th><th role="columnheader"><?= $label('sale_line') ?></th><th role="columnheader"><?= $label('invoice_line_id') ?></th><th role="columnheader"><?= $label('quantity') ?></th><th role="columnheader"><?= $label('delta') ?></th><th role="columnheader"><?= $label('posting_date') ?></th><th role="columnheader"><?= $label('recorded_at') ?></th><th role="columnheader"><?= $label('actor') ?></th><th role="columnheader"><?= $label('reason') ?></th><th role="columnheader"><?= $label('reversal_of') ?></th></tr></thead>
             <tbody role="rowgroup">
             <?php foreach (array_slice($data['entries'], 0, 50) as $e): ?>

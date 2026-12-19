@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'table_actions' => 'Actions',
+    'table_status' => 'Status',
+    'table_region' => 'Table',
+    'table_page_search' => 'Search this page',
+
     'workspace' => 'Receiving workspace',
     'register_intro' => 'Choose a receiving mode, add items, then review the supplier and total.',
     'tools' => 'Purchasing tools',

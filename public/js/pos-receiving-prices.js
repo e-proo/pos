@@ -6,7 +6,7 @@
 
     const submit = form.querySelector('button[type="submit"]');
     const refresh = () => {
-        const selected = form.querySelectorAll('input[type="checkbox"]:checked').length;
+        const selected = form.querySelectorAll('input[name="items[]"]:checked').length;
         output.value = selected;
         submit.disabled = selected === 0;
     };

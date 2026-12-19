@@ -17,7 +17,7 @@ $this->dinner_table = model(Dinner_table::class);
     }
 </style>
 
-<table id="suspended_sales_table" class="table table-striped table-hover">
+<table id="suspended_sales_table" data-pos-grid="style" class="table table-striped table-hover">
     <thead>
         <tr style="background-color: #ccc;">
             <th><?= lang('Sales.suspended_doc_id') ?></th>

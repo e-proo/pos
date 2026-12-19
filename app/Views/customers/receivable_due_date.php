@@ -27,7 +27,7 @@
 <?php endif ?>
 <h3><?= esc(lang('ReceivableAging.history')) ?></h3>
 <div class="table-responsive pos-credit-table-wrap">
-    <table class="table table-striped pos-credit-table" role="table">
+    <table data-pos-grid="local" class="table table-striped pos-credit-table" role="table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.actor')) ?></th>

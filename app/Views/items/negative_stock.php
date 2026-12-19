@@ -23,7 +23,7 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
         <p class="alert alert-info"><?= esc(lang('NegativeStock.no_negative_stock')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table role="table" class="table table-striped pos-stock-card-table">
+            <table data-pos-grid="page" role="table" class="table table-striped pos-stock-card-table">
                 <thead role="rowgroup"><tr role="row">
                     <th role="columnheader" scope="col"><?= esc(lang('Items.name')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('Items.item_number')) ?></th>

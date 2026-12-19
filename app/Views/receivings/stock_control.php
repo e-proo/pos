@@ -46,7 +46,7 @@
     <p><?= esc(lang('Items.current_quantity')) ?>: <strong id="inventory-current-balance"></strong></p>
     <p id="inventory-not-reconciled" role="alert" hidden><?= esc(lang('InventoryControl.balance_note')) ?></p>
     <div class="table-responsive">
-        <table class="table table-striped">
+        <table data-pos-grid="style" class="table table-striped">
             <thead><tr>
                 <th scope="col"><?= esc(lang('InventoryControl.effective')) ?></th>
                 <th scope="col"><?= esc(lang('InventoryControl.recorded')) ?></th>

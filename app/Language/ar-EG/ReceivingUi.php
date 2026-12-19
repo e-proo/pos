@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'table_actions' => 'الإجراءات',
+    'table_status' => 'الحالة',
+    'table_region' => 'الجدول',
+    'table_page_search' => 'بحث في هذه الصفحة',
+
     'workspace' => 'قسم استلام الأصناف',
     'register_intro' => 'اختر وضع الاستلام، ثم أضف الأصناف وراجع المورد والإجمالي.',
     'tools' => 'أدوات الشراء والتوريد',

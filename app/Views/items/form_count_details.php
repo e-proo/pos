@@ -81,7 +81,7 @@
     </fieldset>
 <?= form_close() ?>
 
-<table id="items_count_details" class="table table-striped table-hover">
+<table id="items_count_details" data-pos-grid="style" class="table table-striped table-hover">
     <thead>
         <tr style="background-color: #999 !important;">
             <th colspan="4"><?= lang('Items.inventory_data_tracking') ?></th>

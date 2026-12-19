@@ -22,7 +22,7 @@ $pageUrl = static fn (int $number): string => $queue . '?' . http_build_query(['
     <p class="well" style="margin-top: 1em"><?= $label('empty_queue') ?></p>
 <?php else: ?>
     <div class="table-responsive pos-credit-table-wrap" style="margin-top: 1em">
-        <table class="table table-striped pos-credit-table" role="table" id="collection-queue">
+        <table data-pos-grid="server" class="table table-striped pos-credit-table" role="table" id="collection-queue">
             <thead role="rowgroup"><tr role="row">
                 <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
                 <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.balance')) ?></th>

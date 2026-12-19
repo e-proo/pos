@@ -18,7 +18,7 @@
     <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
 <?php endif ?>
 <div class="table-responsive pos-credit-table-wrap">
-<table class="table table-striped pos-credit-table" role="table">
+<table data-pos-grid="local" class="table table-striped pos-credit-table" role="table">
     <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><?= esc(lang('ReceivableStatement.reference')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.opened_due')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.collected')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.credited')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Receivables.remaining')) ?></th><th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.due_date')) ?></th><th role="columnheader" scope="col"><?= esc(lang('Collections.title')) ?></th></tr></thead>
     <tbody role="rowgroup">
     <?php foreach ($invoices as $invoice): ?>

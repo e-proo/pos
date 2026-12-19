@@ -80,13 +80,25 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
     <?php endif ?>
     <section class="pos-stock-module" aria-labelledby="supplier-history">
         <h2 id="supplier-history"><?= $t('history') ?></h2>
-        <?php if ($payments === []): ?><p><?= $t('none') ?></p><?php endif ?>
-        <?php foreach ($payments as $row): $payId = (int) $row['payment_id']; ?>
-            <article class="pos-stock-module">
-                <h3><?= $row['reversal_of_id'] === null ? $t('payment') : $t('reversal') ?> #<?= $payId ?></h3>
-                <p><time><?= esc($row['payment_date']) ?></time> · <bdi><?= esc($row['invoice_amount'] . ' ' . $invoice['currency_code']) ?></bdi>
-                    · <bdi><?= esc($row['payment_amount'] . ' ' . $row['payment_currency']) ?></bdi> · <?= esc($row['reference']) ?></p>
-                <?php if (isset($reversed[$payId])): ?><p><?= $t('already_reversed') ?></p><?php endif ?>
+        <?php if ($payments === []): ?><p><?= $t('none') ?></p><?php else: ?>
+        <div class="table-responsive pos-data-viewport">
+        <table id="supplier-payment-history" class="table table-striped table-hover table-bordered pos-data-table"
+               data-pos-grid="local" aria-labelledby="supplier-history">
+            <thead><tr>
+                <th scope="col"><?= esc(lang('Common.id')) ?></th><th scope="col"><?= $t('payment_date') ?></th>
+                <th scope="col"><?= $t('invoice_amount') ?></th><th scope="col"><?= $t('payment_amount') ?></th>
+                <th scope="col"><?= $t('reference') ?></th><th scope="col" data-pos-essential data-pos-nosort><?= esc(lang('ReceivingUi.table_actions')) ?></th>
+            </tr></thead>
+            <tbody>
+            <?php foreach ($payments as $row): $payId = (int) $row['payment_id']; ?>
+            <tr>
+                <td data-sort-value="<?= $payId ?>"><?= $row['reversal_of_id'] === null ? $t('payment') : $t('reversal') ?> <bdi>#<?= $payId ?></bdi>
+                    <?php if (isset($reversed[$payId])): ?><small class="pos-table-unit"><?= $t('already_reversed') ?></small><?php endif ?></td>
+                <td><time class="pos-table-date"><?= esc($row['payment_date']) ?></time></td>
+                <td data-sort-value="<?= esc($row['invoice_amount'], 'attr') ?>"><bdi class="pos-table-money"><?= esc($row['invoice_amount'] . ' ' . $invoice['currency_code']) ?></bdi></td>
+                <td><bdi class="pos-table-money"><?= esc($row['payment_amount'] . ' ' . $row['payment_currency']) ?></bdi></td>
+                <td><?= esc($row['reference']) ?></td>
+                <td class="pos-table-row-actions">
                 <?= anchor("$path/voucher/$payId", $t('voucher'), ['class' => 'btn btn-default']) ?>
                 <?php if ($posted && $row['reversal_of_id'] === null && !isset($reversed[$payId]) && ($row['payment_method'] !== 'cash' || $cash_drawers !== [])): ?>
                     <details>
@@ -102,8 +114,13 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
                         <?= form_close() ?>
                     </details>
                 <?php endif ?>
-            </article>
-        <?php endforeach ?>
+                </td>
+            </tr>
+            <?php endforeach ?>
+            </tbody>
+        </table>
+        </div>
+        <?php endif ?>
     </section>
 </section>
 <?= view('partial/footer') ?>

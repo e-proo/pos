@@ -180,7 +180,7 @@
             </div>
         </div>
 
-        <table id="item_kit_items" class="table table-striped table-hover">
+        <table id="item_kit_items" data-pos-grid="style" class="table table-striped table-hover">
             <thead>
                 <tr>
                     <th style="width: 10%;"><?= lang('Common.delete') ?></th>
