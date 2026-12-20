@@ -82,9 +82,6 @@ $detail = static function (string $label, $value, string $class = '', string $id
             <tbody class="thermal-item">
                 <tr>
                     <td>
-                        <?php if (!empty($item['item_number'])): ?>
-                            <bdi class="thermal-product-code"><?= esc($item['item_number']) ?></bdi>
-                        <?php endif ?>
                         <bdi class="thermal-product-name"><?= esc(trim($item['name'] . ' ' . ($item['attribute_values'] ?? ''))) ?></bdi>
                         <?php if (!empty($config['receipt_show_serialnumber']) && !empty($item['serialnumber'])): ?>
                             <bdi class="thermal-product-code"><?= esc($item['serialnumber']) ?></bdi>
