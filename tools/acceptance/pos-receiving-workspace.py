@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 from time import time_ns
 from zoneinfo import ZoneInfo
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
             assert page.locator(title).is_visible(), (path, title)
             assert page.locator(content).first.is_visible(), (path, content)
             assert page.locator('link[href$="/pos-receiving.css"]').count() == 1
-            navigation = page.locator(".recv-section-nav:not(.recv-fx-nav)")
+            navigation = page.locator(".recv-section-nav").filter(has=page.locator("[data-receiving-section]"))
             assert navigation.locator("a").count() == 7
             assert navigation.locator('a[aria-current]').get_attribute("data-receiving-section") == section_keys[path]
             assert {urlparse(link).path.lstrip("/") for link in navigation.locator("a").evaluate_all("els => els.map(e => e.href)")} == set(pages)
@@ -228,12 +228,36 @@ with sync_playwright() as pw:
         assert have_voucher
 
         go("purchase-supplier-reports")
-        assert page.locator(".recv-report-links a").count() >= 4
+        tabs = page.locator(".recv-report-tabs")
+        assert tabs.locator("a").count() == 5
         page.locator('[data-report-section="balances"] .report-table').wait_for()
         assert page.locator('[data-report-section="balances"] .report-label').first.is_visible() == (width < 768)
+        form = page.locator(".report-filters")
+        form.locator("[name=currency]").select_option("SAR")
+        period = {key: form.locator(f"[name={key}]").input_value() for key in ("from", "through")}
+        form.locator('button[type="submit"]').click()
+        for key in ("activity", "aging_totals", "aging", "drawer", "balances"):
+            tabs.locator(f"[data-report-tab={key}]").click()
+            assert parse_qs(urlparse(page.url).query) == {"tab": [key], "currency": ["SAR"], **{k: [v] for k, v in period.items()}}
+            assert tabs.locator('a[aria-current="page"]').get_attribute("data-report-tab") == key
+            assert page.locator("[data-report-section]").count() == 1
+            assert page.locator(f"[data-report-section={key}]").is_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        tabs.locator("[data-report-tab=activity]").click()
+        form.locator("[name=currency]").select_option("USD")
+        form.locator('button[type="submit"]').click()
+        assert tabs.locator('a[aria-current="page"]').get_attribute("data-report-tab") == "activity"
+        assert page.locator("[data-report-section=activity]").is_visible()
         print_path = page.locator('.report-actions a[href*="/print"]').get_attribute("href")
+        assert "tab=" not in print_path and "currency=USD" in print_path
+        export_path = page.locator('.report-actions a[href*="/export"]').get_attribute("href")
+        assert "tab=" not in export_path and "currency=USD" in export_path
+        export = page.request.get(export_path)
+        assert export.ok and export.body().startswith(b"\xef\xbb\xbf")
+        assert b"balances," in export.body() and b"activity," in export.body()
         go(urlparse(print_path).path.lstrip("/") + "?" + urlparse(print_path).query)
         assert page.locator(".recv-section-nav").count() == 0
+        assert page.locator("[data-report-section]").count() == 5
         page.emulate_media(media="print")
         assert page.locator(".report-table").first.is_visible()
         assert page.locator("button.print_hide").is_hidden()

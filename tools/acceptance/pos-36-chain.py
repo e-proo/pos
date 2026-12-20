@@ -110,11 +110,13 @@ from io import StringIO
 import csv
 
 params = urlencode({'from': today, 'through': today, 'supplier_id': sid, 'currency': 'SAR'})
-statement = request('purchase-supplier-reports?' + params)
+screen = {section: request('purchase-supplier-reports?' + params + '&tab=' + section)
+          for section in ('balances', 'activity', 'drawer')}
 printable = request('purchase-supplier-reports/print?' + params)
 exported = request('purchase-supplier-reports/export?' + params)
-for label, html in [('screen', statement), ('print', printable)]:
+for label in ('screen', 'print'):
     def rows_in(section):
+        html = screen[section] if label == 'screen' else printable
         section_html = re.search(rf'data-report-section="{section}"[^>]*>(.*?)</section>', html, re.S)[1]
         return [dict(re.findall(r'data-amount="([^"]+)"[^>]*>([^<]+)</bdi>', row))
                 for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>', section_html, re.S) if 'data-amount' in row]

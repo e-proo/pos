@@ -49,6 +49,15 @@ final class Purchase_supplier_reports extends Secure_Controller
             return $this->response->setStatusCode(422)->setBody(lang('PurchaseSupplierReports.invalid'));
         }
         $cashAccess = $this->employee->has_module_grant('cashups', $employee);
+        $sections = ['balances', 'activity', 'aging_totals', 'aging'];
+        if ($cashAccess) {
+            $sections[] = 'drawer';
+        }
+        $tab = $mode === 'screen' ? $this->request->getGet('tab') : null;
+        if ($tab === 'drawer' && !$cashAccess) {
+            return $this->response->setStatusCode(403);
+        }
+        $activeSection = in_array($tab, $sections, true) ? $tab : 'balances';
         try {
             $result = model(PurchaseSupplierReport::class)->statement($from, $through, $supplier === '' ? null : (int) $supplier, $currency, $cashAccess);
         } catch (OverflowException) {
@@ -62,7 +71,7 @@ final class Purchase_supplier_reports extends Secure_Controller
 
         return $this->response->setBody(view('receivings/purchase_supplier_reports', $result + [
             'filters' => $query, 'print' => $mode === 'print', 'can_drawer' => $cashAccess,
-            'suppliers' => $suppliers, 'query' => http_build_query($query, '', '&', PHP_QUERY_RFC3986),
+            'suppliers' => $suppliers, 'sections' => $sections, 'activeSection' => $activeSection, 'query' => http_build_query($query, '', '&', PHP_QUERY_RFC3986),
         ]));
     }
 

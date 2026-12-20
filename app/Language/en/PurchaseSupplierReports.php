@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'tab_balances' => 'Balances',
+    'tab_activity' => 'Account activity',
+    'tab_aging_totals' => 'Aging summary',
+    'tab_aging' => 'Open invoices',
+    'tab_drawer' => 'Drawer activity',
     'activity' => 'Statement movements and realized exchange differences',
     'aging' => 'Open invoices by due date and estimated exchange differences',
     'aging_totals' => 'Aging totals by supplier and currency',
@@ -26,7 +31,7 @@ return [
     'empty' => 'No matching records.',
     'estimate_yer' => 'Estimated YER',
     'estimates_note' => 'Estimates use a recorded rate effective through the report date. No estimate changes the ledger. A positive difference denotes a loss; a negative difference denotes a gain.',
-    'export' => 'Download CSV',
+    'export' => 'Download full CSV',
     'filter' => 'Apply filters',
     'from' => 'From',
     'historical_yer' => 'Historical YER',
@@ -50,7 +55,7 @@ return [
     'payment' => 'Payment',
     'payment_ref' => 'Voucher reference',
     'permission' => 'View supplier statements and exchange differences',
-    'print' => 'Print view',
+    'print' => 'Print full statement',
     'print_now' => 'Print',
     'rate' => 'Estimate rate',
     'realized' => 'Realized loss (+) or gain (−), YER',

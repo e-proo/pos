@@ -62,11 +62,22 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
     <?php if ($print): ?>
         <button class="print_hide" type="button" onclick="window.print()"><?= $t('print_now') ?></button>
     <?php else: ?>
+        <nav class="recv-section-nav recv-report-tabs print_hide" aria-label="<?= esc(lang('ReceivingUi.report_sections'), 'attr') ?>">
+            <ul>
+                <?php foreach ($sections as $section): ?>
+                    <li><a data-report-tab="<?= esc($section, 'attr') ?>"
+                        href="<?= esc(site_url('purchase-supplier-reports') . '?' . $query . '&tab=' . $section, 'attr') ?>"<?= $section === $activeSection ? ' aria-current="page"' : '' ?>>
+                        <?= $t('tab_' . $section) ?>
+                    </a></li>
+                <?php endforeach ?>
+            </ul>
+        </nav>
         <div class="report-actions print_hide">
             <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default']) ?>
             <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
         </div>
         <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters print_hide">
+            <input type="hidden" name="tab" value="<?= esc($activeSection, 'attr') ?>">
             <label><?= $t('from') ?><input class="form-control" type="date" name="from" required value="<?= esc($filters['from'], 'attr') ?>"></label>
             <label><?= $t('through') ?><input class="form-control" type="date" name="through" required value="<?= esc($filters['through'], 'attr') ?>"></label>
             <label><?= $t('supplier_id') ?><input class="form-control" name="supplier_id" inputmode="numeric" pattern="[1-9][0-9]{0,9}"
@@ -86,26 +97,30 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
             </label>
             <p><button class="btn btn-primary" type="submit"><?= $t('filter') ?></button></p>
         </form>
-        <nav class="recv-report-links print_hide" aria-label="<?= esc(lang('ReceivingUi.report_sections'), 'attr') ?>">
-            <?php foreach (['balances', 'activity', 'aging_totals', 'aging', ...($can_drawer ? ['drawer'] : [])] as $reportSection): ?>
-                <a href="#report-<?= esc($reportSection, 'attr') ?>"><?= $t($reportSection) ?></a>
-            <?php endforeach ?>
-        </nav>
     <?php endif ?>
 
     <?php
-    $table('balances', ['supplier'=>'supplier','currency'=>'currency','opening'=>'opening','movement'=>'movement','closing'=>'closing',
-        'opening_yer'=>'opening_yer','movement_yer'=>'movement_yer','closing_yer'=>'closing_yer','payments_yer'=>'paid_yer','realized'=>'realized'], $totals);
-    $table('activity', ['date'=>'date','supplier'=>'supplier','reference'=>'invoice_ref','invoice_date'=>'invoice_date','kind'=>'kind','currency'=>'currency','amount'=>'movement',
-        'historical_yer'=>'historical_yer','payment_reference'=>'payment_ref','original_paid'=>'original_paid','actual_yer'=>'paid_yer','realized'=>'realized'],
-        array_map(static function (array $event): array {
-            return $event + ['original_paid' => isset($event['payment_amount']) ? $event['payment_amount'] . ' ' . $event['payment_currency'] : null];
-        }, $activity));
-    $table('aging_totals', ['supplier'=>'supplier','currency'=>'currency','current'=>'current','undated'=>'undated','day_1_30'=>'day_1_30',
-        'day_31_60'=>'day_31_60','day_61_90'=>'day_61_90','day_91'=>'day_91','closing'=>'closing'], $aging_totals);
-    $table('aging', ['supplier'=>'supplier','reference'=>'invoice_ref','recognized_date'=>'recognized_date','due_date'=>'due','bucket'=>'bucket','currency'=>'currency','open'=>'open',
-        'open_yer'=>'historical_yer','estimate_rate'=>'rate','estimate_yer'=>'estimate_yer','unrealized'=>'unrealized'], $aging);
-    if ($can_drawer) {
+    $show = static fn (string $section): bool => $print || $activeSection === $section;
+    if ($show('balances')) {
+        $table('balances', ['supplier'=>'supplier','currency'=>'currency','opening'=>'opening','movement'=>'movement','closing'=>'closing',
+            'opening_yer'=>'opening_yer','movement_yer'=>'movement_yer','closing_yer'=>'closing_yer','payments_yer'=>'paid_yer','realized'=>'realized'], $totals);
+    }
+    if ($show('activity')) {
+        $table('activity', ['date'=>'date','supplier'=>'supplier','reference'=>'invoice_ref','invoice_date'=>'invoice_date','kind'=>'kind','currency'=>'currency','amount'=>'movement',
+            'historical_yer'=>'historical_yer','payment_reference'=>'payment_ref','original_paid'=>'original_paid','actual_yer'=>'paid_yer','realized'=>'realized'],
+            array_map(static function (array $event): array {
+                return $event + ['original_paid' => isset($event['payment_amount']) ? $event['payment_amount'] . ' ' . $event['payment_currency'] : null];
+            }, $activity));
+    }
+    if ($show('aging_totals')) {
+        $table('aging_totals', ['supplier'=>'supplier','currency'=>'currency','current'=>'current','undated'=>'undated','day_1_30'=>'day_1_30',
+            'day_31_60'=>'day_31_60','day_61_90'=>'day_61_90','day_91'=>'day_91','closing'=>'closing'], $aging_totals);
+    }
+    if ($show('aging')) {
+        $table('aging', ['supplier'=>'supplier','reference'=>'invoice_ref','recognized_date'=>'recognized_date','due_date'=>'due','bucket'=>'bucket','currency'=>'currency','open'=>'open',
+            'open_yer'=>'historical_yer','estimate_rate'=>'rate','estimate_yer'=>'estimate_yer','unrealized'=>'unrealized'], $aging);
+    }
+    if ($can_drawer && $show('drawer')) {
         $table('drawer', ['cashup_id'=>'drawer_id','count'=>'count','out'=>'out','returned'=>'returned','net'=>'net'], $cash);
         if ($cash_excluded !== []) {
             echo '<p>' . $t('cash_excluded') . '</p><ul>';

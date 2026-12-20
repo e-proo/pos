@@ -113,8 +113,6 @@
 
     .recv-report .report-filters { border: 1px solid var(--recv-border); border-radius: .75rem; background: #fff; padding: 1rem; }
     .recv-report .report-filters :is(label,p) { margin: 0; }
-    .recv-report-links { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: 1rem; }
-    .recv-report-links a { display: flex; align-items: center; min-block-size: 44px; padding-inline: .65rem; border: 1px solid var(--recv-border); border-radius: .6rem; background: #fff; color: var(--recv-accent); }
     .recv-report .report-section { margin-block: .75rem; scroll-margin-block-start: 6rem; }
     .recv-report .report-table th { background: var(--recv-soft); }
     .recv-report .report-table :is(td,th) { overflow-wrap: normal; }
@@ -147,7 +145,7 @@
     .recv-workspace #overall_sale .panel-body { overflow-wrap: anywhere; }
 }
 @media print {
-    .recv-section-nav, .recv-report-links { display: none !important; }
+    .recv-section-nav { display: none !important; }
 }
 
 @media screen {
@@ -174,6 +172,7 @@
         color: #214e40; font-weight: 600;
     }
     .recv-fx-nav ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .recv-report-tabs ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
     .recv-section-nav a:hover { background: #f1f7f3; text-decoration: none; }
     .recv-section-nav a[aria-current] { background: #dcefe5; color: #114235; box-shadow: inset 0 -2px #126049; }
     .recv-section-nav a:focus-visible { outline: 2px solid #207663; outline-offset: 1px; }
@@ -219,7 +218,7 @@
 }
 @media screen and (max-width: 767px) {
     .recv-section-nav ul { grid-template-columns: repeat(3,minmax(0,1fr)); }
-    .recv-section-nav.recv-fx-nav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .recv-section-nav.recv-report-tabs ul, .recv-section-nav.recv-fx-nav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .recv-section-nav a { font-size: .9em; padding-inline: .2rem; }
     .recv-price-choice { grid-template-columns: auto repeat(2,minmax(0,1fr)); padding: .65rem; }
     .recv-price-item { grid-column: 2 / -1; }

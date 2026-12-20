@@ -87,7 +87,9 @@ q = urlencode(dict(from_=day(-9),through=today.isoformat())).replace('from_=', '
 query = f'?{q}&supplier_id={supplier}'
 page = request(root + query)
 check('كشوف الموردين وفروقات الصرف' in page and 'UNCLASSIFIED' not in page, 'Arabic report excludes unclassified invoice')
-check('data-report-section="aging_totals"' in page and 'data-amount="day_31_60">8.0000' in page, 'aging summary groups 31-day balance in original currency')
+aging_page = request(root + query + '&tab=aging_totals')
+check('data-report-section="aging_totals"' in aging_page and 'data-amount="day_31_60">8.0000' in aging_page
+      and 'data-report-section="balances"' not in aging_page, 'separate aging summary groups 31-day balance')
 def report_csv(query, get=request):
     return list(csv.DictReader(StringIO(get(root + '/export' + query).lstrip('\ufeff'))))
 rows = report_csv(query)
@@ -152,6 +154,12 @@ for username in ('pos35restricted','pos35reader'):
             check(username=='pos35reader' and 'data-report-section="drawer"' not in html and not any(
                 r.get('section','').startswith(('drawer','cash_outside_')) for r in csv.DictReader(StringIO(html.lstrip('\ufeff')))
             ), f'delegated read {route} omits drawer without cash permission')
+    try:
+        get(root + query + '&tab=drawer')
+    except HTTPError as exc:
+        check(exc.code == 403, f'{username} denied direct drawer tab')
+    else:
+        raise AssertionError('drawer tab available without cash permission')
 check(db('CHECKSUM TABLE ' + tables)==before,'reports, print and export do not modify finance, FX, inventory, cash or sales tables')
 
 from playwright.sync_api import expect, sync_playwright
