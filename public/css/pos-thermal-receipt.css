@@ -1,0 +1,150 @@
+/* Thermal checkout only. The driver still supplies the roll size and margins. */
+@font-face {
+    font-family: POSReceiptArial;
+    src: url("../fonts/Arial.woff") format("woff");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+.pos-receipt-document.pos-thermal-document {
+    margin-inline: auto;
+    padding: 0;
+    width: fit-content;
+    max-width: 100%;
+}
+
+#receipt_wrapper_58.thermal-receipt {
+    box-sizing: border-box;
+    width: 58mm;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 3mm 3mm 4mm;
+    background: #fff;
+    color: #000;
+    font: 400 var(--thermal-font-size, 12px)/1.27 POSReceiptArial, Arial, Tahoma, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.thermal-heading,
+.thermal-footnote {
+    text-align: center;
+}
+.thermal-title {
+    font-weight: 700;
+    font-size: 1.18em;
+}
+.thermal-logo {
+    display: block;
+    max-width: 27mm;
+    max-height: 13mm;
+    margin: 1mm auto;
+}
+.thermal-shop {
+    margin: 0.5mm 0;
+    font-size: 1.35em;
+    font-weight: 700;
+}
+.thermal-phone {
+    font-weight: 700;
+}
+
+.thermal-receipt dl {
+    margin: 0;
+    padding: 1.35mm 0;
+}
+.thermal-receipt .thermal-details {
+    padding: 2mm 0 1.3mm;
+}
+.thermal-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    gap: 0.8mm;
+    margin-block: 0.15mm;
+    align-items: baseline;
+}
+.thermal-line dt { font-weight: 600; margin: 0; }
+.thermal-line dd { text-align: end; margin: 0; max-width: 27mm; }
+.thermal-details dt { font-weight: 400; }
+
+.thermal-items {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+.thermal-col-item { width: 34%; }
+.thermal-col-qty { width: 14%; }
+.thermal-col-money { width: 26%; }
+.thermal-items thead {
+    border-block: 1px dashed #000;
+}
+.thermal-items th,
+.thermal-items td {
+    text-align: end;
+    padding: 0.45mm 0.22mm;
+    vertical-align: top;
+}
+.thermal-items th {
+    font-weight: 700;
+    font-size: 0.92em;
+}
+.thermal-items th:first-child,
+.thermal-items td:first-child {
+    text-align: start;
+}
+.thermal-items td {
+    font-size: 0.92em;
+}
+.thermal-product-name, .thermal-product-code {
+    display: block;
+}
+.thermal-product-name { font-weight: 700; }
+.thermal-product-code { font-size: 0.82em; line-height: 1.15; }
+.thermal-item-discount td { padding-block-start: 0; font-size: 0.88em; }
+
+.thermal-summary, .thermal-receipt .thermal-payment, .thermal-footnote {
+    border-top: 1px dashed #000;
+}
+.thermal-grand-total {
+    padding-block: 0.65mm 0.15mm;
+    font-size: 1.19em;
+    font-weight: 700;
+}
+.thermal-balance {
+    font-weight: 700;
+}
+.thermal-footnote {
+    padding-top: 1.3mm;
+}
+
+@media print {
+    body:has(.pos-thermal-document) {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+    }
+    body:has(.pos-thermal-document) :is(#wrapper, #main, .container, .container-fluid) {
+        width: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+    }
+    .pos-receipt-document.pos-thermal-document {
+        display: block;
+        box-sizing: border-box;
+        width: min(48mm, 100%) !important;
+        max-width: 100% !important;
+        margin-inline: auto !important;
+        padding: 0 !important;
+        background: #fff !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+    #receipt_wrapper_58.thermal-receipt { width: 100%; padding: 0 0 1mm; }
+    .thermal-heading, .thermal-details, .thermal-item, .thermal-summary, .thermal-payment, .thermal-footnote {
+        break-inside: avoid;
+    }
+}

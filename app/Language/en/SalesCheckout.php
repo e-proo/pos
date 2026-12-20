@@ -26,5 +26,10 @@ return [
     'select_customer' => 'Select a customer before completing a credit sale.',
     'short_payment' => 'Complete the payment or explicitly put the balance on the customer account.',
     'small_receipt' => 'Compact thermal receipt',
+    'thermal_sale_receipt' => 'Sale receipt',
+    'thermal_item' => 'Item',
+    'thermal_quantity_total' => 'Total quantity',
+    'thermal_final_total' => 'Final total',
+    'thermal_payment_method' => 'Payment method',
     'unpaid' => 'Balance on account',
 ];

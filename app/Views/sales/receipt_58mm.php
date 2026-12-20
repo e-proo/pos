@@ -1,136 +1,150 @@
 <?php
 /**
- * @var string $transaction_time
- * @var int $sale_id
- * @var string $employee
- * @var float $discount
- * @var array $cart
- * @var float $subtotal
- * @var array $taxes
- * @var float $total
- * @var array $payments
- * @var float $amount_change
- * @var string $barcode
- * @var array $config
+ * Compact thermal printout. The cart, taxes and payment amounts are the same as in the sale.
  */
-?>
-<?php $receiptFontSize = $config['receipt_font_size'] ?? null; ?>
-<div id="receipt_wrapper_58" class="receipt_wrapper_58"
-    <?php if (is_numeric($receiptFontSize) && (float) $receiptFontSize >= 0) { ?>
-        style="font-size: <?= (float) $receiptFontSize ?>px;"
-    <?php } ?>>
-    <div class="receipt">
-        <div class="center_58">
-        	<?php if($config['company_logo'] != '') { ?>
-                <div id="company_name">
-                    <img id="image" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="company_logo" />
-                </div>
-            <?php } ?>
-            <strong><?= esc($config['company']) ?></strong><br>
-            <?= nl2br(esc($config['address'])) ?><br>
-            <?= esc($config['phone']) ?><br>
-            <?= esc(lang(!empty($compact_checkout) && (float) $checkout_original_due > 0 ? 'SalesCheckout.credit_receipt' : 'Sales.receipt')) ?><br>
-            <?= esc($transaction_time) ?><br>
-        </div>
-        <br/>
-        <div id="receipt_general_info">
-            <?php if(isset($customer)) { ?>
-                <div id="customer"><?= lang('Customers.customer') . esc(": $customer") ?></div>
-            <?php } ?>
-    
-            <div id="sale_id"><?= lang('Sales.id') . esc(": $sale_id") ?></div>
-    
-            <?php if(!empty($invoice_number)) { ?>
-                <div id="invoice_number"><?= lang('Sales.invoice_number') . ": " . esc($invoice_number) ?></div>
-            <?php } ?>
-    
-            <div id="employee"><?= lang('Employees.employee') . esc(": $employee") ?></div>
-        </div>
-		<br/>
-        <table class="items_58">
-            <?php foreach($cart as $item): ?>
-            
-            <tr>
-                <td colspan="2"><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
-            </tr>
-            <tr>
-                <td>&nbsp;&nbsp;<?= to_quantity_decimals($item['quantity']); ?> x <?= to_currency($item['price']); ?></td>
-                <td style="text-align: right;"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
-            </tr>
-            <?php if($config['receipt_show_serialnumber'] && !empty($item['serialnumber'])) { ?>
-            	<tr>
-                	<td>&nbsp;&nbsp;<?= esc($item['serialnumber']) ?></td>
-               	</tr>
-            <?php } ?>
-            <?php if($item['discount'] > 0) { ?>
-                <tr>
-                    <?php
-                    if($item['discount_type'] == FIXED) { ?>
-                        <td class="discount">&nbsp;&nbsp;<?= to_currency($item['discount']) . " " . lang('Sales.discount') ?></td>
-                    <?php } elseif($item['discount_type'] == PERCENT) { ?>
-                        <td class="discount">&nbsp;&nbsp;<?= to_decimals($item['discount']) . " " . lang('Sales.discount_included') ?></td>
-                    <?php }?>
-                    <td class="total-value"><?= to_currency($item['discounted_total']) ?></td>
-                </tr>
-            <?php } ?>
-            
-            <?php endforeach; ?>
-        </table>
+$compact = !empty($compact_checkout);
+$originalDue = $compact ? (string) $checkout_original_due : '0';
+$credit = bccomp($originalDue, '0', 2) > 0;
+$receiptFontSize = $config['receipt_font_size'] ?? null;
+$fontSize = is_numeric($receiptFontSize) && (float) $receiptFontSize > 0
+    ? max(11, (float) $receiptFontSize) : 12;
+$showDiscounts = !empty($config['receipt_show_total_discount']);
+$displayTax = !empty($config['receipt_show_taxes']);
+$currency = trim((string) ($config['currency_code'] ?? ''));
+$itemMoney = static fn ($value): string => $currency === '' ? to_currency($value) : to_currency_no_money($value);
+$count = '0';
+$paid = '0';
+$methods = [];
+$onlySaleCheck = false;
+$showGiftcardRemainder = false;
 
-        <div class="totals_58">
-        	<?php if($config['receipt_show_total_discount'] && $discount > 0) { ?>
-            	<div><?= lang('Sales.sub_total') ?>&nbsp;<?= to_currency($prediscount_subtotal) ?></div>
-            	<div><?= lang('Sales.discount') ?>: <?= to_currency($discount * -1) ?></div>
-            <?php } ?>
-       </div>
-       <div class="totals_58"> 	
-           	<?php if($config['receipt_show_taxes']) { ?>
-                <div><?= lang('Sales.sub_total') ?> <?= to_currency($subtotal) ?></div>
-                <?php foreach($taxes as $tax_group_index => $tax) { ?>
-                	<div><?= (float)$tax['tax_rate'] . '% ' . $tax['tax_group'] ?>: <?= to_currency_tax($tax['sale_tax_amount']) ?></div>
-                <?php } ?>
-            <?php } ?>
-       
-            <div><?= lang('Sales.total') ?>: <?= to_currency($total); ?></div>
-            <?php if (!empty($compact_checkout)): ?>
-                <?php
-                    $originalDue = (string) $checkout_original_due;
-                    $change = bccomp((string) $amount_change, '0', 2) > 0 ? (string) $amount_change : '0';
-                    $paid = '0';
-                    foreach ($payments as $payment) {
-                        if (empty($payment['cash_adjustment']) && $payment['payment_type'] !== lang('Sales.cash_adjustment')) {
-                            $paid = bcadd($paid, (string) $payment['payment_amount'], 2);
-                        }
-                    }
-                ?>
-                <div><?= esc(lang('SalesCheckout.paid')) ?>: <bdi><?= to_currency(bcsub($paid, $change, 2)) ?></bdi></div>
-                <?php if (bccomp($originalDue, '0', 2) > 0): ?>
-                    <div><?= esc(lang('SalesCheckout.unpaid')) ?>: <bdi><?= to_currency($originalDue) ?></bdi></div>
-                <?php elseif (bccomp($change, '0', 2) > 0): ?>
-                    <div><?= esc(lang('SalesCheckout.change')) ?>: <bdi><?= to_currency($change) ?></bdi></div>
-                <?php endif ?>
-            <?php else: ?>
-                <?php
-                $only_sale_check = false;
-                $show_giftcard_remainder = false;
-                foreach($payments as $payment_id => $payment) {
-                    $only_sale_check |= $payment['payment_type'] == lang('Sales.check');
-                    $splitpayment = explode(':', $payment['payment_type']);
-                    $show_giftcard_remainder |= $splitpayment[0] == lang('Sales.giftcard');
-            ?>
-            	    <div><?= $splitpayment[0] ?>: <?= to_currency( $payment['payment_amount'] * -1 ) ?></div>
-            <?php } ?>
-            
-            <?php if(isset($cur_giftcard_value) && $show_giftcard_remainder) { ?>
-            	<div><?= lang('Sales.giftcard_balance') ?>: <?= to_currency($cur_giftcard_value) ?></div>
-            <?php } ?>
-            
-            <div><?= lang($amount_change >= 0 ? ($only_sale_check ? 'Sales.check_balance' : 'Sales.change_due') : 'Sales.amount_due') ?>: <?= to_currency($amount_change); ?></div>
-            <?php endif ?>
-        </div>
+foreach ($cart as $item) {
+    $count = bcadd($count, (string) $item['quantity'], quantity_decimals());
+}
+foreach ($payments as $payment) {
+    $method = explode(':', $payment['payment_type'], 2)[0];
+    if ($compact) {
+        if (empty($payment['cash_adjustment']) && $payment['payment_type'] !== lang('Sales.cash_adjustment')) {
+            $paid = bcadd($paid, (string) $payment['payment_amount'], 2);
+            $methods[$method] = true;
+        }
+    } else {
+        $onlySaleCheck = $onlySaleCheck || $payment['payment_type'] === lang('Sales.check');
+        $showGiftcardRemainder = $showGiftcardRemainder || $method === lang('Sales.giftcard');
+    }
+}
+$change = bccomp((string) $amount_change, '0', 2) > 0 ? (string) $amount_change : '0';
 
-        <div class="center footer">
-           
-        </div>
+$detail = static function (string $label, $value, string $class = '', string $id = ''): void { ?>
+    <div class="thermal-line <?= esc($class, 'attr') ?>"<?= $id !== '' ? ' id="' . esc($id, 'attr') . '"' : '' ?>>
+        <dt><?= esc($label) ?></dt>
+        <dd><bdi><?= esc($value) ?></bdi></dd>
     </div>
- </div>
+<?php };
+?>
+<div id="receipt_wrapper_58" class="receipt_wrapper_58 thermal-receipt"
+     style="--thermal-font-size: <?= $fontSize ?>px;">
+    <div class="thermal-heading">
+        <div class="thermal-title"><?= esc(lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt')) ?></div>
+        <?php if (!empty($config['company_logo'])): ?>
+            <img src="<?= esc(base_url('uploads/' . rawurlencode($config['company_logo'])), 'attr') ?>" alt="" class="thermal-logo">
+        <?php endif ?>
+        <?php if (!empty($config['receipt_show_company_name'])): ?>
+            <div class="thermal-shop"><?= esc($config['company']) ?></div>
+        <?php endif ?>
+        <?php if (!empty($config['address'])): ?>
+            <div><?= nl2br(esc($config['address'])) ?></div>
+        <?php endif ?>
+        <?php if (!empty($config['phone'])): ?>
+            <div class="thermal-phone"><bdi><?= esc($config['phone']) ?></bdi></div>
+        <?php endif ?>
+    </div>
+
+    <dl id="receipt_general_info" class="thermal-details">
+        <?php if (!empty($customer)) { $detail(lang('Customers.customer'), $customer, '', 'customer'); } ?>
+        <?php $detail(lang('Sales.id'), $sale_id, '', 'sale_id'); ?>
+        <?php if (!empty($invoice_number)) { $detail(lang('Sales.invoice_number'), $invoice_number, '', 'invoice_number'); } ?>
+        <?php $detail(lang('Sales.date'), $transaction_time); ?>
+        <?php $detail(lang('Employees.employee'), $employee, '', 'employee'); ?>
+    </dl>
+
+    <table class="thermal-items">
+        <colgroup><col class="thermal-col-item"><col class="thermal-col-qty"><col class="thermal-col-money"><col class="thermal-col-money"></colgroup>
+        <thead>
+            <tr>
+                <th scope="col"><?= esc(lang('SalesCheckout.thermal_item')) ?></th>
+                <th scope="col"><?= esc(lang('Sales.quantity')) ?></th>
+                <th scope="col"><?= esc(lang('Items.unit_price')) ?></th>
+                <th scope="col"><?= esc(lang('Sales.total')) ?></th>
+            </tr>
+        </thead>
+        <?php foreach ($cart as $item): ?>
+            <tbody class="thermal-item">
+                <tr>
+                    <td>
+                        <?php if (!empty($item['item_number'])): ?>
+                            <bdi class="thermal-product-code"><?= esc($item['item_number']) ?></bdi>
+                        <?php endif ?>
+                        <bdi class="thermal-product-name"><?= esc(trim($item['name'] . ' ' . ($item['attribute_values'] ?? ''))) ?></bdi>
+                        <?php if (!empty($config['receipt_show_serialnumber']) && !empty($item['serialnumber'])): ?>
+                            <bdi class="thermal-product-code"><?= esc($item['serialnumber']) ?></bdi>
+                        <?php endif ?>
+                    </td>
+                    <td><bdi><?= esc(to_quantity_decimals($item['quantity'])) ?></bdi></td>
+                    <td><bdi><?= esc($itemMoney($item['price'])) ?></bdi></td>
+                    <td><bdi><?= esc($itemMoney($item[$showDiscounts ? 'total' : 'discounted_total'])) ?></bdi></td>
+                </tr>
+                <?php if ($item['discount'] > 0): ?>
+                    <tr class="thermal-item-discount">
+                        <td colspan="3">
+                            <?= esc(lang('Sales.discount')) ?>
+                            <bdi><?= esc($item['discount_type'] == FIXED ? $itemMoney($item['discount']) : to_decimals($item['discount']) . '%') ?></bdi>
+                        </td>
+                        <td><bdi><?= esc($itemMoney($item['discounted_total'])) ?></bdi></td>
+                    </tr>
+                <?php endif ?>
+            </tbody>
+        <?php endforeach ?>
+    </table>
+
+    <dl class="thermal-summary">
+        <?php $detail(lang('SalesCheckout.thermal_quantity_total'), to_quantity_decimals($count)); ?>
+        <?php if ($showDiscounts && $discount > 0): ?>
+            <?php $detail(lang('Sales.sub_total'), to_currency($prediscount_subtotal)); ?>
+            <?php $detail(lang('Sales.discount'), to_currency($discount * -1)); ?>
+        <?php endif ?>
+        <?php if ($displayTax): ?>
+            <?php $detail(lang('Sales.sub_total'), to_currency($subtotal)); ?>
+            <?php foreach ($taxes as $tax): ?>
+                <?php $detail((float) $tax['tax_rate'] . '% ' . $tax['tax_group'], to_currency_tax($tax['sale_tax_amount'])); ?>
+            <?php endforeach ?>
+        <?php endif ?>
+        <?php $detail(lang('SalesCheckout.thermal_final_total'), to_currency($total), 'thermal-grand-total'); ?>
+    </dl>
+
+    <dl class="totals_58 thermal-payment">
+        <?php if ($compact): ?>
+            <?php if ($methods !== []): ?>
+                <?php $detail(lang('SalesCheckout.thermal_payment_method'), implode(' / ', array_keys($methods))); ?>
+            <?php endif ?>
+            <?php $detail(lang('SalesCheckout.paid'), to_currency(bcsub($paid, $change, 2))); ?>
+            <?php if ($credit): ?>
+                <?php $detail(lang('SalesCheckout.unpaid'), to_currency($originalDue), 'thermal-balance'); ?>
+            <?php elseif (bccomp($change, '0', 2) > 0): ?>
+                <?php $detail(lang('SalesCheckout.change'), to_currency($change), 'thermal-balance'); ?>
+            <?php endif ?>
+        <?php else: ?>
+            <?php foreach ($payments as $payment): ?>
+                <?php $detail(explode(':', $payment['payment_type'], 2)[0], to_currency($payment['payment_amount'] * -1)); ?>
+            <?php endforeach ?>
+            <?php if (isset($cur_giftcard_value) && $showGiftcardRemainder): ?>
+                <?php $detail(lang('Sales.giftcard_balance'), to_currency($cur_giftcard_value)); ?>
+            <?php endif ?>
+            <?php $detail(lang($amount_change >= 0 ? ($onlySaleCheck ? 'Sales.check_balance' : 'Sales.change_due') : 'Sales.amount_due'), to_currency($amount_change)); ?>
+        <?php endif ?>
+    </dl>
+
+    <?php if (!empty($config['return_policy'])): ?>
+        <div class="thermal-footnote"><?= nl2br(esc($config['return_policy'])) ?></div>
+    <?php endif ?>
+</div>

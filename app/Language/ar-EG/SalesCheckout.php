@@ -26,5 +26,10 @@ return [
     'select_customer' => 'اختر العميل قبل إتمام البيع الآجل.',
     'short_payment' => 'أكمل الدفع أو أكّد تسجيل المبلغ المتبقي على حساب العميل.',
     'small_receipt' => 'إيصال حراري صغير',
+    'thermal_sale_receipt' => 'إيصال بيع',
+    'thermal_item' => 'الصنف',
+    'thermal_quantity_total' => 'إجمالي الكمية',
+    'thermal_final_total' => 'الإجمالي النهائي',
+    'thermal_payment_method' => 'طريقة الدفع',
     'unpaid' => 'المتبقي على الحساب',
 ];

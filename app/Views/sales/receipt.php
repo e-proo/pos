@@ -14,6 +14,10 @@ $template = $receipt_template_view ?? 'receipt_default';
 
 <?= view('partial/header') ?>
 
+<?php if ($template === 'receipt_58mm'): ?>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-thermal-receipt.css'), 'attr') ?>">
+<?php endif ?>
+
 <?php
 if (isset($error_message)) {
     echo '<div class="alert alert-dismissible alert-danger">' . $error_message . '</div>';
@@ -71,7 +75,7 @@ if (isset($error_message)) {
     <?php endif; ?>
 </div>
 
-<div class="pos-receipt-document">
+<div class="pos-receipt-document<?= $template === 'receipt_58mm' ? ' pos-thermal-document' : '' ?>">
     <?= view('sales/' . $template) ?>
 </div>
 

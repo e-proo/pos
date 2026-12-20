@@ -30,6 +30,9 @@ def finish(page):
     with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/sales/complete")) as request:
         page.locator("[data-checkout-submit]:visible").click()
     expect(page.locator("#receipt_wrapper_58")).to_be_visible()
+    expect(page.locator(".thermal-items thead th")).to_have_count(4)
+    expect(page.locator(".thermal-product-code").first).to_have_text("2000000000015")
+    expect(page.locator(".thermal-grand-total")).to_contain_text("الإجمالي النهائي")
     receipt = page.locator("#sale_id").inner_text()
     return int(re.search(r"POS\s+(\d+)", receipt)[1]), request.value.post_data
 
