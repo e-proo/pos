@@ -65,6 +65,89 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 </section>
 <?php endif ?>
 <?php if ($preview): ?>
+<style>
+    #fx-review-table > :is(thead, tbody) > tr > :is(th, td) {
+        padding: .4rem .55rem;
+        vertical-align: middle;
+    }
+    #fx-review-table td:has(.fx-review-status--ready, .fx-review-trigger) {
+        inline-size: 1%;
+        text-align: center;
+    }
+    #fx-review-table .fx-review-status--ready {
+        display: inline-grid;
+        place-items: center;
+        inline-size: 21px;
+        block-size: 21px;
+        border-radius: .28rem;
+        color: #fff;
+        background: #166534;
+        font-weight: 700;
+        line-height: 1;
+    }
+    #fx-review-table .fx-review-trigger {
+        display: inline-grid;
+        place-items: center;
+        inline-size: 32px;
+        block-size: 32px;
+        padding: 0;
+        border: 1px solid #b6cbc2;
+        border-radius: .4rem;
+        background: #f3f8f5;
+        color: #163e32;
+        line-height: 1;
+        font-size: 16px;
+        cursor: pointer;
+    }
+    #fx-review-table .fx-review-trigger:is([data-picked], :hover, :focus-visible) {
+        background: #e0f2e8;
+        border-color: #166534;
+    }
+    #fx-review-table .fx-review-trigger[data-picked] { box-shadow: inset 0 -3px #166534; }
+    #fx-review-table bdi { white-space: nowrap; }
+    #fx-review-table .fx-review-popover {
+        position: fixed;
+        inset: auto;
+        top: var(--fx-menu-top, 0px);
+        left: var(--fx-menu-left, 8px);
+        margin: 0;
+        box-sizing: border-box;
+        inline-size: min(304px, calc(100vw - 16px));
+        max-block-size: var(--fx-menu-height, 75vh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 10px 12px;
+        border: 1px solid #b6cbc2;
+        border-radius: .65rem;
+        color: #163e32;
+        background: #fff;
+        box-shadow: 0 8px 28px rgb(21 56 44 / .2);
+        text-align: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    #fx-review-table .fx-review-popover bdi { white-space: normal; }
+    #fx-review-table .fx-review-popover label { display: block; margin-bottom: .35rem; }
+    #fx-review-table .fx-review-options { display: grid; gap: 2px; }
+    #fx-review-table .fx-review-options button {
+        padding: 5px 8px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        color: inherit;
+        text-align: start;
+        white-space: normal;
+    }
+    #fx-review-table .fx-review-options button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+        background: #e0f2e8;
+        border-color: #b6cbc2;
+    }
+    #fx-review-table .fx-review-popover details { margin-top: .55rem; }
+    #fx-review-table .fx-review-popover summary { cursor: pointer; }
+    #fx-review-table .fx-review-popover p { margin: .35rem 0; }
+    #fx-review-table .fx-review-custom { margin-top: .55rem; }
+    #fx-review-table .fx-review-custom[hidden] { display: none; }
+</style>
 <section class="pos-stock-module" aria-labelledby="fx-review">
 <h2 id="fx-review"><?= $t('preview') ?> · <bdi><?= (int)$preview['step'] ?> YER</bdi></h2>
 <?php if (!$preview['enabled']): ?><p class="alert alert-info"><?= $t('disabled') ?></p><?php endif ?>
@@ -79,7 +162,9 @@ foreach ($preview['lines'] as $row):
     $c = $ready ? $row['calculation'] : null;
     $line = [
         'item' => $unit($row),
-        'status' => '<span class="pos-stock-badge" data-state="' . ($ready ? 'received' : 'draft') . '">' . $t($row['status']) . '</span>',
+        'status' => ['sort' => $t($row['status']), 'html' => $ready
+            ? '<span class="fx-review-status--ready" title="' . esc(lang('FxRetail.ready'), 'attr') . '"><span aria-hidden="true">✓</span><span class="sr-only">' . $t('ready') . '</span></span>'
+            : '<span class="pos-stock-badge" data-state="draft">' . $t($row['status']) . '</span>'],
         'old' => $amount($row['old_price']),
     ];
     if ($ready):
@@ -91,35 +176,38 @@ foreach ($preview['lines'] as $row):
         $line['cost'] = $amount($c['replacement']);
         $line['nearest'] = ['sort' => $c['nearest'], 'html' => $money($c['nearest'])
             . '<small class="pos-table-unit">' . $t('gain') . ': ' . $money($c['nearest_margin']) . '</small>'
-            . ($c['nearest_eligible'] ? '' : '<small class="text-danger">' . $t('below_target') . '</small>')];
+            . ($c['nearest_eligible'] ? '' : ' <span class="text-danger" title="' . esc(lang('FxRetail.below_target'), 'attr')
+                . '"><span aria-hidden="true">⚠</span><span class="sr-only">' . $t('below_target') . '</span></span>')];
         $line['safe'] = ['sort' => $c['safe'], 'html' => $money($c['safe'])
             . '<small class="pos-table-unit">' . $t('gain') . ': ' . $money($c['safe_margin']) . '</small>'];
         ob_start();
 ?>
-        <div class="pos-table-row-actions">
+        <button type="button" class="fx-review-trigger" popovertarget="fx-action-<?= (int)$row['item_id'] ?>"
+                aria-label="<?= esc(lang('ReceivingUi.table_actions') . ': ' . $row['name'], 'attr') ?>"
+                title="<?= esc(lang('ReceivingUi.table_actions'), 'attr') ?>"><span aria-hidden="true">☰</span></button>
+        <div class="fx-review-popover" id="fx-action-<?= (int)$row['item_id'] ?>" popover="auto">
+            <?php if ($preview['enabled']): ?>
+                <label class="fx-review-select-label" for="fx-choice-<?= (int)$row['item_id'] ?>"><?= $t('select') ?></label>
+                <select class="form-control" name="choice[<?= (int)$row['item_id'] ?>]" id="fx-choice-<?= (int)$row['item_id'] ?>">
+                    <option value="skip"><?= $t('skip') ?></option>
+                    <?php if ($c['nearest_eligible']): ?><option value="nearest"><?= $t('nearest') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['nearest'])) ?> YER</option><?php endif ?>
+                    <option value="safe"><?= $t('safe') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['safe'])) ?> YER</option>
+                    <option value="custom"><?= $t('custom_price') ?></option>
+                </select>
+                <div class="fx-review-custom" hidden>
+                    <label for="fx-custom-<?= (int)$row['item_id'] ?>"><?= $t('manual_value') ?></label>
+                    <input class="form-control" type="text" dir="ltr" inputmode="decimal" maxlength="16"
+                        id="fx-custom-<?= (int)$row['item_id'] ?>" name="custom_price[<?= (int)$row['item_id'] ?>]" autocomplete="off">
+                    <small><?= $t('custom_warning') ?></small>
+                </div>
+            <?php endif ?>
             <details>
                 <summary><?= esc(lang('ReceivingUi.rate_details')) ?></summary>
                 <p><?= $t('reference') ?>: <?= esc($row['source']['source_reference']) ?> · <bdi><?= esc($row['source']['source_cost']) ?> <?= esc($row['source']['currency_code']) ?></bdi></p>
                 <p><bdi>1 <?= esc($row['rate']['currency_code']) ?> = <?= esc($row['rate']['yer_per_unit']) ?> YER</bdi> · <?= esc($row['rate']['source_reference']) ?> · <bdi><?= esc($row['rate']['effective_at']) ?> UTC</bdi></p>
                 <p><?= $t('before') ?>: <?= $money($c['raw']) ?></p>
+                <?php if (!$c['nearest_eligible']): ?><p class="text-danger"><?= $t('below_target') ?></p><?php endif ?>
             </details>
-            <?php if ($preview['enabled']): ?>
-                <div>
-                    <label for="fx-choice-<?= (int)$row['item_id'] ?>"><?= $t('select') ?></label>
-                    <select class="form-control" name="choice[<?= (int)$row['item_id'] ?>]" id="fx-choice-<?= (int)$row['item_id'] ?>">
-                        <option value="skip"><?= $t('skip') ?></option>
-                        <?php if ($c['nearest_eligible']): ?><option value="nearest"><?= $t('nearest') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['nearest'])) ?> YER</option><?php endif ?>
-                        <option value="safe"><?= $t('safe') ?> · <?= esc(\App\Libraries\FxRetailMath::visible($c['safe'])) ?> YER</option>
-                        <option value="custom"><?= $t('custom_price') ?></option>
-                    </select>
-                    <label>
-                        <span><?= $t('manual_value') ?></span>
-                        <input class="form-control" type="text" dir="ltr" inputmode="decimal" maxlength="16"
-                            name="custom_price[<?= (int)$row['item_id'] ?>]" autocomplete="off">
-                    </label>
-                    <small><?= $t('custom_warning') ?></small>
-                </div>
-            <?php endif ?>
         </div>
 <?php
         $line['actions'] = ob_get_clean();
@@ -136,6 +224,99 @@ echo view('partial/pos_data_table', [
 <?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
 <?= form_close() ?>
 </section>
+<script>
+(() => {
+    const table = document.getElementById('fx-review-table');
+    const panels = [...table.querySelectorAll('.fx-review-popover')];
+    const position = (panel) => {
+        const trigger = panel.previousElementSibling;
+        const rect = trigger.getBoundingClientRect();
+        const viewport = table.closest('.pos-data-viewport').getBoundingClientRect();
+        const width = document.documentElement.clientWidth;
+        const height = document.documentElement.clientHeight;
+        if (!rect.width || rect.bottom <= 0 || rect.top >= height ||
+            rect.right <= Math.max(0, viewport.left) || rect.left >= Math.min(width, viewport.right)) {
+            panel.hidePopover();
+            return;
+        }
+        const edge = 8;
+        const below = height - rect.bottom - edge * 2;
+        const above = rect.top - edge * 2;
+        const maxHeight = Math.min(height - edge * 2, panel.scrollHeight);
+        const opensUp = below < maxHeight && above > below;
+        const available = Math.max(0, opensUp ? above : below);
+        panel.style.setProperty('--fx-menu-height', available + 'px');
+        const panelWidth = panel.offsetWidth;
+        const preferredLeft = getComputedStyle(trigger).direction === 'rtl' ? rect.right - panelWidth : rect.left;
+        panel.style.setProperty('--fx-menu-left', Math.max(edge, Math.min(preferredLeft, width - panelWidth - edge)) + 'px');
+        panel.style.setProperty('--fx-menu-top', (opensUp ? rect.top - edge - panel.offsetHeight : rect.bottom + edge) + 'px');
+    };
+    for (const panel of panels) {
+        const trigger = panel.previousElementSibling;
+        const select = panel.querySelector('select');
+        if (select) {
+            const choices = document.createElement('div');
+            choices.className = 'fx-review-options';
+            choices.setAttribute('role', 'group');
+            const label = panel.querySelector('.fx-review-select-label');
+            choices.setAttribute('aria-label', label.textContent);
+            const buttons = Array.from(select.options, (option) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = option.textContent;
+                button.addEventListener('click', () => {
+                    select.value = option.value;
+                    select.dispatchEvent(new Event('change', {bubbles: true}));
+                    if (option.value === 'custom') {
+                        panel.querySelector('.fx-review-custom input').focus({preventScroll: true});
+                    } else {
+                        panel.hidePopover();
+                        trigger.focus({preventScroll: true});
+                    }
+                });
+                choices.append(button);
+                return button;
+            });
+            select.after(choices);
+            select.hidden = true;
+            select.style.display = 'none';
+            label.hidden = true;
+            label.style.display = 'none';
+            const originalLabel = trigger.getAttribute('aria-label');
+            const update = () => {
+                panel.querySelector('.fx-review-custom').hidden = select.value !== 'custom';
+                trigger.toggleAttribute('data-picked', select.value !== 'skip');
+                buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === select.selectedIndex)));
+                const choice = select.options[select.selectedIndex].textContent;
+                trigger.title = choice;
+                trigger.setAttribute('aria-label', originalLabel + ' · ' + choice);
+                if (panel.matches(':popover-open')) position(panel);
+            };
+            select.addEventListener('change', update);
+            update();
+        }
+        panel.addEventListener('beforetoggle', (event) => {
+            if (event.newState === 'open') requestAnimationFrame(() => {
+                if (panel.matches(':popover-open')) position(panel);
+            });
+        });
+        panel.querySelector('details').addEventListener('toggle', () => {
+            if (panel.matches(':popover-open')) position(panel);
+        });
+    }
+    const reposition = (event) => {
+        const open = table.querySelector('.fx-review-popover:popover-open');
+        if (open && (!(event.target instanceof Node) || !open.contains(event.target))) position(open);
+    };
+    if (typeof HTMLElement.prototype.showPopover === 'function') {
+        window.addEventListener('scroll', reposition, true);
+        window.addEventListener('resize', () => {
+            const open = table.querySelector('.fx-review-popover:popover-open');
+            if (open) position(open);
+        });
+    }
+})();
+</script>
 <?php endif ?>
 
 <?php if ($tab === 'attention'): ?>
