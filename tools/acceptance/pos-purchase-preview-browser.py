@@ -52,13 +52,6 @@ with sync_playwright() as playwright:
         old_cost = base_cost.input_value()
         expect(base_cost).to_be_visible()
         currency = page.locator("#purchase-currency")
-        currency.select_option(curr)
-        ref = "INLINE-" + curr + "-" + uuid4().hex[:8]
-        page.locator('[name="purchase_invoice_reference"]').fill(ref)
-        page.locator("#comment").fill("احتفظ بمسودة الاستلام")
-        expect(page.locator("#purchase-invoice-fields [name^='purchase_unit_price']")).to_have_count(0)
-        expect(base_cost).to_be_visible()
-
         def assert_total_on_one_line(locator):
             assert locator.evaluate("""el => {
                 const range = document.createRange();
@@ -70,13 +63,21 @@ with sync_playwright() as playwright:
             assert_total_on_one_line(page.locator(".recv-total-heading"))
 
         if curr == "YER":
+            assert_total_on_one_line(row.locator(".is-total [data-purchase-legacy]"))
+        currency.select_option(curr)
+        ref = "INLINE-" + curr + "-" + uuid4().hex[:8]
+        page.locator('[name="purchase_invoice_reference"]').fill(ref)
+        page.locator("#comment").fill("احتفظ بمسودة الاستلام")
+        expect(page.locator("#purchase-invoice-fields [name^='purchase_unit_price']")).to_have_count(0)
+        expect(base_cost).to_be_visible()
+
+        if curr == "YER":
             expect(row.locator("[data-purchase-foreign]")).to_be_hidden()
             base_cost.fill(price)
             base_cost.press("Tab")
             expect(row.locator('[name="price"][value="700"]')).to_have_count(1)
             expect(page.locator('[name="purchase_invoice_reference"]')).to_have_value(ref)
             expect(page.locator("#comment")).to_have_value("احتفظ بمسودة الاستلام")
-            assert_total_on_one_line(row.locator(".is-total [data-purchase-legacy]"))
             total = "700"
         else:
             inline = row.locator("[data-purchase-input]")
@@ -101,13 +102,18 @@ with sync_playwright() as playwright:
                 expect(finger).to_have_value(re.compile(r"^[0-9a-f]{64}$"))
                 row.locator("[data-purchase-apply]").click()
                 expect(base_cost).to_have_value(str(cost))
-                expect(row.locator("[data-purchase-applied]")).to_be_visible()
+                notice = row.locator("[data-purchase-applied]")
+                expect(notice).to_be_visible()
+                expect(notice).to_be_hidden(timeout=4500)
+                expect(base_cost).to_have_value(str(cost))
+                expect(row.locator('[name^="purchase_reference_cost"]')).to_have_value(re.compile(rf"^{cost}(?:\.0+)?$"))
                 quantity = row.locator('[name="quantity"]')
                 quantity.fill("2")
                 quantity.press("Tab")
                 expect(row.locator('[name="quantity"][value="2"]')).to_have_count(1)
                 expect(inline).to_have_value(price)
-                expect(row.locator("[data-purchase-applied]")).to_be_visible()
+                expect(notice).to_be_hidden()
+                expect(row.locator('[name^="purchase_reference_cost"]')).to_have_value(re.compile(rf"^{cost}(?:\.0+)?$"))
                 expect(page.locator("#comment")).to_have_value("احتفظ بمسودة الاستلام")
                 expect(row.locator("[data-purchase-cart-total]")).to_have_text("630 YER")
                 finger.evaluate("(el, v) => { el.value = v; }", first)

@@ -26,6 +26,20 @@ window.PosPurchasePreview = {
             return result.replace('٫', '.');
         };
 
+        function hideApplied(row) {
+            const line = state.get(row);
+            clearTimeout(line.appliedTimer);
+            line.appliedTimer = undefined;
+            line.applied.hidden = true;
+        }
+
+        function flashApplied(row) {
+            hideApplied(row);
+            const line = state.get(row);
+            line.applied.hidden = false;
+            line.appliedTimer = setTimeout(() => hideApplied(row), 3000);
+        }
+
         function setCurrency(switching = false) {
             const active = currency.value !== '';
             const isForeign = foreign();
@@ -67,7 +81,7 @@ window.PosPurchasePreview = {
                     state.get(row).undo = base.value;
                     base.value = reference.value.replace('.', review.dataset.decimal || '.');
                 }
-                row.querySelector('[data-purchase-applied]').hidden = !isForeign || !reference.value;
+                if (!isForeign || !reference.value) hideApplied(row);
             }
             current = currency.value;
         }
@@ -96,7 +110,7 @@ window.PosPurchasePreview = {
                     if (undo !== null) base.value = undo;
                     state.get(row).undo = null;
                 }
-                row.querySelector('[data-purchase-applied]').hidden = !reference.value;
+                if (!reference.value) hideApplied(row);
                 const comparison = row.querySelector('[data-purchase-comparison]');
                 comparison.querySelector('[data-purchase-cart-cost]').textContent = money(line.new);
                 comparison.dataset.value = line.new;
@@ -181,7 +195,8 @@ window.PosPurchasePreview = {
             const base = row.querySelector('[name="price"]');
             const reference = row.querySelector('[name^="purchase_reference_cost"]');
             const adjustments = row.querySelector('[data-purchase-adjustments]');
-            state.set(row, {price, base, reference, adjustments, values: {}, undo: null});
+            const applied = row.querySelector('[data-purchase-applied]');
+            state.set(row, {price, base, reference, adjustments, applied, values: {}, undo: null});
             row.querySelector('[data-purchase-apply]')?.addEventListener('click', () => {
                 const value = row.querySelector('[data-purchase-comparison]').dataset.value;
                 if (!foreign() || !value || root.querySelector('#historical_effective_date')?.value) return;
@@ -189,12 +204,12 @@ window.PosPurchasePreview = {
                 base.value = value.replace('.', review.dataset.decimal || '.');
                 reference.value = value;
                 row.querySelector('[data-purchase-comparison]').hidden = true;
-                row.querySelector('[data-purchase-applied]').hidden = false;
+                flashApplied(row);
             });
             base.addEventListener('input', () => {
                 if (foreign()) {
                     reference.value = '';
-                    row.querySelector('[data-purchase-applied]').hidden = true;
+                    hideApplied(row);
                     schedule(true);
                 } else if (currency.value === 'YER') {
                     price.value = number(base.value);
@@ -212,7 +227,7 @@ window.PosPurchasePreview = {
                         if (reference.value && undo !== null) base.value = undo;
                         reference.value = '';
                         state.get(row).undo = null;
-                        row.querySelector('[data-purchase-applied]').hidden = true;
+                        hideApplied(row);
                     }
                 }
                 if (target.matches('[name="purchase_invoice_date"], [data-purchase-input], [data-purchase-adjustments] :is(input, select)')) schedule();
