@@ -1,6 +1,14 @@
 <?php
 
 return [
+    'add_source' => 'Add cost source',
+    'close' => 'Close',
+    'tab_proposals' => 'Proposed prices',
+    'tab_attention' => 'Sources to review',
+    'tab_sources' => 'Tracked items',
+    'tab_history' => 'Price history',
+    'no_attention' => 'No cost sources need review.',
+    'office_hint' => 'Set rounding and control price publishing.',
     'review_currency' => 'Review proposed prices for this currency',
     'automatic_proposals' => 'Automatic selling price proposals',
     'automatic_help' => 'Proposals follow the current exchange rate and each item’s cost source. Prices can rise or fall but do not change until you approve.',

@@ -19,7 +19,10 @@ class Office extends Secure_Controller
 
     public function getIndex(): string
     {
-        return view('home/office');
+        $person = (int)$this->session->get('person_id');
+        return view('home/office', [
+            'canManagePricing' => $this->employee->isAdmin($person) && $this->employee->has_module_grant('receivings', $person),
+        ]);
     }
 
     public function postLogout(): RedirectResponse

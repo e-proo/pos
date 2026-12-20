@@ -33,18 +33,6 @@ final class Fx_retail extends Secure_Controller
         }
     }
 
-    public function postSettings(): string|ResponseInterface
-    {
-        return $this->write(function (FxRetail $model): ResponseInterface {
-            $state = $this->field('enabled');
-            if (!in_array($state, ['0', '1'], true)) {
-                throw new InvalidArgumentException('invalid');
-            }
-            $model->configure($this->positive($this->field('step')), $state === '1');
-            return $this->success();
-        });
-    }
-
     public function postSource(): string|ResponseInterface
     {
         return $this->write(function (FxRetail $model): string|ResponseInterface {
@@ -58,8 +46,8 @@ final class Fx_retail extends Secure_Controller
             }
             $model->source($itemId, $this->field('currency'), $this->field('cost'),
                 $this->field('reference'), $kind, $this->field('margin'), $this->actor(), $lineId);
-            return $preview ? $this->review($model, [$itemId]) : $this->success();
-        });
+            return $preview ? $this->review($model, [$itemId]) : $this->success(tab: $this->tab());
+        }, sourceForm: true);
     }
 
     public function postPreview(): string|ResponseInterface
@@ -76,7 +64,7 @@ final class Fx_retail extends Secure_Controller
 
     private function review(FxRetail $model, array $ids): string
     {
-        return $this->page(preview: $this->savePreview($model->preview($ids), $ids));
+        return $this->page(preview: $this->savePreview($model->preview($ids), $ids), tab: 'proposals');
     }
 
     private function savePreview(array $preview, array $ids): array
@@ -125,32 +113,45 @@ final class Fx_retail extends Secure_Controller
             $this->success($model->reverse($id, $this->field('reason'), $this->field('request_key'), $this->actor())));
     }
 
-    private function page(?string $error = null, ?array $preview = null, ?array $batch = null): string
+    private function tab(): string
+    {
+        $tab = $this->request->getPost('tab') ?? $this->request->getGet('tab');
+        if (in_array($tab, ['proposals', 'attention', 'sources', 'history'], true)) {
+            return $tab;
+        }
+        if ($this->request->getGet('after') !== null) {
+            return 'sources';
+        }
+        return $this->request->getGet('attention_after') === null ? 'proposals' : 'attention';
+    }
+
+    private function page(?string $error = null, ?array $preview = null, ?array $batch = null, ?string $tab = null, bool $sourceForm = false): string
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $model = model(FxRetail::class);
         $after = max(0, (int)$this->request->getGet('after', FILTER_SANITIZE_NUMBER_INT));
-        $lookup = $this->request->getGet('q');
+        $tab = $batch !== null ? 'history' : ($tab ?? $this->tab());
+        $lookup = $sourceForm ? $this->request->getPost('source_q') : $this->request->getGet('q');
         $lookup = is_string($lookup) ? mb_substr(trim($lookup), 0, 80) : '';
         $items = $lookup === '' ? [] : db_connect()->table('items')
             ->select('item_id,name,item_number,pack_name,qty_per_pack')->where('deleted', 0)->groupStart()->like('name', $lookup)
             ->orLike('item_number', $lookup)->groupEnd()->orderBy('name')->get(20)->getResultArray();
-        $item = filter_var($this->request->getGet('item'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $line = filter_var($this->request->getGet('line'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $item = filter_var($sourceForm ? $this->request->getPost('source_item') : $this->request->getGet('item'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $line = filter_var($sourceForm ? $this->request->getPost('source_line') : $this->request->getGet('line'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($item && $line) {
             $items = db_connect()->table('items')->select('item_id,name,item_number,pack_name,qty_per_pack')
                 ->where('deleted', 0)->where('item_id', $item)->get()->getResultArray();
         }
-        $invoiceChoices = $model->invoiceChoices($items, $item && $line ? $line : null);
+        $invoiceChoices = $items === [] ? [] : $model->invoiceChoices($items, $item && $line ? $line : null);
         $linked = $item && $line && $invoiceChoices !== [];
         $policy = $linked ? db_connect()->table('fx_retail_sources')->select('margin_kind,margin_target')
             ->where('item_id', $item)->get()->getRowArray() : null;
-        $sources = $model->sources($after);
+        $sources = $tab === 'sources' ? $model->sources($after) : [];
         $queueAfter = max(0, (int) $this->request->getGet('queue_after', FILTER_SANITIZE_NUMBER_INT));
         $attentionAfter = max(0, (int) $this->request->getGet('attention_after', FILTER_SANITIZE_NUMBER_INT));
         $currency = $this->request->getGet('currency');
         $currency = in_array($currency, ['SAR', 'USD'], true) ? $currency : null;
-        $showQueue = $batch === null && $preview === null && $lookup === '' && !$linked;
+        $showQueue = $tab === 'proposals' && $preview === null;
         $queueNext = null;
         if ($showQueue) {
             [$automatic, $queueNext] = $model->proposalPage($currency, $queueAfter);
@@ -158,21 +159,32 @@ final class Fx_retail extends Secure_Controller
                 $preview = $this->savePreview($automatic, $automatic['ids']);
             }
         }
-        [$attention, $attentionNext] = $showQueue ? $model->attention($attentionAfter) : [[], null];
+        [$attention, $attentionNext] = $tab === 'attention' ? $model->attention($attentionAfter) : [[], null];
+        $sourceInput = [];
+        if ($sourceForm) {
+            foreach (['item_id', 'invoice_line_id', 'currency', 'cost', 'reference', 'kind', 'margin'] as $field) {
+                $value = $this->request->getPost($field);
+                if (is_string($value)) {
+                    $sourceInput[$field] = mb_substr($value, 0, 160);
+                }
+            }
+        }
         return view('receivings/fx_retail', [
-            'settings' => $model->settings(), 'paged' => $after > 0, 'sources' => array_slice($sources, 0, 50), 'items' => $items,
+            'tab' => $tab, 'openSource' => $sourceForm || $lookup !== '' || ($item && $line),
+            'sourceInput' => $sourceInput, 'linkedItem' => $linked ? $item : null,
+            'paged' => $after > 0, 'sources' => array_slice($sources, 0, 50), 'items' => $items,
             'next' => isset($sources[50]) ? $sources[49]['item_id'] : null, 'lookup' => $lookup,
             'invoiceChoices' => $invoiceChoices, 'linkedInvoiceLine' => $linked ? $line : null,
             'linkedMarginKind' => $linked ? (($policy['margin_kind'] ?? 'manual') === 'manual' ? 'fixed' : $policy['margin_kind']) : 'manual',
             'linkedMargin' => $linked && ($policy['margin_kind'] ?? 'manual') !== 'manual' ? $policy['margin_target'] : '',
-            'recent' => $model->recent(), 'preview' => $preview, 'batch' => $batch,
+            'recent' => $tab === 'history' && $batch === null ? $model->recent() : [], 'preview' => $preview, 'batch' => $batch,
             'showQueue' => $showQueue, 'queueCurrency' => $currency, 'queueNext' => $queueNext,
             'attention' => $attention, 'attentionNext' => $attentionNext,
             'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,
         ]);
     }
 
-    private function write(callable $operation): string|ResponseInterface
+    private function write(callable $operation, bool $sourceForm = false): string|ResponseInterface
     {
         if (!$this->allowed()) {
             return $this->response->setStatusCode(403);
@@ -181,7 +193,7 @@ final class Fx_retail extends Secure_Controller
             return $operation(model(FxRetail::class));
         } catch (InvalidArgumentException|DomainException $error) {
             $this->response->setStatusCode($error instanceof DomainException ? 409 : 422);
-            return $this->page($error->getMessage());
+            return $this->page($error->getMessage(), sourceForm: $sourceForm);
         }
     }
 
@@ -212,9 +224,11 @@ final class Fx_retail extends Secure_Controller
         return (int)$value;
     }
 
-    private function success(?int $batch = null): ResponseInterface
+    private function success(?int $batch = null, string $tab = 'proposals'): ResponseInterface
     {
         $this->session->setFlashdata('retail_saved', true);
-        return redirect()->to(site_url($batch === null ? 'fx-retail' : 'fx-retail/batch/' . $batch))->setStatusCode(303);
+        $path = $batch !== null ? 'fx-retail/batch/' . $batch : 'fx-retail';
+        $query = $batch === null && $tab !== 'proposals' ? '?tab=' . $tab : '';
+        return redirect()->to(site_url($path) . $query)->setStatusCode(303);
     }
 }

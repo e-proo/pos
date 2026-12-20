@@ -11,7 +11,11 @@
 </script>
 
 <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-    <?= view('partial/pos_module_grid', ['heading' => lang('Module.office'), 'allowed_modules' => $allowed_modules]) ?>
+    <?= view('partial/pos_module_grid', ['heading' => lang('Module.office'), 'allowed_modules' => $allowed_modules,
+        'extraCards' => $canManagePricing ? [[
+            'path' => 'office/pricing-settings', 'label' => lang('FxRetail.settings'),
+            'description' => lang('FxRetail.office_hint'),
+        ]] : []]) ?>
 <?php else: ?>
 <h3 class="text-center"><?= lang('Common.welcome_message') ?></h3>
 
@@ -28,6 +32,11 @@
             <a href="<?= base_url($module->module_id) ?>"><?= lang("Module.$module->module_id") ?></a>
         </div>
     <?php } ?>
+    <?php if ($canManagePricing): ?>
+        <div class="module_item">
+            <?= anchor('office/pricing-settings', esc(lang('FxRetail.settings'))) ?>
+        </div>
+    <?php endif ?>
 </div>
 
 <?php endif; ?>

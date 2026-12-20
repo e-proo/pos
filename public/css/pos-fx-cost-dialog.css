@@ -1,0 +1,51 @@
+.recv-cost-dialog {
+    box-sizing: border-box;
+    inline-size: min(52rem, 832px, calc(100% - 1.25rem));
+    max-block-size: calc(100% - 1.25rem);
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #cfddd7;
+    border-radius: .875rem;
+    background: var(--pos-surface, #fff);
+    color: var(--pos-text, #19382d);
+}
+
+.recv-cost-dialog::backdrop {
+    background: rgb(15 37 29 / 55%);
+}
+
+body:has(.recv-cost-dialog[open]) {
+    overflow: hidden;
+}
+
+.recv-cost-dialog-body {
+    padding: clamp(.75rem, 2vw, 1.5rem);
+}
+
+.recv-cost-dialog .recv-fx-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .75rem;
+    align-items: start;
+}
+
+.recv-cost-dialog .recv-fx-intro h2 {
+    grid-area: 1 / 1;
+    margin: 0;
+}
+
+.recv-cost-dialog .recv-fx-intro p {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.recv-cost-close {
+    grid-area: 1 / 2;
+}
+
+@media print {
+    .recv-cost-dialog {
+        display: none !important;
+    }
+}

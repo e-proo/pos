@@ -78,7 +78,7 @@ with sync_playwright() as pw:
         expect(page.locator("#supplier-payment-history tbody a[href*='/voucher/']").first).to_be_visible()
         assert page.locator("form[id^=supplier-reversal-] input[name=request_key]").count() == 1
 
-        go("fx-retail")
+        go("fx-retail?tab=sources")
         shell = page.locator(".pos-table-shell").filter(has=page.locator("#fx-candidate-table"))
         first = shell.locator('input[name="items[]"]').first
         first.check()

@@ -17,7 +17,7 @@ pages = {
     "quick_receipts": ("#quick-recv-title", "#quick-receipt-draft"),
     "receivings/stockControl": ("#recv-stock-title", "#inventory-as-of-form"),
     "purchase-fx": ("#purchase-fx-title", "#purchase-fx-current"),
-    "fx-retail": ("#fx-retail-title", "#fx-source-form"),
+    "fx-retail": ("#fx-retail-title", "#fx-add-source"),
     "supplier-payables": ("#supplier-payables-title", "#supplier-invoices"),
     "purchase-supplier-reports": ("#recv-report-title", "[data-report-section=balances]"),
 }
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
             assert page.locator(title).is_visible(), (path, title)
             assert page.locator(content).first.is_visible(), (path, content)
             assert page.locator('link[href$="/pos-receiving.css"]').count() == 1
-            navigation = page.locator(".recv-section-nav")
+            navigation = page.locator(".recv-section-nav:not(.recv-fx-nav)")
             assert navigation.locator("a").count() == 7
             assert navigation.locator('a[aria-current]').get_attribute("data-receiving-section") == section_keys[path]
             assert {urlparse(link).path.lstrip("/") for link in navigation.locator("a").evaluate_all("els => els.map(e => e.href)")} == set(pages)
@@ -66,13 +66,50 @@ with sync_playwright() as pw:
 
         page.locator('.recv-section-nav [data-receiving-section="pricing"]').click()
         page.wait_for_url(url + "/fx-retail")
-        # Repricing configuration must not fall back to the generic seven-column form.
+        dialog = page.locator("#fx-cost-source")
+        assert dialog.is_hidden() and not page.locator("#fx-settings-form").count()
+        tab = page.locator(".recv-fx-nav a[aria-current]")
+        assert tab.get_attribute("data-fx-tab") == "proposals"
+        for section, marker in (("attention", "#fx-attention"), ("sources", "#fx-candidates"), ("history", "section.pos-stock-module")):
+            page.locator(f".recv-fx-nav [data-fx-tab={section}]").click()
+            page.wait_for_url(url + "/fx-retail?tab=" + section)
+            assert tab.get_attribute("data-fx-tab") == section and page.locator(marker).is_visible()
+            assert page.locator("section.pos-stock-module:visible").count() == 1
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+
+        go("office")
+        page.locator('a[href$="/office/pricing-settings"]').click()
+        page.wait_for_url(url + "/office/pricing-settings")
         settings = page.locator("#fx-settings-form")
         settings.locator("#fx-step").wait_for()
         assert settings.locator("#fx-step").bounding_box()["height"] >= 44
+        if width == 1440:
+            step = settings.locator("#fx-step")
+            original = step.input_value()
+            chosen = "10" if original == "100" else "100"
+            assert set(step.locator("option").evaluate_all("els => els.map(e => e.value)")) == {"10", "100"}
+            step.select_option(chosen)
+            with page.expect_response(lambda r: r.url == url + "/office/pricing-settings" and r.request.method == "POST") as saved:
+                settings.locator('button[type="submit"]').click()
+            assert saved.value.status == 303
+            page.locator(".alert-success").wait_for()
+            assert step.input_value() == chosen
+            step.select_option(original)
+            settings.locator('button[type="submit"]').click()
+            page.locator(".alert-success").wait_for()
+            assert step.input_value() == original
+
+        go("fx-retail?tab=sources")
+        page.locator("#fx-add-source").click()
+        assert dialog.evaluate("e => e.matches(':modal')")
+        assert page.locator("#fx-q").evaluate("e => e === document.activeElement")
+        page.keyboard.press("Escape")
+        assert dialog.is_hidden()
+        assert page.locator("#fx-add-source").evaluate("e => e === document.activeElement")
+        page.locator("#fx-add-source").click()
         search_form = page.locator(".recv-fx-search")
         search_box = search_form.locator("#fx-q").bounding_box()
-        assert search_box["width"] >= (150 if width <= 390 else 400)
+        assert search_box["width"] >= (150 if width <= 390 else 350)
         source = page.locator("#fx-source-form")
         cost, reference = (source.locator(selector).bounding_box() for selector in ("#fx-cost", "#fx-ref"))
         if width <= 390:
@@ -92,13 +129,22 @@ with sync_playwright() as pw:
             assert source.locator("#fx-invoice-line").get_attribute("aria-describedby") == "fx-invoice-help"
             expected_keys = {"item_id", "invoice_line_id", "currency", "cost", "reference", "kind", "margin"}
             assert expected_keys <= set(source.evaluate("form => Array.from(new FormData(form).keys())"))
+            assert dialog.evaluate("e => e.matches(':modal')")
+            assert tab.get_attribute("data-fx-tab") == "sources"
             if width == 1440:
-                settings.locator('button[type="submit"]').click()
-                page.wait_for_url(url + "/fx-retail")
-                assert page.locator(".alert-success").is_visible()
-            else:
-                go("fx-retail")
-        print(f"PASS {width}px: repricing configuration fields, layout and lookup", flush=True)
+                source.locator("#fx-ref").fill("QA invalid cost reference")
+                source.locator("#fx-cost").fill("invalid")
+                source.locator("#fx-kind").select_option("fixed")
+                source.locator("#fx-margin").fill("50")
+                with page.expect_response(lambda r: r.url.endswith("/fx-retail/source") and r.request.method == "POST") as rejected:
+                    source.locator('button[type="submit"]').click()
+                assert rejected.value.status == 422, rejected.value.status
+                dialog.locator('[role="alert"]').wait_for()
+                assert dialog.evaluate("e => e.matches(':modal')")
+                assert source.locator("#fx-ref").input_value() == "QA invalid cost reference"
+        dialog.locator('form[method=dialog] button').click()
+        assert dialog.is_hidden()
+        print(f"PASS {width}px: separate repricing pages, Office settings and cost source dialog", flush=True)
         choice = page.locator("#fx-candidate-table tbody tr").filter(has_text="حليب مستورد").first
         assert choice.locator("strong").is_visible()
         assert choice.locator("td").count() == 5
@@ -111,7 +157,7 @@ with sync_playwright() as pw:
         preview_button.click()
         card = page.locator("#fx-review-table tbody tr")
         card.wait_for()
-        assert card.count() == 1 and card.locator("td").count() == 7
+        assert card.count() == 1 and card.locator("td").count() == 8
         if card.locator("select").count():
             assert card.locator("select").input_value() == "skip"
         card.locator("details summary").click()

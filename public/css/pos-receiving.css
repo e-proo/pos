@@ -173,6 +173,7 @@
         min-block-size: 44px; padding: .35rem .45rem; border-radius: .55rem;
         color: #214e40; font-weight: 600;
     }
+    .recv-fx-nav ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .recv-section-nav a:hover { background: #f1f7f3; text-decoration: none; }
     .recv-section-nav a[aria-current] { background: #dcefe5; color: #114235; box-shadow: inset 0 -2px #126049; }
     .recv-section-nav a:focus-visible { outline: 2px solid #207663; outline-offset: 1px; }
@@ -218,6 +219,7 @@
 }
 @media screen and (max-width: 767px) {
     .recv-section-nav ul { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .recv-section-nav.recv-fx-nav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .recv-section-nav a { font-size: .9em; padding-inline: .2rem; }
     .recv-price-choice { grid-template-columns: auto repeat(2,minmax(0,1fr)); padding: .65rem; }
     .recv-price-item { grid-column: 2 / -1; }
@@ -228,7 +230,6 @@
 /* Repricing setup: bounded reading width, grouped input rows, and full-width mobile actions. */
 @media screen {
     .recv-fx-config { max-inline-size: 74rem; margin-inline: auto; }
-    .recv-fx-config #fx-cost-source { scroll-margin-block-start: 6rem; }
     .recv-fx-config .recv-fx-intro p {
         max-inline-size: 68ch;
         color: var(--recv-subtle);
@@ -333,4 +334,16 @@
     .pos-modern .recv-workspace .pos-stock-register-line .is-price:has([data-purchase-foreign]:not([hidden])) {
         grid-column: 1 / -1;
     }
+}
+
+.recv-fx-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-block: .75rem;
+}
+
+.recv-fx-nav {
+    margin-block: .75rem 1.25rem;
+    padding-block-end: .5rem;
+    border-block-end: 1px solid var(--pos-line, #cfddd7);
 }

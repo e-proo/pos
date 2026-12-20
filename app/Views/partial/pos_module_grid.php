@@ -21,5 +21,16 @@
                 </span>
             </a>
         <?php endforeach; ?>
+        <?php foreach ($extraCards ?? [] as $card): ?>
+            <a class="pos-module-card" href="<?= esc(site_url($card['path']), 'attr') ?>">
+                <span class="pos-module-icon" aria-hidden="true">
+                    <span class="glyphicon glyphicon-cog"></span>
+                </span>
+                <span class="pos-module-copy">
+                    <strong><?= esc($card['label']) ?></strong>
+                    <small><?= esc($card['description']) ?></small>
+                </span>
+            </a>
+        <?php endforeach; ?>
     </div>
 </section>
