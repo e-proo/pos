@@ -59,6 +59,16 @@ with sync_playwright() as playwright:
         expect(page.locator("#purchase-invoice-fields [name^='purchase_unit_price']")).to_have_count(0)
         expect(base_cost).to_be_visible()
 
+        def assert_total_on_one_line(locator):
+            assert locator.evaluate("""el => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return new Set(Array.from(range.getClientRects(), rect => rect.top)).size === 1;
+            }"""), locator.inner_text()
+
+        if width >= 768:
+            assert_total_on_one_line(page.locator(".recv-total-heading"))
+
         if curr == "YER":
             expect(row.locator("[data-purchase-foreign]")).to_be_hidden()
             base_cost.fill(price)
@@ -66,12 +76,15 @@ with sync_playwright() as playwright:
             expect(row.locator('[name="price"][value="700"]')).to_have_count(1)
             expect(page.locator('[name="purchase_invoice_reference"]')).to_have_value(ref)
             expect(page.locator("#comment")).to_have_value("احتفظ بمسودة الاستلام")
+            assert_total_on_one_line(row.locator(".is-total [data-purchase-legacy]"))
             total = "700"
         else:
             inline = row.locator("[data-purchase-input]")
             expect(inline).to_be_visible()
             inline.fill(price)
             expect(row.locator("[data-purchase-cart-cost]")).to_have_text(f"{cost} YER")
+            expect(row.locator("[data-purchase-cart-total]")).to_have_text(f"{cost} YER")
+            assert_total_on_one_line(row.locator("[data-purchase-cart-total]"))
             expect(page.locator("[data-purchase-status]")).to_contain_text(f"1 {curr} = {rate} YER")
             expect(base_cost).to_have_value(old_cost)
             finger = page.locator('[name="purchase_preview_fingerprint"]')

@@ -142,14 +142,14 @@ if (isset($success)) {
         <thead role="rowgroup">
             <tr role="row">
                 <th scope="col" role="columnheader" style="width: 5%;"><?= lang('Common.delete') ?></th>
-                <th scope="col" role="columnheader" style="width: 15%;"><?= lang('Sales.item_number') ?></th>
-                <th scope="col" role="columnheader" style="width: 23%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
+                <th scope="col" role="columnheader" style="width: 14%;"><?= lang('Sales.item_number') ?></th>
+                <th scope="col" role="columnheader" style="width: 19%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
                 <th scope="col" role="columnheader" data-pos-cost-heading style="width: <?= $inlinePurchase ? 22 : 10 ?>%;"><?= lang(ucfirst($controller_name) . '.cost') ?></th>
                 <th scope="col" role="columnheader" style="width: 8%;"><?= lang(ucfirst($controller_name) . '.quantity') ?></th>
-                <th scope="col" role="columnheader" style="width: 10%;"><?= lang(ucfirst($controller_name) . '.ship_pack') ?></th>
-                <th scope="col" role="columnheader" style="width: 14%;"><?= lang(ucfirst($controller_name) . '.discount') ?></th>
-                <th scope="col" role="columnheader" style="width: 10%;"><?= lang(ucfirst($controller_name) . '.total') ?></th>
-                <th scope="col" role="columnheader" style="width: 5%;"><?= lang(ucfirst($controller_name) . '.update') ?></th>
+                <th scope="col" role="columnheader" style="width: 9%;"><?= lang(ucfirst($controller_name) . '.ship_pack') ?></th>
+                <th scope="col" role="columnheader" style="width: <?= $inlinePurchase ? 10 : 22 ?>%;"><?= lang(ucfirst($controller_name) . '.discount') ?></th>
+                <th scope="col" role="columnheader" class="recv-total-heading" style="width: 9%;"><?= lang(ucfirst($controller_name) . '.total') ?></th>
+                <th scope="col" role="columnheader" style="width: 4%;"><?= lang(ucfirst($controller_name) . '.update') ?></th>
             </tr>
         </thead>
 
@@ -265,7 +265,7 @@ if (isset($success)) {
                             <?php endif ?>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-total"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.total')) ?></span>
-                            <span data-purchase-legacy><?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?></span>
+                            <bdi data-purchase-legacy><?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?></bdi>
                             <bdi data-purchase-cart-total hidden>—</bdi>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-update"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.update')) ?></span>

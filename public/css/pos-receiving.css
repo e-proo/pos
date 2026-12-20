@@ -58,6 +58,16 @@
     .recv-workspace .recv-cart #register { margin: 0; }
     .recv-cart #register th { background: var(--recv-soft); padding: .5rem .35rem; text-align: start; }
     .recv-cart #register td { padding: .4rem .35rem; }
+    .recv-cart #register :is(.recv-total-heading, .is-total) {
+        text-align: end;
+        white-space: nowrap;
+        overflow-wrap: normal;
+        word-break: normal;
+    }
+    .recv-cart #register .is-total bdi {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
     .recv-cart #register :is(input,select) { max-width: 100%; }
     .recv-empty { background: #f3f7f5; color: var(--recv-subtle); border-radius: .65rem; padding: 1rem; margin-block: .25rem; text-align: center; }
     .recv-workspace #finish_receiving_form :is(#finish_receiving_button,#cancel_receiving_button) { margin-block: .65rem 0; min-block-size: 44px; }
@@ -311,6 +321,15 @@
 .recv-workspace [data-purchase-adjustments] label { margin-block: .3rem .15rem; font-size: .85em; }
 .recv-workspace [data-purchase-applied] { color: #13614c; }
 @media screen and (max-width: 767px) {
+    .pos-modern .recv-workspace .pos-stock-register-line .is-total {
+        order: 1;
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: .5rem;
+        border-block-start: 1px solid var(--recv-border);
+    }
     .pos-modern .recv-workspace .pos-stock-register-line .is-price:has([data-purchase-foreign]:not([hidden])) {
         grid-column: 1 / -1;
     }
