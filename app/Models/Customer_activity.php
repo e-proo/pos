@@ -9,18 +9,21 @@ class Customer_activity extends Model
     protected $table = 'sales';
     public const PAGE_SIZE = 25;
 
-    public function history(int $customerId, string $kind, string $from, string $to, string $search, int $page, string $type = 'all'): array
+    public function history(int $customerId, string $kind, string $from, string $to, string $search, int $page, string $type = 'all', string $channel = 'all', ?int $exportLimit = null): array
     {
         if ($kind === 'collections') {
             $builder = $this->db->table('customer_collection_receipts AS c')
-                ->select('c.receipt_id AS id, c.received_at AS occurred_at, c.amount, COALESCE(s.invoice_number, o.source_ref) AS reference', false)
+                ->select("c.receipt_id AS id, c.received_at AS occurred_at, c.amount, COALESCE(NULLIF(s.invoice_number, ''), o.source_ref, CONCAT('POS ', s.sale_id)) AS reference, c.channel, c.reference_code", false)
                 ->join('customer_receivables AS r', 'r.sale_id = c.sale_id', 'left')
                 ->join('customer_opening_balances AS o', 'o.opening_id = c.opening_id', 'left')
                 ->join('sales AS s', 's.sale_id = c.sale_id', 'left')
                 ->groupStart()->where('r.customer_id', $customerId)->orWhere('o.customer_id', $customerId)->groupEnd();
             $date = 'c.received_at';
             $id = 'c.receipt_id';
-            $refs = ['s.invoice_number', 'o.source_ref'];
+            $refs = ['s.invoice_number', 'o.source_ref', 'c.reference_code'];
+            if ($channel !== 'all') {
+                $builder->where('c.channel', $channel);
+            }
         } else {
             $legacy = array_unique([lang('Sales.due'), lang('Sales.due', [], 'en'), lang('Sales.due', [], 'ar-EG')]);
             $dueTypes = implode(', ', $this->db->escape($legacy));
@@ -40,7 +43,7 @@ class Customer_activity extends Model
                 ->where('s.customer_id', $customerId)->where('s.sale_status', COMPLETED);
             $builder->join("($payments) pay", 'pay.sale_id = s.sale_id', 'left', false);
             if ($kind === 'returns') {
-                $builder->select('COALESCE(k.credit, 0) AS debt_credit', false)
+                $builder->select('CASE WHEN lr.return_sale_id IS NULL THEN NULL ELSE COALESCE(k.credit, 0) END AS debt_credit', false)
                     ->join("($credits) k", 'k.return_sale_id = s.sale_id', 'left', false)
                     ->join('pos_linked_returns AS lr', 'lr.return_sale_id = s.sale_id', 'left')
                     ->join('sales AS original', 'original.sale_id = lr.original_sale_id', 'left')
@@ -66,7 +69,12 @@ class Customer_activity extends Model
         if ($search !== '') {
             $builder->groupStart();
             foreach ($refs as $ref) $builder->orLike($ref, $search);
-            if (ctype_digit($search)) $builder->orWhere($id, $search);
+            if (ctype_digit($search)) {
+                $builder->orWhere($id, $search);
+            }
+            if ($kind === 'collections' && preg_match('/^POS ([0-9]+)$/iD', $search, $match)) {
+                $builder->orWhere('s.sale_id', $match[1]);
+            }
             $builder->groupEnd();
         }
         // The same filtered builder supplies both the summary and paginated rows.
@@ -74,13 +82,23 @@ class Customer_activity extends Model
         $sum = match ($kind) {
             'sales' => 'SUM(paid_at_sale) AS paid_at_sale, SUM(original_due) AS original_due, SUM(invoice_total) AS invoice_total',
             'returns' => 'SUM(return_total) AS return_total, SUM(cash_refunded) AS cash_refunded, SUM(debt_credit) AS debt_credit, COUNT(*) - COUNT(return_total) AS unknown_returns',
-            default => 'SUM(amount) AS amount',
+            default => "SUM(amount) AS amount, SUM(CASE WHEN channel = 'cash' THEN amount ELSE 0 END) AS cash_total,
+                        SUM(CASE WHEN channel = 'bank' THEN amount ELSE 0 END) AS bank_total",
         };
         $summary = $this->db->query("SELECT COUNT(*) AS count, $sum FROM ($summarySql) activity")->getRowArray();
+        if ($exportLimit !== null && (int) $summary['count'] > $exportLimit) {
+            return ['rows' => [], 'more' => false, 'summary' => $summary, 'over_limit' => true];
+        }
+        $limit = $exportLimit ?? self::PAGE_SIZE;
         $rows = $builder->orderBy($date, 'DESC')->orderBy($id, 'DESC')
-            ->limit(self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE)->get()->getResultArray();
-        $more = count($rows) > self::PAGE_SIZE;
-        if ($more) array_pop($rows);
+            ->limit($limit + 1, $exportLimit === null ? ($page - 1) * self::PAGE_SIZE : 0)->get()->getResultArray();
+        $more = count($rows) > $limit;
+        if ($exportLimit !== null && $more) {
+            return ['rows' => [], 'more' => false, 'summary' => $summary, 'over_limit' => true];
+        }
+        if ($more) {
+            array_pop($rows);
+        }
         if ($kind === 'sales') {
             $balances = model(Customer_receivable::class)->balancesForSales(array_column($rows, 'id'));
             foreach ($rows as &$row) {

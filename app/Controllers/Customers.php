@@ -3,9 +3,12 @@
 namespace App\Controllers;
 
 use App\Libraries\CollectionFollowupInput;
+use App\Libraries\CustomerActivityReport;
 use App\Libraries\CustomerStatementExport;
 use App\Libraries\ReceivableDueDate;
+use App\Libraries\TableExportPolicy;
 use App\Models\Customer;
+use App\Models\Customer_activity;
 use App\Models\Customer_collection_followup;
 use App\Models\Customer_receivable;
 use App\Models\Customer_receivable_due_change;
@@ -54,27 +57,66 @@ class Customers extends Persons
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if (!$this->canReadReceivables()) return $this->response->setStatusCode(403);
         if (!$this->customer->exists($customerId)) return $this->response->setStatusCode(404);
-        $kind = $this->queryString('kind') ?: 'sales';
-        $type = $this->queryString('type') ?: 'all';
-        $search = trim($this->queryString('search'));
+        $kind = $this->request->getGet('kind') ?? 'sales';
+        $type = $this->request->getGet('type') ?? 'all';
+        $channel = $this->request->getGet('channel') ?? 'all';
+        $format = $this->request->getGet('format') ?? 'html';
+        $search = $this->request->getGet('search') ?? '';
         $page = $this->request->getGet('page') ?? '1';
+        $today = date('Y-m-d');
         try {
             $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
             $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
             if (!in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
-                || !in_array($kind, ['sales', 'collections', 'returns'], true)
+                || !in_array($channel, ['all', 'cash', 'bank'], true)
+                || !in_array($kind, ['sales', 'collections', 'returns', 'aging'], true)
+                || !in_array($format, ['html', 'print', 'xlsx', 'csv'], true)
                 || !is_string($page) || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
-                || strlen($search) > 200 || ($from !== '' && $to !== '' && $from > $to)) {
+                || !is_string($search) || mb_strlen($search) > 100 || ($from !== '' && $to !== '' && $from > $to)) {
                 throw new InvalidArgumentException();
             }
         } catch (InvalidArgumentException) {
-            return $this->response->setStatusCode(400);
+            return $this->response->setStatusCode(400)->setBody(CustomerActivityReport::label('invalid_filter'));
         }
+
         $page = (int) $page;
+        $search = trim($search);
+        $type = $kind === 'sales' ? $type : 'all';
+        $channel = $kind === 'collections' ? $channel : 'all';
         $customer = $this->customer->getInfo($customerId);
         $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
-        $history = model(\App\Models\Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page, $type);
-        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument', 'history', 'type'));
+        $xlsxEnabled = class_exists(\ZipArchive::class);
+        $csvEnabled = TableExportPolicy::showsExtraFormats();
+        $print = $format === 'print';
+        if ($format === 'csv' && !$csvEnabled) {
+            return $this->response->setStatusCode(404);
+        }
+        if ($format === 'xlsx' && !$xlsxEnabled) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
+        }
+
+        $limit = match ($format) {
+            'html' => null,
+            'print' => 500,
+            default => CustomerStatementExport::MAX_MOVEMENTS,
+        };
+        $history = $kind === 'aging'
+            ? model(Customer_receivable::class)->agingOverview($today, '', 'all', 'balance', 1, null, $customerId)
+            : model(Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page, $type, $channel, $limit);
+        if (!empty($history['over_limit'])) {
+            return $this->response->setStatusCode(422)->setBody(CustomerActivityReport::label('report_limit'));
+        }
+
+        $currency = $this->config['currency_code'] ?? '';
+        if ($format === 'xlsx' || $format === 'csv') {
+            $rows = CustomerActivityReport::rows($kind, trim($customer->first_name . ' ' . $customer->last_name),
+                $customerId, $currency, compact('from', 'to', 'search', 'channel', 'type', 'today'), $history);
+            $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+                : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+            return $this->sendCustomerExport('customer-report-' . $customerId . '-' . $kind, $format, $bytes);
+        }
+        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page',
+            'canDocument', 'history', 'type', 'channel', 'today', 'currency', 'print', 'xlsxEnabled', 'csvEnabled'));
     }
 
     public function getProfile(int $customerId): string|ResponseInterface

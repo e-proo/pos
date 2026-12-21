@@ -80,7 +80,7 @@ with sync_playwright() as playwright:
         check(kpis() == summary and amounts == details, f'{sale_type} sale and original invoice total', (kpis(), amounts))
 
     open_activity(kind='collections')
-    check(kpis() == [2, 600], 'two subsequent collections total 600')
+    check(kpis() == [2, 600, 600, 0], 'two subsequent collections total 600')
     open_activity(kind='returns')
     check(kpis() == [2, 400, 200, 200, 0], 'two returns: 200 stock-return cash refund and 200 debt reduction')
     check({number(entry.locator('dl dd').nth(2).inner_text()) for entry in entries.all()} == {2, 4},

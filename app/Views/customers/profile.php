@@ -22,7 +22,7 @@ $inactive = (int) $customer->deleted === 1;
         <a aria-current="page" href="<?= esc(site_url('customers/profile/' . $id), 'attr') ?>"><?= esc(lang('CustomerProfile.overview')) ?></a>
         <a href="#profile-details"><?= esc(lang('Customers.basic_information')) ?></a>
         <?php if ($canRead): ?>
-            <?php foreach (['sales', 'collections', 'returns'] as $kind): ?>
+            <?php foreach (['sales', 'collections', 'returns', 'aging'] as $kind): ?>
                 <a href="<?= esc(site_url('customers/activity/' . $id) . '?kind=' . $kind, 'attr') ?>"><?= esc(lang('CustomerActivity.' . $kind)) ?></a>
             <?php endforeach ?>
             <a href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>

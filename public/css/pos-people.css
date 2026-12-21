@@ -92,3 +92,32 @@
         .pos-modern .pos-people .people-activity-filter label { flex-basis: 100%; }
     }
 }
+
+.customer-report .people-profile-kicker { overflow-wrap: anywhere; }
+.customer-report .pw-head .pw-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.customer-report .people-activity-entry a { white-space: normal; }
+.pos-modern .pos-people.customer-report .people-activity-entry {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+}
+.customer-report .report-line-head {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    gap: 8px 14px;
+    align-items: start;
+}
+.customer-report .report-line-head bdi { overflow-wrap: anywhere; }
+@media print {
+    body:has(.customer-report) .navbar,
+    body:has(.customer-report) .pos-nav,
+    body:has(.customer-report) .topbar,
+    body:has(.customer-report) .pos-skip,
+    body:has(.customer-report) #footer,
+    .customer-report .report-controls { display: none !important; }
+    .customer-report { width: 100% !important; max-width: none !important; color: #000; }
+    .customer-report .pw-panel, .customer-report .people-activity-entry {
+        box-shadow: none !important;
+        break-inside: avoid;
+    }
+    .customer-report .people-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

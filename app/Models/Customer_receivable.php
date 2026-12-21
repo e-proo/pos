@@ -67,7 +67,7 @@ class Customer_receivable extends Model
         return array_column($rows, null, 'sale_id');
     }
 
-    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page, ?int $exportLimit = null): array
+    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page, ?int $exportLimit = null, ?int $customerId = null): array
     {
         $balances = $this->balancesSql();
         $p = $this->tableName('people');
@@ -103,7 +103,7 @@ class Customer_receivable extends Model
                     ELSE 'days_91_plus' END AS bucket,
                     CASE WHEN b.due_date < clock.today THEN b.remaining ELSE 0.00 END AS overdue_amount
                 FROM balances b CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
-                WHERE b.remaining > 0
+                WHERE b.remaining > 0 AND (? IS NULL OR b.customer_id = ?)
              ), totals AS (
                 SELECT customer_id, COUNT(sale_id) AS open_invoices, COUNT(opening_id) AS open_opening_balances,
                        SUM(remaining) AS outstanding,
@@ -120,7 +120,7 @@ class Customer_receivable extends Model
                     OR c.company_name LIKE ? ESCAPE '!' OR c.account_number LIKE ? ESCAPE '!'
                     OR p.phone_number LIKE ? ESCAPE '!')
              ORDER BY $orderSql LIMIT $limit OFFSET $offset",
-            [$today, $search, $like, $like, $like, $like]
+            [$today, $customerId, $customerId, $search, $like, $like, $like, $like]
         )->getResultArray();
 
         return [
