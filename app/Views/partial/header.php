@@ -65,6 +65,13 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         html {
             overflow: auto;
         }
+
+        <?php if (!\App\Libraries\TableExportPolicy::showsExtraFormats()): ?>
+        /* Also applies when an installation still uses its pre-update table bundle. */
+        .fixed-table-toolbar .export .dropdown-menu [data-type]:not([data-type="pdf"], [data-type="excel"], [data-type="xlsx"]) {
+            display: none !important;
+        }
+        <?php endif ?>
     </style>
 </head>
 

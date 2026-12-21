@@ -93,10 +93,10 @@ with TemporaryDirectory() as files, sync_playwright() as playwright:
         excel = "excel" if endpoint in ("items", "suppliers", "customers") else "xlsx"
         expected_formats = ["pdf", excel] + (["csv", "json", "xml", "txt", "sql"] if EXTRA_FORMATS else [])
         page.locator(".export button").click()
-        menu = page.locator(".export [data-type]")
-        assert menu.evaluate_all("(nodes) => nodes.map(node => node.dataset.type)") == expected_formats
-        for item in menu.all():
-            expect(item).to_be_visible()
+        menu = page.locator(".export [data-type]:visible")
+        expect(menu).to_have_count(len(expected_formats))
+        visible_formats = menu.evaluate_all("(nodes) => nodes.map(node => node.dataset.type)")
+        assert set(visible_formats) == set(expected_formats), (endpoint, visible_formats)
         page.locator(".export button").click()
         for fmt in ("pdf", excel, *(("csv",) if EXTRA_FORMATS else ())):
             file = Path(files) / fmt
