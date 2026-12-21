@@ -24,6 +24,16 @@ class Collections extends Secure_Controller
         return $id > 0 && $this->employee->has_grant('reports_sales', $id) ? $id : null;
     }
 
+    public function getAccount(int $customerId): string|ResponseInterface
+    {
+        return $this->showCollection($customerId, false, true);
+    }
+
+    public function postAccount(int $customerId): ResponseInterface
+    {
+        return $this->saveCollection($customerId, false, true);
+    }
+
     public function getCollect(int $saleId): string|ResponseInterface
     {
         return $this->showCollection($saleId, false);
@@ -34,13 +44,13 @@ class Collections extends Secure_Controller
         return $this->showCollection($openingId, true);
     }
 
-    private function showCollection(int $saleId, bool $opening): string|ResponseInterface
+    private function showCollection(int $saleId, bool $opening, bool $account = false): string|ResponseInterface
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($this->collector() === null) {
             return $this->response->setStatusCode(403);
         }
-        $debt = model(Customer_collection::class)->details($saleId, $opening);
+        $debt = $account ? model(Customer_collection::class)->account($saleId) : model(Customer_collection::class)->details($saleId, $opening);
         if ($debt === null) {
             return $this->response->setStatusCode(404);
         }
@@ -70,7 +80,7 @@ class Collections extends Secure_Controller
         return $this->saveCollection($openingId, true);
     }
 
-    private function saveCollection(int $saleId, bool $opening): ResponseInterface
+    private function saveCollection(int $saleId, bool $opening, bool $account = false): ResponseInterface
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $employee = $this->collector();
@@ -86,13 +96,13 @@ class Collections extends Secure_Controller
         }
         $confirmed = $this->request->getPost('confirmed_received') === '1';
         $draft = compact('amount', 'channel', 'reference', 'confirmed');
-        $showError = function (int $status, string $message) use ($saleId, $opening, $requestKey, $draft): ResponseInterface {
+        $showError = function (int $status, string $message) use ($saleId, $opening, $requestKey, $draft, $account): ResponseInterface {
             $this->response->setStatusCode($status);
             if ($this->request->getPost('collection_form') !== '1'
                 || !preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/D', $requestKey)) {
                 return $this->response->setBody(lang($message));
             }
-            $debt = model(Customer_collection::class)->details($saleId, $opening);
+            $debt = $account ? model(Customer_collection::class)->account($saleId) : model(Customer_collection::class)->details($saleId, $opening);
             return $debt === null
                 ? $this->response->setStatusCode(404)
                 : $this->response->setBody($this->collectionView($debt, $opening, $requestKey, $draft, $message));
@@ -101,7 +111,10 @@ class Collections extends Secure_Controller
             return $showError(400, 'Collections.confirm_required');
         }
         try {
-            $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey, $opening, $channel, $reference);
+            $collection = model(Customer_collection::class);
+            $receiptId = $account
+                ? $collection->recordAccount($saleId, $employee, $amount, $requestKey, $channel, $reference)
+                : $collection->record($saleId, $employee, $amount, $requestKey, $opening, $channel, $reference);
             return redirect()->to(site_url('collections/receipt/' . $receiptId), 303);
         } catch (InvalidArgumentException $error) {
             return $showError(400, 'Collections.invalid');

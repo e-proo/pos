@@ -27,7 +27,7 @@ $inactive = (int) $customer->deleted === 1;
         </dl>
         <div class="pw-actions profile-shortcuts">
             <?php if ($canCollect && $summary['open_count'] > 0): ?>
-                <a class="pw-btn" href="<?= esc(site_url('customers/statement/' . $id) . '?collect=1#choose-balance', 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
+                <a class="pw-btn" href="<?= esc(site_url('collections/account/' . $id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
             <?php endif ?>
             <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/statementPrint/' . $id), 'attr') ?>"><?= esc(lang('ReceivableStatement.period_statement')) ?></a>
         </div>

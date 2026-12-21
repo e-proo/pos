@@ -13,10 +13,11 @@ class Customer_activity extends Model
     {
         if ($kind === 'collections') {
             $builder = $this->db->table('customer_collection_receipts AS c')
-                ->select("c.receipt_id AS id, c.received_at AS occurred_at, c.amount, COALESCE(NULLIF(s.invoice_number, ''), o.source_ref, CONCAT('POS ', s.sale_id)) AS reference, c.channel, c.reference_code", false)
+                ->select("c.receipt_id AS id, c.received_at AS occurred_at, COALESCE(c.account_amount, c.amount) AS amount, c.account_amount, COALESCE(NULLIF(s.invoice_number, ''), o.source_ref, CONCAT('POS ', s.sale_id)) AS reference, c.channel, c.reference_code", false)
                 ->join('customer_receivables AS r', 'r.sale_id = c.sale_id', 'left')
                 ->join('customer_opening_balances AS o', 'o.opening_id = c.opening_id', 'left')
                 ->join('sales AS s', 's.sale_id = c.sale_id', 'left')
+                ->where('c.parent_receipt_id', null)
                 ->groupStart()->where('r.customer_id', $customerId)->orWhere('o.customer_id', $customerId)->groupEnd();
             $date = 'c.received_at';
             $id = 'c.receipt_id';
@@ -72,6 +73,17 @@ class Customer_activity extends Model
             if (ctype_digit($search)) {
                 $builder->orWhere($id, $search);
             }
+            if ($kind === 'collections') {
+                $parts = $this->db->table('customer_collection_receipts a')
+                    ->select('a.parent_receipt_id')->where('a.parent_receipt_id IS NOT NULL', null, false)
+                    ->join('sales sa', 'sa.sale_id = a.sale_id', 'left')
+                    ->join('customer_opening_balances ob', 'ob.opening_id = a.opening_id', 'left')
+                    ->groupStart()->like('sa.invoice_number', $search)->orLike('ob.source_ref', $search);
+                if (preg_match('/^POS ([0-9]+)$/iD', $search, $match)) {
+                    $parts->orWhere('a.sale_id', $match[1]);
+                }
+                $builder->orWhereIn('c.receipt_id', $parts->groupEnd());
+            }
             if ($kind === 'collections' && preg_match('/^POS ([0-9]+)$/iD', $search, $match)) {
                 $builder->orWhere('s.sale_id', $match[1]);
             }
@@ -98,6 +110,15 @@ class Customer_activity extends Model
         }
         if ($more) {
             array_pop($rows);
+        }
+        if ($kind === 'collections') {
+            foreach ($rows as &$row) {
+                if (isset($row['account_amount'])) {
+                    $row['reference'] = lang('AccountPayment.account');
+                }
+                unset($row['account_amount']);
+            }
+            unset($row);
         }
         if ($kind === 'sales') {
             $balances = model(Customer_receivable::class)->balancesForSales(array_column($rows, 'id'));

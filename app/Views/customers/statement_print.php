@@ -161,7 +161,9 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
                                 <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
                                 <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>
                                     <bdi><?= esc($ref['movement']) ?></bdi><br>
-                                    <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
+                                    <?php if ($entry['sale_id'] !== null || $entry['opening_id'] !== null): ?>
+                                        <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
+                                    <?php endif ?>
                                 <?php endif ?>
                                 <bdi><?= esc($ref['original']) ?></bdi>
                             </td>

@@ -1,6 +1,9 @@
 <?= view('partial/header') ?>
 <?= view('partial/pos_workspace_styles') ?>
 <?php
+$account = !empty($debt['account']);
+$action = $account ? 'collections/account/' . $debt['customer_id']
+    : ($opening ? 'collections/opening/' . $debt['opening_id'] : 'collections/collect/' . $debt['sale_id']);
 $draft = $draft ?? [];
 $error = $error ?? '';
 $retry = $error === 'Collections.retry_same';
@@ -9,17 +12,20 @@ $showBank = $bankEnabled || ($retry && $bankSelected);
 ?>
 <section class="pos-credit customer-credit-workspace" aria-label="<?= esc(lang('Collections.title'), 'attr') ?>">
 <?php if ($canOpenCustomer ?? true): ?><?= view('customers/flow_back', ['customerId' => (int) $debt['customer_id']]) ?><?php endif ?>
-<header class="pos-credit-hero customer-balance-hero"><div><h2><?= lang('Collections.title') ?></h2>
-<p class="pos-credit-kicker"><?= esc(lang($opening ? 'OpeningBalances.record' : 'Collections.sale')) ?>: <?= esc($opening ? $debt['source_ref'] : $debt['sale_id']) ?> |
-   <?= esc(lang('ReceivableAging.name')) ?>: <bdi><?= esc($customerName) ?></bdi> (#<?= (int) $debt['customer_id'] ?>)</p>
-</div><dl class="pos-credit-kpis"><div><dt><?= lang('Collections.balance') ?></dt><dd><bdi><?= esc($debt['balance']) ?></bdi></dd></div></dl></header>
+<header class="pos-credit-hero customer-balance-hero"><div><h2><?= esc(lang($account ? 'CustomerExperience.collect_now' : 'Collections.title')) ?></h2>
+<p class="pos-credit-kicker"><?php if (!$account): ?><?= esc(lang($opening ? 'OpeningBalances.record' : 'Collections.sale')) ?>: <?= esc($opening ? $debt['source_ref'] : $debt['sale_id']) ?> |
+   <?php endif ?><?= esc(lang('ReceivableAging.name')) ?>: <bdi><?= esc($customerName) ?></bdi> (#<?= (int) $debt['customer_id'] ?>)</p>
+</div><dl class="pos-credit-kpis"><div><dt><?= esc(lang($account ? 'CustomerExperience.outstanding' : 'Collections.balance')) ?></dt><dd><bdi><?= esc($debt['balance']) ?></bdi></dd></div></dl></header>
+<?php if ($account): ?>
+    <p class="well"><?= esc(lang('AccountPayment.fifo')) ?></p>
+<?php endif ?>
 <?php if ($error !== ''): ?>
     <p class="alert alert-warning" role="alert" tabindex="-1" id="collection-error"><?= esc(lang($error)) ?></p>
 <?php endif ?>
 <?php if ($error === 'Collections.conflict'): ?>
-    <a class="btn btn-default" href="<?= esc(site_url($opening ? 'collections/opening/' . $debt['opening_id'] : 'collections/collect/' . $debt['sale_id']), 'attr') ?>"><?= esc(lang('CustomerExperience.restart')) ?></a>
+    <a class="btn btn-default" href="<?= esc(site_url($action), 'attr') ?>"><?= esc(lang('CustomerExperience.restart')) ?></a>
 <?php elseif ($retry || bccomp($debt['balance'], '0', 2) > 0): ?>
-    <?= form_open($opening ? 'collections/opening/' . $debt['opening_id'] : 'collections/collect/' . $debt['sale_id'], ['class' => 'pos-credit-entry', 'id' => 'customer-collection-form']) ?>
+    <?= form_open($action, ['class' => 'pos-credit-entry', 'id' => 'customer-collection-form']) ?>
         <input type="hidden" name="collection_form" value="1">
         <input type="hidden" name="request_key" value="<?= esc($requestKey, 'attr') ?>">
         <?php if ($showBank): ?>

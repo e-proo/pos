@@ -250,7 +250,14 @@ class Sale extends Model
 
         // Get payment summary
         $builder = $this->db->table('sales AS sales');
-        $builder->select('payment_type, COUNT(payment_amount) AS count, SUM(payment_amount - cash_refund) AS payment_amount');
+        // Several invoice allocations can share one receipt within the same payment channel.
+        $paymentTable = $this->db->protectIdentifiers('sales_payments', true);
+        $count = $this->db->tableExists('customer_collection_receipts')
+            && $this->db->fieldExists('parent_receipt_id', 'customer_collection_receipts')
+            ? "COUNT(DISTINCT CASE WHEN receipt.receipt_id IS NULL THEN CONCAT('p', $paymentTable.payment_id)
+                ELSE CONCAT('r', COALESCE(receipt.parent_receipt_id, receipt.receipt_id)) END)"
+            : 'COUNT(payment_amount)';
+        $builder->select("payment_type, $count AS count, SUM(payment_amount - cash_refund) AS payment_amount", false);
         $builder->join('sales_payments', 'sales_payments.sale_id = sales.sale_id');
         $builder->join('people AS customer_p', 'sales.customer_id = customer_p.person_id', 'LEFT');
         $builder->join('customers AS customer', 'sales.customer_id = customer.person_id', 'LEFT');

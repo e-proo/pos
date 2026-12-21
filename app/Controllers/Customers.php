@@ -353,6 +353,7 @@ class Customers extends Persons
             'filter' => $filter,
             'sort' => $sort,
             'buckets' => Customer_receivable::BUCKETS,
+            'can_collect' => $this->employee->has_grant('sales', $this->session->get('person_id')),
             'can_open_balances' => $this->employee->isAdmin((int)$this->session->get('person_id')),
         ]);
     }

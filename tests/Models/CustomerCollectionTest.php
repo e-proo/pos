@@ -84,4 +84,54 @@ final class CustomerCollectionTest extends CIUnitTestCase
         self::assertSame(600.0, (float)$sum);
         self::assertEmpty($sales->getPaymentsSummary('POS4', $filters + ['start_date' => '2020-01-01' . $start, 'end_date' => '2020-01-01' . $end]));
     }
+
+    public function testAccountUsesOpeningTimeAndRollsBackPartialWrites(): void
+    {
+        $this->db->table('people')->insert([
+            'first_name' => 'FIFO42', 'last_name' => 'Fixture', 'phone_number' => '',
+            'email' => '', 'address_1' => '', 'address_2' => '', 'city' => '',
+            'state' => '', 'zip' => '', 'country' => '', 'comments' => '',
+        ]);
+        $customer = (int) $this->db->insertID();
+        $this->db->table('customers')->insert(['person_id' => $customer, 'employee_id' => 1]);
+        $ids = [];
+        foreach (['2020-01-02 12:00:00', '2020-01-01 12:00:00'] as $time) {
+            $this->db->table('sales')->insert([
+                'sale_time' => $time, 'customer_id' => $customer, 'employee_id' => 1,
+                'comment' => '', 'sale_status' => COMPLETED, 'sale_type' => SALE_TYPE_POS,
+            ]);
+            $ids[] = $sale = (int) $this->db->insertID();
+            $this->db->table('customer_receivables')->insert([
+                'sale_id' => $sale, 'customer_id' => $customer, 'employee_id' => 1,
+                'original_due' => '100.00', 'opened_at' => $time,
+            ]);
+        }
+        [$later, $earlier] = $ids;
+        $key = '12345678-1234-4123-8123-123456789012';
+        $model = new Customer_collection($this->db);
+        $this->db->table('sales')->where('sale_id', $later)->update(['sale_status' => SUSPENDED]);
+        try {
+            $model->recordAccount($customer, 1, '125.75', $key, 'cash', '');
+            self::fail('Second debt must be eligible');
+        } catch (DomainException $error) {
+            self::assertSame('conflict', $error->getMessage());
+        }
+        self::assertSame('100.00', $model->details($earlier)['balance']);
+        self::assertSame(0, $this->db->table('sales_payments')->whereIn('sale_id', $ids)->countAllResults());
+        $this->db->table('sales')->where('sale_id', $later)->update(['sale_status' => COMPLETED]);
+        $receipt = $model->recordAccount($customer, 1, '125.75', $key, 'cash', '');
+        self::assertSame('0.00', $model->details($earlier)['balance']);
+        self::assertSame('74.25', $model->details($later)['balance']);
+        self::assertCount(2, $model->receipt($receipt)['allocations']);
+        $filters = array_fill_keys(['only_cash', 'only_due', 'only_check', 'only_creditcard',
+            'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices', 'is_valid_receipt', 'selected_customer'], false);
+        $today = date('Y-m-d');
+        $time = !empty(config(OSPOS::class)->settings['date_or_time_format']);
+        $result = (new Sale($this->db))->getPaymentsSummary('FIFO42', $filters + [
+            'sale_type' => 'all', 'start_date' => $today . ($time ? ' 00:00:00' : ''),
+            'end_date' => $today . ($time ? ' 23:59:59' : ''),
+        ]);
+        self::assertSame(1, (int) $result[0]['count']);
+        self::assertSame(125.75, (float) $result[0]['payment_amount']);
+    }
 }

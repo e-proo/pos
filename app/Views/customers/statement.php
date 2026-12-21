@@ -15,8 +15,8 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
 </header>
 <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id]) ?><?php endif ?>
 <p class="pos-credit-actions">
-    <?php if ($workspaceNav && $openInvoices !== [] && empty($collect_mode)): ?>
-        <a class="btn btn-primary" href="<?= count($openInvoices) === 1 ? esc($collectPath(reset($openInvoices)), 'attr') : esc(site_url('customers/statement/' . $customer_id) . '?collect=1#choose-balance', 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
+    <?php if ($openInvoices !== []): ?>
+        <a class="btn btn-primary" href="<?= esc(site_url('collections/account/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
     <?php endif ?>
     <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
         <?= esc(lang('ReceivableStatement.period_statement')) ?>

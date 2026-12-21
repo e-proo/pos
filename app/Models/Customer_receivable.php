@@ -265,8 +265,9 @@ class Customer_receivable extends Model
                        opened_at AS occurred_at, original_due AS amount, NULL AS opening_id
                 FROM invoices
                 UNION ALL
-                SELECT 2, c.receipt_id, i.sale_id, i.invoice_number, c.received_at, -c.amount, NULL
-                FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.received_at <= ?
+                SELECT 2, c.receipt_id, IF(c.account_amount IS NULL, i.sale_id, NULL), i.invoice_number,
+                       c.received_at, -COALESCE(c.account_amount, c.amount), NULL
+                FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
                 UNION ALL
                 SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount, NULL
                 FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
@@ -274,8 +275,9 @@ class Customer_receivable extends Model
                 UNION ALL
                 SELECT 4, opening_id, NULL, source_ref, opened_at, original_due, opening_id FROM old_balances
                 UNION ALL
-                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -c.amount, o.opening_id
-                FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.received_at <= ?
+                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -COALESCE(c.account_amount, c.amount),
+                       IF(c.account_amount IS NULL, o.opening_id, NULL)
+                FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
              )
              SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
                     NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount, NULL AS opening_id
@@ -314,7 +316,7 @@ class Customer_receivable extends Model
 
     public function statement(int $customerId): array
     {
-        $balances = $this->balancesSql();
+        $balances = $this->balancesSql([$customerId]);
         $s = $this->tableName('sales');
         $opening = $this->tableName('customer_opening_balances');
         $rows = $this->db->query(

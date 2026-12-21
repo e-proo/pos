@@ -88,6 +88,9 @@ $exportUrl = static fn (string $format): string => site_url('customers/receivabl
                         <a href="<?= esc(site_url('customers/statement/' . (int) $row['customer_id']), 'attr') ?>">
                             <?= esc(html_entity_decode(trim($row['first_name'] . ' ' . $row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?>
                         </a>
+                        <?php if (!empty($can_collect) && bccomp($row['outstanding'], '0', 2) > 0): ?>
+                            <a class="btn btn-default" href="<?= esc(site_url('collections/account/' . (int) $row['customer_id']), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
+                        <?php endif ?>
                         <?php if ((int) $row['deleted'] === 1): ?>
                             <span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span>
                         <?php endif ?>

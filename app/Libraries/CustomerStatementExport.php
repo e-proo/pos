@@ -26,6 +26,9 @@ final class CustomerStatementExport
     /** @return array{original:string, movement:string} */
     public static function reference(array $entry): array
     {
+        if ($entry['kind'] === 'collection' && $entry['sale_id'] === null && $entry['opening_id'] === null) {
+            return ['original' => lang('AccountPayment.account'), 'movement' => '#' . $entry['entry_id']];
+        }
         $original = (string) ($entry['invoice_number'] ?? '');
         if ($original === '') {
             $original = $entry['sale_id'] !== null ? 'POS ' . $entry['sale_id']
