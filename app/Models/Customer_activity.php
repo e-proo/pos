@@ -132,6 +132,61 @@ class Customer_activity extends Model
         return ['rows' => $rows, 'more' => $more, 'summary' => $summary];
     }
 
+    /** Item detail is informational. It never creates ledger movements. */
+    public function purchases(int $customerId, string $from, string $to, int $limit): ?array
+    {
+        $documents = [];
+        foreach (['sales', 'returns'] as $kind) {
+            $history = $this->history($customerId, $kind, $from, $to, '', 1, 'all', 'all', $limit);
+            if (!empty($history['over_limit']) || count($documents) + count($history['rows']) > $limit) {
+                return null;
+            }
+            foreach ($history['rows'] as $row) {
+                $documents[$row['id']] = $row + ['kind' => $kind, 'lines' => [], 'tax' => '0.0000', 'adjustment' => '0.00'];
+            }
+        }
+        if (!$documents) {
+            return [];
+        }
+        $ids = array_keys($documents);
+        $subtotal = $this->lineSubtotal((int) totals_decimals());
+        $lines = $this->db->table('sales_items l')
+            ->select("l.sale_id, l.item_id, i.name AS product, l.quantity_purchased AS quantity,
+                      l.item_unit_price AS price, l.discount, l.discount_type, $subtotal AS subtotal", false)
+            ->join('items i', 'i.item_id = l.item_id', 'left')
+            ->whereIn('l.sale_id', $ids)->orderBy('l.sale_id')->orderBy('l.line')
+            ->limit($limit + 1)->get()->getResultArray();
+        if (count($lines) > $limit) {
+            return null;
+        }
+        foreach ($lines as $line) {
+            $line['product'] = $line['product'] ?: '#' . $line['item_id'];
+            $line['discount'] .= (int) $line['discount_type'] === PERCENT ? '%' : '';
+            if (str_contains($line['quantity'], '.')) {
+                $line['quantity'] = rtrim(rtrim($line['quantity'], '0'), '.') ?: '0';
+            }
+            $line['subtotal'] = preg_replace('/(\.\d{2}\d*?)0+$/', '$1', $line['subtotal']);
+            $documents[$line['sale_id']]['lines'][] = $line;
+        }
+        foreach (['tax' => ['sales_items_taxes', 'item_tax_amount', 'tax_type'],
+                  'adjustment' => ['sales_payments', 'payment_amount', 'cash_adjustment']] as $field => [$table, $value, $flag]) {
+            $sums = $this->db->table($table)->select('sale_id')->selectSum($value)->where($flag, 1)
+                ->whereIn('sale_id', $ids)->groupBy('sale_id')->get()->getResultArray();
+            foreach ($sums as $sum) {
+                $documents[$sum['sale_id']][$field] = $sum[$value];
+            }
+        }
+        usort($documents, static fn ($a, $b) => [$a['occurred_at'], (int) $a['id']] <=> [$b['occurred_at'], (int) $b['id']]);
+        return $documents;
+    }
+
+    private function lineSubtotal(int $decimals): string
+    {
+        return 'CASE WHEN l.discount_type = ' . PERCENT
+            . " THEN l.quantity_purchased * l.item_unit_price - ROUND(l.quantity_purchased * l.item_unit_price * l.discount / 100, $decimals) "
+            . 'ELSE l.quantity_purchased * (l.item_unit_price - l.discount) END';
+    }
+
     /** Original line prices, discounts, stored external taxes and sale rounding; never later collections. */
     private function invoiceTotals(int $customerId): string
     {
@@ -142,9 +197,7 @@ class Customer_activity extends Model
         $rounding = $this->db->table('sales_payments')
             ->select('sale_id, SUM(payment_amount) AS adjustment', false)
             ->where('cash_adjustment', 1)->groupBy('sale_id')->getCompiledSelect();
-        $lineTotal = 'CASE WHEN l.discount_type = ' . PERCENT
-            . " THEN l.quantity_purchased * l.item_unit_price - ROUND(l.quantity_purchased * l.item_unit_price * l.discount / 100, $decimals) "
-            . 'ELSE l.quantity_purchased * (l.item_unit_price - l.discount) END';
+        $lineTotal = $this->lineSubtotal($decimals);
         return $this->db->table('sales_items AS l')
             ->select("l.sale_id, ROUND(SUM($lineTotal), $decimals) + COALESCE(MAX(tx.tax), 0) + COALESCE(MAX(rd.adjustment), 0) AS invoice_total", false)
             ->join('sales AS parent_sale', 'parent_sale.sale_id = l.sale_id')

@@ -189,6 +189,8 @@ class Customers extends Persons
         $range = $this->request->getGet('range') ?? 'period';
         $format = $this->request->getGet('format') ?? 'html';
         $all = $range === 'all';
+        $itemized = $this->request->getGet('items') === '1';
+        $purchases = [];
         $state = null;
         $period = null;
         try {
@@ -200,10 +202,27 @@ class Customers extends Persons
             if ($from > $to || $to > $today) {
                 throw new InvalidArgumentException();
             }
-            $period = model(Customer_receivable::class)->periodStatement($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
-            if ($period === null) {
-                $state = 'limit';
-                $this->response->setStatusCode(422);
+            $db = db_connect();
+            if ($itemized && !$db->transBegin()) {
+                return $this->response->setStatusCode(503);
+            }
+            try {
+                $period = model(Customer_receivable::class)->periodStatement($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
+                if ($period === null) {
+                    $state = 'limit';
+                    $this->response->setStatusCode(422);
+                } elseif ($itemized) {
+                    $purchases = model(Customer_activity::class)->purchases($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
+                    if ($purchases === null) {
+                        $period = null;
+                        $state = 'item_limit';
+                        $this->response->setStatusCode(422);
+                    }
+                }
+            } finally {
+                if ($itemized) {
+                    $db->transRollback(); // Release the read snapshot without persisting any changes.
+                }
             }
         } catch (InvalidArgumentException) {
             $state = 'invalid_period';
@@ -220,6 +239,8 @@ class Customers extends Persons
             'to' => $to,
             'today' => $today,
             'period' => $period,
+            'itemized' => $itemized,
+            'purchases' => $purchases,
             'all' => $all,
             'state' => $state,
             'xlsxEnabled' => class_exists(\ZipArchive::class),

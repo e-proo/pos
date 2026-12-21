@@ -18,8 +18,8 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
     <?php if ($openInvoices !== []): ?>
         <a class="btn btn-primary" href="<?= esc(site_url('collections/account/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
     <?php endif ?>
-    <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
-        <?= esc(lang('ReceivableStatement.period_statement')) ?>
+    <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id) . '?items=1', 'attr') ?>">
+        <?= esc(lang('AccountPayment.details')) ?>
     </a>
     <?php if (!$workspaceNav): ?>
     <a class="btn btn-default" href="<?= esc(site_url('customers/collectionFollowup/' . $customer_id), 'attr') ?>">

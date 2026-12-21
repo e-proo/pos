@@ -14,7 +14,10 @@ $formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thous
 $formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $settings['currency_symbol']);
 $money = static fn (string $amount): string => esc($formatter->format((float) $amount));
 $statementUrl = site_url('customers/statementPrint/' . $customerId);
+$itemized = $itemized ?? false;
 $filter = $all ? ['range' => 'all'] : ['from' => $from, 'to' => $to];
+$switchUrl = $statementUrl . '?' . http_build_query($filter + ['items' => (int) !$itemized]);
+$filter['items'] = (int) $itemized;
 $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . http_build_query($filter + ['format' => $format]), 'attr');
 ?>
 <!doctype html>
@@ -75,6 +78,12 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             td.numeric { text-align: start; white-space: normal; }
             .movement-label { display: block; font-size: .84em; color: #465e52; }
         }
+        .statement-items article { margin-block: 1rem; border-block-start: 2px solid #12664c; overflow-wrap: anywhere; }
+        .statement-items header { display: flex; gap: .6rem; flex-wrap: wrap; align-items: baseline; break-after: avoid; }
+        .statement-items h3 { margin-block: .5rem; }
+        .statement-items .summary { margin-block: .6rem; break-before: avoid; break-after: auto; }
+        .statement-items .summary div { border: 0; background: #edf6f1; }
+        .statement-items .value { font-variant-numeric: tabular-nums; }
         @page { size: A4; margin: 13mm; }
         @media print {
             :root { color: black; background: white; font-size: 10pt; }
@@ -84,7 +93,14 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             thead { display: table-header-group; }
             tr, .summary div { break-inside: avoid; }
             .print-header, .summary { break-after: avoid; }
-            th, td { padding: .32rem; }
+            th, td { padding: .2rem .3rem; }
+            .summary { margin-block: .5rem; }
+            .summary div { flex-basis: 26%; padding: .3rem .5rem; }
+            .statement-items h2 { margin: .7rem 0 .3rem; break-after: avoid; }
+            .statement-items p { margin: .25rem 0; break-after: avoid; }
+            .statement-items article { margin-block: .6rem; }
+            .statement-items h3 { margin-block: .3rem; }
+            .statement-items .summary { margin-block: .25rem; }
         }
     </style>
 </head>
@@ -93,6 +109,7 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
     <div class="controls">
         <a href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= $label('back') ?></a>
         <form method="get" action="<?= esc($statementUrl, 'attr') ?>">
+            <input type="hidden" name="items" value="<?= (int) $itemized ?>">
             <label><?= $label('from') ?>
                 <input name="from" type="date" required value="<?= esc($all ? date('Y-m-01') : $from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
             </label>
@@ -102,9 +119,10 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             <button type="submit"><?= $label('show') ?></button>
         </form>
         <?php foreach (['week' => date('Y-m-d', strtotime('-6 days')), 'month' => date('Y-m-01')] as $shortcut => $start): ?>
-            <a href="<?= esc($statementUrl . '?' . http_build_query(['from' => $start, 'to' => $today]), 'attr') ?>"<?= !$all && $from === $start && $to === $today ? ' aria-current="page"' : '' ?>><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
+            <a href="<?= esc($statementUrl . '?' . http_build_query(['from' => $start, 'to' => $today, 'items' => (int) $itemized]), 'attr') ?>"<?= !$all && $from === $start && $to === $today ? ' aria-current="page"' : '' ?>><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
         <?php endforeach ?>
-        <a href="<?= esc($statementUrl . '?range=all', 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
+        <a href="<?= esc($statementUrl . '?range=all&items=' . (int) $itemized, 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
+        <a class="statement-mode" href="<?= esc($switchUrl, 'attr') ?>"><?= esc(lang($itemized ? 'AccountPayment.summary' : 'AccountPayment.details')) ?></a>
         <?php if ($period !== null): ?>
             <details class="statement-exports">
                 <summary><?= esc(lang('CustomerExperience.export_statement')) ?></summary>
@@ -118,11 +136,11 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
     </div>
     <div class="print-header">
         <?php if ($storeName !== ''): ?><p class="meta"><?= esc($storeName) ?></p><?php endif ?>
-        <h1><?= esc(lang('Receivables.statement')) ?></h1>
+        <h1><?= esc(lang($itemized ? 'AccountPayment.details' : 'Receivables.statement')) ?></h1>
         <p class="meta"><bdi><?= esc($customerName) ?></bdi> <bdi dir="ltr">#<?= esc($customerId) ?></bdi></p>
     </div>
     <?php if ($period === null): ?>
-        <p class="notice" role="alert"><?= $label($state ?? 'invalid_period') ?></p>
+        <p class="notice" role="alert"><?= ($state ?? '') === 'item_limit' ? esc(lang('AccountPayment.limit')) : $label($state ?? 'invalid_period') ?></p>
     <?php else: ?>
         <p class="meta">
             <?php if ($all): ?><?= $label('all') ?><?php else: ?><?= $label('from') ?> <bdi><?= esc($from) ?></bdi><?php endif ?>
@@ -130,18 +148,18 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             <?php if ($currencyCode !== ''): ?><bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?>
         </p>
         <dl class="summary">
-            <div><dt><?= $label('opening') ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
-            <div><dt><?= $label('invoice') ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
+            <div><dt><?= esc(lang('AccountPayment.period_start')) ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
+            <div><dt><?= esc(lang('AccountPayment.debts')) ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
             <?php if (bccomp($period['totals']['opening_entry'], '0', 2) > 0): ?>
-                <div><dt><?= esc(lang('OpeningBalances.record')) ?></dt><dd><bdi><?= $money($period['totals']['opening_entry']) ?></bdi></dd></div>
+                <div><dt><?= esc(lang('AccountPayment.opening_entries')) ?></dt><dd><bdi><?= $money($period['totals']['opening_entry']) ?></bdi></dd></div>
             <?php endif ?>
             <div><dt><?= esc(lang('Receivables.collected')) ?></dt><dd><bdi><?= $money($period['totals']['collection']) ?></bdi></dd></div>
             <div><dt><?= esc(lang('Receivables.credited')) ?></dt><dd><bdi><?= $money($period['totals']['return']) ?></bdi></dd></div>
             <div><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $money($period['closing']) ?></bdi></dd></div>
         </dl>
-        <?php if ($period['entries'] === []): ?>
+        <?php if ($period['entries'] === [] && empty($purchases)): ?>
             <p class="notice"><?= $label('empty') ?></p>
-        <?php else: ?>
+        <?php elseif ($period['entries'] !== []): ?>
             <div class="table-wrap">
                 <table role="table" aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
                     <thead role="rowgroup"><tr role="row">
@@ -174,6 +192,9 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
                     </tbody>
                 </table>
             </div>
+        <?php endif ?>
+        <?php if (!empty($purchases)): ?>
+            <?= view('customers/statement_items', compact('purchases', 'money')) ?>
         <?php endif ?>
     <?php endif ?>
 </main>

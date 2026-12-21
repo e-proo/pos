@@ -45,7 +45,7 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
     <?php if (!$print): ?>
         <?= view('customers/workspace_nav', ['section' => $kind, 'customerId' => $customerId, 'from' => $from, 'to' => $to]) ?>
         <div class="pw-actions report-controls">
-            <a class="pw-link" href="<?= esc(site_url('customers/statementPrint/' . $customerId) . '?' . http_build_query(['from' => $from, 'to' => $to]), 'attr') ?>"><?= esc(lang('ReceivableStatement.period_statement')) ?></a>
+            <a class="pw-link" href="<?= esc(site_url('customers/statementPrint/' . $customerId) . '?items=1&' . http_build_query(['from' => $from, 'to' => $to]), 'attr') ?>"><?= esc(lang('AccountPayment.details')) ?></a>
         </div>
     <?php endif ?>
     <?php if ($kind === 'aging'): ?>

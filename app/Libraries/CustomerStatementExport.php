@@ -20,7 +20,11 @@ final class CustomerStatementExport
 
     public static function kindLabel(string $kind): string
     {
-        return $kind === 'opening_entry' ? lang('OpeningBalances.record') : lang('ReceivableStatement.' . $kind);
+        return match ($kind) {
+            'invoice' => lang('AccountPayment.invoice_debt'),
+            'opening_entry' => lang('OpeningBalances.record'),
+            default => lang('ReceivableStatement.' . $kind),
+        };
     }
 
     /** @return array{original:string, movement:string} */
@@ -51,9 +55,9 @@ final class CustomerStatementExport
         $period = $data['period'];
         yield [[$label('customer'), $data['customerName'], '#' . $data['customerId']], []];
         yield [[$label('from'), $data['all'] ? $label('all') : $data['from'], $label('to'), $data['to'], $data['currencyCode']], []];
-        yield [[$label('opening'), $period['opening']], [1]];
-        yield [[self::kindLabel('invoice'), $period['totals']['invoice']], [1]];
-        yield [[self::kindLabel('opening_entry'), $period['totals']['opening_entry']], [1]];
+        yield [[lang('AccountPayment.period_start'), $period['opening']], [1]];
+        yield [[lang('AccountPayment.debts'), $period['totals']['invoice']], [1]];
+        yield [[lang('AccountPayment.opening_entries'), $period['totals']['opening_entry']], [1]];
         yield [[lang('Receivables.collected'), $period['totals']['collection']], [1]];
         yield [[lang('Receivables.credited'), $period['totals']['return']], [1]];
         yield [[$label('closing'), $period['closing']], [1]];
@@ -62,6 +66,49 @@ final class CustomerStatementExport
             $ref = self::reference($entry);
             yield [[$entry['occurred_at'], self::kindLabel($entry['kind']), $ref['original'], $ref['movement'], $entry['amount'], $entry['balance']], [4, 5]];
         }
+        if (!empty($data['purchases'])) {
+            yield [[lang('AccountPayment.purchases'), lang('AccountPayment.note')], []];
+            foreach ($data['purchases'] as $document) {
+                $info = self::document($document);
+                yield [[$info['title'], $info['reference'], $document['occurred_at'], $info['original']], []];
+                yield [array_values(self::columns()), []];
+                foreach ($document['lines'] as $line) {
+                    yield [[$line['product'], $line['quantity'], $line['price'], $line['discount'], $line['subtotal']], [1, 2, 3, 4]];
+                }
+                foreach ($info['summary'] as $key => $value) {
+                    yield [[lang('AccountPayment.' . $key), $value ?? '—'], [1]];
+                }
+            }
+        }
+    }
+
+    public static function columns(): array
+    {
+        $columns = [];
+        foreach (['product', 'quantity', 'price', 'discount', 'subtotal'] as $key) {
+            $columns[$key] = lang('AccountPayment.' . $key);
+        }
+        return $columns;
+    }
+
+    public static function document(array $row): array
+    {
+        $return = $row['kind'] === 'returns';
+        $title = $return ? lang('AccountPayment.return')
+            : lang('AccountPayment.invoice') . ' · ' . lang('CustomerActivity.' . $row['payment_class']);
+        $reference = $row['reference'] ?: 'POS ' . $row['id'];
+        $original = !empty($row['original_sale_id']) ? lang('AccountPayment.original') . ' '
+            . ($row['original_reference'] ?: 'POS ' . $row['original_sale_id']) : '';
+        $summary = [];
+        foreach (['tax', 'adjustment'] as $key) {
+            if (bccomp($row[$key], '0', 4) !== 0) {
+                $summary[$key] = $row[$key];
+            }
+        }
+        $summary += $return
+            ? ['return_total' => $row['return_total'], 'refund' => $row['cash_refunded'], 'credit' => $row['debt_credit']]
+            : ['total' => $row['invoice_total'], 'paid' => $row['paid_at_sale'], 'debt' => $row['original_due']];
+        return compact('title', 'reference', 'original', 'summary');
     }
 
     private static function csvText(string $value): string
