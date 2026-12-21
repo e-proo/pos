@@ -48,10 +48,16 @@ class Collections extends Secure_Controller
         $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
         $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
         $requestKey = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+        return $this->collectionView($debt, $opening, $requestKey);
+    }
+
+    private function collectionView(array $debt, bool $opening, string $requestKey, array $draft = [], string $error = ''): string
+    {
         $customer = model(Customer::class)->getInfo((int) $debt['customer_id']);
         $customerName = trim($customer->first_name . ' ' . $customer->last_name);
         $bankEnabled = SaleTenderPolicy::enabled(config(OSPOS::class)->settings, 'bank');
-        return view('sales/collection', compact('debt', 'requestKey', 'opening', 'customerName', 'bankEnabled'));
+        $canOpenCustomer = $this->employee->has_grant('customers', $this->session->get('person_id'));
+        return view('sales/collection', compact('debt', 'requestKey', 'opening', 'customerName', 'bankEnabled', 'draft', 'error', 'canOpenCustomer'));
     }
 
     public function postCollect(int $saleId): ResponseInterface
@@ -78,25 +84,43 @@ class Collections extends Secure_Controller
         if (!is_string($amount) || !is_string($requestKey) || !is_string($channel) || !is_string($reference)) {
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
         }
-        if ($channel === 'bank' && $this->request->getPost('confirmed_received') !== '1') {
-            return $this->response->setStatusCode(400)->setBody(lang('Collections.confirm_required'));
+        $confirmed = $this->request->getPost('confirmed_received') === '1';
+        $draft = compact('amount', 'channel', 'reference', 'confirmed');
+        $showError = function (int $status, string $message) use ($saleId, $opening, $requestKey, $draft): ResponseInterface {
+            $this->response->setStatusCode($status);
+            if ($this->request->getPost('collection_form') !== '1'
+                || !preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/D', $requestKey)) {
+                return $this->response->setBody(lang($message));
+            }
+            $debt = model(Customer_collection::class)->details($saleId, $opening);
+            return $debt === null
+                ? $this->response->setStatusCode(404)
+                : $this->response->setBody($this->collectionView($debt, $opening, $requestKey, $draft, $message));
+        };
+        if ($channel === 'bank' && !$confirmed) {
+            return $showError(400, 'Collections.confirm_required');
         }
         try {
             $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey, $opening, $channel, $reference);
             return redirect()->to(site_url('collections/receipt/' . $receiptId), 303);
         } catch (InvalidArgumentException $error) {
-            return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
+            return $showError(400, 'Collections.invalid');
         } catch (DomainException $error) {
             return match ($error->getMessage()) {
-                'channel_disabled' => $this->response->setStatusCode(409)->setBody(lang('SalesCheckout.tender_unavailable')),
-                'shift_required' => $this->response->setStatusCode(409)->setBody(lang('CashDrawers.error_shift_required')),
+                'channel_disabled' => $showError(409, 'SalesCheckout.tender_unavailable'),
+                'shift_required' => $showError(409, 'CashDrawers.error_shift_required'),
                 'missing' => $this->response->setStatusCode(404),
-                'balance' => $this->response->setStatusCode(409)->setBody(lang('Collections.balance_exceeded')),
-                default => $this->response->setStatusCode(409)->setBody(lang('Collections.conflict')),
+                'balance' => $showError(409, 'Collections.balance_exceeded'),
+                default => $showError(409, 'Collections.conflict'),
             };
         } catch (Throwable $error) {
             log_message('error', 'Customer collection could not complete for sale {saleId}.', ['saleId' => $saleId]);
-            return $this->response->setStatusCode(503)->setBody(lang('Collections.retry_same'));
+            try {
+                return $showError(503, 'Collections.retry_same');
+            } catch (Throwable) {
+                // Keep the original submitted form available via browser Back during an outage.
+                return $this->response->setStatusCode(503)->setBody(lang('Collections.retry_same'));
+            }
         }
     }
 
@@ -107,6 +131,7 @@ class Collections extends Secure_Controller
             return $this->response->setStatusCode(403);
         }
         $receipt = model(Customer_collection::class)->receipt($receiptId);
-        return $receipt === null ? $this->response->setStatusCode(404) : view('sales/collection_receipt', compact('receipt'));
+        $canOpenCustomer = $this->employee->has_grant('customers', $this->session->get('person_id'));
+        return $receipt === null ? $this->response->setStatusCode(404) : view('sales/collection_receipt', compact('receipt', 'canOpenCustomer'));
     }
 }

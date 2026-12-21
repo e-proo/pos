@@ -9,7 +9,7 @@ $inactive = (int) $customer->deleted === 1;
 <section class="pos-workspace pos-people people-profile" aria-labelledby="profile-heading">
     <header class="pw-head">
         <div>
-            <a class="pw-link" href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('Module.customers')) ?></a>
+            <a class="pw-link" data-customer-origin <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('Module.customers')) ?></a>
             <p class="people-profile-kicker"><?= esc(lang('CustomerProfile.title')) ?> · #<?= $id ?></p>
             <h1 id="profile-heading"><bdi><?= esc($name !== '' ? $name : '#' . $id) ?></bdi></h1>
             <?php if ($inactive): ?><span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span><?php endif ?>
@@ -39,10 +39,10 @@ $inactive = (int) $customer->deleted === 1;
             <section class="pw-panel" aria-labelledby="profile-services">
                 <h2 id="profile-services"><?= esc(lang('CustomerProfile.services')) ?></h2>
                 <div class="people-service-grid">
-                    <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><strong><?= esc(lang('Receivables.statement')) ?></strong><span><?= esc(lang('CustomerProfile.debt_hint')) ?></span></a>
+                    <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><strong><?= esc(lang('CustomerExperience.outstanding')) ?></strong><span><?= esc(lang('CustomerProfile.debt_hint')) ?></span></a>
                     <a class="people-service" href="<?= esc(site_url('customers/statementPrint/' . $id), 'attr') ?>"><strong><?= esc(lang('ReceivableStatement.period_statement')) ?></strong><span><?= esc(lang('CustomerProfile.period_hint')) ?></span></a>
                     <?php if ($canCollect && $summary['open_count'] > 0): ?>
-                        <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><strong><?= esc(lang('Collections.title')) ?></strong><span><?= esc(lang('CustomerProfile.collect_hint')) ?></span></a>
+                        <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id) . '?collect=1#choose-balance', 'attr') ?>"><strong><?= esc(lang('CustomerExperience.collect_now')) ?></strong><span><?= esc(lang('CustomerProfile.collect_hint')) ?></span></a>
                     <?php endif ?>
                     <a class="people-service" href="<?= esc(site_url('customers/collectionFollowup/' . $id), 'attr') ?>"><strong><?= esc(lang('CollectionFollowup.title')) ?></strong><span><?= esc(lang('CustomerProfile.followup_hint')) ?></span></a>
                 </div>

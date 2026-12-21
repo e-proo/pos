@@ -1,27 +1,43 @@
 <?= view('partial/header') ?>
-<section class="pos-credit">
-<header class="pos-credit-hero"><div><h2><?= lang('Collections.title') ?></h2>
+<?= view('partial/pos_workspace_styles') ?>
+<?php
+$draft = $draft ?? [];
+$error = $error ?? '';
+$retry = $error === 'Collections.retry_same';
+$bankSelected = ($draft['channel'] ?? '') === 'bank';
+$showBank = $bankEnabled || ($retry && $bankSelected);
+?>
+<section class="pos-credit customer-credit-workspace" aria-label="<?= esc(lang('Collections.title'), 'attr') ?>">
+<?php if ($canOpenCustomer ?? true): ?><?= view('customers/flow_back', ['customerId' => (int) $debt['customer_id']]) ?><?php endif ?>
+<header class="pos-credit-hero customer-balance-hero"><div><h2><?= lang('Collections.title') ?></h2>
 <p class="pos-credit-kicker"><?= esc(lang($opening ? 'OpeningBalances.record' : 'Collections.sale')) ?>: <?= esc($opening ? $debt['source_ref'] : $debt['sale_id']) ?> |
    <?= esc(lang('ReceivableAging.name')) ?>: <bdi><?= esc($customerName) ?></bdi> (#<?= (int) $debt['customer_id'] ?>)</p>
 </div><dl class="pos-credit-kpis"><div><dt><?= lang('Collections.balance') ?></dt><dd><bdi><?= esc($debt['balance']) ?></bdi></dd></div></dl></header>
-<?php if (bccomp($debt['balance'], '0', 2) > 0): ?>
+<?php if ($error !== ''): ?>
+    <p class="alert alert-warning" role="alert" tabindex="-1" id="collection-error"><?= esc(lang($error)) ?></p>
+<?php endif ?>
+<?php if ($error === 'Collections.conflict'): ?>
+    <a class="btn btn-default" href="<?= esc(site_url($opening ? 'collections/opening/' . $debt['opening_id'] : 'collections/collect/' . $debt['sale_id']), 'attr') ?>"><?= esc(lang('CustomerExperience.restart')) ?></a>
+<?php elseif ($retry || bccomp($debt['balance'], '0', 2) > 0): ?>
     <?= form_open($opening ? 'collections/opening/' . $debt['opening_id'] : 'collections/collect/' . $debt['sale_id'], ['class' => 'pos-credit-entry', 'id' => 'customer-collection-form']) ?>
+        <input type="hidden" name="collection_form" value="1">
         <input type="hidden" name="request_key" value="<?= esc($requestKey, 'attr') ?>">
-        <?php if ($bankEnabled): ?>
+        <?php if ($showBank): ?>
             <label for="collection-channel"><?= esc(lang('Collections.channel')) ?></label>
             <select class="form-control" id="collection-channel" name="channel">
                 <option value="cash"><?= esc(lang('Sales.cash')) ?></option>
-                <option value="bank"><?= esc(lang('SalesCheckout.bank_transfer')) ?></option>
+                <option value="bank" <?= $bankSelected ? 'selected' : '' ?>><?= esc(lang('SalesCheckout.bank_transfer')) ?></option>
             </select>
             <div id="collection-bank-fields">
                 <label for="collection-reference"><?= esc(lang('Collections.reference')) ?></label>
-                <input class="form-control" id="collection-reference" name="reference_code" type="text" maxlength="40">
-                <label><input name="confirmed_received" type="checkbox" value="1"> <?= esc(lang('Collections.confirm_received')) ?></label>
+                <input class="form-control" id="collection-reference" name="reference_code" type="text" maxlength="40" value="<?= esc($draft['reference'] ?? '', 'attr') ?>">
+                <label><input name="confirmed_received" type="checkbox" value="1" <?= !empty($draft['confirmed']) ? 'checked' : '' ?>> <?= esc(lang('Collections.confirm_received')) ?></label>
             </div>
         <?php endif ?>
         <label for="collection-amount"><?= esc(lang('Collections.amount')) ?></label>
         <input class="form-control" inputmode="decimal" id="collection-amount" name="amount" type="number" min="0.01" step="0.01"
-               max="<?= esc($debt['balance'], 'attr') ?>" required aria-describedby="collection-projected">
+               value="<?= esc($draft['amount'] ?? '', 'attr') ?>"
+               <?= $retry ? '' : 'max="' . esc($debt['balance'], 'attr') . '"' ?> required aria-describedby="collection-projected">
         <div id="collection-projected" aria-live="polite">
             <?= esc(lang('CustomerCollectionWorkspace.after')) ?>:
             <bdi id="collection-projected-amount">—</bdi>
@@ -43,6 +59,7 @@
             output.textContent = after === null ? '—' : `${after / 100n}.${String(after % 100n).padStart(2, '0')}`;
         };
         const channel = document.getElementById('collection-channel');
+        document.getElementById('collection-error')?.focus();
         if (channel) {
             const fields = document.getElementById('collection-bank-fields');
             const syncChannel = () => {
@@ -59,6 +76,8 @@
         refresh();
     })();
     </script>
+<?php else: ?>
+    <p class="well" role="status"><?= esc(lang('CustomerExperience.no_open_debt')) ?></p>
 <?php endif ?>
 </section>
 <?= view('partial/footer') ?>

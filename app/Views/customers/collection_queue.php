@@ -1,7 +1,7 @@
 <?= view('partial/header') ?>
 <?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
 <?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
-<section class="pos-credit">
+<section class="pos-credit customer-credit-workspace" data-customer-list="queue" <?= view('customers/navigation_context') ?>>
 <?php
 $label = static fn (string $key): string => esc(lang('CollectionFollowup.' . $key));
 $workspaceLabel = static function (string $key): string {

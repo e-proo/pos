@@ -140,3 +140,65 @@
     }
     .customer-report .people-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+@media screen and (max-width: 767px) {
+    /* Customer cards belong to the document flow. A nested Bootstrap scrollport
+       or sticky table header must not capture a vertical swipe over a card. */
+    .pos-modern .customer-directory .fixed-table-body {
+        overflow: visible;
+        overscroll-behavior: auto;
+        height: auto !important;
+        max-height: none !important;
+    }
+    .pos-modern .customer-directory :is(.sticky-header-container, .fixed-table-header) { display: none !important; }
+    .pos-modern .customer-directory .card-view { max-inline-size: 100%; }
+    .pos-modern .customer-directory .card-view :is(.title, .value) { min-inline-size: 0; }
+    .pos-modern .customer-directory .fixed-table-pagination { display: flow-root; }
+}
+
+@media screen {
+    .pos-modern .customer-directory > .pw-head { margin-block-end: 10px; }
+    .pos-modern .customer-directory > .pw-head :is(h1,p) { margin: 0; }
+    .pos-modern .customer-directory > .pw-head p { color: var(--muted); margin-block-start: 4px; }
+    .pos-modern .customer-directory-tools > summary { gap: 12px; }
+    .pos-modern .customer-directory-tools > div { padding-block: 8px 0; }
+    .pos-modern .customer-directory-tools :is(form,.btn) { margin: 0; }
+    .pos-modern .customer-directory .people-kpis > div:nth-child(2) { background: var(--soft); }
+    .pos-modern .customer-directory .people-debt-links > a { padding-inline: 10px; }
+    .pos-modern .customer-directory .people-actions { margin-block: 0 10px; }
+}
+
+@media screen and (max-width: 767px) {
+    .pos-modern .customer-directory > .pw-head > button { min-inline-size: min(105px, 100%); }
+    .pos-modern .customer-directory .fixed-table-body tbody tr {
+        display: block;
+        margin-block-end: 10px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+    }
+    .pos-modern .customer-directory .fixed-table-body tbody tr > td { display: block; padding: 5px 8px; }
+    .pos-modern .customer-directory .card-view { padding: 1px 4px; }
+    .pos-modern .customer-directory .fixed-table-toolbar .search { order: -1; }
+}
+
+@media screen and (max-width: 767px) {
+    .pos-modern .customer-directory .card-views {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 12px;
+        align-items: center;
+    }
+    .pos-modern .customer-directory .card-view:empty { display: none; }
+    .pos-modern .customer-directory .card-view :is(.card-view-title,.card-view-value) {
+        display: block;
+        max-inline-size: 100%;
+        white-space: normal;
+    }
+    .pos-modern .customer-directory .card-view-title { color: var(--muted); font-size: .84em; }
+    .pos-modern .customer-directory :is(.card-view-field-checkbox, .card-view-field-edit, .card-view-field-email) {
+        grid-column: 1 / -1;
+    }
+    .pos-modern .customer-directory .card-view-field-edit { justify-self: end; }
+    .pos-modern .customer-directory .card-view-field-edit .card-view-title:empty { display: none; }
+}

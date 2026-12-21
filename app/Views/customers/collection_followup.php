@@ -21,7 +21,7 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
     .collection-panel { margin-top: 1em; }
     @media print { body { display: none !important; } }
 </style>
-<div class="collection-internal pos-credit">
+<div class="collection-internal pos-credit customer-credit-workspace">
     <header class="pos-credit-hero"><div>
         <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
         <p class="pos-credit-kicker"><?= $label('internal') ?></p>

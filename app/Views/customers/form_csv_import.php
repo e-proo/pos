@@ -1,4 +1,5 @@
 <ul id="error_message_box" class="error_message_box"></ul>
+<p class="alert alert-warning customer-import-error" role="alert" hidden></p>
 
 <?= form_open_multipart('customers/importCsvFile/', ['id' => 'csv_form', 'class' => 'form-horizontal', 'data-plugin-form' => 'true']) ?>
     <fieldset id="item_basic_info">
@@ -31,6 +32,17 @@
             submitHandler: function(form) {
                 $(form).ajaxSubmit({
                     success: function(response) {
+                        if (!response.success) {
+                            const modal = $(form).closest('.modal-content');
+                            modal.find('.customer-import-error').text(response.message).prop('hidden', false).attr('tabindex', '-1').trigger('focus');
+                            if (response.imported_count > 0) {
+                                $('#table').bootstrapTable('refresh');
+                                $(form).find('[data-dismiss="fileinput"]').trigger('click');
+                                $(form).find('input[type=file]').val('');
+                            }
+                            modal.find('#submit').prop('disabled', false).css('opacity', '');
+                            return;
+                        }
                         dialog_support.hide();
                         table_support.handle_submit('<?= esc('customers') ?>', response);
                     },

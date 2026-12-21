@@ -8,16 +8,26 @@
 
 <?= view('partial/header') ?>
 
-<?php $peopleModern = env('POS_MODERN_UI', 'on') !== 'off'; ?>
+<?php
+$peopleModern = env('POS_MODERN_UI', 'on') !== 'off';
+$customerDirectory = $peopleModern && $controller_name === 'customers';
+?>
 <?php if ($peopleModern): ?>
     <?= view('partial/pos_workspace_styles') ?>
     <?php if ($controller_name === 'customers'): ?>
+        <script src="<?= esc(base_url('js/pos-customer-navigation.js'), 'attr') ?>" defer></script>
         <script src="<?= esc(base_url('js/pos-customer-row-actions.js'), 'attr') ?>" defer></script>
     <?php endif ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
-    <section class="pos-workspace pos-people" aria-labelledby="people-heading">
+    <section class="pos-workspace pos-people<?= $controller_name === 'customers' ? ' customer-directory' : '' ?>" <?php if ($controller_name === 'customers'): ?>data-customer-list="directory" <?= view('customers/navigation_context') ?><?php endif ?> aria-labelledby="people-heading">
         <header class="pw-head people-heading">
-            <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
+            <div>
+                <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
+                <?php if ($customerDirectory): ?><p><?= esc(lang('CustomerExperience.directory_hint')) ?></p><?php endif ?>
+            </div>
+            <?php if ($customerDirectory): ?>
+                <?= view('people/new_button', ['controller' => $controller_name, 'primary' => true]) ?>
+            <?php endif ?>
         </header>
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>
             <?= view('customers/workspace_nav', ['section' => 'directory']) ?>
@@ -40,12 +50,26 @@
     $(document).ready(function() {
         <?= view('partial/bootstrap_tables_locale') ?>
 
+        <?php if ($peopleModern && $controller_name === 'customers'): ?>
+        const directoryState = window.posCustomerNavigation?.getOptions() ?? {};
+        let returnRow = new URL(location.href).searchParams.get('row');
+        <?php endif ?>
         table_support.init({
             resource: '<?= esc($controller_name) ?>',
             headers: <?= $table_headers ?>,
             pageSize: <?= $config['lines_per_page'] ?>,
             uniqueId: 'people.person_id',
             <?php if ($peopleModern && $controller_name === 'customers'): ?>
+            ...directoryState,
+            pageSize: directoryState.pageSize ?? <?= (int) $config['lines_per_page'] ?>,
+            cardView: matchMedia('(max-width: 767px)').matches,
+            stickyHeader: false,
+            onLoadSuccess: function () {
+                if (!returnRow || !/^\d+$/.test(returnRow)) return;
+                const button = document.querySelector('[popovertarget="customer-row-actions-' + returnRow + '"]');
+                returnRow = null;
+                if (button) requestAnimationFrame(() => button.scrollIntoView({block: 'center'}));
+            },
             ignoreClickToSelectOn: (target) => Boolean(target.closest('a, button, .people-row-menu')),
             <?php endif ?>
             enableActions: function() {
@@ -86,7 +110,12 @@
 
 <div id="title_bar" class="btn-toolbar<?= $peopleModern ? ' people-actions' : '' ?>">
     <?php if ($controller_name === 'customers') { ?>
-        <?php if (!empty($show_receivables)) { ?>
+        <?php if ($customerDirectory): ?>
+            <details class="pw-disclosure customer-directory-tools">
+                <summary class="pw-btn pw-secondary"><?= esc(lang('CustomerExperience.data_tools')) ?></summary>
+                <div class="pw-actions">
+        <?php endif ?>
+        <?php if (!$customerDirectory && !empty($show_receivables)) { ?>
             <a class="btn btn-default btn-sm" href="<?= esc(site_url('customers/receivables'), 'attr') ?>">
                 <?= esc(lang('ReceivableAging.title')) ?>
             </a>
@@ -111,12 +140,13 @@
             </form>
         <?php endif ?>
         <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/csvImport" ?>" title="<?= lang(ucfirst($controller_name) . '.import_items_csv') ?>">
-            <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
+            <span class="glyphicon glyphicon-import">&nbsp;</span><?= esc(lang('CustomerExperience.csv_import')) ?>
         </button>
+        <?php if ($customerDirectory): ?></div></details><?php endif ?>
     <?php } ?>
-    <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new') ?>">
-        <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new') ?>
-    </button>
+    <?php if (!$customerDirectory): ?>
+    <?= view('people/new_button', ['controller' => $controller_name]) ?>
+    <?php endif ?>
 </div>
 
 <?php if ($peopleModern): ?><div class="pw-panel people-list"><?php endif; ?>

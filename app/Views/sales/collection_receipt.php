@@ -1,5 +1,6 @@
 <?= view('partial/header') ?>
-<section class="pos-credit pos-credit-receipt">
+<?= view('partial/pos_workspace_styles') ?>
+<section class="pos-credit pos-credit-receipt customer-credit-workspace">
     <header class="pos-credit-hero"><h2><?= lang('Collections.receipt') ?> #<?= esc($receipt['receipt_id']) ?></h2></header>
     <dl class="pos-credit-detail">
         <dt><?= esc(lang(!empty($receipt['opening_id']) ? 'OpeningBalances.record' : 'Collections.sale')) ?></dt><dd><?= esc($receipt['invoice_number'] ?: (!empty($receipt['opening_id']) ? '#' . $receipt['opening_id'] : 'POS ' . $receipt['sale_id'])) ?></dd>
@@ -14,6 +15,11 @@
         <dt><?= lang('Collections.recorded_at') ?></dt><dd><bdi><?= esc($receipt['received_at']) ?></bdi></dd>
         <dt><?= lang('Collections.collector') ?></dt><dd><?= esc($receipt['employee_id']) ?></dd>
     </dl>
-    <button class="btn btn-default hidden-print" type="button" onclick="window.print()"><?= lang('Collections.print') ?></button>
+    <div class="pos-credit-actions hidden-print">
+    <button class="btn btn-primary" type="button" onclick="window.print()"><?= lang('Collections.print') ?></button>
+    <?php if (($canOpenCustomer ?? true) && !empty($receipt['customer_id'])): ?>
+        <?= view('customers/flow_back', ['customerId' => (int) $receipt['customer_id']]) ?>
+    <?php endif ?>
+    </div>
 </section>
 <?= view('partial/footer') ?>

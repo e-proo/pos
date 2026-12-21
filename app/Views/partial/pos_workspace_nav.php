@@ -11,7 +11,7 @@ $current = $links[$active] ?? null;
     <?php endif ?>
     <ul id="<?= esc($listId, 'attr') ?>" class="pw-tabs">
         <?php foreach ($links as $key => $link): ?>
-            <li><a href="<?= esc($link['href'], 'attr') ?>"<?php if (!empty($sectionAttribute)): ?> <?= esc($sectionAttribute, 'attr') ?>="<?= esc($key, 'attr') ?>"<?php endif ?><?= $key === $active ? ' aria-current="' . esc($currentType ?? 'page', 'attr') . '"' : '' ?>><?= esc($link['label']) ?></a></li>
+            <li><a href="<?= esc($link['href'], 'attr') ?>"<?php if (!empty($sectionAttribute)): ?> <?= esc($sectionAttribute, 'attr') ?>="<?= esc($key, 'attr') ?>"<?php endif ?><?php if (!empty($link['customerOrigin'])): ?> data-customer-origin <?= view('customers/navigation_context') ?><?php endif ?><?= $key === $active ? ' aria-current="' . esc($currentType ?? 'page', 'attr') . '"' : '' ?>><?= esc($link['label']) ?></a></li>
         <?php endforeach ?>
     </ul>
 </nav>

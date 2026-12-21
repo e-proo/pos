@@ -365,14 +365,17 @@
                 saveError.prop('hidden', true).text('');
                 $(form).ajaxSubmit({
                     success: function(response) {
-                        if (!response.success && response.field === 'date') {
+                        if (!response.success) {
                             saveError.text(response.message).prop('hidden', false);
                             dialog.find('#submit').prop('disabled', false).css('opacity', '');
-                            $(form).find('[name="date"]').trigger('focus');
+                            const date = $(form).find('[name="date"]');
+                            if (response.field === 'date' && date.length) date.trigger('focus');
+                            else saveError.attr('tabindex', '-1').trigger('focus');
                             return;
                         }
                         dialog_support.hide();
-                        table_support.handle_submit("<?= $controller_name ?>", response);
+                        if ($('#table').length) table_support.handle_submit("<?= $controller_name ?>", response);
+                        else window.location.reload();
                     },
                     dataType: 'json'
                 });

@@ -1,8 +1,13 @@
 <?= view('partial/header') ?>
-<main class="container-fluid">
+<?= view('partial/pos_workspace_styles') ?>
+<section class="pos-credit customer-credit-workspace">
     <h2><?= esc(lang('OpeningBalances.title')) ?></h2>
     <p><?= esc(lang('OpeningBalances.help')) ?></p>
-    <p><a href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a></p>
+    <?php if (!empty($customerName) && !empty($values['customer_id'] ?? $customer ?? '')): ?>
+        <?= view('customers/flow_back', ['customerId' => (int) ($values['customer_id'] ?? $customer)]) ?>
+    <?php else: ?>
+        <p><a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a></p>
+    <?php endif ?>
     <?php if (isset($error)): ?>
         <p class="alert alert-danger" role="alert"><?= esc($error) ?> <?= !empty($line) ? esc(lang('OpeningBalances.line')) . ' ' . (int)$line : '' ?></p>
     <?php endif ?>
@@ -39,7 +44,7 @@
         <a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('Common.cancel')) ?></a>
         <?= form_close() ?>
     <?php else: ?>
-        <?= form_open_multipart('opening-balances/preview', ['style' => 'max-width: 42rem']) ?>
+        <?= form_open_multipart('opening-balances/preview', ['class' => 'pos-credit-entry']) ?>
         <?php foreach ([
             'effective_date' => ['effective', 'date', $values['effective_date'] ?? date('Y-m-d'), 'required'],
             'customer_id' => ['customer', 'text', $values['customer_id'] ?? $customer ?? '', 'inputmode="numeric" maxlength="10"'],
@@ -47,6 +52,13 @@
             'amount' => ['amount', 'text', $values['amount'] ?? '', 'inputmode="decimal" maxlength="16"'],
             'due_date' => ['due', 'date', $values['due_date'] ?? '', ''],
         ] as $name => [$label, $type, $value, $attrs]): ?>
+            <?php if ($name === 'customer_id'): ?>
+                <div class="form-group">
+                    <label for="opening-customer-search"><?= esc(lang('CustomerExperience.find_customer')) ?></label>
+                    <input class="form-control" id="opening-customer-search" type="search" maxlength="100"
+                           value="<?= esc($customerName ?? '', 'attr') ?>" autocomplete="off">
+                </div>
+            <?php endif ?>
             <div class="form-group">
                 <label for="opening-<?= esc($name, 'attr') ?>"><?= esc(lang('OpeningBalances.' . $label)) ?></label>
                 <input class="form-control" id="opening-<?= esc($name, 'attr') ?>" name="<?= esc($name, 'attr') ?>"
@@ -63,6 +75,23 @@
         </div>
         <button type="submit" class="btn btn-primary"><?= esc(lang('OpeningBalances.preview')) ?></button>
         <?= form_close() ?>
+        <script>
+        $(function () {
+            const search = $('#opening-customer-search');
+            const customer = $('#opening-customer_id');
+            search.on('input', () => customer.val(''));
+            customer.on('input', () => search.val(''));
+            search.autocomplete({
+                source: <?= json_encode(site_url('customers/suggest'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>,
+                minChars: 2,
+                select: (_event, ui) => {
+                    search.val(ui.item.label);
+                    customer.val(ui.item.value);
+                    return false;
+                }
+            });
+        });
+        </script>
     <?php endif ?>
-</main>
+</section>
 <?= view('partial/footer') ?>

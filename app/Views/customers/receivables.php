@@ -1,7 +1,7 @@
 <?= view('partial/header') ?>
 <?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
 <?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
-<section class="pos-credit">
+<section class="pos-credit customer-credit-workspace" data-customer-list="receivables" <?= view('customers/navigation_context') ?>>
 <header class="pos-credit-hero">
     <div><h2><?= esc(lang('ReceivableAging.title')) ?></h2>
     <p class="pos-credit-kicker"><?= esc(lang('ReceivableAging.as_of', ['date' => $today])) ?></p></div>

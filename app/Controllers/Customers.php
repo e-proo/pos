@@ -170,7 +170,7 @@ class Customers extends Persons
             return $this->response->setJSON($data);
         }
 
-        return view('customers/statement', $data + ['customer_id' => $customerId]);
+        return view('customers/statement', $data + ['customer_id' => $customerId, 'collect_mode' => $this->request->getGet('collect') === '1']);
     }
 
     public function getStatementPrint(int $customerId): string|ResponseInterface
@@ -494,15 +494,15 @@ class Customers extends Persons
                 $reason
             );
         } catch (InvalidArgumentException) {
-            return $this->renderDueDate($saleId, 422, 'ReceivableAging.invalid_change');
+            return $this->renderDueDate($saleId, 422, 'ReceivableAging.invalid_change', is_string($date) ? $date : '', $reason);
         } catch (DomainException) {
-            return $this->renderDueDate($saleId, 409, 'ReceivableAging.changed');
+            return $this->renderDueDate($saleId, 409, 'ReceivableAging.changed', $date, $reason);
         }
 
         return redirect()->to(site_url('customers/receivableDueDate/' . $saleId), 303);
     }
 
-    private function renderDueDate(int $saleId, int $status = 200, string $error = ''): string|ResponseInterface
+    private function renderDueDate(int $saleId, int $status = 200, string $error = '', ?string $draftDate = null, string $draftReason = ''): string|ResponseInterface
     {
         $row = model(Customer_receivable::class)->dueDateDetails($saleId);
         if ($row === null) {
@@ -515,6 +515,8 @@ class Customers extends Persons
             'history' => model(Customer_receivable_due_change::class)->historyForSale($saleId),
             'can_edit' => $this->canEditDueDate(),
             'error' => $error,
+            'draftDate' => $draftDate,
+            'draftReason' => $draftReason,
         ]);
     }
 
@@ -909,7 +911,7 @@ class Customers extends Persons
                 if (count($failCodes) > 0) {
                     $message = lang('Customers.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
 
-                    return $this->response->setJSON(['success' => false, 'message' => $message]);
+                    return $this->response->setJSON(['success' => false, 'message' => $message, 'imported_count' => count($customerIds)]);
                 } else {
                     $pluginData = decodePluginData($this->request->getPost('plugin_data'));
                     triggerPluginEvent('customer_saved', $customerIds, $pluginData);

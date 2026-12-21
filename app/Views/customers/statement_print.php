@@ -52,6 +52,8 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             main { border-radius: 16px; }
             .controls :is(a, button, input) { min-block-size: 44px; }
             .controls a { display: inline-flex; align-items: center; }
+            .statement-exports summary { min-block-size: 44px; align-content: center; cursor: pointer; }
+            .statement-exports div { display: flex; flex-wrap: wrap; gap: .55rem; }
             .controls :is(button, input) { border: 1px solid #657e6e; border-radius: 8px; color: inherit; background: #fff; }
             .controls :is(a, button, input):focus-visible { outline: 3px solid #0e64c0; outline-offset: 3px; }
         }
@@ -98,11 +100,14 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
         </form>
         <a href="<?= esc($statementUrl . '?range=all', 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
         <?php if ($period !== null): ?>
-            <?php if (TableExportPolicy::showsExtraFormats()): ?>
-                <a href="<?= $exportUrl('csv') ?>">CSV</a>
-            <?php endif ?>
-            <?php if ($xlsxEnabled): ?><a href="<?= $exportUrl('xlsx') ?>">Excel (XLSX)</a><?php endif ?>
-            <button type="button" id="print-statement"><?= $label('print') ?></button>
+            <details class="statement-exports">
+                <summary><?= esc(lang('CustomerExperience.export_statement')) ?></summary>
+                <div>
+                    <button type="button" id="print-statement"><?= $label('print') ?></button>
+                    <?php if ($xlsxEnabled): ?><a href="<?= $exportUrl('xlsx') ?>">Excel (XLSX)</a><?php endif ?>
+                    <?php if (TableExportPolicy::showsExtraFormats()): ?><a href="<?= $exportUrl('csv') ?>">CSV</a><?php endif ?>
+                </div>
+            </details>
         <?php endif ?>
     </div>
     <div class="print-header">

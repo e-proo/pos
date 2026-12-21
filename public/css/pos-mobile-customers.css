@@ -168,3 +168,21 @@
     }
     .pos-modern .pos-credit-customer-form .form-control { min-height: 44px; font-size: 16px; }
 }
+
+@media screen {
+    .pos-modern .pos-credit nav.customer-section-nav { display: block; inline-size: 100%; }
+    .pos-modern .customer-credit-workspace { max-inline-size: 1160px; margin-inline: auto; }
+    .pos-modern .customer-flow-back { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-block-end: 10px; }
+    .pos-modern .customer-flow-back > a { min-block-size: 44px; align-content: center; white-space: normal; }
+    .pos-modern .customer-collect-picker { scroll-margin-block-start: 16px; margin-block: 16px; }
+    .pos-modern .customer-collect-picker ul { display: grid; gap: 8px; padding: 0; list-style: none; }
+    .pos-modern .customer-collect-picker li a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    .pos-modern .pos-credit-entry .btn { margin-block-start: 12px; }
+}
+
+@media screen {
+    .pos-modern .customer-balance-hero { background: #103d31; border-color: #103d31; color: #fff; }
+    .pos-modern .customer-balance-hero .pos-credit-kicker { color: #d0e7dd; }
+    .pos-modern .customer-balance-hero .pos-credit-kpis { min-inline-size: min(100%, 185px); }
+    .pos-modern .customer-balance-hero .pos-credit-kpis > div { color: #fff; background: #285547; }
+}

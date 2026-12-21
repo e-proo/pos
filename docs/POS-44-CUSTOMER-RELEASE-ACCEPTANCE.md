@@ -57,3 +57,11 @@
 - The directory uses one disclosure per row. Profile, edit, statement and follow-up are inside it. Financial links retain the existing sales-report visibility rule; edit still opens the existing customer form. Opening the menu does not resize or select the row.
 - Customer pages now use the same responsive workspace navigation as Receiving: visible links on wider screens, a compact section switcher at smaller sizes, and a persistent current-section marker. Customer activity links retain the selected date range when moving between reports; print views do not include navigation.
 - Focused Chromium testing uses synthetic customer records with the real PHP row and navigation rendering, Bootstrap Table, and Bootstrap Dialog. It does not use the shop database or replace the physical-phone acceptance.
+
+### تحسين مسارات العملاء وتجربة الجوال والكمبيوتر
+
+- استخدم قسم العملاء نفس مكونات الصندوق والاستلام للعناوين والأزرار والتبويبات. أصبح «عميل جديد» إجراءً رئيسيًا، والاستيراد والتصدير في قائمة ثانوية. على الجوال تُعرض صفوف الدليل كبطاقات تتبع تمرير الصفحة نفسها بدل حاوية جدول يمكن أن تحجز السحب. يبقى تقسيم النتائج إلى صفحات.
+- تبويبات الأقسام منفصلة عن تبويبات العميل، وتقارير النشاط لها تبويباتها الفرعية. روابط العودة تُبقي آخر بحث وفلاتر القائمة في نفس التبويب عند الانتقال من قائمة إلى ملف.
+- يفصل الحساب بين الأرصدة المستحقة وكشف الفترة. مسار التحصيل يعرض المرجع والرصيد قبل الدفع وبعده، ويحافظ على النموذج ومفتاح العملية عند الخطأ؛ السند يعيد المستخدم إلى الحساب أو القائمة. لم تتغير معاملة التسجيل أو صلاحياتها أو نموذج البيانات.
+- تظهر أخطاء حفظ العميل واستيراد CSV داخل النموذج، ويظهر تخصيص الرصيد الافتتاحي بالاسم، ويبقى اعتماد الرصيد إجراءً مستقلًا. قُدّمت خيارات كشف الفترة في قائمة واحدة، مع احترام إعداد إظهار CSV.
+- فُحصت الواجهات في Chromium ببيانات اصطناعية، وفُحصت الاستجابات باستخدام [اختبار المتحكم والنموذج المعزول](../tools/acceptance/pos-customer-collection-form.php). كما نجح اختبار ظهور صيغ التصدير وفحص PHP وJavaScript وبناء الأصول. لم يُختبر هاتف أو طابعة فعلية، ولم يكتمل اختبار MariaDB في هذه الجولة لتعذر بدء منفذ Unix المحلي في البيئة المعزولة. لا تغيير في قاعدة المتجر ولا دمج.

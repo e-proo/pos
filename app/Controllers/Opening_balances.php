@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Models\Customer;
 use App\Models\Customer_opening_balance;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
@@ -28,7 +29,8 @@ class Opening_balances extends Secure_Controller
             return $this->response->setStatusCode(403);
         }
         $customer = $this->request->getGet('customer');
-        return view('customers/opening_balances', ['customer' => is_string($customer) && ctype_digit($customer) ? $customer : '']);
+        $customer = is_string($customer) && ctype_digit($customer) ? $customer : '';
+        return view('customers/opening_balances', ['customer' => $customer, 'customerName' => $this->customerName($customer)]);
     }
 
     public function postPreview(): string|ResponseInterface
@@ -62,6 +64,7 @@ class Opening_balances extends Secure_Controller
             return view('customers/opening_balances', [
                 'error' => lang('OpeningBalances.' . $error->getMessage()),
                 'line' => $error->getCode(),
+                'customerName' => $this->customerName($customer ?? ''),
                 'values' => [
                     'effective_date' => $effectiveDate ?? '',
                     'customer_id' => $customer ?? '',
@@ -73,6 +76,17 @@ class Opening_balances extends Secure_Controller
         } catch (InvalidArgumentException) {
             return $this->response->setStatusCode(422)->setBody(lang('OpeningBalances.date_or_size'));
         }
+    }
+
+    private function customerName(string $id): string
+    {
+        if (!ctype_digit($id) || strlen($id) > 10) {
+            return '';
+        }
+        $customer = model(Customer::class)->getInfo((int) $id);
+        return empty($customer->person_id) || (int) $customer->deleted === 1
+            ? ''
+            : trim($customer->first_name . ' ' . $customer->last_name);
     }
 
     private function field(string $name): string
