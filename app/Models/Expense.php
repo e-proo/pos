@@ -244,8 +244,49 @@ class Expense extends Model
     /**
      * Inserts or updates an expense
      */
-    public function save_value(array &$expense_data, int $expense_id = NEW_ENTRY): bool
+    public function save_value(array &$expense_data, int $expense_id = NEW_ENTRY, ?int $actor = null): bool
     {
+        $drawer = new CashDrawer($this->db);
+        if ($expense_id !== NEW_ENTRY && $drawer->hasExpense([$expense_id])) {
+            throw new \DomainException('expense_locked');
+        }
+        if ($actor !== null && in_array($expense_data['payment_type'], [
+            lang('Expenses.cash'), lang('Expenses.cash', [], 'en'), lang('Expenses.cash', [], 'ar-EG'), lang('Expenses.cash', [], 'ar-LB'),
+        ], true) && !$expense_data['deleted'] && $expense_id === NEW_ENTRY) {
+            if (!$this->db->transBegin()) {
+                return false;
+            }
+            try {
+                $shift = $drawer->resolve($actor, 'withdraw');
+                if ($shift && (substr($expense_data['date'], 0, 10) !== date('Y-m-d')
+                    || bccomp((string) $expense_data['amount'], '0', 4) <= 0)) {
+                    throw new \DomainException('error_invalid');
+                }
+                if (!$this->db->table('expenses')->insert($expense_data)) {
+                    $this->db->transRollback();
+                    return false;
+                }
+                $expense_data['expense_id'] = (int) $this->db->insertID();
+                if ($shift) {
+                    $drawer->record($shift, $actor, 'expense', 'cash', bcsub('0', (string) $expense_data['amount'], 4),
+                        $expense_data['expense_id'], mb_substr((string) $expense_data['description'], 0, 240));
+                }
+                if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                    $this->db->transRollback();
+                    return false;
+                }
+                return true;
+            } catch (\Throwable $error) {
+                $this->db->transRollback();
+                throw $error;
+            }
+        }
+        // Do not turn a prior or non-cash expense into an unreconciled cash entry after cutover.
+        if ($actor !== null && $expense_id !== NEW_ENTRY && $drawer->enabled()
+            && in_array($expense_data['payment_type'], [lang('Expenses.cash'), lang('Expenses.cash', [], 'en'),
+                lang('Expenses.cash', [], 'ar-EG'), lang('Expenses.cash', [], 'ar-LB')], true)) {
+            throw new \DomainException('expense_locked');
+        }
         $builder = $this->db->table('expenses');
 
         if ($expense_id == NEW_ENTRY || !$this->exists($expense_id)) {
@@ -268,6 +309,9 @@ class Expense extends Model
      */
     public function delete_list(array $expense_ids): bool
     {
+        if ((new CashDrawer($this->db))->hasExpense($expense_ids)) {
+            return false;
+        }
         $builder = $this->db->table('expenses');
 
         $this->db->transStart();

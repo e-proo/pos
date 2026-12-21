@@ -7,6 +7,8 @@ $isArabic = str_starts_with(current_language_code(), 'ar');
 $navigation = $isArabic ? 'أقسام النظام' : 'Modules';
 $primaryModules = ['sales', 'customers', 'items', 'receivings'];
 $quickModules = $allowed_modules;
+$cashDrawerLink = model(\App\Models\Employee::class)->has_module_grant('sales', $personId)
+    && !in_array('cashups', array_column((array) $allowed_modules, 'module_id'), true);
 if ($quickModules === []) {
     // A cashier can have operational grants without access to the Office hub.
     // Keep the configured menu unchanged and offer only authorized quick links.
@@ -33,7 +35,7 @@ if ($quickModules === []) {
                 <?php endif; ?>
             <?php endforeach; ?>
         </div>
-        <?php if ($allowed_modules !== []): ?>
+        <?php if ($allowed_modules !== [] || $cashDrawerLink): ?>
         <details class="pos-nav-more">
             <summary><?= $isArabic ? 'كل الأقسام' : 'All modules' ?></summary>
             <ul>
@@ -44,6 +46,7 @@ if ($quickModules === []) {
                         </a>
                     </li>
                 <?php endforeach; ?>
+            <?php if ($cashDrawerLink): ?><li><?= anchor('cash_drawers', esc(lang('CashDrawers.title'))) ?></li><?php endif ?>
             </ul>
         </details>
         <?php endif; ?>

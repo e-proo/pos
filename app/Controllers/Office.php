@@ -21,6 +21,7 @@ class Office extends Secure_Controller
     {
         $person = (int)$this->session->get('person_id');
         return view('home/office', [
+            'canManageSaleTenders' => $this->employee->isAdmin($person),
             'canManagePricing' => $this->employee->isAdmin($person) && $this->employee->has_module_grant('receivings', $person),
         ]);
     }

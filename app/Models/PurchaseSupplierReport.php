@@ -39,17 +39,26 @@ final class PurchaseSupplierReport extends Model
         $suppliers = $this->db->prefixTable('suppliers');
         $terms = $this->db->prefixTable('purchase_supplier_terms');
         $where = implode(' AND ', $conditions);
+        $shiftSelect = 'NULL AS shift_id';
+        $shiftJoin = '';
+        if ($includeCash && $this->db->tableExists('pos_cash_movements')) {
+            $movements = $this->db->prefixTable('pos_cash_movements');
+            $shiftSelect = 'm.shift_id';
+            $shiftJoin = "LEFT JOIN $movements m ON m.source_id=p.payment_id AND m.channel='cash'
+                          AND m.kind=CASE WHEN p.reversal_of_id IS NULL THEN 'supplier' ELSE 'supplier_reversal' END";
+        }
         $rows = $this->db->query(
             "SELECT i.invoice_id, i.supplier_id, i.currency_code, i.invoice_date, i.invoice_total,
                     i.historical_yer_total, i.invoice_reference, i.yer_per_unit,
                     i.status, i.voided_at, t.due_date, t.recorded_at AS terms_recorded_at, s.company_name,
                     p.payment_id, p.payment_date, p.invoice_amount, p.historical_yer_amount,
                     p.actual_yer_amount, p.payment_currency, p.payment_amount, p.payment_method,
-                    p.cash_up_id, p.reference, p.reversal_of_id
+                    p.cash_up_id, p.reference, p.reversal_of_id, $shiftSelect
              FROM $invoices i
              INNER JOIN $terms t ON t.invoice_id=i.invoice_id
              LEFT JOIN $suppliers s ON s.person_id=i.supplier_id
              LEFT JOIN $payments p ON p.invoice_id=i.invoice_id AND p.payment_date < ?
+             $shiftJoin
              WHERE $where
              ORDER BY i.supplier_id, i.invoice_id, p.payment_date, p.payment_id
              LIMIT " . (self::ROW_LIMIT + 1),
@@ -111,8 +120,8 @@ final class PurchaseSupplierReport extends Model
             $event['realized'] = self::add($event['actual_yer'], $event['historical_yer']);
             self::apply($totals[$key], $documents[$id], $activity, $event, $from);
             if ($includeCash && $event['date'] >= $from && $row['payment_method'] === 'cash') {
-                if ($row['payment_currency'] === 'YER' && $row['cash_up_id'] !== null) {
-                    $drawer = (int) $row['cash_up_id'];
+                if ($row['payment_currency'] === 'YER' && ($row['cash_up_id'] !== null || $row['shift_id'] !== null)) {
+                    $drawer = $row['shift_id'] !== null ? 'SHIFT-' . $row['shift_id'] : (int) $row['cash_up_id'];
                     $cash[$drawer] ??= ['cashup_id' => $drawer, 'out' => '0.0000', 'returned' => '0.0000', 'net' => '0.0000', 'count' => 0];
                     $cash[$drawer]['net'] = self::add($cash[$drawer]['net'], $event['actual_yer']);
                     $field = $reverse ? 'returned' : 'out';

@@ -22,7 +22,7 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
 <?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'sectionKey' => 'payables', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?>
-        <?php $label = 'SupplierPayables.error_' . $error; ?>
+        <?php $label = $error === 'shift_required' ? 'CashDrawers.error_shift_required' : 'SupplierPayables.error_' . $error; ?>
         <p class="alert alert-danger" role="alert"><?= lang($label) === $label ? $t('error_invalid_payment') : esc(lang($label)) ?></p>
     <?php endif ?>
     <section class="pos-stock-module">
@@ -56,7 +56,7 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
             <p><label for="supplier-method"><?= $t('method') ?></label>
                 <select class="form-control" id="supplier-method" name="payment_method">
                     <option value="bank"><?= $t('bank') ?></option>
-                    <?php if ($cash_drawers !== []): ?><option value="cash"><?= $t('cash') ?></option><?php endif ?>
+                    <?php if ($use_automatic_shift || $cash_drawers !== []): ?><option value="cash"><?= $t('cash') ?></option><?php endif ?>
                 </select></p>
             <p><label for="supplier-currency"><?= $t('payment_currency') ?></label>
                 <select class="form-control" id="supplier-currency" name="payment_currency">
@@ -73,7 +73,8 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
             <?php endif ?>
             <p><label for="supplier-ref"><?= $t('reference') ?></label>
                 <input class="form-control" name="reference" id="supplier-ref" maxlength="160" <?= $opened ? 'required' : '' ?>></p>
-            <?php if ($cash_drawers !== []): ?><p><?php $drawerChoices($cash_drawers, 'supplier-drawer', $t); ?></p><?php endif ?>
+            <?php if ($use_automatic_shift): ?><p><?= esc(lang('CashDrawers.automatic_withdraw')) ?></p>
+            <?php elseif ($cash_drawers !== []): ?><p><?php $drawerChoices($cash_drawers, 'supplier-drawer', $t); ?></p><?php endif ?>
             <button class="btn btn-primary" type="submit"><?= $opened ? $t('pay') : $t('open') ?></button>
             <?= form_close() ?>
         </section>
@@ -100,14 +101,14 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
                 <td><?= esc($row['reference']) ?></td>
                 <td class="pos-table-row-actions">
                 <?= anchor("$path/voucher/$payId", $t('voucher'), ['class' => 'btn btn-default']) ?>
-                <?php if ($posted && $row['reversal_of_id'] === null && !isset($reversed[$payId]) && ($row['payment_method'] !== 'cash' || $cash_drawers !== [])): ?>
+                <?php if ($posted && $row['reversal_of_id'] === null && !isset($reversed[$payId]) && ($row['payment_method'] !== 'cash' || $use_automatic_shift || $cash_drawers !== [])): ?>
                     <details>
                         <summary><?= $t('reverse') ?></summary>
                         <?= form_open("$path/reverse/$payId", ['class' => 'pos-stock-form', 'id' => "supplier-reversal-$payId"]) ?>
                         <?= form_hidden('request_key', bin2hex(random_bytes(24))) ?>
                         <p><label for="reverse-date-<?= $payId ?>"><?= $t('payment_date') ?></label>
                             <input class="form-control" type="date" id="reverse-date-<?= $payId ?>" name="payment_date" value="<?= esc($today, 'attr') ?>" min="<?= esc($row['payment_date'], 'attr') ?>" max="<?= esc($today, 'attr') ?>" required></p>
-                        <?php if ($row['payment_method'] === 'cash'): ?><p><?php $drawerChoices($cash_drawers, "reverse-drawer-$payId", $t); ?></p><?php endif ?>
+                        <?php if ($row['payment_method'] === 'cash' && !$use_automatic_shift): ?><p><?php $drawerChoices($cash_drawers, "reverse-drawer-$payId", $t); ?></p><?php endif ?>
                         <p><label for="reverse-reason-<?= $payId ?>"><?= $t('reason') ?></label>
                             <input class="form-control" id="reverse-reason-<?= $payId ?>" name="reason" minlength="3" maxlength="250" required></p>
                         <button class="btn btn-warning" type="submit"><?= $t('reverse') ?></button>

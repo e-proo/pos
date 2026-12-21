@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\RegisterCheckout;
+use App\Libraries\SaleTenderPolicy;
 
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
@@ -386,7 +387,11 @@ class Sales extends Secure_Controller
      */
     public function postSetPaymentType(): ResponseInterface|string
     {
-        $this->sale_lib->set_payment_type($this->request->getPost('selected_payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
+        $type = $this->request->getPost('selected_payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        if (!is_string($type) || !SaleTenderPolicy::allowsPaymentType($this->config, $type)) {
+            return $this->reload(['error' => lang('SalesCheckout.tender_unavailable')]);
+        }
+        $this->sale_lib->set_payment_type($type);
         return $this->reload();
     }
 
@@ -443,6 +448,10 @@ class Sales extends Secure_Controller
             $data['error'] = lang('Sales.must_enter_numeric');
 
             return $this->reload($data);
+        }
+
+        if (!SaleTenderPolicy::allowsPaymentType($this->config, $paymentType)) {
+            return $this->reload(['error' => lang('SalesCheckout.tender_unavailable')]);
         }
 
         if (
@@ -813,7 +822,7 @@ class Sales extends Secure_Controller
         $checkoutMethod = $this->request->getPost('checkout_method') ?? 'cash';
         $checkoutReview = $this->request->getPost('checkout_review');
         if ($checkout !== null && (!in_array($checkout, ['pay', 'credit'], true)
-            || !in_array($checkoutMethod, ['cash', 'bank'], true)
+            || !in_array($checkoutMethod, ['cash', 'bank', 'check'], true)
             || !is_string($checkoutAmount) || !is_string($checkoutReview)
             || strlen($checkoutAmount) > 60 || strlen($checkoutReview) !== 64)) {
             return $this->reload(['error' => lang('SalesCheckout.review_again')]);
@@ -932,6 +941,16 @@ class Sales extends Secure_Controller
         $data['discount'] = $this->sale_lib->get_discount();
         $data['payments'] = $this->sale_lib->getPayments();
 
+        // Validate after the idempotent reprint path; turning off tenders cannot invalidate completed sales.
+        if ($checkout !== null && !SaleTenderPolicy::enabled($this->config, $checkoutMethod)) {
+            return $this->reload(['error' => lang('SalesCheckout.tender_unavailable')]);
+        }
+        foreach ($data['payments'] as $payment) {
+            if (!SaleTenderPolicy::allowsPaymentType($this->config, $payment['payment_type'])) {
+                return $this->reload(['error' => lang('SalesCheckout.tender_remove')]);
+            }
+        }
+
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($taxDetails[0]);
         if ($checkout !== null) {
@@ -939,9 +958,6 @@ class Sales extends Secure_Controller
             $checkoutTotal = $checkoutMethod === 'cash' ? $terms['cash_total'] : $terms['total'];
             if (!hash_equals($terms['review'], $checkoutReview)) {
                 return $this->reload(['error' => lang('SalesCheckout.review_again')]);
-            }
-            if ($checkout === 'credit' && empty($this->config['invoice_enable'])) {
-                return $this->reload(['error' => lang('SalesCheckout.credit_disabled')]);
             }
             foreach ($data['payments'] as $payment) {
                 if ($payment['payment_type'] === lang('Sales.due')) {
@@ -959,9 +975,13 @@ class Sales extends Secure_Controller
             }
 
             $cash = lang('Sales.cash');
-            $tenderType = $checkoutMethod === 'cash' ? $cash : lang('Sales.bank_transfer');
+            $tenderType = match ($checkoutMethod) {
+                'bank' => lang('Sales.bank_transfer'),
+                'check' => lang('Sales.check'),
+                default => $cash,
+            };
             $change = bcsub('0', $settlement['due'], $terms['scale']);
-            if (($checkoutMethod === 'bank' && bccomp($change, '0', $terms['scale']) > 0)
+            if (($checkoutMethod !== 'cash' && bccomp($change, '0', $terms['scale']) > 0)
                 || bccomp($change, bcadd($data['payments'][$cash]['payment_amount'] ?? '0',
                     $checkoutMethod === 'cash' ? $settlement['tender'] : '0'), $terms['scale']) > 0) {
                 return $this->reload(['error' => lang('SalesCheckout.non_cash_overpayment')]);
@@ -1136,6 +1156,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
+                    return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
                 } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
                     return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
@@ -1184,6 +1206,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
+                    return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
                 } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
                     return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
@@ -1228,6 +1252,8 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
+                    return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
                 } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
                     return $this->reload();
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
@@ -1268,6 +1294,8 @@ class Sales extends Secure_Controller
             } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                 $data['error_message'] = lang('Sales.insufficient_reward_points');
                 return $this->reload($data);
+            } elseif ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
+                return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
             } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
                 return $this->reload();
             } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
@@ -1759,9 +1787,12 @@ class Sales extends Secure_Controller
             $data['payment_options'] = $this->sale->get_payment_options();
         }
 
-        if (isset($data['payment_options'][lang('Sales.bank_transfer')])) {
-            $data['payment_options'][lang('Sales.bank_transfer')] = lang('SalesCheckout.bank_transfer');
+        $data['payment_options'] = SaleTenderPolicy::registerOptions($this->config, $data['payment_options']);
+        if (!isset($data['payment_options'][$data['selected_payment_type']])) {
+            $data['selected_payment_type'] = lang('Sales.cash');
         }
+        $data['checkout_bank_enabled'] = SaleTenderPolicy::enabled($this->config, 'bank');
+        $data['checkout_check_enabled'] = SaleTenderPolicy::enabled($this->config, 'check');
         $data['reference_code_payment_types'] = get_reference_code_payment_types();
 
         $data['items_module_allowed'] = $this->employee->has_grant('items', $this->employee->get_logged_in_employee_info()->person_id);
@@ -1912,7 +1943,7 @@ class Sales extends Secure_Controller
         // Set up a slightly modified list of payment types for new payment entry
         $paymentOptions["--"] = lang('Common.none_selected_text');
 
-        $data['new_payment_options'] = $paymentOptions;
+        $data['new_payment_options'] = SaleTenderPolicy::registerOptions($this->config, $paymentOptions);
 
         return view('sales/form', $data);
     }
@@ -2024,6 +2055,10 @@ class Sales extends Secure_Controller
         // Validate reference_code for the new payment if applicable
         $paymentTypeNewCheck = $this->request->getPost('payment_type_new', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $paymentAmountNewCheck = $this->request->getPost('payment_amount_new');
+        if (is_string($paymentTypeNewCheck) && !empty($paymentAmountNewCheck)
+            && !SaleTenderPolicy::allowsPaymentType($this->config, $paymentTypeNewCheck)) {
+            return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('SalesCheckout.tender_unavailable')]);
+        }
         if ($paymentTypeNewCheck != PAYMENT_TYPE_UNASSIGNED && !empty($paymentAmountNewCheck)
             && in_array($paymentTypeNewCheck, get_reference_code_payment_types())) {
             $min = (int)($this->config['payment_reference_code_min'] ?? 3);
@@ -2050,6 +2085,7 @@ class Sales extends Secure_Controller
         $numberOfPayments = $this->request->getPost('number_of_payments', FILTER_SANITIZE_NUMBER_INT);
         for ($i = 0; $i < $numberOfPayments; ++$i) {
             $isStoredPayment = false;
+            $existingPayment = null;
             $paymentId = $this->request->getPost("payment_id_$i", FILTER_SANITIZE_NUMBER_INT);
             $paymentType = $this->request->getPost("payment_type_$i", FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $paymentAmount = parse_decimals($this->request->getPost("payment_amount_$i"));
@@ -2060,7 +2096,7 @@ class Sales extends Secure_Controller
             // The code comment above states only the payment type may change for past payments.
             if ($paymentId != NEW_ENTRY) {
                 $existingPayment = db_connect()->table('sales_payments')
-                    ->where('payment_id', $paymentId)->get()->getRowArray();
+                    ->where('sale_id', $saleId)->where('payment_id', $paymentId)->get()->getRowArray();
                 if ($existingPayment) {
                     $paymentAmount = $existingPayment['payment_amount'];
                     $cashRefund = $existingPayment['cash_refund'];
@@ -2082,6 +2118,11 @@ class Sales extends Secure_Controller
                 $paymentType = $refundType;
                 $paymentAmount = $paymentAmount - $cashRefund;
                 $cashRefund = 0.00;
+            }
+
+            if (is_string($paymentType) && $paymentType !== ($existingPayment['payment_type'] ?? null)
+                && !SaleTenderPolicy::allowsPaymentType($this->config, $paymentType)) {
+                return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('SalesCheckout.tender_unavailable')]);
             }
 
             $saleData['payments'][] = [

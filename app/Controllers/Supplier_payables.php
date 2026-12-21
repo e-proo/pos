@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\SupplierPayable;
+use App\Models\CashDrawer;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
 use InvalidArgumentException;
@@ -84,6 +85,13 @@ class Supplier_payables extends Secure_Controller
         $employee = (int) $this->session->get('person_id');
         $key = $field('request_key');
         $drawer = $field('cash_up_id');
+        if ($action === 'reverse' && !$this->mayUseCash()) {
+            foreach ($this->ledger->paymentHistory($id) as $original) {
+                if ((int) $original['payment_id'] === $payment && $original['payment_method'] === 'cash') {
+                    return $this->response->setStatusCode(403);
+                }
+            }
+        }
         if (($field('payment_method') === 'cash' || ($drawer !== '' && $drawer !== '0')) && !$this->mayUseCash()) {
             return $this->response->setStatusCode(403);
         }
@@ -123,6 +131,7 @@ class Supplier_payables extends Secure_Controller
             'invoice' => $invoice, 'payments' => $payments, 'reversed' => $reversed,
             'balance' => $balance, 'base' => $base, 'error' => $error,
             'cash_drawers' => $this->mayUseCash() ? $this->ledger->drawers() : [],
+            'use_automatic_shift' => $this->mayUseCash() && (new CashDrawer(db_connect()))->enabled(),
             'saved' => $this->session->getFlashdata('supplier_payment_saved'), 'today' => date('Y-m-d'),
         ]);
     }

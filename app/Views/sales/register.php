@@ -63,6 +63,9 @@ if (isset($error)) {
     echo '<div class="alert alert-dismissible alert-danger">' . esc($error) . '</div>';
 }
 
+if (!empty($cash_shift_required)) {
+    echo '<p>' . anchor('cash_drawers', esc(lang('CashDrawers.title')), ['class' => 'btn btn-default']) . '</p>';
+}
 if (!empty($error_message)) {
     echo '<div class="alert alert-dismissible alert-danger">' . esc($error_message) . '</div>';
 }

@@ -26,7 +26,9 @@ foreach ($payments as $payment) {
     if ($compact) {
         if (empty($payment['cash_adjustment']) && $payment['payment_type'] !== lang('Sales.cash_adjustment')) {
             $paid = bcadd($paid, (string) $payment['payment_amount'], 2);
-            $methods[$method] = true;
+            $label = in_array($method, \App\Libraries\SaleTenderPolicy::bankTypes(), true)
+                ? lang('SalesCheckout.bank_transfer') : $method;
+            $methods[$label] = true;
         }
     } else {
         $onlySaleCheck = $onlySaleCheck || $payment['payment_type'] === lang('Sales.check');

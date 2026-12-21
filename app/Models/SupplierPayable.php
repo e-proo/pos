@@ -165,17 +165,24 @@ class SupplierPayable extends Model
             if ($date < $original['payment_date']) {
                 throw new InvalidArgumentException('invalid_date');
             }
-            $cashup = $this->drawer($original['payment_method'], $original['payment_currency'], $drawer, $date, $now);
+            $shift = $this->paymentShift($original['payment_method'], $original['payment_currency'], $drawer, $date, $now, $employee);
+            $cashup = $shift ? null : $this->drawer($original['payment_method'], $original['payment_currency'], $drawer, $date, $now);
             $allocation = array_intersect_key($original, array_flip([
                 'invoice_id', 'invoice_amount', 'payment_currency', 'payment_amount', 'actual_yer_amount',
                 'historical_yer_amount', 'payment_method', 'reference',
             ]));
 
-            return $this->insertRow($allocation + [
+            $payment = $this->insertRow($allocation + [
                 'payment_date' => $date, 'cash_up_id' => $cashup, 'employee_id' => $employee,
                 'recorded_at' => $now, 'request_key' => $key, 'request_signature' => $signature,
                 'reversal_of_id' => $paymentId, 'reason' => $reason,
             ]);
+            if ($shift) {
+                (new CashDrawer($this->db))->record($shift, $employee, 'supplier_reversal', 'cash',
+                    $original['actual_yer_amount'], $payment, $reason);
+            }
+            return $payment;
+
         });
     }
 
@@ -221,19 +228,38 @@ class SupplierPayable extends Model
         $historical = self::historicalAllocation(
             $p['invoice_amount'], $invoice['invoice_total'], $invoice['historical_yer_total'], $remaining, $remainingBase
         );
-        $p['cash_up_id'] = $this->drawer($p['payment_method'], $p['payment_currency'], $p['cash_up_id'], $p['payment_date'], $now);
+        $shift = $this->paymentShift($p['payment_method'], $p['payment_currency'], $p['cash_up_id'], $p['payment_date'], $now, $employee);
+        $p['cash_up_id'] = $shift ? null : $this->drawer($p['payment_method'], $p['payment_currency'], $p['cash_up_id'], $p['payment_date'], $now);
         // Native YER drawer records two fractional digits; do not silently truncate physical cash.
-        if ($p['cash_up_id'] !== null && (bccomp($p['actual_yer_amount'], bcadd($p['actual_yer_amount'], '0', 2), 4) !== 0
+        if (($shift || $p['cash_up_id'] !== null) && (bccomp($p['actual_yer_amount'], bcadd($p['actual_yer_amount'], '0', 2), 4) !== 0
             || bccomp($p['actual_yer_amount'], '9999999999999.99', 4) > 0)) {
             throw new InvalidArgumentException('invalid_drawer_amount');
         }
 
-        return $this->insertRow($p + [
+        $payment = $this->insertRow($p + [
             'invoice_id' => $id, 'historical_yer_amount' => $historical,
             'employee_id' => $employee, 'recorded_at' => $now,
             'request_key' => $key, 'request_signature' => $signature,
             'reversal_of_id' => null, 'reason' => '',
         ]);
+        if ($shift) {
+            (new CashDrawer($this->db))->record($shift, $employee, 'supplier', 'cash',
+                bcsub('0', $p['actual_yer_amount'], 4), $payment, $p['reference']);
+        }
+        return $payment;
+    }
+
+    private function paymentShift(string $method, string $currency, int $legacyId, string $date, string $now, int $actor): ?array
+    {
+        if ($method !== 'cash') {
+            return null;
+        }
+        $shift = (new CashDrawer($this->db))->resolve($actor, 'withdraw');
+        if ($shift && ($legacyId !== 0 || $currency !== 'YER' || $date !== substr($now, 0, 10)
+            || (config(\Config\OSPOS::class)->settings['currency_code'] ?? null) !== 'YER')) {
+            throw new DomainException('invalid_drawer');
+        }
+        return $shift;
     }
 
     private function drawer(string $method, string $currency, int $id, string $date, string $now): ?int

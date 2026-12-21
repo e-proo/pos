@@ -27,7 +27,6 @@ window.PosCheckout = (() => {
         const total = asUnits(panel.dataset.total);
         const cashDue = () => (method.value === 'cash' ? asUnits(panel.dataset.cashTotal) : total) - asUnits(panel.dataset.paid);
         const outstanding = total - asUnits(panel.dataset.paid);
-        const cashAllowed = panel.dataset.credit === '1';
         const formatter = new Intl.NumberFormat(document.documentElement.lang || undefined, {
             minimumFractionDigits: scale,
             maximumFractionDigits: scale
@@ -52,21 +51,22 @@ window.PosCheckout = (() => {
         function update() {
             const entered = parse(amount.value);
             const short = entered !== null && entered < cashDue();
-            const bankExcess = entered !== null && method.value === 'bank' && entered > cashDue();
-            const eligible = cashAllowed && short && entered < outstanding;
+            const nonCashExcess = entered !== null && method.value !== 'cash' && entered > cashDue();
+            const eligible = short && entered < outstanding;
             if (options) options.hidden = !eligible;
             if (confirm && !eligible) confirm.checked = false;
             const approved = eligible && confirm?.checked && panel.dataset.customer === '1';
             if (dueDate) dueDate.disabled = !approved;
             intent.value = approved ? 'credit' : 'pay';
-            ready = entered !== null && !bankExcess && (!short || approved);
-            amountLabel.textContent = method.value === 'cash' ? panel.dataset.cashLabel : panel.dataset.bankLabel;
-            amountHelp.textContent = method.value === 'cash' ? panel.dataset.cashHelp : panel.dataset.bankHelp;
+            ready = entered !== null && !nonCashExcess && (!short || approved);
+            const tender = method.value;
+            amountLabel.textContent = panel.dataset[tender + 'Label'];
+            amountHelp.textContent = panel.dataset[tender + 'Help'];
             shortNote.hidden = !short || approved;
 
             if (entered === null) {
                 feedback.textContent = panel.dataset.invalidLabel;
-            } else if (bankExcess) {
+            } else if (nonCashExcess) {
                 feedback.textContent = panel.dataset.overLabel;
             } else if (short) {
                 status(panel.dataset.balanceLabel, eligible ? outstanding - entered : cashDue() - entered);
@@ -84,8 +84,11 @@ window.PosCheckout = (() => {
         }
         try {
             if (key && !amount.value) {
-                amount.value = sessionStorage.getItem(key) || '';
-                method.value = sessionStorage.getItem(key + '.method') === 'bank' ? 'bank' : 'cash';
+                const savedMethod = sessionStorage.getItem(key + '.method') || 'cash';
+                if ([...method.options].some(option => option.value === savedMethod)) {
+                    amount.value = sessionStorage.getItem(key) || '';
+                    method.value = savedMethod;
+                }
             }
         } catch { /* optional continuity when choosing a customer */ }
         function remember() {

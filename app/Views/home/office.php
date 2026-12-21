@@ -4,6 +4,21 @@
  */
 ?>
 
+<?php
+$extraCards = [];
+if ($canManagePricing) {
+    $extraCards[] = [
+        'path' => 'office/pricing-settings', 'label' => lang('FxRetail.settings'),
+        'description' => lang('FxRetail.office_hint'),
+    ];
+}
+if ($canManageSaleTenders) {
+    $extraCards[] = [
+        'path' => 'office/payment-methods', 'label' => lang('SalesCheckout.tender_settings'),
+        'description' => lang('SalesCheckout.tender_settings_help'),
+    ];
+}
+?>
 <?= view('partial/header') ?>
 
 <script type="text/javascript">
@@ -12,10 +27,7 @@
 
 <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
     <?= view('partial/pos_module_grid', ['heading' => lang('Module.office'), 'allowed_modules' => $allowed_modules,
-        'extraCards' => $canManagePricing ? [[
-            'path' => 'office/pricing-settings', 'label' => lang('FxRetail.settings'),
-            'description' => lang('FxRetail.office_hint'),
-        ]] : []]) ?>
+        'extraCards' => $extraCards]) ?>
 <?php else: ?>
 <h3 class="text-center"><?= lang('Common.welcome_message') ?></h3>
 
@@ -32,11 +44,11 @@
             <a href="<?= base_url($module->module_id) ?>"><?= lang("Module.$module->module_id") ?></a>
         </div>
     <?php } ?>
-    <?php if ($canManagePricing): ?>
+    <?php foreach ($extraCards as $card): ?>
         <div class="module_item">
-            <?= anchor('office/pricing-settings', esc(lang('FxRetail.settings'))) ?>
+            <?= anchor($card['path'], esc($card['label'])) ?>
         </div>
-    <?php endif ?>
+    <?php endforeach ?>
 </div>
 
 <?php endif; ?>

@@ -631,6 +631,8 @@ class Sale extends Model
         }
 
         try {
+            $cashDrawer = new CashDrawer($this->db);
+            $cashShift = null;
 
             if ((int)$saleStatus === COMPLETED && $saleType !== SALE_TYPE_RETURN
                 && FxRetail::changedCatalogLines($this->db, $items, true) !== []) {
@@ -663,6 +665,15 @@ class Sale extends Model
             } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
                 $this->db->transRollback();
                 return NEW_ENTRY;
+            }
+
+            if ((int) $saleStatus === COMPLETED) {
+                try {
+                    $cashShift = $cashDrawer->resolve($employeeId);
+                } catch (\DomainException $error) {
+                    $this->db->transRollback();
+                    return CASH_DRAWER_SHIFT_REQUIRED;
+                }
             }
 
             if ($saleId != NEW_ENTRY) {
@@ -909,6 +920,14 @@ class Sale extends Model
                     ]))) {
                     $this->db->transRollback();
                     return NEW_ENTRY;
+                }
+            }
+            if ($cashShift !== null) {
+                $cashDrawer->recordSale($cashShift, $employeeId, (int) $saleId, $payments ?? [], $receivableAmount,
+                    $saleType === SALE_TYPE_RETURN);
+                if (($linkedReturn['kind'] ?? null) === 'debt_credit') {
+                    $cashDrawer->record($cashShift, $employeeId, 'return', 'debt',
+                        bcsub('0', $linkedReturn['amount'], 4), (int) $saleId);
                 }
             }
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
@@ -1224,7 +1243,8 @@ class Sale extends Model
             return false;
         }
 
-        return !$this->hasLinkedReturn($saleId)
+        return !(new CashDrawer($this->db))->wasRecorded($saleId)
+            && !$this->hasLinkedReturn($saleId)
             && (!$this->db->tableExists('inventory_deficit_sales') || !model(Inventory_costing::class)->hasDeficitSale($saleId))
             && (!$this->db->tableExists('customer_receivables') || !model(Customer_receivable::class)->containsAny([$saleId]));
     }

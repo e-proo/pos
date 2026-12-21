@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\TransferObjects\Cashups\CashupAmounts;
 use App\Models\Cashup;
+use App\Models\CashDrawer;
 use App\Models\Expense;
 use App\Models\SupplierPayable;
 use App\Models\Reports\Summary_payments;
@@ -28,9 +29,15 @@ class Cashups extends Secure_Controller
         $this->config = config(OSPOS::class)->settings;
     }
 
+    public function getWorkspace(): ResponseInterface
+    {
+        return redirect()->to(site_url('cash_drawers'));
+    }
+
     public function getIndex(): string
     {
         $data['table_headers'] = get_cashups_manage_table_headers();
+        $data['legacy_read_only'] = (new CashDrawer(db_connect()))->enabled();
 
         // filters that will be loaded in the multiselect dropdown
         $data['filters'] = ['is_deleted' => lang('Cashups.is_deleted')];
@@ -60,8 +67,13 @@ class Cashups extends Secure_Controller
         $cashUps = $this->cashup->search($search, $filters, $limit, $offset, $sort, $order);
         $totalRows = $this->cashup->get_found_rows($search, $filters);
         $dataRows = [];
+        $readOnly = (new CashDrawer(db_connect()))->enabled();
         foreach ($cashUps->getResult() as $cashUp) {
-            $dataRows[] = get_cash_up_data_row($cashUp);
+            $row = get_cash_up_data_row($cashUp);
+            if ($readOnly) {
+                $row['edit'] = '';
+            }
+            $dataRows[] = $row;
         }
 
         return $this->response->setJSON(['total' => $totalRows, 'rows' => $dataRows]);
@@ -247,6 +259,11 @@ class Cashups extends Secure_Controller
 
     public function postSave(int $cashupId = NEW_ENTRY): ResponseInterface
     {
+        if ((new CashDrawer(db_connect()))->enabled()) {
+            return $this->response->setStatusCode(409)->setJSON(['success' => false,
+                'message' => lang('CashDrawers.error_legacy_read_only')]);
+        }
+
         $openDate = $this->parseCashupDate($this->request->getPost('open_date'));
         $closeDate = $this->parseCashupDate($this->request->getPost('close_date'));
         $amounts = $this->getCashupAmountsFromPost();
@@ -309,6 +326,11 @@ class Cashups extends Secure_Controller
 
     public function postDelete(): ResponseInterface
     {
+        if ((new CashDrawer(db_connect()))->enabled()) {
+            return $this->response->setStatusCode(409)->setJSON(['success' => false,
+                'message' => lang('CashDrawers.error_legacy_read_only')]);
+        }
+
         $cashUpsToDelete = $this->request->getPost('ids', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
         if (is_array($cashUpsToDelete) && $this->cashup->delete_list($cashUpsToDelete)) {

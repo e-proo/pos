@@ -169,7 +169,13 @@ class Expenses extends Secure_Controller
             'deleted'             => $this->request->getPost('deleted') != null
         ];
 
-        if ($this->expense->save_value($expense_data, $expense_id)) {
+        try {
+            $saved = $this->expense->save_value($expense_data, $expense_id, (int) $current_employee_id);
+        } catch (\DomainException $error) {
+            $key = $error->getMessage() === 'shift_required' ? 'error_shift_required' : $error->getMessage();
+            return $this->response->setJSON(['success' => false, 'message' => lang('CashDrawers.' . $key), 'id' => $expense_id]);
+        }
+        if ($saved) {
             // New Expense
             if ($expense_id == NEW_ENTRY) {
                 return $this->response->setJSON(['success' => true, 'message' => lang('Expenses.successful_adding'), 'id' => $expense_data['expense_id']]);

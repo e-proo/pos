@@ -82,6 +82,7 @@ class Customer_collection extends Model
             throw new RuntimeException('Could not start collection transaction.');
         }
         try {
+            $drawer = new CashDrawer($this->db);
             // An original sale is the shared serialization point for credit
             // allocation, cash collections and POS-5 returns.
             $column = $opening ? 'opening_id' : 'sale_id';
@@ -118,6 +119,7 @@ class Customer_collection extends Model
                 throw new DomainException('balance');
             }
 
+            $shift = $drawer->resolve($employeeId);
             $stamp = date('Y-m-d H:i:s');
             $payment = null;
             if (!$opening) {
@@ -150,6 +152,9 @@ class Customer_collection extends Model
                 throw new RuntimeException('Could not record collection receipt.');
             }
             $id = (int)$this->db->insertID();
+            if ($shift && $id) {
+                $drawer->record($shift, $employeeId, 'collection', 'cash', $amount, $id);
+            }
             if (!$id || !$this->db->transStatus() || !$this->db->transCommit()) {
                 throw new RuntimeException('Could not commit collection.');
             }

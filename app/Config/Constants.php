@@ -91,6 +91,7 @@ const INSUFFICIENT_GIFTCARD_BALANCE = -2;
 const INSUFFICIENT_REWARD_POINTS    = -3;
 const INSUFFICIENT_STOCK            = -4;
 const RETAIL_PRICE_REVIEW_REQUIRED = -5;
+const CASH_DRAWER_SHIFT_REQUIRED   = -6;
 
 /**
  * Attribute Related Constants.

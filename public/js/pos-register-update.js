@@ -46,17 +46,25 @@ window.PosRegister = (() => {
         setup(root);
         $root.find('select.selectpicker').selectpicker?.();
         renderBaseline = new Map(fields(root).map(([key, el]) => [key, valueOf(el)]));
+        let discardedCheckoutMethod = false;
         for (const [key, el] of fields(root)) {
             if (!draft?.has(key)) continue;
             const saved = draft.get(key);
             if (el.type === 'checkbox') el.checked = saved;
             else if (el.tagName !== 'SELECT' || [...el.options].some(option => option.value === saved)) {
                 el.value = saved;
+            } else if (el.id === 'checkout-method') {
+                discardedCheckoutMethod = true;
             }
             if (el.id === 'payment_types') {
                 $(el).trigger('change');
                 if ($(el).data('selectpicker')) $(el).selectpicker('refresh');
             }
+        }
+        if (discardedCheckoutMethod) {
+            // A disabled tender cannot silently turn its remembered amount into cash.
+            const amount = root.querySelector('#checkout-amount');
+            if (amount) amount.value = '';
         }
         const currency = root.querySelector('#purchase-currency');
         if (currency) {

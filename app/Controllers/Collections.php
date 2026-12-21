@@ -76,6 +76,7 @@ class Collections extends Secure_Controller
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
         } catch (DomainException $error) {
             return match ($error->getMessage()) {
+                'shift_required' => $this->response->setStatusCode(409)->setBody(lang('CashDrawers.error_shift_required')),
                 'missing' => $this->response->setStatusCode(404),
                 'balance' => $this->response->setStatusCode(409)->setBody(lang('Collections.balance_exceeded')),
                 default => $this->response->setStatusCode(409)->setBody(lang('Collections.conflict')),
