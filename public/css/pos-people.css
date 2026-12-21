@@ -1,0 +1,41 @@
+/* Shared customer/supplier list; modern mode only. Keep Bootstrap table contracts. */
+@media screen {
+    .pos-modern .pos-people { min-inline-size: 0; }
+    .pos-modern .pos-people .people-heading { margin-block: 0 12px; }
+    .pos-modern .pos-people .people-heading h1 { margin: 0; }
+    .pos-modern .pos-people .people-actions {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        margin: 0 0 16px; min-inline-size: 0;
+    }
+    .pos-modern .pos-people .people-actions::before,
+    .pos-modern .pos-people .people-actions::after { display: none; }
+    .pos-modern .pos-people .people-actions > .btn {
+        float: none !important; margin: 0; min-height: 44px;
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 6px; white-space: normal; border-radius: 10px;
+        padding: 8px 14px; font-size: 14px; font-weight: 700;
+    }
+    .pos-modern .pos-people .people-actions > .btn-info {
+        background: var(--brand); border-color: var(--brand); color: #fff;
+    }
+    .pos-modern .pos-people .people-actions > .btn-info:hover { background: #0c4c39; }
+    .pos-modern .pos-people .people-list { min-inline-size: 0; padding: clamp(10px, 2vw, 20px); }
+    .pos-modern .pos-people :is(#table_holder,.bootstrap-table,.fixed-table-container) {
+        min-inline-size: 0; max-inline-size: 100%;
+    }
+    .pos-modern .pos-people .fixed-table-body { overflow-x: auto; }
+    .pos-modern .pos-people .fixed-table-toolbar :is(.btn,.form-control),
+    .pos-modern .pos-people #toolbar .btn { min-height: 44px; }
+    .pos-modern .pos-people .fixed-table-toolbar .search input { font-size: 16px; }
+    .pos-modern .pos-people .fixed-table-pagination .pagination > li > a { min-height: 44px; padding-block: 12px; }
+    .pos-modern .pos-people .fixed-table-pagination .pagination { flex-wrap: wrap; max-inline-size: 100%; }
+    .pos-modern .pos-people .fixed-table-toolbar .btn:disabled { opacity: .55; cursor: not-allowed; }
+    @media (max-width: 767px) {
+        .pos-modern .pos-people .people-actions > .btn { flex: 1 1 140px; }
+        .pos-modern .pos-people .fixed-table-toolbar .search {
+            float: none !important; width: 100%; margin-inline: 0;
+        }
+        .pos-modern .pos-people .fixed-table-toolbar .search input { width: 100%; }
+        .pos-modern .pos-people .fixed-table-toolbar .columns { max-inline-size: 100%; }
+    }
+}
