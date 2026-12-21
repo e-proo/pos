@@ -39,3 +39,16 @@
         .pos-modern .pos-people .fixed-table-toolbar .columns { max-inline-size: 100%; }
     }
 }
+
+@media screen {
+    .pos-modern .pos-people .people-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block: 0 12px; }
+    .pos-modern .pos-people .people-kpis dt { color: var(--muted); font-weight: 600; }
+    .pos-modern .pos-people .people-kpis dd { margin-block-start: 6px; font-size: clamp(19px, 2.4vw, 27px); font-weight: 750; overflow-wrap: anywhere; }
+    .pos-modern .pos-people .people-debt-links { margin-block-end: 16px; }
+    @media (max-width: 767px) {
+        .pos-modern .pos-people .people-kpis { grid-template-columns: 1fr; gap: 8px; }
+        .pos-modern .pos-people .people-kpis > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; }
+        .pos-modern .pos-people .people-kpis dd { margin: 0; }
+        .pos-modern .pos-people .people-debt-links > a { flex: 1 1 100px; }
+    }
+}
