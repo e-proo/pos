@@ -288,6 +288,16 @@ function get_customer_data_row(object $person, object $stats): array
 {
     $controller = get_controller();
 
+    $actions = '';
+    if (env('POS_MODERN_UI', 'on') !== 'off' && $controller === 'customers'
+        && model(Employee::class)->has_grant('reports_sales', session()->get('person_id'))) {
+        $id = (int) $person->person_id;
+        $actions = '<div class="people-row-actions">'
+            . anchor('customers/statement/' . $id, esc(lang('Receivables.statement')), ['class' => 'btn btn-default btn-sm'])
+            . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')), ['class' => 'btn btn-default btn-sm'])
+            . '</div>';
+    }
+
     return [
         'people.person_id' => $person->person_id,
         'last_name'        => $person->last_name,
@@ -314,7 +324,7 @@ function get_customer_data_row(object $person, object $stats): array
                 'data-btn-submit' => lang('Common.submit'),
                 'title'           => lang(ucfirst($controller) . ".update")
             ]
-        )
+        ) . $actions
     ];
 }
 
