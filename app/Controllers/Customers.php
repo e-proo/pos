@@ -323,16 +323,22 @@ class Customers extends Persons
         }
 
         $filter = $this->queryString('filter');
-        $filter = in_array($filter, ['due', 'overdue', 'upcoming', 'open'], true) ? $filter : 'due';
+        $filter = in_array($filter, ['due', 'today', 'overdue', 'upcoming', 'unscheduled', 'open'], true) ? $filter : 'due';
+        $search = mb_substr(trim($this->queryString('q')), 0, 100);
+        $outcome = $this->queryString('outcome');
+        $outcome = in_array($outcome, CollectionFollowupInput::OUTCOMES, true) ? $outcome : '';
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
-        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page);
+        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page, $search, $outcome);
 
         return view('customers/collection_queue', [
             'rows' => array_slice($rows, 0, Customer_collection_followup::PAGE_SIZE),
             'hasNext' => count($rows) > Customer_collection_followup::PAGE_SIZE,
             'filter' => $filter,
             'page' => $page,
+            'search' => $search,
+            'outcome' => $outcome,
+            'outcomes' => CollectionFollowupInput::OUTCOMES,
             'today' => $today,
         ]);
     }

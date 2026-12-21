@@ -2,21 +2,40 @@
 <section class="pos-credit">
 <?php
 $label = static fn (string $key): string => esc(lang('CollectionFollowup.' . $key));
+$workspaceLabel = static function (string $key): string {
+    $tag = 'CustomerFollowupWorkspace.' . $key;
+    $result = lang($tag);
+    return esc($result === $tag ? lang($tag, [], 'en') : $result);
+};
 $queue = site_url('customers/collectionQueue');
-$pageUrl = static fn (int $number): string => $queue . '?' . http_build_query(['filter' => $filter, 'page' => $number]);
+$pageUrl = static fn (int $number): string => $queue . '?' . http_build_query(['filter' => $filter, 'q' => $search, 'outcome' => $outcome, 'page' => $number]);
 ?>
 <header class="pos-credit-hero">
     <div><h2><?= $label('queue') ?></h2><p class="pos-credit-kicker"><?= $label('queue_hint') ?> <bdi><?= esc($today) ?></bdi></p></div>
     <a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a>
 </header>
 <form method="get" action="<?= esc($queue, 'attr') ?>" class="form-inline pos-credit-filters">
+    <div class="form-group">
+        <label for="collection-search"><?= esc(lang('ReceivableAging.search')) ?></label>
+        <input class="form-control" id="collection-search" type="search" enterkeyhint="search" name="q" maxlength="100" value="<?= esc($search, 'attr') ?>">
+    </div>
     <div class="form-group"><label for="collection-filter"><?= esc(lang('ReceivableAging.filter')) ?></label>
     <select class="form-control" id="collection-filter" name="filter">
-        <?php foreach (['due', 'overdue', 'upcoming', 'open'] as $option): ?>
-            <option value="<?= esc($option, 'attr') ?>" <?= $filter === $option ? 'selected' : '' ?>><?= $label($option) ?></option>
+        <?php foreach (['due', 'today', 'overdue', 'upcoming', 'unscheduled', 'open'] as $option): ?>
+            <option value="<?= esc($option, 'attr') ?>" <?= $filter === $option ? 'selected' : '' ?>><?= $option === 'unscheduled' ? $workspaceLabel('unscheduled') : $label($option) ?></option>
         <?php endforeach ?>
     </select></div>
+    <div class="form-group">
+        <label for="collection-outcome"><?= $label('outcome') ?></label>
+        <select class="form-control" id="collection-outcome" name="outcome">
+            <option value=""><?= $workspaceLabel('all_outcomes') ?></option>
+            <?php foreach ($outcomes as $value): ?>
+                <option value="<?= esc($value, 'attr') ?>" <?= $outcome === $value ? 'selected' : '' ?>><?= $label('outcome_' . $value) ?></option>
+            <?php endforeach ?>
+        </select>
+    </div>
     <button class="btn btn-primary" type="submit"><?= esc(lang('ReceivableAging.apply')) ?></button>
+    <a class="btn btn-default" href="<?= esc($queue, 'attr') ?>"><?= $workspaceLabel('reset') ?></a>
 </form>
 <?php if ($rows === []): ?>
     <p class="well" style="margin-top: 1em"><?= $label('empty_queue') ?></p>

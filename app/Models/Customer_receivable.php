@@ -131,7 +131,7 @@ class Customer_receivable extends Model
         ];
     }
 
-    public function collectionQueue(string $today, string $filter, int $page): array
+    public function collectionQueue(string $today, string $filter, int $page, string $search = '', string $outcome = ''): array
     {
         $balances = $this->balancesSql();
         $followups = $this->tableName('customer_collection_followups');
@@ -142,10 +142,13 @@ class Customer_receivable extends Model
         $condition = match ($filter) {
             'overdue' => 'f.next_on < clock.today',
             'upcoming' => 'f.next_on > clock.today',
+            'today' => 'f.next_on = clock.today',
+            'unscheduled' => 'f.next_on IS NULL',
             'open' => '1 = 1',
             default => 'f.next_on <= clock.today',
         };
 
+        $like = '%' . $this->db->escapeLikeString($search) . '%';
         return $this->db->query(
             "WITH debt AS (
                 SELECT customer_id, SUM(remaining) AS outstanding
@@ -158,9 +161,12 @@ class Customer_receivable extends Model
              JOIN {$customers} c ON c.person_id = f.customer_id
              JOIN {$people} p ON p.person_id = f.customer_id
              CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
-             WHERE f.closed = 0 AND {$condition}
+             WHERE f.closed = 0 AND {$condition} AND (? = '' OR f.outcome = ?)
+               AND (? = '' OR CONCAT_WS(' ', p.first_name, p.last_name) LIKE ? ESCAPE '!'
+                    OR p.phone_number LIKE ? ESCAPE '!'
+                    OR c.account_number LIKE ? ESCAPE '!' OR c.company_name LIKE ? ESCAPE '!')
              ORDER BY f.next_on IS NULL, f.next_on, f.customer_id LIMIT {$limit} OFFSET {$offset}",
-            [$today]
+            [$today, $outcome, $outcome, $search, $like, $like, $like, $like]
         )->getResultArray();
     }
 
