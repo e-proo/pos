@@ -7,6 +7,9 @@
     </dl>
 </header>
 <p class="pos-credit-actions">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <a class="btn btn-default" href="<?= esc(site_url('customers/profile/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerProfile.title')) ?></a>
+    <?php endif ?>
     <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
         <?= esc(lang('ReceivableStatement.period_statement')) ?>
     </a>
@@ -30,7 +33,7 @@
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.credited')) ?></span><?= esc(to_currency($invoice['credited'])) ?></td>
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.remaining')) ?></span><?= esc(to_currency($invoice['remaining'])) ?></td>
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.due_date')) ?></span>
-                <?php if (!empty($invoice['opening_id'])): ?>
+                <?php if (!empty($invoice['opening_id']) || empty($can_edit_due_date)): ?>
                     <?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?>
                 <?php else: ?>
                     <a href="<?= esc(site_url('customers/receivableDueDate/' . (int) $invoice['sale_id']), 'attr') ?>"><?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?></a>
