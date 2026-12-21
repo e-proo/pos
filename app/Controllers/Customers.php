@@ -49,6 +49,37 @@ class Customers extends Persons
         return view('people/manage', $data);
     }
 
+    public function getProfile(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+        $customer = $this->customer->getInfo($customerId);
+        $canRead = $this->canReadReceivables();
+        $summary = null;
+        if ($canRead) {
+            $statement = model(Customer_receivable::class)->statement($customerId);
+            $summary = ['outstanding' => $statement['outstanding'], 'open_count' => 0, 'overdue' => '0.00'];
+            $today = date('Y-m-d');
+            foreach ($statement['invoices'] as $entry) {
+                if (bccomp($entry['remaining'], '0', 2) > 0) {
+                    ++$summary['open_count'];
+                    if ($entry['due_date'] !== null && $entry['due_date'] < $today) {
+                        $summary['overdue'] = bcadd($summary['overdue'], $entry['remaining'], 2);
+                    }
+                }
+            }
+        }
+
+        return view('customers/profile', [
+            'customer' => $customer,
+            'canRead' => $canRead,
+            'canCollect' => $canRead && $this->employee->has_grant('sales', $this->session->get('person_id')),
+            'summary' => $summary,
+        ]);
+    }
+
     public function getStatement(int $customerId): string|ResponseInterface
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
