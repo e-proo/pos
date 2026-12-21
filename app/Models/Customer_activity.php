@@ -22,19 +22,24 @@ class Customer_activity extends Model
             $id = 'c.receipt_id';
             $refs = ['s.invoice_number', 'o.source_ref'];
         } else {
-            $builder = $this->db->table('sales AS s')
-                ->select('s.sale_id AS id, s.sale_time AS occurred_at, s.invoice_number AS reference, r.original_due AS amount')
-                ->join('customer_receivables AS r', 'r.sale_id = s.sale_id', 'left')
-                ->where('s.customer_id', $customerId)->where('s.sale_status', COMPLETED);
             $legacy = array_unique([lang('Sales.due'), lang('Sales.due', [], 'en'), lang('Sales.due', [], 'ar-EG')]);
             $dueTypes = implode(', ', $this->db->escape($legacy));
             $payments = $this->db->table('sales_payments AS p')
                 ->select("p.sale_id, SUM(CASE WHEN p.payment_type NOT IN ($dueTypes) THEN p.payment_amount - p.cash_refund ELSE 0 END) AS paid, SUM(CASE WHEN p.payment_type IN ($dueTypes) THEN p.payment_amount ELSE 0 END) AS legacy_due", false)
                 ->join('customer_collection_receipts AS cr', 'cr.payment_id = p.payment_id', 'left')
                 ->where('cr.receipt_id', null)->where('p.cash_adjustment', 0)->groupBy('p.sale_id')->getCompiledSelect();
+            // Compile independent subqueries before starting the outer builder:
+            // resetting a builder can also clear connection-level table aliases.
+            $credits = $kind === 'returns'
+                ? $this->db->table('customer_return_credits')->select('return_sale_id, SUM(amount) AS credit', false)->groupBy('return_sale_id')->getCompiledSelect()
+                : null;
+            $invoiceTotals = $kind === 'sales' ? $this->invoiceTotals($customerId) : null;
+            $builder = $this->db->table('sales AS s')
+                ->select('s.sale_id AS id, s.sale_time AS occurred_at, s.invoice_number AS reference, r.original_due AS amount')
+                ->join('customer_receivables AS r', 'r.sale_id = s.sale_id', 'left')
+                ->where('s.customer_id', $customerId)->where('s.sale_status', COMPLETED);
             $builder->join("($payments) pay", 'pay.sale_id = s.sale_id', 'left', false);
             if ($kind === 'returns') {
-                $credits = $this->db->table('customer_return_credits')->select('return_sale_id, SUM(amount) AS credit', false)->groupBy('return_sale_id')->getCompiledSelect();
                 $builder->select('COALESCE(k.credit, 0) AS debt_credit', false)
                     ->join("($credits) k", 'k.return_sale_id = s.sale_id', 'left', false)
                     ->join('pos_linked_returns AS lr', 'lr.return_sale_id = s.sale_id', 'left')
@@ -44,7 +49,9 @@ class Customer_activity extends Model
             } else {
                 $due = 'COALESCE(r.original_due, pay.legacy_due, 0)';
                 $paid = 'COALESCE(pay.paid, 0)';
-                $builder->select("$due AS original_due, $paid AS paid_at_sale, ($due + $paid) AS settlement_total", false)
+                $builder->join("($invoiceTotals) inv", 'inv.sale_id = s.sale_id', 'left', false)
+                    ->select("$due AS original_due, $paid AS paid_at_sale, inv.invoice_total AS invoice_total", false)
+                    ->select("CASE WHEN $due = 0 THEN 'paid' WHEN $paid > 0 THEN 'mixed' ELSE 'credit' END AS payment_class", false)
                     ->whereIn('s.sale_type', [SALE_TYPE_POS, SALE_TYPE_INVOICE]);
                 if ($type === 'paid') $builder->where("$due = 0", null, false);
                 if ($type === 'credit') $builder->where("$due > 0", null, false)->where("$paid = 0", null, false);
@@ -62,10 +69,10 @@ class Customer_activity extends Model
             if (ctype_digit($search)) $builder->orWhere($id, $search);
             $builder->groupEnd();
         }
-        $summaryBuilder = clone $builder;
-        $summarySql = $summaryBuilder->getCompiledSelect();
+        // The same filtered builder supplies both the summary and paginated rows.
+        $summarySql = $builder->getCompiledSelect(false);
         $sum = match ($kind) {
-            'sales' => 'SUM(paid_at_sale) AS paid_at_sale, SUM(original_due) AS original_due, SUM(settlement_total) AS settlement_total',
+            'sales' => 'SUM(paid_at_sale) AS paid_at_sale, SUM(original_due) AS original_due, SUM(invoice_total) AS invoice_total',
             'returns' => 'SUM(return_total) AS return_total, SUM(cash_refunded) AS cash_refunded, SUM(debt_credit) AS debt_credit, COUNT(*) - COUNT(return_total) AS unknown_returns',
             default => 'SUM(amount) AS amount',
         };
@@ -84,5 +91,27 @@ class Customer_activity extends Model
             unset($row);
         }
         return ['rows' => $rows, 'more' => $more, 'summary' => $summary];
+    }
+
+    /** Original line prices, discounts, stored external taxes and sale rounding; never later collections. */
+    private function invoiceTotals(int $customerId): string
+    {
+        $decimals = (int) totals_decimals();
+        $taxes = $this->db->table('sales_items_taxes')
+            ->select('sale_id, SUM(item_tax_amount) AS tax', false)
+            ->where('tax_type', 1)->groupBy('sale_id')->getCompiledSelect();
+        $rounding = $this->db->table('sales_payments')
+            ->select('sale_id, SUM(payment_amount) AS adjustment', false)
+            ->where('cash_adjustment', 1)->groupBy('sale_id')->getCompiledSelect();
+        $lineTotal = 'CASE WHEN l.discount_type = ' . PERCENT
+            . " THEN l.quantity_purchased * l.item_unit_price - ROUND(l.quantity_purchased * l.item_unit_price * l.discount / 100, $decimals) "
+            . 'ELSE l.quantity_purchased * (l.item_unit_price - l.discount) END';
+        return $this->db->table('sales_items AS l')
+            ->select("l.sale_id, ROUND(SUM($lineTotal), $decimals) + COALESCE(MAX(tx.tax), 0) + COALESCE(MAX(rd.adjustment), 0) AS invoice_total", false)
+            ->join('sales AS parent_sale', 'parent_sale.sale_id = l.sale_id')
+            ->join("($taxes) tx", 'tx.sale_id = l.sale_id', 'left', false)
+            ->join("($rounding) rd", 'rd.sale_id = l.sale_id', 'left', false)
+            ->where('parent_sale.customer_id', $customerId)
+            ->groupBy('l.sale_id')->getCompiledSelect();
     }
 }

@@ -26,7 +26,7 @@ return [
     'mixed' => 'Mixed',
     'count' => 'Entries',
     'unknown_returns' => 'Returns without recorded settlement',
-    'settlement_total' => 'Original settlement total',
+    'invoice_total' => 'Original invoice total',
     'paid_at_sale' => 'Paid at sale',
     'collected' => 'Subsequent collections (to date)',
     'remaining' => 'Current balance',

@@ -51,8 +51,6 @@ $routes->post('supplier-payables/invoice/(:num)/reverse/(:num)', 'Supplier_payab
 $routes->get('opening-balances', 'Opening_balances::getIndex');
 $routes->post('opening-balances/preview', 'Opening_balances::postPreview');
 $routes->post('opening-balances/approve', 'Opening_balances::postApprove');
-$routes->get('customers/activity/(:num)', 'Customers::getActivity/$1');
-$routes->get('customers/profile/(:num)', 'Customers::getProfile/$1');
 $routes->get('collections/opening/(:num)', 'Collections::getOpening/$1');
 $routes->post('collections/opening/(:num)', 'Collections::postOpening/$1');
 $routes->get('collections/collect/(:num)', 'Collections::getCollect/$1');

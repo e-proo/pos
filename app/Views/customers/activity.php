@@ -45,14 +45,15 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
                 <article class="people-activity-entry">
                     <div><strong><bdi>#<?= (int) $entry['id'] ?></bdi></strong><p><bdi><?= esc($entry['reference'] ?? '—') ?></bdi></p></div>
                     <div><span><?= $label('date') ?></span><bdi><?= esc($entry['occurred_at']) ?></bdi></div>
-                    <div><span><?= $label($kind === 'collections' ? 'amount' : ($kind === 'returns' ? 'debt_credit' : 'original_due')) ?></span><strong><bdi><?= esc(to_currency($kind === 'returns' ? $entry['debt_credit'] : ($entry['amount'] ?? '0.00'))) ?></bdi></strong></div>
+                    <div><span><?= $label($kind === 'collections' ? 'amount' : ($kind === 'returns' ? 'debt_credit' : 'original_due')) ?></span><strong><bdi><?= esc(to_currency($kind === 'returns' ? $entry['debt_credit'] : ($kind === 'sales' ? $entry['original_due'] : $entry['amount']))) ?></bdi></strong></div>
                     <?php if ($kind === 'sales' || $kind === 'returns'): ?>
                         <dl class="people-profile-details">
-                            <?php foreach ($kind === 'sales' ? ['settlement_total', 'paid_at_sale', 'collected', 'remaining'] : ['return_total', 'cash_refunded', 'original_sale_id', 'original_reference'] as $field): ?>
+                            <?php foreach ($kind === 'sales' ? ['invoice_total', 'paid_at_sale', 'collected', 'remaining'] : ['return_total', 'cash_refunded', 'original_sale_id', 'original_reference'] as $field): ?>
                                 <div><dt><?= $label($field) ?></dt><dd><bdi><?= esc(!isset($entry[$field]) ? '—' : (in_array($field, ['original_sale_id', 'original_reference'], true) ? (string) $entry[$field] : to_currency($entry[$field]))) ?></bdi></dd></div>
                             <?php endforeach ?>
                         </dl>
                     <?php endif ?>
+                    <?php if ($kind === 'sales'): ?><p><?= $label($entry['payment_class']) ?></p><?php endif ?>
                     <?php if ($canDocument): ?>
                         <a class="pw-btn btn btn-default" href="<?= esc(site_url(($kind === 'collections' ? 'collections/receipt/' : 'sales/receipt/') . (int) $entry['id']), 'attr') ?>"><?= $label('document') ?></a>
                     <?php endif ?>
