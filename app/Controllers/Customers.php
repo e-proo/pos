@@ -51,6 +51,7 @@ class Customers extends Persons
 
     public function getStatement(int $customerId): string|ResponseInterface
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if (!$this->canReadReceivables()) {
             return $this->response->setStatusCode(403);
         }
@@ -63,6 +64,7 @@ class Customers extends Persons
         $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
         $data['can_open_balances'] = $this->employee->isAdmin((int)$this->session->get('person_id'));
         $data['can_edit_due_date'] = $this->canEditDueDate();
+        $data['can_collect'] = $this->employee->has_grant('sales', $this->session->get('person_id'));
         if ($this->request->getGet('format') === 'json') {
             return $this->response->setJSON($data);
         }
