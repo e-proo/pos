@@ -2,10 +2,11 @@
 <section class="pos-credit pos-credit-receipt">
     <header class="pos-credit-hero"><h2><?= lang('Collections.receipt') ?> #<?= esc($receipt['receipt_id']) ?></h2></header>
     <dl class="pos-credit-detail">
-        <dt><?= esc(lang(!empty($receipt['opening_id']) ? 'OpeningBalances.record' : 'Collections.sale')) ?></dt><dd><?= esc($receipt['invoice_number'] ?: 'POS ' . $receipt['sale_id']) ?></dd>
-        <dt><?= lang('Collections.customer') ?></dt><dd><?= esc($receipt['customer_id']) ?></dd>
-        <dt><?= lang('Collections.cash_amount') ?></dt><dd><?= esc($receipt['amount']) ?></dd>
-        <dt><?= lang('Collections.balance') ?></dt><dd><?= esc($receipt['balance_after']) ?></dd>
+        <dt><?= esc(lang(!empty($receipt['opening_id']) ? 'OpeningBalances.record' : 'Collections.sale')) ?></dt><dd><?= esc($receipt['invoice_number'] ?: (!empty($receipt['opening_id']) ? '#' . $receipt['opening_id'] : 'POS ' . $receipt['sale_id'])) ?></dd>
+        <dt><?= esc(lang('ReceivableAging.name')) ?></dt><dd><bdi><?= esc(trim(($receipt['first_name'] ?? '') . ' ' . ($receipt['last_name'] ?? ''))) ?></bdi> (#<?= (int) $receipt['customer_id'] ?>)</dd>
+        <dt><?= esc(lang('CustomerCollectionWorkspace.before')) ?></dt><dd><bdi><?= esc(bcadd($receipt['balance_after'], $receipt['amount'], 2)) ?></bdi></dd>
+        <dt><?= lang('Collections.cash_amount') ?></dt><dd><bdi><?= esc($receipt['amount']) ?></bdi></dd>
+        <dt><?= lang('Collections.balance') ?></dt><dd><bdi><?= esc($receipt['balance_after']) ?></bdi></dd>
         <dt><?= lang('Collections.recorded_at') ?></dt><dd><bdi><?= esc($receipt['received_at']) ?></bdi></dd>
         <dt><?= lang('Collections.collector') ?></dt><dd><?= esc($receipt['employee_id']) ?></dd>
     </dl>

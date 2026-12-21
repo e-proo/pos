@@ -67,7 +67,7 @@ class Customer_receivable extends Model
         return array_column($rows, null, 'sale_id');
     }
 
-    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page): array
+    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page, ?int $exportLimit = null): array
     {
         $balances = $this->balancesSql();
         $p = $this->tableName('people');
@@ -88,8 +88,8 @@ class Customer_receivable extends Model
             default => 'overdue DESC, outstanding DESC, customer_id'
         };
         $like = '%' . $this->db->escapeLikeString($search) . '%';
-        $offset = (max(1, min(100000, $page)) - 1) * self::PAGE_SIZE;
-        $limit = self::PAGE_SIZE;
+        $offset = $exportLimit === null ? (max(1, min(100000, $page)) - 1) * self::PAGE_SIZE : 0;
+        $limit = $exportLimit === null ? self::PAGE_SIZE : max(1, min(5000, $exportLimit));
         $rows = $this->db->query(
             "WITH balances AS ($balances),
              classified AS (

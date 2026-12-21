@@ -37,6 +37,17 @@
     </div>
     <button class="btn btn-primary" type="submit"><?= esc(lang('ReceivableAging.apply')) ?></button>
 </form>
+<?php
+$exportUrl = static fn (string $format): string => site_url('customers/receivables') . '?' . http_build_query([
+    'q' => $search, 'filter' => $filter, 'sort' => $sort, 'format' => $format,
+]);
+?>
+<div class="pos-credit-filters">
+    <a class="btn btn-default" href="<?= esc($exportUrl('csv'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.csv')) ?></a>
+    <?php if (class_exists(ZipArchive::class)): ?>
+        <a class="btn btn-default" href="<?= esc($exportUrl('xlsx'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.xlsx')) ?></a>
+    <?php endif ?>
+</div>
 <?php if ($rows === []): ?>
     <p class="well pos-credit-empty"><?= esc(lang('ReceivableAging.no_results')) ?></p>
 <?php else: ?>

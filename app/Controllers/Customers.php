@@ -270,12 +270,41 @@ class Customers extends Persons
         $sort = $this->queryString('sort');
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
-        $data = model(Customer_receivable::class)->agingOverview($today, $search, $filter, $sort, $page);
-        $data += ['today' => $today, 'page' => $page, 'page_size' => Customer_receivable::PAGE_SIZE];
-        if ($this->queryString('format') === 'json') {
-            return $this->response->setHeader('Cache-Control', 'no-store')->setJSON($data);
+        $format = $this->queryString('format');
+        $export = in_array($format, ['csv', 'xlsx'], true);
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
         }
-        $this->response->setHeader('Cache-Control', 'no-store');
+        $data = model(Customer_receivable::class)->agingOverview(
+            $today, $search, $filter, $sort, $page, $export ? CustomerStatementExport::MAX_MOVEMENTS : null
+        );
+        if ($export) {
+            if ($data['count'] > CustomerStatementExport::MAX_MOVEMENTS) {
+                return $this->response->setStatusCode(422)->setBody(CustomerStatementExport::label('contact_limit'));
+            }
+            $rows = (static function () use ($data, $today): iterable {
+                $label = static fn (string $key, array $args = []) => lang('ReceivableAging.' . $key, $args);
+                yield [[$label('as_of', ['date' => $today]), $today], []];
+                yield [[$label('balance'), $data['outstanding'], $label('overdue'), $data['overdue']], [1, 3]];
+                yield [[$label('name'), lang('OpeningBalances.open_entries'),
+                    ...array_map($label, ['balance', 'overdue', 'earliest', ...Customer_receivable::BUCKETS])], []];
+                foreach ($data['rows'] as $row) {
+                    yield [[html_entity_decode(trim($row['first_name'] . ' ' . $row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                        (int) $row['open_invoices'] + (int) $row['open_opening_balances'],
+                        $row['outstanding'], $row['overdue'], $row['earliest_due'] ?? '',
+                        ...array_map(static fn ($key) => $row[$key], Customer_receivable::BUCKETS)],
+                        [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]];
+                }
+            })();
+            $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+                : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+            return $this->sendCustomerExport('customer-receivables-' . $today, $format, $bytes);
+        }
+        $data += ['today' => $today, 'page' => $page, 'page_size' => Customer_receivable::PAGE_SIZE];
+        if ($format === 'json') {
+            return $this->response->setJSON($data);
+        }
 
         return view('customers/receivables', $data + [
             'search' => $search,

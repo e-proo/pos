@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Models\Customer;
 use App\Models\Customer_collection;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
@@ -45,7 +46,9 @@ class Collections extends Secure_Controller
         $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
         $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
         $requestKey = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
-        return view('sales/collection', compact('debt', 'requestKey', 'opening'));
+        $customer = model(Customer::class)->getInfo((int) $debt['customer_id']);
+        $customerName = trim($customer->first_name . ' ' . $customer->last_name);
+        return view('sales/collection', compact('debt', 'requestKey', 'opening', 'customerName'));
     }
 
     public function postCollect(int $saleId): ResponseInterface

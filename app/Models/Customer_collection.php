@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use CodeIgniter\Database\RawSql;
 use CodeIgniter\Model;
 use Config\OSPOS;
 use DomainException;
@@ -46,6 +47,8 @@ class Customer_collection extends Model
             ->join('customer_receivables AS receivable', 'receivable.sale_id = receipt.sale_id', 'LEFT')
             ->join('sales AS sold', 'sold.sale_id = receipt.sale_id', 'LEFT')
             ->join('customer_opening_balances AS opening', 'opening.opening_id = receipt.opening_id', 'LEFT')
+            ->select('person.first_name, person.last_name')
+            ->join('people AS person', new RawSql('person.person_id = COALESCE(receivable.customer_id, opening.customer_id)'), 'LEFT')
             ->where('receipt.receipt_id', $receiptId)->get()->getRowArray();
     }
 
