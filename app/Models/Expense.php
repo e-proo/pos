@@ -148,7 +148,7 @@ class Expense extends Model
 
         if ($filters['only_cash']) {
             $builder->groupStart();
-            $builder->like('expenses.payment_type', lang('Expenses.cash'));
+            $builder->whereIn('expenses.payment_type', self::paymentLabels('cash'));
             $builder->orWhere('expenses.payment_type IS NULL');
             $builder->groupEnd();
         }
@@ -241,6 +241,44 @@ class Expense extends Model
         return $empty_obj;
     }
 
+    /** Map the form's Sales labels and historical Expenses labels to ledger channels. */
+    private static function paymentLabels(string ...$types): array
+    {
+        $labels = [];
+        foreach ($types as $type) {
+            $keys = ["Sales.$type", "Expenses.$type"];
+            if (in_array($type, ['bank_transfer', 'wallet'], true)) {
+                $keys[] = 'CashDrawers.expense_' . $type . '_tender';
+            }
+            foreach ($keys as $key) {
+                foreach ([null, 'en', 'ar-EG', 'ar-LB'] as $locale) {
+                    $label = lang($key, [], $locale);
+                    if ($label !== $key && $label !== '') {
+                        $labels[] = $label;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($labels));
+    }
+
+    private static function drawerChannel(string $payment): ?string
+    {
+        foreach ([
+            'cash'  => ['cash'],
+            'bank'  => ['bank_transfer', 'wallet', 'debit', 'credit', 'upi'],
+            'check' => ['check'],
+            'other' => ['due'],
+        ] as $channel => $types) {
+            if (in_array($payment, self::paymentLabels(...$types), true)) {
+                return $channel;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Inserts or updates an expense
      */
@@ -250,9 +288,15 @@ class Expense extends Model
         if ($expense_id !== NEW_ENTRY && $drawer->hasExpense([$expense_id])) {
             throw new \DomainException('expense_locked');
         }
-        if ($actor !== null && in_array($expense_data['payment_type'], [
-            lang('Expenses.cash'), lang('Expenses.cash', [], 'en'), lang('Expenses.cash', [], 'ar-EG'), lang('Expenses.cash', [], 'ar-LB'),
-        ], true) && !$expense_data['deleted'] && $expense_id === NEW_ENTRY) {
+        if ($actor !== null && $expense_id !== NEW_ENTRY && !$this->exists($expense_id)) {
+            throw new \DomainException('error_invalid');
+        }
+        $channel = self::drawerChannel((string) $expense_data['payment_type']);
+        if ($actor !== null && !$expense_data['deleted'] && $expense_id === NEW_ENTRY
+            && ($channel !== null || $drawer->enabled())) {
+            if ($channel === null) {
+                throw new \DomainException('error_invalid');
+            }
             if (!$this->db->transBegin()) {
                 return false;
             }
@@ -268,7 +312,7 @@ class Expense extends Model
                 }
                 $expense_data['expense_id'] = (int) $this->db->insertID();
                 if ($shift) {
-                    $drawer->record($shift, $actor, 'expense', 'cash', bcsub('0', (string) $expense_data['amount'], 4),
+                    $drawer->record($shift, $actor, 'expense', $channel, bcsub('0', (string) $expense_data['amount'], 4),
                         $expense_data['expense_id'], mb_substr((string) $expense_data['description'], 0, 240));
                 }
                 if (!$this->db->transStatus() || !$this->db->transCommit()) {
@@ -283,8 +327,7 @@ class Expense extends Model
         }
         // Do not turn a prior or non-cash expense into an unreconciled cash entry after cutover.
         if ($actor !== null && $expense_id !== NEW_ENTRY && $drawer->enabled()
-            && in_array($expense_data['payment_type'], [lang('Expenses.cash'), lang('Expenses.cash', [], 'en'),
-                lang('Expenses.cash', [], 'ar-EG'), lang('Expenses.cash', [], 'ar-LB')], true)) {
+            && $channel === 'cash') {
             throw new \DomainException('expense_locked');
         }
         $builder = $this->db->table('expenses');
@@ -343,7 +386,7 @@ class Expense extends Model
         }
 
         if ($filters['only_cash']) {
-            $builder->like('payment_type', lang('Expenses.cash'));
+            $builder->groupStart()->whereIn('payment_type', self::paymentLabels('cash'))->orWhere('payment_type IS NULL')->groupEnd();
         }
 
         if ($filters['only_due']) {
@@ -372,7 +415,15 @@ class Expense extends Model
      */
     public function get_payment_options(): array
     {
-        return get_payment_options();
+        $options = get_payment_options();
+        // Some Sales locales leave both bank and wallet blank, collapsing them into one option.
+        foreach (['bank_transfer', 'wallet'] as $type) {
+            unset($options[lang('Sales.' . $type)]);
+            $label = lang('CashDrawers.expense_' . $type . '_tender');
+            $options[$label] = $label;
+        }
+
+        return $options;
     }
 
     /**
