@@ -79,3 +79,16 @@
         .pos-modern .people-profile .people-profile-grid, .pos-modern .people-profile .people-service-grid { grid-template-columns: minmax(0, 1fr); }
     }
 }
+
+@media screen {
+    .pos-modern .pos-people .people-activity-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-block-end: 16px; }
+    .pos-modern .pos-people .people-activity-filter label { flex: 1 1 160px; min-width: 0; margin: 0; }
+    .pos-modern .pos-people .people-activity-filter input { min-height: 46px; font-size: 16px; }
+    .pos-modern .pos-people .people-activity-entry { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: 12px; align-items: center; padding: 14px 0; border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+    .pos-modern .pos-people .people-activity-entry span { display: block; color: var(--muted); font-size: 13px; }
+    .pos-modern .pos-people .people-activity-entry p { margin: 4px 0 0; }
+    @media (max-width: 767px) {
+        .pos-modern .pos-people .people-activity-entry { grid-template-columns: minmax(0,1fr); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-block: 10px; }
+        .pos-modern .pos-people .people-activity-filter label { flex-basis: 100%; }
+    }
+}
