@@ -37,7 +37,7 @@
                 <?php endif ?>
             </td>
             <td role="cell" data-action-cell<?= bccomp($invoice['remaining'], '0', 2) > 0 ? '' : ' class="pos-credit-no-action"' ?>>
-              <?php if (bccomp($invoice['remaining'], '0', 2) > 0): ?>
+              <?php if (!empty($can_collect) && bccomp($invoice['remaining'], '0', 2) > 0): ?>
                   <a class="btn btn-primary" href="<?= site_url(!empty($invoice['opening_id']) ? 'collections/opening/' . (int)$invoice['opening_id'] : 'collections/collect/' . (int)$invoice['sale_id']) ?>"><?= esc(lang('Collections.title')) ?></a>
               <?php endif ?>
             </td>
