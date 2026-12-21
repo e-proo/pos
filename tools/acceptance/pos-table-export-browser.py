@@ -22,6 +22,7 @@ assert urlsplit(BASE).scheme == "http" and urlsplit(BASE).hostname in ("127.0.0.
 TODAY = datetime.now(ZoneInfo("Asia/Aden")).date()
 FROM = TODAY - timedelta(days=30)
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+EXTRA_FORMATS = os.environ.get("POS_TEST_EXTRA_EXPORT_FORMATS") == "on"
 
 
 def download(page, fmt, path):
@@ -89,7 +90,15 @@ with TemporaryDirectory() as files, sync_playwright() as playwright:
         assert response and response.ok, (endpoint, page.url, page.title())
         expect(page.locator("html")).to_have_attribute("dir", "rtl")
         expect(page.locator("#table tbody")).to_contain_text(value)
-        for fmt in ("pdf", "csv", "excel" if endpoint in ("items", "suppliers", "customers") else "xlsx"):
+        excel = "excel" if endpoint in ("items", "suppliers", "customers") else "xlsx"
+        expected_formats = ["pdf", excel] + (["csv", "json", "xml", "txt", "sql"] if EXTRA_FORMATS else [])
+        page.locator(".export button").click()
+        menu = page.locator(".export [data-type]")
+        assert menu.evaluate_all("(nodes) => nodes.map(node => node.dataset.type)") == expected_formats
+        for item in menu.all():
+            expect(item).to_be_visible()
+        page.locator(".export button").click()
+        for fmt in ("pdf", excel, *(("csv",) if EXTRA_FORMATS else ())):
             file = Path(files) / fmt
             data = download(page, fmt, file)
             if fmt == "pdf":
@@ -102,7 +111,7 @@ with TemporaryDirectory() as files, sync_playwright() as playwright:
                 assert "DisplayRightToLeft" in html and value in html
             else:
                 verify_workbook(data, value)
-        if endpoint == "items":
+        if endpoint == "items" and EXTRA_FORMATS:
             for fmt in ("json", "xml", "txt", "sql"):
                 data = download(page, fmt, Path(files) / fmt).decode("utf-8-sig")
                 if fmt == "json":
@@ -112,6 +121,10 @@ with TemporaryDirectory() as files, sync_playwright() as playwright:
 
     base = f"{BASE}/purchase-supplier-reports"
     query = f"?from={FROM}&through={TODAY}"
+    response = page.goto(base + query)
+    assert response and response.ok
+    expect(page.locator('.report-actions a[href*="purchase-supplier-reports/export"]')).to_have_count(int(EXTRA_FORMATS))
+    expect(page.locator('.report-actions a[href*="purchase-supplier-reports/print"]')).to_be_visible()
     response = page.request.get(base + "/export" + query)
     assert response.ok and response.body().startswith(b"\xef\xbb\xbf"), response.status
     assert "مورد الألبان" in response.body().decode("utf-8-sig")

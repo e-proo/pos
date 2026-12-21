@@ -63,7 +63,7 @@
                 sortable: true,
                 showExport: true,
                 exportDataType: 'all',
-                exportTypes: ['json', 'xml', 'csv', 'txt', 'sql', 'xlsx', 'pdf'],
+                exportTypes: <?= json_encode(\App\Libraries\TableExportPolicy::formats('xlsx')) ?>,
                 pagination: true,
                 showColumns: true,
                 data: <?= json_encode($data) ?>,

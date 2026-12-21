@@ -61,7 +61,7 @@
                 uniqueId: 'id',
                 showExport: true,
                 exportDataType: 'all',
-                exportTypes: ['json', 'xml', 'csv', 'txt', 'sql', 'xlsx', 'pdf'],
+                exportTypes: <?= json_encode(\App\Libraries\TableExportPolicy::formats('xlsx')) ?>,
                 data: <?= json_encode($summary_data) ?>,
                 iconSize: 'sm',
                 loadingTemplate: function (loadingMessage) {

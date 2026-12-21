@@ -74,7 +74,9 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
         </nav>
         <div class="report-actions print_hide">
             <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default']) ?>
-            <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
+            <?php if (\App\Libraries\TableExportPolicy::showsExtraFormats()): ?>
+                <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
+            <?php endif ?>
         </div>
         <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters print_hide">
             <input type="hidden" name="tab" value="<?= esc($activeSection, 'attr') ?>">

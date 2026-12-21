@@ -56,6 +56,8 @@
         }
     };
 
-    $.extend($.fn.bootstrapTable.defaults, $.fn.bootstrapTable.locales["<?= current_language_code() ?>"]);
+    $.extend($.fn.bootstrapTable.defaults, $.fn.bootstrapTable.locales["<?= current_language_code() ?>"], {
+        exportTypes: <?= json_encode(\App\Libraries\TableExportPolicy::formats()) ?>
+    });
 
 })(jQuery);
