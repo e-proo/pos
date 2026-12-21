@@ -116,6 +116,7 @@ final class Cash_drawers extends Secure_Controller
             }
             $this->session->setFlashdata('error', lang('CashDrawers.error_' . $error->getMessage()));
             $this->session->setFlashdata('cash_form_old', array_intersect_key($this->request->getPost(), array_flip([
+                'drawer_id', 'name', 'employee_id', 'sale_default', 'withdraw_default', 'opening_cash',
                 'counted_cash', 'counted_bank', 'counted_check', 'note', 'kind', 'amount', 'operation_key',
             ])));
             $this->session->setFlashdata('cash_form_error', $notice);
