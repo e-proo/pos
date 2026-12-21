@@ -55,12 +55,14 @@ class Customers extends Persons
         if (!$this->canReadReceivables()) return $this->response->setStatusCode(403);
         if (!$this->customer->exists($customerId)) return $this->response->setStatusCode(404);
         $kind = $this->queryString('kind') ?: 'sales';
+        $type = $this->queryString('type') ?: 'all';
         $search = trim($this->queryString('search'));
         $page = $this->queryString('page') ?: '1';
         try {
             $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
             $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
-            if (!in_array($kind, ['sales', 'collections', 'returns'], true)
+            if (!in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
+                || !in_array($kind, ['sales', 'collections', 'returns'], true)
                 || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
                 || strlen($search) > 200 || ($from !== '' && $to !== '' && $from > $to)) {
                 throw new InvalidArgumentException();
@@ -71,8 +73,8 @@ class Customers extends Persons
         $page = (int) $page;
         $customer = $this->customer->getInfo($customerId);
         $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
-        $history = model(\App\Models\Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page);
-        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument', 'history'));
+        $history = model(\App\Models\Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page, $type);
+        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument', 'history', 'type'));
     }
 
     public function getProfile(int $customerId): string|ResponseInterface
