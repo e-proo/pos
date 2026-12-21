@@ -171,6 +171,34 @@ class Customer extends Person
     }
 
     /**
+     * Read the displayed historical purchase total for a page of customers.
+     * Match get_stats(): completed sales with item lines, counting each payment
+     * (net of its cash refund) once even when the sale has multiple lines.
+     *
+     * @param list<int|string> $customerIds
+     * @return array<int, string>
+     */
+    public function purchaseTotals(array $customerIds): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $items = $this->db->escapeIdentifiers($this->db->prefixTable('sales_items'));
+        $rows = $this->db->table('sales AS s')
+            ->select('s.customer_id')
+            ->select('SUM(p.payment_amount - p.cash_refund) AS total', false)
+            ->join('sales_payments AS p', 'p.sale_id = s.sale_id')
+            ->whereIn('s.customer_id', $customerIds)
+            ->where('s.sale_status', COMPLETED)
+            ->where("EXISTS (SELECT 1 FROM $items AS purchase_line WHERE purchase_line.sale_id = s.sale_id)", null, false)
+            ->groupBy('s.customer_id')
+            ->get()->getResultArray();
+
+        return array_column($rows, 'total', 'customer_id');
+    }
+
+    /**
      * Gets information about multiple customers
      */
     public function get_multiple_info(array $person_ids): ResultInterface

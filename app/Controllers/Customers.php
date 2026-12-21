@@ -17,7 +17,6 @@ use Config\OSPOS;
 use Config\Services;
 use DomainException;
 use InvalidArgumentException;
-use stdClass;
 
 class Customers extends Persons
 {
@@ -38,8 +37,8 @@ class Customers extends Persons
 
     public function getIndex(): string
     {
-        $data['table_headers'] = get_customer_manage_table_headers();
         $data['show_receivables'] = $this->canReadReceivables();
+        $data['table_headers'] = get_customer_manage_table_headers($data['show_receivables']);
         if ($data['show_receivables'] && env('POS_MODERN_UI', 'on') !== 'off') {
             $this->response->setHeader('Cache-Control', 'private, no-store');
             $summary = model(Customer_receivable::class)->agingOverview(date('Y-m-d'), '', 'all', 'overdue', 1);
@@ -57,13 +56,13 @@ class Customers extends Persons
         $kind = $this->queryString('kind') ?: 'sales';
         $type = $this->queryString('type') ?: 'all';
         $search = trim($this->queryString('search'));
-        $page = $this->queryString('page') ?: '1';
+        $page = $this->request->getGet('page') ?? '1';
         try {
             $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
             $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
             if (!in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
                 || !in_array($kind, ['sales', 'collections', 'returns'], true)
-                || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
+                || !is_string($page) || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
                 || strlen($search) > 200 || ($from !== '' && $to !== '' && $from > $to)) {
                 throw new InvalidArgumentException();
             }
@@ -376,26 +375,15 @@ class Customers extends Persons
     public function getRow(int $row_id): ResponseInterface
     {
         $person = $this->customer->getInfo($row_id);
-
-        // Retrieve the total amount the customer spent so far together with min, max and average values
-        $stats = $this->customer->get_stats($person->person_id);
-
-        if (empty($stats)) {
-            // Create object with empty properties.
-            $stats = new stdClass();
-            $stats->total = 0;
-            $stats->min = 0;
-            $stats->max = 0;
-            $stats->average = 0;
-            $stats->avg_discount = 0;
-            $stats->quantity = 0;
+        if (empty($person->person_id)) {
+            return $this->response->setStatusCode(404);
         }
+        $canRead = $this->canReadReceivables();
+        $total = $canRead ? ($this->customer->purchaseTotals([$row_id])[$row_id] ?? '0') : null;
 
-        $data_row = get_customer_data_row($person, $stats);
-
-        return $this->response->setJSON($data_row);
+        return $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setJSON(get_customer_data_row($person, $total));
     }
-
 
     /**
      * Returns customer table data rows. This will be called with AJAX.
@@ -408,29 +396,18 @@ class Customers extends Persons
         $sort = $this->sanitizeSortColumn(customer_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'people.person_id');
         $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
-        $customers = $this->customer->search($search, $limit, $offset, $sort, $order);
-        $total_rows = $this->customer->get_found_rows($search);
+        $people = $this->customer->search($search, $limit, $offset, $sort, $order)->getResult();
+        $totalRows = $this->customer->get_found_rows($search);
+        $canRead = $this->canReadReceivables();
+        $totals = $canRead ? $this->customer->purchaseTotals(array_column($people, 'person_id')) : [];
 
-        $data_rows = [];
-
-        foreach ($customers->getResult() as $person) {
-            // Retrieve the total amount the customer spent so far together with min, max and average values
-            $stats = $this->customer->get_stats($person->person_id);
-            if (empty($stats)) {
-                // Create object with empty properties.
-                $stats = new stdClass();
-                $stats->total = 0;
-                $stats->min = 0;
-                $stats->max = 0;
-                $stats->average = 0;
-                $stats->avg_discount = 0;
-                $stats->quantity = 0;
-            }
-
-            $data_rows[] = get_customer_data_row($person, $stats);
+        $rows = [];
+        foreach ($people as $person) {
+            $rows[] = get_customer_data_row($person, $canRead ? ($totals[$person->person_id] ?? '0') : null);
         }
 
-        return $this->response->setJSON(['total' => $total_rows, 'rows' => $data_rows]);
+        return $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setJSON(['total' => $totalRows, 'rows' => $rows]);
     }
 
     /**
@@ -457,6 +434,7 @@ class Customers extends Persons
      */
     public function getView(int $customerId = NEW_ENTRY): string
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($customerId == null) {
             $customerId = NEW_ENTRY;
         }
@@ -494,7 +472,7 @@ class Customers extends Persons
         $data['use_destination_based_tax'] = $this->config['use_destination_based_tax'];
 
         // Retrieve the total amount the customer spent so far together with min, max and average values
-        $stats = $this->customer->get_stats($customerId);
+        $stats = $data['can_read_followup'] && $customerId > 0 ? $this->customer->get_stats($customerId) : null;
         if (!empty($stats)) {
             foreach (get_object_vars($stats) as $property => $value) {
                 $info->$property = $value;
@@ -512,6 +490,21 @@ class Customers extends Persons
      */
     public function postSave(int $customerId = NEW_ENTRY): ResponseInterface
     {
+        $date = $this->request->getPost('date');
+        $format = $this->config['dateformat'] . ' ' . $this->config['timeformat'];
+        $dateFormatter = is_string($date) && !str_contains($date, "\0")
+            ? date_create_from_format($format, $date) : false;
+        $dateErrors = $dateFormatter === false ? false : date_get_last_errors();
+        if ($dateFormatter === false || $dateErrors !== false) {
+            // Keep the existing AJAX contract so the form can keep the operator's input.
+            return $this->response->setJSON([
+                'success' => false,
+                'field' => 'date',
+                'message' => lang('Sales.date_required'),
+                'id' => $customerId,
+            ]);
+        }
+
         $firstName = $this->request->getPost('first_name');
         $lastName = $this->request->getPost('last_name');
         $email = strtolower($this->request->getPost('email', FILTER_SANITIZE_EMAIL));
@@ -534,8 +527,6 @@ class Customers extends Persons
             'country'      => $this->request->getPost('country'),
             'comments'     => $this->request->getPost('comments')
         ];
-
-        $dateFormatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $this->request->getPost('date'));
 
         $customerData = [
             'consent'           => $this->request->getPost('consent') != null,

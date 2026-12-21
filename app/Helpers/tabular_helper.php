@@ -267,9 +267,9 @@ function customer_headers(): array
 /**
  * Get the header for the customer tabular view
  */
-function get_customer_manage_table_headers(): string
+function get_customer_manage_table_headers(bool $showTotal): string
 {
-    $headers = customer_headers();
+    $headers = array_values(array_filter(customer_headers(), static fn (array $column): bool => $showTotal || !isset($column['total'])));
 
     $employee = model(Employee::class);
     $session = session();
@@ -284,7 +284,7 @@ function get_customer_manage_table_headers(): string
 /**
  * Get the html data row for the customer
  */
-function get_customer_data_row(object $person, object $stats): array
+function get_customer_data_row(object $person, ?string $total): array
 {
     $controller = get_controller();
 
@@ -293,7 +293,7 @@ function get_customer_data_row(object $person, object $stats): array
         $id = (int) $person->person_id;
         $actions = '<div class="people-row-actions">'
             . anchor('customers/profile/' . $id, esc(lang('CustomerProfile.title')), ['class' => 'btn btn-default btn-sm']);
-        if (model(Employee::class)->has_grant('reports_sales', session()->get('person_id'))) {
+        if ($total !== null) {
             $actions .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')), ['class' => 'btn btn-default btn-sm'])
             . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')), ['class' => 'btn btn-default btn-sm'])
             ;
@@ -307,7 +307,6 @@ function get_customer_data_row(object $person, object $stats): array
         'first_name'       => $person->first_name,
         'email'            => empty($person->email) ? '' : mailto(esc($person->email), esc($person->email)),
         'phone_number'     => $person->phone_number,
-        'total'            => to_currency($stats->total),
         'messages'         => empty($person->phone_number)
             ? ''
             : anchor(
@@ -328,7 +327,7 @@ function get_customer_data_row(object $person, object $stats): array
                 'title'           => lang(ucfirst($controller) . ".update")
             ]
         ) . $actions
-    ];
+    ] + ($total !== null ? ['total' => to_currency($total)] : []);
 }
 
 function supplier_headers(): array

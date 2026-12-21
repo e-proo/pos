@@ -375,10 +375,12 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             </tr>
                         <?php } ?>
                     <?php endif; ?>
-                    <tr>
-                        <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.customer_total') ?></th>
-                        <th style="width: 45%; text-align: right;"><?= to_currency($customer_total) ?></th>
-                    </tr>
+                    <?php if (isset($customer_total)): ?>
+                        <tr data-customer-purchase-total>
+                            <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.customer_total') ?></th>
+                            <th style="width: 45%; text-align: right;"><?= to_currency($customer_total) ?></th>
+                        </tr>
+                    <?php endif; ?>
                 </table>
 
                 <?= anchor(

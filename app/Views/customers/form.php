@@ -13,6 +13,7 @@
 
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
 <ul id="error_message_box" class="error_message_box"></ul>
+<p class="alert alert-danger customer-save-error" role="alert" hidden></p>
 
 <?= form_open("$controller_name/save/$person_info->person_id", ['id' => 'customer_form', 'class' => 'form-horizontal', 'data-plugin-form' => 'true']) ?>
 
@@ -31,15 +32,11 @@
     <div class="tab-content pos-credit-customer-form">
         <div class="tab-pane fade in active" id="customer_basic_info">
             <fieldset>
-                <?php if (!empty($person_info->person_id) && (int) $person_info->person_id > 0): ?>
-    <p><a href="<?= esc(site_url('customers/statement/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a></p>
-    <?php if ($can_read_followup ?? false): ?>
-        <p><a href="<?= esc(site_url('customers/collectionFollowup/' . (int) $person_info->person_id), 'attr') ?>">
-            <?= esc(lang('CollectionFollowup.title')) ?>
-        </a></p>
-    <?php endif ?>
-<?php endif ?>
-<div class="form-group form-group-sm">
+                <?php if (($can_read_followup ?? false) && (int) $person_info->person_id > 0): ?>
+                    <p><a href="<?= esc(site_url('customers/statement/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a></p>
+                    <p><a href="<?= esc(site_url('customers/collectionFollowup/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('CollectionFollowup.title')) ?></a></p>
+                <?php endif; ?>
+                <div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.consent'), 'consent', ['class' => 'control-label col-xs-3 text-danger required']) ?>
                     <div class="col-xs-1">
                         <?= form_checkbox('consent', 1, $person_info->consent == '' ? !$config['enforce_privacy'] : (bool)$person_info->consent) ?>
@@ -363,8 +360,17 @@
 
         $('#customer_form').validate($.extend({
             submitHandler: function(form) {
+                const dialog = $(form).closest('.modal-content');
+                const saveError = $(form).siblings('.customer-save-error');
+                saveError.prop('hidden', true).text('');
                 $(form).ajaxSubmit({
                     success: function(response) {
+                        if (!response.success && response.field === 'date') {
+                            saveError.text(response.message).prop('hidden', false);
+                            dialog.find('#submit').prop('disabled', false).css('opacity', '');
+                            $(form).find('[name="date"]').trigger('focus');
+                            return;
+                        }
                         dialog_support.hide();
                         table_support.handle_submit("<?= $controller_name ?>", response);
                     },

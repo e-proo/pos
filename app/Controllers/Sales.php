@@ -1501,7 +1501,7 @@ class Sales extends Secure_Controller
                 $data['customer_rewards']['package_name'] = $package_name;
             }
 
-            if ($stats) {
+            if ($stats && $this->employee->has_grant('reports_sales', $this->session->get('person_id'))) {
                 $cust_stats = $this->customer->get_stats($customer_id);
                 $data['customer_total'] = empty($cust_stats) ? 0 : $cust_stats->total;
             }
