@@ -262,7 +262,7 @@ class Sale extends Model
         }
 
         // Native sale tenders retain their sale-date attribution. A linked
-        // collection is a cash receipt on the actual collection date.
+        // collection is a receipt on the actual collection date.
         $paymentDate = 'sales.sale_time';
         if ($this->db->tableExists('customer_collection_receipts')) {
             $builder->join('customer_collection_receipts AS receipt', 'receipt.payment_id = sales_payments.payment_id', 'LEFT');
@@ -358,15 +358,22 @@ class Sale extends Model
         if (in_array($filters['sale_type'], ['all', 'sales'], true)
             && !$filters['is_valid_receipt'] && !$filters['only_invoices'] && !$filters['only_due']
             && !$filters['only_check'] && !$filters['only_creditcard'] && !$filters['only_debit']
-            && !$filters['only_bank_transfer'] && !$filters['only_wallet']
+            && !$filters['only_wallet']
             && is_string($filters['start_date']) && is_string($filters['end_date'])
             && $this->db->fieldExists('opening_id', 'customer_collection_receipts')) {
-            $openingCash = model(Customer_collection::class)->openingCash($filters['start_date'], $filters['end_date'], $search);
-            if ((int)$openingCash['count'] > 0) {
+            $customerId = $filters['selected_customer'] ? (int)(new Sale_lib())->get_customer() : null;
+            $openingPayments = model(Customer_collection::class)->openingPayments(
+                $filters['start_date'], $filters['end_date'], $search, customerId: $customerId
+            );
+            foreach ($openingPayments as $payment) {
+                $isBank = $payment['channel'] === 'bank';
+                if (($filters['only_cash'] && $isBank) || ($filters['only_bank_transfer'] && !$isBank)) {
+                    continue;
+                }
                 $payments[] = [
-                    'payment_type' => lang('OpeningBalances.cash'),
-                    'count' => $openingCash['count'],
-                    'payment_amount' => $openingCash['amount'],
+                    'payment_type' => lang($isBank ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
+                    'count' => $payment['count'],
+                    'payment_amount' => $payment['amount'],
                 ];
             }
         }

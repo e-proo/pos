@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\SaleTenderPolicy;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Model;
 use Config\OSPOS;
@@ -52,27 +53,45 @@ class Customer_collection extends Model
             ->where('receipt.receipt_id', $receiptId)->get()->getRowArray();
     }
 
-    public function openingCash(string $start, string $end, ?string $search = null, bool $timestamps = false): array
+    public function openingPayments(string $start, string $end, ?string $search = null, bool $timestamps = false, ?int $customerId = null): array
     {
         $byDate = !$timestamps && empty(config(OSPOS::class)->settings['date_or_time_format']);
         $date = $byDate ? 'DATE(receipt.received_at)' : 'receipt.received_at';
         $builder = $this->db->table($this->table . ' receipt')
-            ->select('COUNT(*) AS count, COALESCE(SUM(receipt.amount), 0.00) AS amount', false)
+            ->select('receipt.channel, COUNT(*) AS count, SUM(receipt.amount) AS amount', false)
             ->where('receipt.opening_id IS NOT NULL', null, false)
             ->where("$date >=", rawurldecode($start))
             ->where("$date <=", rawurldecode($end));
+        if ($customerId !== null || ($search !== null && $search !== '')) {
+            $builder->join('customer_opening_balances o', 'o.opening_id = receipt.opening_id');
+        }
+        if ($customerId !== null) {
+            $builder->where('o.customer_id', $customerId);
+        }
         if ($search !== null && $search !== '') {
-            $builder->join('customer_opening_balances o', 'o.opening_id = receipt.opening_id')
-                ->join('people p', 'p.person_id = o.customer_id')
+            $builder->join('people p', 'p.person_id = o.customer_id')
                 ->join('customers c', 'c.person_id = o.customer_id')
                 ->groupStart()->like('o.source_ref', $search)->orLike('p.first_name', $search)
                 ->orLike('p.last_name', $search)->orLike('c.company_name', $search)->groupEnd();
         }
-        return $builder->get()->getRowArray();
+        return $builder->groupBy('receipt.channel')->get()->getResultArray();
     }
 
-    public function record(int $saleId, int $employeeId, string $amount, string $key, bool $opening = false): int
-    {
+    public function record(
+        int $saleId,
+        int $employeeId,
+        string $amount,
+        string $key,
+        bool $opening = false,
+        string $channel = 'cash',
+        string $reference = '',
+    ): int {
+        $reference = trim($reference);
+        if (!in_array($channel, ['cash', 'bank'], true)
+            || ($channel === 'cash' && $reference !== '')
+            || ($channel === 'bank' && !preg_match('/\A[^\p{C}]{1,40}\z/u', $reference))) {
+            throw new InvalidArgumentException('Invalid collection channel or reference.');
+        }
         if (!preg_match('/\A(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?\z/D', $amount)
             || bccomp($amount, '0', 2) <= 0
             || !preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/D', $key)) {
@@ -87,7 +106,7 @@ class Customer_collection extends Model
         try {
             $drawer = new CashDrawer($this->db);
             // An original sale is the shared serialization point for credit
-            // allocation, cash collections and POS-5 returns.
+            // allocation, collections and POS-5 returns.
             $column = $opening ? 'opening_id' : 'sale_id';
             if ($opening) {
                 $balances = $this->db->protectIdentifiers('customer_opening_balances', true);
@@ -107,13 +126,17 @@ class Customer_collection extends Model
             $existing = $this->db->table($this->table)->where('request_key', $key)->get()->getRowArray();
             if ($existing) {
                 if ((int)$existing[$column] !== $saleId || (int)$existing['employee_id'] !== $employeeId
-                    || bccomp((string)$existing['amount'], $amount, 2) !== 0) {
+                    || bccomp((string)$existing['amount'], $amount, 2) !== 0
+                    || $existing['channel'] !== $channel || $existing['reference_code'] !== $reference) {
                     throw new DomainException('conflict');
                 }
                 if (!$this->db->transCommit()) {
                     throw new RuntimeException('Could not finish receipt replay.');
                 }
                 return (int)$existing['receipt_id'];
+            }
+            if (!SaleTenderPolicy::enabled(config(OSPOS::class)->settings, $channel)) {
+                throw new DomainException('channel_disabled');
             }
             $sum = $this->db->table($this->table)->selectSum('amount')
                 ->where($column, $saleId)->get()->getRowArray()['amount'] ?? '0';
@@ -129,12 +152,12 @@ class Customer_collection extends Model
                 if (!$this->db->table('sales_payments')->insert([
                     'sale_id' => $saleId,
                     'employee_id' => $employeeId,
-                    'payment_type' => lang('Sales.cash'),
+                    'payment_type' => lang($channel === 'bank' ? 'Sales.bank_transfer' : 'Sales.cash'),
                     'payment_amount' => $amount,
                     'payment_time' => $stamp,
                     'cash_refund' => '0.00',
                     'cash_adjustment' => 0,
-                    'reference_code' => '',
+                    'reference_code' => $reference,
                 ])) {
                     throw new RuntimeException('Could not record native payment.');
                 }
@@ -145,6 +168,8 @@ class Customer_collection extends Model
             }
             if (!$this->db->table($this->table)->insert([
                 'request_key' => $key,
+                'channel' => $channel,
+                'reference_code' => $reference,
                 $column => $saleId,
                 'payment_id' => $payment,
                 'amount' => $amount,
@@ -156,7 +181,7 @@ class Customer_collection extends Model
             }
             $id = (int)$this->db->insertID();
             if ($shift && $id) {
-                $drawer->record($shift, $employeeId, 'collection', 'cash', $amount, $id);
+                $drawer->record($shift, $employeeId, 'collection', $channel, $amount, $id);
             }
             if (!$id || !$this->db->transStatus() || !$this->db->transCommit()) {
                 throw new RuntimeException('Could not commit collection.');

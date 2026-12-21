@@ -7,6 +7,7 @@ import re
 import secrets
 import uuid
 from decimal import Decimal
+from html import unescape
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -116,7 +117,7 @@ act("open", {"drawer_id":drawer_a,"opening_cash":"0"})
 shift_a = int(scalar(f"SELECT id FROM T_pos_cash_shifts WHERE drawer_id={drawer_a}"))
 h.check(scalar("SELECT COUNT(*) FROM T_pos_cash_shifts") == "1", "duplicate open prevented")
 live = h.request("cash_drawers")
-h.check("action=close" in live and 'name="opening_cash"' not in live, "active drawer switches to shift actions")
+h.check("action=close" in unescape(live) and 'name="opening_cash"' not in live, "active drawer switches to shift actions")
 review = h.request(f"cash_drawers?shift={shift_a}&action=close")
 h.check('id="drawer-close" open' in review and review.count('data-expected=') == 3
         and 'name="version"' in review, "direct close opens the three-channel comparison with version protection")

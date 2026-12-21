@@ -1110,10 +1110,17 @@ class Reports extends Secure_Controller
         $labels = [];
         $series = [];
 
+        $paymentsTotal = 0.0;
         foreach ($report_data as $row) {
-            if ($row['trans_group'] == lang('Reports.trans_payments') && !empty($row['trans_amount'])) {
+            if ($row['trans_group'] === lang('Reports.trans_payments')) {
+                $paymentsTotal += abs((float)$row['trans_amount']);
+            }
+        }
+        foreach ($report_data as $row) {
+            if ($row['trans_group'] === lang('Reports.trans_payments') && (float)$row['trans_amount'] !== 0.0) {
                 $labels[] = $row['trans_type'];
-                $series[] = ['meta' => $row['trans_type'] . ' ' . round($row['trans_amount'] / $summary['total'] * 100, 2) . '%', 'value' => $row['trans_amount']];
+                $percentage = round(abs((float)$row['trans_amount']) / $paymentsTotal * 100, 2);
+                $series[] = ['meta' => $row['trans_type'] . ' ' . $percentage . '%', 'value' => $row['trans_amount']];
             }
         }
 

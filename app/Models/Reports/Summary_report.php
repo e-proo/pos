@@ -99,18 +99,31 @@ abstract class Summary_report extends Report
         $builder->join('sales_report_payments_temp AS payments', 'sales.sale_id = payments.sale_id', 'LEFT OUTER');
     }
 
-    private function __common_where(array $inputs, &$builder): void
+    private function __common_where(array $inputs, BaseBuilder &$builder): void
     {
-        $config = config(OSPOS::class)->settings;
+        $this->wherePeriod($inputs, $builder, 'sales.sale_time');
+        $this->whereSaleScope($inputs, $builder);
+    }
 
-        if (empty($config['date_or_time_format'])) {
-            $builder->where('DATE(sales.sale_time) BETWEEN ' . $this->db->escape($inputs['start_date']) . ' AND ' . $this->db->escape($inputs['end_date']));
-        } else {
-            $builder->where('sales.sale_time BETWEEN ' . $this->db->escape(rawurldecode($inputs['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date'])));
-        }
+    /** The timestamp expression is fixed by the caller, never supplied by the request. */
+    protected function wherePeriod(array $inputs, BaseBuilder $builder, string $timestamp): void
+    {
+        $time = !empty(config(OSPOS::class)->settings['date_or_time_format']);
+        $start = $time ? rawurldecode($inputs['start_date']) : $inputs['start_date'];
+        $end = $time ? rawurldecode($inputs['end_date']) : $inputs['end_date'];
+        $field = $time ? $timestamp : "DATE($timestamp)";
+        $builder->where("$field BETWEEN " . $this->db->escape($start) . ' AND ' . $this->db->escape($end));
+    }
 
+    protected function whereSaleScope(array $inputs, BaseBuilder $builder, bool $hasItemJoin = true): void
+    {
         if ($inputs['location_id'] != 'all') {
-            $builder->where('sales_items.item_location', $inputs['location_id']);
+            if ($hasItemJoin) {
+                $builder->where('sales_items.item_location', $inputs['location_id']);
+            } else {
+                $builder->whereIn('sales.sale_id', $this->db->table('sales_items')->select('sale_id')
+                    ->where('item_location', $inputs['location_id']));
+            }
         }
 
         if ($inputs['sale_type'] == 'complete') {

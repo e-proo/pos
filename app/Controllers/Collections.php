@@ -2,9 +2,11 @@
 
 namespace App\Controllers;
 
+use App\Libraries\SaleTenderPolicy;
 use App\Models\Customer;
 use App\Models\Customer_collection;
 use CodeIgniter\HTTP\ResponseInterface;
+use Config\OSPOS;
 use DomainException;
 use InvalidArgumentException;
 use Throwable;
@@ -48,7 +50,8 @@ class Collections extends Secure_Controller
         $requestKey = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
         $customer = model(Customer::class)->getInfo((int) $debt['customer_id']);
         $customerName = trim($customer->first_name . ' ' . $customer->last_name);
-        return view('sales/collection', compact('debt', 'requestKey', 'opening', 'customerName'));
+        $bankEnabled = SaleTenderPolicy::enabled(config(OSPOS::class)->settings, 'bank');
+        return view('sales/collection', compact('debt', 'requestKey', 'opening', 'customerName', 'bankEnabled'));
     }
 
     public function postCollect(int $saleId): ResponseInterface
@@ -63,22 +66,29 @@ class Collections extends Secure_Controller
 
     private function saveCollection(int $saleId, bool $opening): ResponseInterface
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         $employee = $this->collector();
         if ($employee === null) {
             return $this->response->setStatusCode(403);
         }
         $amount = $this->request->getPost('amount');
         $requestKey = $this->request->getPost('request_key');
-        if (!is_string($amount) || !is_string($requestKey)) {
+        $channel = $this->request->getPost('channel') ?? 'cash';
+        $reference = $this->request->getPost('reference_code') ?? '';
+        if (!is_string($amount) || !is_string($requestKey) || !is_string($channel) || !is_string($reference)) {
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
         }
+        if ($channel === 'bank' && $this->request->getPost('confirmed_received') !== '1') {
+            return $this->response->setStatusCode(400)->setBody(lang('Collections.confirm_required'));
+        }
         try {
-            $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey, $opening);
+            $receiptId = model(Customer_collection::class)->record($saleId, $employee, $amount, $requestKey, $opening, $channel, $reference);
             return redirect()->to(site_url('collections/receipt/' . $receiptId), 303);
         } catch (InvalidArgumentException $error) {
             return $this->response->setStatusCode(400)->setBody(lang('Collections.invalid'));
         } catch (DomainException $error) {
             return match ($error->getMessage()) {
+                'channel_disabled' => $this->response->setStatusCode(409)->setBody(lang('SalesCheckout.tender_unavailable')),
                 'shift_required' => $this->response->setStatusCode(409)->setBody(lang('CashDrawers.error_shift_required')),
                 'missing' => $this->response->setStatusCode(404),
                 'balance' => $this->response->setStatusCode(409)->setBody(lang('Collections.balance_exceeded')),

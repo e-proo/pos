@@ -283,7 +283,7 @@ final class CashDrawer
             : $builder->selectSum('amount')->groupBy(['kind', 'channel'])->get()->getResultArray();
         foreach ($rows as $row) {
             $channel = $row['channel'];
-            if ($row['kind'] === 'collection' && $channel === 'cash') {
+            if ($row['kind'] === 'collection') {
                 $values['debt_collections'] = bcadd($values['debt_collections'], $row['amount'], 4);
             }
             if (!($channel === 'debt' && $row['kind'] === 'return')) {

@@ -70,6 +70,21 @@
         border-radius: 16px;
         background: var(--credit-surface);
     }
+    .pos-modern #collection-channel { margin-block-end: 12px; }
+    .pos-modern #collection-bank-fields {
+        padding: 12px;
+        margin-block-end: 12px;
+        border: 1px solid var(--credit-border);
+        border-radius: 10px;
+    }
+    .pos-modern #collection-bank-fields > label:last-child {
+        display: flex;
+        align-items: center;
+        min-block-size: 44px;
+        gap: 8px;
+        margin: 0;
+    }
+    .pos-modern .pos-credit-receipt .pos-credit-detail dd { overflow-wrap: anywhere; }
     .pos-modern .pos-credit-entry > [name="amount"] { margin-block-end: 12px; }
     .pos-modern .pos-credit-detail {
         display: grid;

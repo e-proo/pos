@@ -1,13 +1,19 @@
 <?php
 
 return [
+    'amount' => 'Amount received',
+    'channel' => 'Payment method',
+    'reference' => 'Bank or wallet reference',
+    'confirm_received' => 'I confirm the funds arrived in the bank or wallet.',
+    'confirm_required' => 'Confirm that you received the funds before recording a bank payment.',
     'balance' => 'Remaining balance',
     'balance_exceeded' => 'The amount exceeds the remaining balance.',
     'cash_amount' => 'Cash amount',
     'collector' => 'Collected by',
     'conflict' => 'This request cannot be reused; reopen the collection form.',
     'customer' => 'Customer reference',
-    'invalid' => 'Enter a valid amount.',
+    'invalid' => 'Enter a valid amount or payment reference.',
+    'opening_bank' => 'Bank collections on opening balances',
     'print' => 'Print',
     'receipt' => 'Collection receipt',
     'record' => 'Record collection',
