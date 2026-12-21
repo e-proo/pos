@@ -66,6 +66,13 @@
         else if (peopleMobile.addListener) peopleMobile.addListener(syncPeopleView);
         <?php endif; ?>
 
+        <?php if ($controller_name === 'customers'): ?>
+        $('#customer-contact-export').on('submit', function () {
+            const options = $('#table').bootstrapTable('getOptions');
+            this.elements.search.value = options?.searchText ?? '';
+        });
+        <?php endif ?>
+
         $("#email").click(function(event) {
             const recipients = $.map($("tr.selected a[href^='mailto:']"), function(element) {
                 return $(element).attr('href').replace(/^mailto:/, '');
@@ -82,6 +89,15 @@
                 <?= esc(lang('ReceivableAging.title')) ?>
             </a>
         <?php } ?>
+        <form id="customer-contact-export" method="get" action="<?= esc(site_url('customers/contactExport'), 'attr') ?>" class="pull-right">
+            <label for="customer-contact-format" class="sr-only"><?= esc(\App\Libraries\CustomerStatementExport::label('contact_exports')) ?></label>
+            <input type="hidden" name="search" value="">
+            <select name="format" id="customer-contact-format">
+                <option value="csv">CSV</option>
+                <?php if (class_exists(ZipArchive::class)): ?><option value="xlsx">Excel (XLSX)</option><?php endif ?>
+            </select>
+            <button type="submit" class="btn btn-default btn-sm"><?= esc(\App\Libraries\CustomerStatementExport::label('contact_exports')) ?></button>
+        </form>
         <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/csvImport" ?>" title="<?= lang(ucfirst($controller_name) . '.import_items_csv') ?>">
             <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
         </button>

@@ -140,7 +140,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
         
         $resultBody = json_decode($result->getJSON(), true);
         $this->assertFalse($resultBody['success'], 'Import should fail for invalid email');
-        $this->assertStringContainsString('Row 1', $resultBody['message'], 'Error message should reference failing row');
+        $this->assertStringContainsString('Row 2', $resultBody['message'], 'Error message should reference failing row');
         $this->assertStringContainsString('Invalid email format', $resultBody['message'], 'Error message should mention email validation');
 
         $importedCustomer = $this->findCustomerByEmail('not-an-email');
@@ -290,5 +290,42 @@ class CustomersCsvImportTest extends CIUnitTestCase
         $this->assertEquals('', $importedCustomer['email'], 'Email should be empty string');
 
         unlink($tempFile);
+    }
+
+    public function testMissingCsvUploadIsRejected(): void
+    {
+        $this->loginAsEmployee();
+        $previous = $_FILES;
+        unset($_FILES['file_path']);
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $this->assertFalse(json_decode($result->getJSON(), true)['success']);
+        } finally {
+            $_FILES = $previous;
+        }
+    }
+
+    public function testTruncatedRowsAreRejectedBeforeAnyFieldAccess(): void
+    {
+        $this->loginAsEmployee();
+        $file = $this->createCsvFile([
+            array_fill(0, 18, 'Column'),
+            ['Short'],
+            array_fill(0, 16, 'Incomplete'),
+            array_fill(0, 17, 'Incomplete'),
+        ]);
+        $previous = $_FILES;
+        $_FILES['file_path'] = ['tmp_name' => $file, 'error' => UPLOAD_ERR_OK];
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $body = json_decode($result->getJSON(), true);
+            $this->assertFalse($body['success']);
+            $this->assertStringContainsString('2, 3, 4', $body['message']);
+        } finally {
+            $_FILES = $previous;
+            unlink($file);
+        }
     }
 }

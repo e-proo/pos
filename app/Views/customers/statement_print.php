@@ -1,7 +1,9 @@
 <?php
+use App\Libraries\CustomerStatementExport;
+
 $locale = current_language_code();
 $rtl = in_array(strtolower(explode('-', $locale)[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
-$label = static fn (string $key): string => esc(lang('ReceivableStatement.' . $key));
+$label = static fn (string $key): string => esc(CustomerStatementExport::label($key));
 $settings = config('OSPOS')->settings;
 $formatter = new NumberFormatter($settings['number_locale'], NumberFormatter::CURRENCY);
 $precision = max(2, totals_decimals());
@@ -11,6 +13,8 @@ $formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thous
 $formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $settings['currency_symbol']);
 $money = static fn (string $amount): string => esc($formatter->format((float) $amount));
 $statementUrl = site_url('customers/statementPrint/' . $customerId);
+$filter = $all ? ['range' => 'all'] : ['from' => $from, 'to' => $to];
+$exportUrl = static fn (string $format): string => esc($statementUrl . '?' . http_build_query($filter + ['format' => $format]), 'attr');
 ?>
 <!doctype html>
 <html lang="<?= esc($locale, 'attr') ?>" dir="<?= $rtl ? 'rtl' : 'ltr' ?>">
@@ -84,14 +88,17 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
         <a href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= $label('back') ?></a>
         <form method="get" action="<?= esc($statementUrl, 'attr') ?>">
             <label><?= $label('from') ?>
-                <input name="from" type="date" required value="<?= esc($from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
+                <input name="from" type="date" required value="<?= esc($all ? date('Y-m-01') : $from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
             </label>
             <label><?= $label('to') ?>
                 <input name="to" type="date" required value="<?= esc($to, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
             </label>
             <button type="submit"><?= $label('show') ?></button>
         </form>
+        <a href="<?= esc($statementUrl . '?range=all', 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
         <?php if ($period !== null): ?>
+            <a href="<?= $exportUrl('csv') ?>">CSV</a>
+            <?php if ($xlsxEnabled): ?><a href="<?= $exportUrl('xlsx') ?>">Excel (XLSX)</a><?php endif ?>
             <button type="button" id="print-statement"><?= $label('print') ?></button>
         <?php endif ?>
     </div>
@@ -101,10 +108,10 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
         <p class="meta"><bdi><?= esc($customerName) ?></bdi> <bdi dir="ltr">#<?= esc($customerId) ?></bdi></p>
     </div>
     <?php if ($period === null): ?>
-        <p class="notice" role="alert"><?= $label('invalid_period') ?></p>
+        <p class="notice" role="alert"><?= $label($state ?? 'invalid_period') ?></p>
     <?php else: ?>
         <p class="meta">
-            <?= $label('from') ?> <bdi><?= esc($from) ?></bdi>
+            <?php if ($all): ?><?= $label('all') ?><?php else: ?><?= $label('from') ?> <bdi><?= esc($from) ?></bdi><?php endif ?>
             <?= $label('to') ?> <bdi><?= esc($to) ?></bdi>
             <?php if ($currencyCode !== ''): ?><bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?>
         </p>
@@ -132,17 +139,17 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
                     </tr></thead>
                     <tbody role="rowgroup">
                     <?php foreach ($period['entries'] as $entry): ?>
-                        <?php $invoice = ($entry['invoice_number'] ?? '') !== '' ? $entry['invoice_number'] : 'POS ' . $entry['sale_id']; ?>
+                        <?php $ref = CustomerStatementExport::reference($entry); ?>
                         <tr role="row" data-kind="<?= esc($entry['kind'], 'attr') ?>">
                             <td role="cell"><span class="movement-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
-                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= $entry['kind'] === 'opening_entry' ? esc(lang('OpeningBalances.record')) : $label($entry['kind']) ?></td>
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= esc(CustomerStatementExport::kindLabel($entry['kind'])) ?></td>
                             <td role="cell" class="reference">
                                 <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
                                 <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>
-                                    <bdi><?= $entry['kind'] === 'collection' ? '#' : 'POS ' ?><?= esc($entry['entry_id']) ?></bdi><br>
+                                    <bdi><?= esc($ref['movement']) ?></bdi><br>
                                     <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
                                 <?php endif ?>
-                                <bdi><?= esc($invoice) ?></bdi>
+                                <bdi><?= esc($ref['original']) ?></bdi>
                             </td>
                             <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('amount') ?></span><bdi><?= $money($entry['amount']) ?></bdi></td>
                             <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('running') ?></span><bdi><?= $money($entry['balance']) ?></bdi></td>

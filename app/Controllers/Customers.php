@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\CollectionFollowupInput;
+use App\Libraries\CustomerStatementExport;
 use App\Libraries\ReceivableDueDate;
 use App\Models\Customer;
 use App\Models\Customer_collection_followup;
@@ -141,24 +142,34 @@ class Customers extends Persons
         }
 
         $today = date('Y-m-d');
-        $invalidPeriod = false;
+        $from = date('Y-m-01');
+        $to = $today;
+        $range = $this->request->getGet('range') ?? 'period';
+        $format = $this->request->getGet('format') ?? 'html';
+        $all = $range === 'all';
+        $state = null;
+        $period = null;
         try {
-            $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? date('Y-m-01');
-            $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? $today;
+            if (!in_array($range, ['period', 'all'], true) || !in_array($format, ['html', 'csv', 'xlsx'], true)) {
+                throw new InvalidArgumentException();
+            }
+            $from = $all ? '1000-01-01' : (ReceivableDueDate::parse($this->request->getGet('from')) ?? $from);
+            $to = $all ? $today : (ReceivableDueDate::parse($this->request->getGet('to')) ?? $to);
             if ($from > $to || $to > $today) {
                 throw new InvalidArgumentException();
             }
+            $period = model(Customer_receivable::class)->periodStatement($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
+            if ($period === null) {
+                $state = 'limit';
+                $this->response->setStatusCode(422);
+            }
         } catch (InvalidArgumentException) {
-            $invalidPeriod = true;
-            $from = date('Y-m-01');
-            $to = $today;
+            $state = 'invalid_period';
             $this->response->setStatusCode(400);
         }
 
         $customer = $this->customer->getInfo($customerId);
-        $period = $invalidPeriod ? null : model(Customer_receivable::class)->periodStatement($customerId, $from, $to);
-
-        return view('customers/statement_print', [
+        $data = [
             'customerId' => $customerId,
             'customerName' => trim($customer->first_name . ' ' . $customer->last_name),
             'storeName' => $this->config['company'] ?? '',
@@ -167,7 +178,68 @@ class Customers extends Persons
             'to' => $to,
             'today' => $today,
             'period' => $period,
-        ]);
+            'all' => $all,
+            'state' => $state,
+            'xlsxEnabled' => class_exists(\ZipArchive::class),
+        ];
+        if ($state !== null || $format === 'html') {
+            return view('customers/statement_print', $data);
+        }
+        if ($format === 'xlsx' && !$data['xlsxEnabled']) {
+            $this->response->setStatusCode(503);
+            return view('customers/statement_print', array_replace($data, ['state' => 'xlsx_unavailable', 'period' => null]));
+        }
+
+        $bytes = $format === 'csv' ? CustomerStatementExport::csv($data)
+            : CustomerStatementExport::xlsx($data, $this->usesRtlSheet());
+
+        return $this->sendCustomerExport('customer-statement-' . $customerId, $format, $bytes);
+    }
+
+    public function getContactExport(): ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->employee->has_grant('customers', $this->session->get('person_id'))) {
+            return $this->response->setStatusCode(403);
+        }
+        $search = $this->request->getGet('search') ?? '';
+        $format = $this->request->getGet('format') ?? 'csv';
+        if (!is_string($search) || strlen($search) > 200 || !in_array($format, ['csv', 'xlsx'], true)) {
+            return $this->response->setStatusCode(400);
+        }
+        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
+        }
+        $contacts = $this->customer->search($search, CustomerStatementExport::MAX_MOVEMENTS + 1, 0, 'people.person_id', 'asc')->getResult();
+        if (count($contacts) > CustomerStatementExport::MAX_MOVEMENTS) {
+            return $this->response->setStatusCode(422)->setBody(CustomerStatementExport::label('contact_limit'));
+        }
+        $rows = (static function () use ($contacts): iterable {
+            yield [[lang('Common.first_name'), lang('Common.last_name'), lang('Common.phone_number'),
+                lang('Common.email'), lang('Customers.company_name'), lang('Customers.account_number')], []];
+            foreach ($contacts as $person) {
+                yield [[$person->first_name, $person->last_name, $person->phone_number, $person->email,
+                    $person->company_name, $person->account_number], []];
+            }
+        })();
+        $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+            : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+
+        return $this->sendCustomerExport('customer-contacts', $format, $bytes);
+    }
+
+    private function usesRtlSheet(): bool
+    {
+        return in_array(strtolower(explode('-', current_language_code())[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
+    }
+
+    private function sendCustomerExport(string $name, string $format, string $bytes): ResponseInterface
+    {
+        $contentType = $format === 'csv' ? 'text/csv; charset=UTF-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        return $this->response->setHeader('Content-Type', $contentType)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $name . '.' . $format . '"')
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setBody($bytes);
     }
 
     private function canReadReceivables(): bool
@@ -653,21 +725,33 @@ class Customers extends Persons
      */
     public function postImportCsvFile(): ResponseInterface
     {
-        if ($_FILES['file_path']['error'] != UPLOAD_ERR_OK) {
+        if (($_FILES['file_path']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || !is_string($_FILES['file_path']['tmp_name'] ?? null)) {
             return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_failed')]);
         } else {
             if (($handle = fopen($_FILES['file_path']['tmp_name'], 'r')) !== false) {
                 // Skip the first row as it's the table description
-                fgetcsv($handle);
-                $rowNumber = 1;
+                if (($header = fgetcsv($handle, 0, ',', '"', '')) === false || count($header) !== 18) {
+                    fclose($handle);
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_nodata_wrongformat')]);
+                }
+                $rowNumber = 2;
 
                 $failCodes = [];
                 $customerIds = [];
 
-                while (($data = fgetcsv($handle)) !== false) {
+                while (($data = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                    if ($data === [null]) {
+                        ++$rowNumber;
+                        continue;
+                    }
+                    if (count($data) !== 18) {
+                        $failCodes[] = $rowNumber++;
+                        continue;
+                    }
                     $consent = $data[3] == '' ? 0 : 1;
 
-                    if (sizeof($data) >= 16 && $consent) {
+                    if ($consent) {
                         $email = filter_var(strtolower($data[4]), FILTER_SANITIZE_EMAIL);
 
                         // Empty email is allowed, but if provided it must be valid
@@ -726,6 +810,10 @@ class Customers extends Persons
                     ++$rowNumber;
                 }
 
+                fclose($handle);
+                if ($failCodes === [] && $customerIds === []) {
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_nodata_wrongformat')]);
+                }
                 if (count($failCodes) > 0) {
                     $message = lang('Customers.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
 

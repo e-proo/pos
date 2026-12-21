@@ -215,7 +215,7 @@ class Customer_receivable extends Model
         return $this->db->table('customer_receivables')->whereIn('sale_id', $saleIds)->countAllResults() > 0;
     }
 
-    public function periodStatement(int $customerId, string $from, string $to): array
+    public function periodStatement(int $customerId, string $from, string $to, int $movementLimit = 5000): ?array
     {
         $r = $this->tableName('customer_receivables');
         $c = $this->tableName('customer_collection_receipts');
@@ -236,30 +236,34 @@ class Customer_receivable extends Model
                 WHERE customer_id = ? AND opened_at <= ?
              ), entries AS (
                 SELECT 1 AS kind, sale_id AS entry_id, sale_id, invoice_number,
-                       opened_at AS occurred_at, original_due AS amount
+                       opened_at AS occurred_at, original_due AS amount, NULL AS opening_id
                 FROM invoices
                 UNION ALL
-                SELECT 2, c.receipt_id, i.sale_id, i.invoice_number, c.received_at, -c.amount
+                SELECT 2, c.receipt_id, i.sale_id, i.invoice_number, c.received_at, -c.amount, NULL
                 FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.received_at <= ?
                 UNION ALL
-                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount
+                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount, NULL
                 FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
                 JOIN $s s ON s.sale_id = k.return_sale_id WHERE s.sale_time <= ?
                 UNION ALL
-                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due FROM old_balances
+                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due, opening_id FROM old_balances
                 UNION ALL
-                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -c.amount
+                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -c.amount, o.opening_id
                 FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.received_at <= ?
              )
              SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
-                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount
+                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount, NULL AS opening_id
              FROM entries WHERE occurred_at < ?
              UNION ALL
-             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount
+             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount, opening_id
              FROM entries WHERE occurred_at >= ?
-             ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id",
-            [$customerId, $end, $customerId, $end, $end, $end, $end, $start, $start]
+             ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id
+             LIMIT ?",
+            [$customerId, $end, $customerId, $end, $end, $end, $end, $start, $start, $movementLimit + 2]
         )->getResultArray();
+        if (count($rows) > $movementLimit + 1) {
+            return null; // Never expose partial financial totals.
+        }
         $opening = array_shift($rows)['amount'];
         $closing = $opening;
         $totals = ['invoice' => '0.00', 'collection' => '0.00', 'return' => '0.00', 'opening_entry' => '0.00'];
