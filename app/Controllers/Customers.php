@@ -49,6 +49,32 @@ class Customers extends Persons
         return view('people/manage', $data);
     }
 
+    public function getActivity(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canReadReceivables()) return $this->response->setStatusCode(403);
+        if (!$this->customer->exists($customerId)) return $this->response->setStatusCode(404);
+        $kind = $this->queryString('kind') ?: 'sales';
+        $search = trim($this->queryString('search'));
+        $page = $this->queryString('page') ?: '1';
+        try {
+            $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
+            $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
+            if (!in_array($kind, ['sales', 'collections', 'returns'], true)
+                || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
+                || strlen($search) > 200 || ($from !== '' && $to !== '' && $from > $to)) {
+                throw new InvalidArgumentException();
+            }
+        } catch (InvalidArgumentException) {
+            return $this->response->setStatusCode(400);
+        }
+        $page = (int) $page;
+        $customer = $this->customer->getInfo($customerId);
+        $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
+        $history = model(\App\Models\Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page);
+        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument', 'history'));
+    }
+
     public function getProfile(int $customerId): string|ResponseInterface
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
