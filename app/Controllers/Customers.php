@@ -750,26 +750,41 @@ class Customers extends Persons
      */
     public function postDelete(): ResponseInterface
     {
-        $customersToDelete = $this->request->getPost('ids');
-        $customers = $this->customer->get_multiple_info($customersToDelete);
-
-        $count = 0;
-        foreach ($customers->getResult() as $customer) {
-            if ($this->customer->delete($customer->person_id)) {
-                $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-                triggerPluginEvent('customer_deleted', (int)$customer->person_id, (string)$customer->email, $pluginData);
-                $count++;
-            }
+        $selection = $this->request->getPost('ids');
+        if (!is_array($selection) || $selection === [] || count($selection) > 1000) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Customers.none_selected')]);
         }
-
-        if ($count === count($customersToDelete)) {
-            return $this->response->setJSON([
-                'success' => true,
-                'message' => lang('Customers.successful_deleted') . ' ' . $count . ' ' . lang('Customers.one_or_multiple')
-            ]);
-        } else {
+        $ids = [];
+        foreach ($selection as $id) {
+            $validated = (is_string($id) || is_int($id))
+                ? filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if ($validated === false) {
+                return $this->response->setJSON(['success' => false, 'message' => lang('Customers.cannot_be_deleted')]);
+            }
+            $ids[] = $validated;
+        }
+        $ids = array_values(array_unique($ids));
+        $customers = $this->customer->get_multiple_info($ids)->getResult();
+        if (count($customers) !== count($ids)) {
             return $this->response->setJSON(['success' => false, 'message' => lang('Customers.cannot_be_deleted')]);
         }
+
+        $outcome = $this->customer->deleteAccounts($ids);
+        if ($outcome !== 'deleted') {
+            $message = $outcome === 'outstanding' && $this->canReadReceivables()
+                ? 'Customers.cannot_delete_outstanding' : 'Customers.cannot_be_deleted';
+            return $this->response->setJSON(['success' => false, 'message' => lang($message)]);
+        }
+
+        $pluginData = decodePluginData($this->request->getPost('plugin_data'));
+        foreach ($customers as $customer) {
+            triggerPluginEvent('customer_deleted', (int) $customer->person_id, (string) $customer->email, $pluginData);
+        }
+
+        return $this->response->setJSON([
+            'success' => true,
+            'message' => lang('Customers.successful_deleted') . ' ' . count($ids) . ' ' . lang('Customers.one_or_multiple')
+        ]);
     }
 
     /**

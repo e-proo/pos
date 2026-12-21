@@ -20,13 +20,21 @@ class Customer_receivable extends Model
         return $this->db->protectIdentifiers($this->db->prefixTable($name));
     }
 
-    private function balancesSql(): string
+    private function balancesSql(?array $customerIds = null): string
     {
         $r = $this->tableName('customer_receivables');
         $c = $this->tableName('customer_collection_receipts');
         $k = $this->tableName('customer_return_credits');
 
         $opening = $this->tableName('customer_opening_balances');
+
+        $invoiceFilter = '';
+        $openingFilter = '';
+        if ($customerIds !== null) {
+            $ids = implode(',', array_map('intval', $customerIds));
+            $invoiceFilter = "WHERE r.customer_id IN ($ids)";
+            $openingFilter = "WHERE o.customer_id IN ($ids)";
+        }
 
         // Aggregate each child table before joining to prevent receipt/credit fan-out.
         return "SELECT r.sale_id, NULL AS opening_id, r.customer_id, r.original_due, r.opened_at, r.due_date, COALESCE(c.total, 0.00) AS collected,
@@ -36,12 +44,24 @@ class Customer_receivable extends Model
                 LEFT JOIN (SELECT sale_id, SUM(amount) total FROM $c GROUP BY sale_id) c ON c.sale_id = r.sale_id
                 LEFT JOIN (SELECT original_sale_id, SUM(amount) total FROM $k GROUP BY original_sale_id) k
                   ON k.original_sale_id = r.sale_id
+                $invoiceFilter
                 UNION ALL
                 SELECT NULL, o.opening_id, o.customer_id, o.original_due, o.opened_at, o.due_date,
                        COALESCE(c.total, 0.00), 0.00, o.original_due - COALESCE(c.total, 0.00)
                 FROM $opening o
                 LEFT JOIN (SELECT opening_id, SUM(amount) total FROM $c WHERE opening_id IS NOT NULL GROUP BY opening_id) c
                   ON c.opening_id = o.opening_id";
+    }
+
+    public function hasOutstandingForCustomers(array $customerIds): bool
+    {
+        if ($customerIds === []) {
+            return false;
+        }
+
+        $balances = $this->balancesSql($customerIds);
+        return $this->db->query("SELECT 1 FROM ($balances) balances WHERE remaining > 0 LIMIT 1")
+            ->getRowArray() !== null;
     }
 
     public function balancesForSales(array $saleIds): array

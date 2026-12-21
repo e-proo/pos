@@ -638,6 +638,16 @@ class Sale extends Model
         }
 
         try {
+            if ($receivableAmount !== null) {
+                $customers = $this->db->protectIdentifiers($this->db->prefixTable('customers'));
+                $row = $this->db->query("SELECT deleted FROM $customers WHERE person_id = ? FOR UPDATE",
+                    [$customerId])->getRowArray();
+                if (!$row || (int) $row['deleted'] !== 0) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+            }
+
             $cashDrawer = new CashDrawer($this->db);
             $cashShift = null;
 

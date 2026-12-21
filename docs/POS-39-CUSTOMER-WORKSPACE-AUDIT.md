@@ -34,7 +34,7 @@ Logical relationships from models: people -> customers/suppliers; customer_recei
 | F07 | period statement, empty period, cross-day, export | opening + movements = closing; read-only |
 | F08 | followup edit/close/stale revision | no financial or stock writes |
 | F09 | supplier 100 SAR at 413, settle 40 at 450 and 60 at 420 | zero debt, FX difference 1900 YER; cash/bank separation |
-| F10 | disable/anonymize indebted customer | preserve financial traceability; policy approval required |
+| F10 | delete/anonymize with invoice debt or opening balance; settle and retry | block the entire selection while debt remains; preserve financial history after deletion. Owner approved and verified in [POS-44](POS-44-CUSTOMER-RELEASE-ACCEPTANCE.md). |
 | D01 | clean install, upgrade, backup/restore | schema and financial integrity |
 | U01 | 320/390/768/992/1280, RTL/LTR, keyboard, 200% zoom | no unintended page overflow; accessible controls |
 | U02 | suppliers, cash drawers, receiving, legacy mode, A4 | no regression |
