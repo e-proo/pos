@@ -129,6 +129,9 @@ with sync_playwright() as p:
         page.locator('.fixed-table-toolbar .search input').fill('001234567')
         page.locator('.fixed-table-toolbar .search input').press('Tab')
         page.wait_for_function("$('#table').bootstrapTable('getOptions').searchText === '001234567'")
+        format_picker = page.locator('#customer-contact-format')
+        check(format_picker.input_value() == 'xlsx', 'directory defaults to Excel when extra exports are enabled')
+        format_picker.select_option('csv')
         with page.expect_download() as download:
             page.locator('#customer-contact-export button').click()
         check(download.value.suggested_filename == 'customer-contacts.csv', 'directory exports current search')

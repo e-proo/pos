@@ -1851,9 +1851,22 @@ class Sales extends Secure_Controller
             return redirect()->to('no_access/sales/reports_sales');
         }
 
-        $data = $this->_load_sale_data($saleId);
-        $data['original_sale_id'] = $this->sale->getReturnOriginalId($saleId);
-        $this->sale_lib->clear_all();
+        if (!$this->sale->exists($saleId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        // The historical loader uses the session-driven register as scratch
+        // space. Its state must not replace an unrelated, unfinished sale.
+        // Session::get() omits flash and temporary values.
+        $registerSession = $this->session->get();
+        try {
+            $data = $this->_load_sale_data($saleId);
+            $data['original_sale_id'] = $this->sale->getReturnOriginalId($saleId);
+        } finally {
+            $added = array_keys(array_diff_key($this->session->get(), $registerSession));
+            $this->session->remove($added);
+            $this->session->set($registerSession);
+        }
 
         return $this->request->getGet('compact') === '1' && $data['original_sale_id'] === 0
             && (int) $data['sale_status'] === COMPLETED
