@@ -6,7 +6,7 @@
 
         <div class="form-group form-group-sm">
             <div class="col-xs-12">
-                <a href="<?= esc('customers/csv') ?>"><?= lang('Common.download_import_template') ?></a>
+                <a href="<?= esc('customers/csv') ?>"><?= esc(lang('Common.download_import_template')) ?></a>
             </div>
         </div>
 
@@ -15,7 +15,7 @@
                 <div class="fileinput fileinput-new input-group" data-provides="fileinput">
                     <div class="form-control" data-trigger="fileinput"><i class="glyphicon glyphicon-file fileinput-exists"></i><span class="fileinput-filename"></span></div>
                     <span class="input-group-addon input-sm btn btn-default btn-file">
-                        <span class="fileinput-new"><?= lang('Common.import_select_file') ?></span><span class="fileinput-exists"><?= lang('Common.import_change_file') ?></span><input type="file" id="file_path" name="file_path" accept=".csv">
+                        <span class="fileinput-new"><?= lang('Common.import_select_file') ?></span><span class="fileinput-exists"><?= lang('Common.import_change_file') ?></span><input type="file" id="file_path" name="file_path" accept=".csv" aria-label="<?= esc(lang('CustomerExperience.csv_import'), 'attr') ?>">
                     </span>
                     <a href="#" class="input-group-addon input-sm btn btn-default fileinput-exists" data-dismiss="fileinput"><?= lang('Common.import_remove_file') ?></a>
                 </div>
@@ -46,6 +46,12 @@
                         dialog_support.hide();
                         table_support.handle_submit('<?= esc('customers') ?>', response);
                     },
+                    error: function () {
+                        const modal = $(form).closest('.modal-content');
+                        modal.find('.customer-import-error').text(<?= json_encode(lang('CustomerExperience.unconfirmed'), JSON_HEX_TAG) ?>)
+                            .prop('hidden', false).attr('tabindex', '-1').trigger('focus');
+                        modal.find('#submit').prop('disabled', false).css('opacity', '');
+                    },
                     dataType: 'json'
                 });
             },
@@ -57,7 +63,7 @@
             },
 
             messages: {
-                file_path: "<?= lang('Common.import_full_path') ?>"
+                file_path: "<?= lang('CustomerExperience.csv_required') ?>"
             }
         }, form_support.error));
     });

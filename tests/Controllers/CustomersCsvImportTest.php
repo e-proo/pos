@@ -292,6 +292,37 @@ class CustomersCsvImportTest extends CIUnitTestCase
         unlink($tempFile);
     }
 
+    public function testEitherDuplicateFieldRejectsRowWithoutBlockingOtherCustomers(): void
+    {
+        $this->loginAsEmployee();
+        $row = static fn (string $email, string $account): array => [
+            'Test', 'Customer', '1', '1', $email, '', '', '', '', '', '', '', '', '', $account, '0', '0', '',
+        ];
+        $file = $this->createCsvFile([
+            array_fill(0, 18, 'Column'),
+            $row('first@example.test', 'POS44-A'),
+            $row('first@example.test', 'POS44-B'),
+            $row('second@example.test', 'POS44-A'),
+            $row('third@example.test', 'POS44-C'),
+        ]);
+        $previous = $_FILES;
+        $_FILES['file_path'] = ['tmp_name' => $file, 'error' => UPLOAD_ERR_OK];
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $body = json_decode($result->getJSON(), true);
+            $this->assertFalse($body['success']);
+            $this->assertSame(2, $body['imported_count']);
+            $this->assertStringContainsString('3, 4', $body['message']);
+            $this->assertNull($this->findCustomerByEmail('second@example.test'));
+            $this->assertNotNull($this->findCustomerByEmail('third@example.test'));
+            $this->assertFalse($this->customer->check_account_number_exists('POS44-B'));
+        } finally {
+            $_FILES = $previous;
+            unlink($file);
+        }
+    }
+
     public function testMissingCsvUploadIsRejected(): void
     {
         $this->loginAsEmployee();

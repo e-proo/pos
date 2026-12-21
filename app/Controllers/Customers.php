@@ -850,7 +850,7 @@ class Customers extends Persons
 
                         // Empty email is allowed, but if provided it must be valid
                         if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                            $failCodes[] = 'Row ' . $rowNumber . ': Invalid email format';
+                            $failCodes[] = lang('CustomerExperience.invalid_email', [$rowNumber]);
                             ++$rowNumber;
                             continue;
                         }
@@ -886,7 +886,7 @@ class Customers extends Persons
 
                         if ($accountNumber != '') {
                             $customerData['account_number'] = $accountNumber;
-                            $invalidated &= $this->customer->check_account_number_exists($accountNumber);
+                            $invalidated = $invalidated || $this->customer->check_account_number_exists($accountNumber);
                         }
                     } else {
                         $invalidated = true;
