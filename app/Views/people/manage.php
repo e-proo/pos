@@ -52,6 +52,20 @@
             }
         });
 
+        <?php if ($peopleModern): ?>
+        const peopleTable = $('#table');
+        const peopleMobile = window.matchMedia('(max-width: 767px)');
+        function syncPeopleView() {
+            const options = peopleTable.bootstrapTable('getOptions');
+            if (options && typeof options.cardView === 'boolean' && options.cardView !== peopleMobile.matches) {
+                peopleTable.bootstrapTable('toggleView');
+            }
+        }
+        syncPeopleView();
+        if (peopleMobile.addEventListener) peopleMobile.addEventListener('change', syncPeopleView);
+        else if (peopleMobile.addListener) peopleMobile.addListener(syncPeopleView);
+        <?php endif; ?>
+
         $("#email").click(function(event) {
             const recipients = $.map($("tr.selected a[href^='mailto:']"), function(element) {
                 return $(element).attr('href').replace(/^mailto:/, '');
@@ -89,6 +103,9 @@
     </div>
 </div>
 
+<?php if ($peopleModern && $controller_name === 'customers'): ?>
+    <p class="people-search-hint"><?= esc(lang('ReceivableAging.search')) ?> · <?= esc(lang('Common.email')) ?> · <?= esc(lang('Customers.company_name')) ?></p>
+<?php endif; ?>
 <div id="table_holder">
     <table id="table"></table>
 </div>
