@@ -40,6 +40,11 @@ class Customers extends Persons
     {
         $data['table_headers'] = get_customer_manage_table_headers();
         $data['show_receivables'] = $this->canReadReceivables();
+        if ($data['show_receivables'] && env('POS_MODERN_UI', 'on') !== 'off') {
+            $this->response->setHeader('Cache-Control', 'private, no-store');
+            $summary = model(Customer_receivable::class)->agingOverview(date('Y-m-d'), '', 'all', 'overdue', 1);
+            $data['people_debt_summary'] = array_intersect_key($summary, array_flip(['count', 'outstanding', 'overdue']));
+        }
 
         return view('people/manage', $data);
     }
