@@ -75,7 +75,7 @@ with sync_playwright() as p:
         amount.fill('50.25')
         check(snapshot() == baseline, 'preview never writes money or stock')
         key = page.locator('[name=request_key]').input_value()
-        page.locator('.pos-credit-entry button').click()
+        page.locator('.pos-credit-entry button[type=submit]').click()
         page.wait_for_url('**/collections/receipt/*')
         expect(page.locator('.pos-credit-detail')).to_contain_text('349.75')
         check('400.00' in page.locator('.pos-credit-detail').inner_text()

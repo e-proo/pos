@@ -50,7 +50,7 @@ def go():
     check('TEST-P1-A' in receipt and 'TEST-P1-B' in receipt, 'POS-3 real invoice response')
     result=statement()
     html=request(f'customers/statement/{cust}')
-    check(result['outstanding']=='600.00' and len(result['invoices'])==1 and result['invoices'][0]['remaining']=='600.00' and 'كشف حساب العميل' in html,
+    check(result['outstanding']=='600.00' and len(result['invoices'])==1 and result['invoices'][0]['remaining']=='600.00' and 'الأرصدة المستحقة' in html and '81201' in html,
           'POS-3 actual statement contains invoice once, balance 600',result['invoices'])
     post('sales/complete',{},request('sales'))
     check(sales_count()==1 and statement()['outstanding']=='600.00', 'POS-3 replay on cleared register did not create second invoice')

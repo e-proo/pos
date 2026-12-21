@@ -129,6 +129,7 @@ with sync_playwright() as p:
         page.locator('.fixed-table-toolbar .search input').fill('001234567')
         page.locator('.fixed-table-toolbar .search input').press('Tab')
         page.wait_for_function("$('#table').bootstrapTable('getOptions').searchText === '001234567'")
+        page.locator('.customer-directory-tools summary').click()
         format_picker = page.locator('#customer-contact-format')
         check(format_picker.input_value() == 'xlsx', 'directory defaults to Excel when extra exports are enabled')
         format_picker.select_option('csv')
