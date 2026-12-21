@@ -16,6 +16,25 @@
         <header class="pw-head people-heading">
             <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
         </header>
+        <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>
+            <nav class="pw-tabs" aria-label="<?= esc(lang('Module.customers'), 'attr') ?>">
+                <a aria-current="page" href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('Module.customers')) ?></a>
+                <a href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a>
+                <a href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= esc(lang('CollectionFollowup.queue')) ?></a>
+            </nav>
+            <?php if (isset($people_debt_summary)): ?>
+                <dl class="people-kpis">
+                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.matching', ['count' => $people_debt_summary['count']])) ?></dt><dd><bdi><?= (int) $people_debt_summary['count'] ?></bdi></dd></div>
+                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.balance')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['outstanding'])) ?></bdi></dd></div>
+                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['overdue'])) ?></bdi></dd></div>
+                </dl>
+                <div class="people-debt-links pw-actions">
+                    <?php foreach (['overdue', 'today', 'undated'] as $debtFilter): ?>
+                        <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/receivables') . '?' . http_build_query(['filter' => $debtFilter]), 'attr') ?>"><?= esc(lang('ReceivableAging.' . $debtFilter)) ?></a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
 <?php endif; ?>
 
 <script type="text/javascript">
