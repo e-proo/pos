@@ -116,8 +116,8 @@ final class CashDrawer
     public function close(int $id, int $actor, bool $manager, int $version, string $cash, string $bank, string $check, string $note): void
     {
         $cash = self::money($cash);
-        $bank = $bank === '' ? null : self::money($bank);
-        $check = $check === '' ? null : self::money($check);
+        $bank = $bank === '' ? null : self::money($bank, true);
+        $check = $check === '' ? null : self::money($check, true);
         $note = trim($note);
         if (mb_strlen($note) > 240) {
             throw new DomainException('invalid');
@@ -275,7 +275,8 @@ final class CashDrawer
     {
         $values = ['cash' => $shift['opening_cash'], 'bank' => '0', 'check' => '0', 'debt' => '0',
             'cash_sales' => '0', 'cash_collections' => '0', 'deposits' => '0', 'withdrawals' => '0',
-            'cash_expenses' => '0', 'supplier_cash' => '0', 'debt_returns' => '0', 'other' => '0', 'debt_collections' => '0'];
+            'cash_expenses' => '0', 'bank_expenses' => '0', 'check_expenses' => '0', 'other_expenses' => '0',
+            'supplier_cash' => '0', 'debt_returns' => '0', 'other' => '0', 'debt_collections' => '0'];
         $builder = $this->db->table('pos_cash_movements')->select('kind, channel')->where('shift_id', $shift['id']);
         // The shift lock serializes posting and close. Use a current read rather than any earlier consistent snapshot.
         $rows = $locking
@@ -296,6 +297,9 @@ final class CashDrawer
                 'deposit:cash' => 'deposits',
                 'withdraw:cash' => 'withdrawals',
                 'expense:cash' => 'cash_expenses',
+                'expense:bank' => 'bank_expenses',
+                'expense:check' => 'check_expenses',
+                'expense:other' => 'other_expenses',
                 'supplier:cash', 'supplier_reversal:cash' => 'supplier_cash',
                 default => null,
             };
@@ -351,10 +355,10 @@ final class CashDrawer
         return mb_substr(trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')), 0, 100);
     }
 
-    private static function money(string $amount): string
+    private static function money(string $amount, bool $signed = false): string
     {
         $amount = strtr(trim($amount), ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9','٫'=>'.']);
-        if (!preg_match('/\A[0-9]{1,13}(?:\.[0-9]{1,4})?\z/', $amount)) {
+        if (!preg_match($signed ? '/\A-?[0-9]{1,13}(?:\.[0-9]{1,4})?\z/' : '/\A[0-9]{1,13}(?:\.[0-9]{1,4})?\z/', $amount)) {
             throw new DomainException('invalid');
         }
         return bcadd($amount, '0', 4);

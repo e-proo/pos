@@ -37,7 +37,8 @@
                 status.textContent = "";
                 field.setCustomValidity("");
                 if (!field.value) continue;
-                if (!/^\d{1,13}(?:\.\d{1,4})?$/.test(value)) {
+                const pattern = field.hasAttribute("data-signed") ? /^-?\d{1,13}(?:\.\d{1,4})?$/ : /^\d{1,13}(?:\.\d{1,4})?$/;
+                if (!pattern.test(value)) {
                     field.setCustomValidity(form.dataset.invalid);
                     status.textContent = form.dataset.invalid;
                     status.classList.add("cd-short");

@@ -164,7 +164,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                                         <label>
                                             <span><?= esc($t($key)) ?></span>
                                             <small><?= esc($t('expected')) ?> <bdi><?= esc($amount($totals[$key])) ?></bdi></small>
-                                            <input name="counted_<?= esc($key, 'attr') ?>" inputmode="decimal" dir="ltr" maxlength="24" data-expected="<?= esc((string) $totals[$key], 'attr') ?>" value="<?= esc($failedForm === 'closed' ? $oldValue('counted_' . $key) : '', 'attr') ?>">
+                                            <input name="counted_<?= esc($key, 'attr') ?>" data-signed inputmode="text" dir="ltr" maxlength="24" data-expected="<?= esc((string) $totals[$key], 'attr') ?>" value="<?= esc($failedForm === 'closed' ? $oldValue('counted_' . $key) : '', 'attr') ?>">
                                             <span class="cd-diff" role="status"></span>
                                         </label>
                                     <?php endforeach; ?>
@@ -213,8 +213,13 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                             <div class="cd-muted"><dt><?= esc($t('counted')) ?></dt><dd><?= esc($t('not_confirmed')) ?></dd></div>
                         <?php endif; ?>
                     <?php endforeach; ?>
-                    <?php if (bccomp((string) $totals['other'], '0', 4) !== 0): ?>
-                        <div><dt><?= esc($t('type_other')) ?></dt><dd><bdi><?= esc($amount($totals['other'])) ?></bdi></dd></div>
+                    <?php foreach (['bank_expenses', 'check_expenses', 'other_expenses'] as $key): ?>
+                        <?php if (bccomp((string) $totals[$key], '0', 4) !== 0): ?>
+                            <div><dt><?= esc($t($key)) ?></dt><dd><bdi><?= esc($amount($totals[$key])) ?></bdi></dd></div>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                    <?php if (bccomp(bcsub((string) $totals['other'], (string) $totals['other_expenses'], 4), '0', 4) !== 0): ?>
+                        <div><dt><?= esc($t('type_other')) ?></dt><dd><bdi><?= esc($amount(bcsub((string) $totals['other'], (string) $totals['other_expenses'], 4))) ?></bdi></dd></div>
                     <?php endif; ?>
                     <div><dt><?= esc($t('debt')) ?></dt><dd><bdi><?= esc($amount($totals['debt'])) ?></bdi></dd></div>
                     <div><dt><?= esc($t('debt_collections')) ?></dt><dd><bdi><?= esc($amount($totals['debt_collections'])) ?></bdi></dd></div>
