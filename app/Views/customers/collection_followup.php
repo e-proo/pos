@@ -1,4 +1,6 @@
 <?= view('partial/header') ?>
+<?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
+<?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
 <?php
 $label = static fn (string $key): string => esc(lang('CollectionFollowup.' . $key));
 $formPath = 'customers/collectionFollowup/' . $customerId;
@@ -24,9 +26,12 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
         <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
         <p class="pos-credit-kicker"><?= $label('internal') ?></p>
     </div></header>
+    <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'followup', 'customerId' => $customerId]) ?><?php endif ?>
     <p class="pos-credit-actions">
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= $label('queue') ?></a>
-        <a class="btn btn-default" href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>
+        <?php if (!$workspaceNav): ?>
+            <a class="btn btn-default" href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>
+        <?php endif ?>
     </p>
     <?php if ($error !== ''): ?>
         <p class="alert alert-danger" role="alert"><?= $label($error) ?></p>

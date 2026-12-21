@@ -11,17 +11,16 @@
 <?php $peopleModern = env('POS_MODERN_UI', 'on') !== 'off'; ?>
 <?php if ($peopleModern): ?>
     <?= view('partial/pos_workspace_styles') ?>
+    <?php if ($controller_name === 'customers'): ?>
+        <script src="<?= esc(base_url('js/pos-customer-row-actions.js'), 'attr') ?>" defer></script>
+    <?php endif ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
     <section class="pos-workspace pos-people" aria-labelledby="people-heading">
         <header class="pw-head people-heading">
             <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
         </header>
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>
-            <nav class="pw-tabs" aria-label="<?= esc(lang('Module.customers'), 'attr') ?>">
-                <a aria-current="page" href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('Module.customers')) ?></a>
-                <a href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a>
-                <a href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= esc(lang('CollectionFollowup.queue')) ?></a>
-            </nav>
+            <?= view('customers/workspace_nav', ['section' => 'directory']) ?>
             <?php if (isset($people_debt_summary)): ?>
                 <dl class="people-kpis">
                     <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.matching', ['count' => $people_debt_summary['count']])) ?></dt><dd><bdi><?= (int) $people_debt_summary['count'] ?></bdi></dd></div>
@@ -46,6 +45,9 @@
             headers: <?= $table_headers ?>,
             pageSize: <?= $config['lines_per_page'] ?>,
             uniqueId: 'people.person_id',
+            <?php if ($peopleModern && $controller_name === 'customers'): ?>
+            ignoreClickToSelectOn: (target) => Boolean(target.closest('a, button, .people-row-menu')),
+            <?php endif ?>
             enableActions: function() {
                 const email_disabled = $("td input:checkbox:checked").parents("tr").find("td a[href^='mailto:']").length == 0;
                 $("#email").prop('disabled', email_disabled);

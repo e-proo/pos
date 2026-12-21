@@ -1,4 +1,6 @@
 <?= view('partial/header') ?>
+<?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
+<?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
 <section class="pos-credit">
 <?php
 $label = static fn (string $key): string => esc(lang('CollectionFollowup.' . $key));
@@ -12,8 +14,9 @@ $pageUrl = static fn (int $number): string => $queue . '?' . http_build_query(['
 ?>
 <header class="pos-credit-hero">
     <div><h2><?= $label('queue') ?></h2><p class="pos-credit-kicker"><?= $label('queue_hint') ?> <bdi><?= esc($today) ?></bdi></p></div>
-    <a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a>
+    <?php if (!$workspaceNav): ?><a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a><?php endif ?>
 </header>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'queue']) ?><?php endif ?>
 <form method="get" action="<?= esc($queue, 'attr') ?>" class="form-inline pos-credit-filters">
     <div class="form-group">
         <label for="collection-search"><?= esc(lang('ReceivableAging.search')) ?></label>

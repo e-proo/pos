@@ -55,12 +55,31 @@
 
 @media screen {
     .pos-modern .pos-people .people-search-hint { color: var(--muted); margin-block: 8px; }
-    .pos-modern .pos-people .people-row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
-    .pos-modern .pos-people .people-row-actions .btn { min-height: 44px; display: inline-flex; align-items: center; white-space: normal; border-radius: 9px; }
+    .pos-modern .pos-people .people-row-trigger { display: none; }
+    .pos-modern .pos-people .people-row-menu a { display: flex; align-items: center; min-block-size: 44px; padding: 6px 10px; }
+    @supports selector(:popover-open) {
+        .pos-modern .pos-people .people-row-trigger {
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            min-block-size: 44px; padding-inline: 9px; border-radius: 8px;
+            border: 1px solid var(--line); background: #fff; color: var(--brand);
+            white-space: nowrap; font-weight: 700;
+        }
+        .pos-modern .pos-people .people-row-trigger:hover { background: var(--soft); }
+        .pos-modern .pos-people .people-row-menu {
+            position: fixed; inset: auto; top: 8px; left: 8px; margin: 0;
+            width: min(238px, calc(100vw - 16px)); padding: 4px;
+            box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px;
+            background: #fff; color: var(--ink); box-shadow: 0 8px 22px #142f2733;
+            overflow: auto; overscroll-behavior: contain; text-align: start;
+        }
+        .pos-modern .pos-people .people-row-menu a { color: var(--ink); border-radius: 7px; white-space: normal; }
+        .pos-modern .pos-people .people-row-menu a:is(:hover, :focus-visible) {
+            background: var(--soft); color: var(--brand); text-decoration: none; outline-offset: -2px;
+        }
+    }
     @media (max-width: 767px) {
         .pos-modern .pos-people .card-view { padding: 7px 10px; overflow-wrap: anywhere; }
         .pos-modern .pos-people .card-view .title { color: var(--muted); }
-        .pos-modern .pos-people .people-row-actions .btn { flex: 1 1 120px; justify-content: center; }
     }
 }
 

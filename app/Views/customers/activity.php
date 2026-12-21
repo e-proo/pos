@@ -43,12 +43,10 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
         <?php endif ?>
     </div></header>
     <?php if (!$print): ?>
-    <nav class="pw-tabs report-controls" aria-label="<?= $label('report') ?>">
-        <?php foreach (['sales', 'collections', 'returns', 'aging'] as $tab): ?>
-            <a <?= $tab === $kind ? 'aria-current="page"' : '' ?> href="<?= $link(['kind' => $tab, 'page' => 1, 'type' => 'all', 'channel' => 'all', 'search' => '']) ?>"><?= $label($tab) ?></a>
-        <?php endforeach ?>
-        <a href="<?= esc(site_url('customers/statementPrint/' . $customerId) . '?' . http_build_query(['from' => $from, 'to' => $to]), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>
-    </nav>
+        <?= view('customers/workspace_nav', ['section' => $kind, 'customerId' => $customerId, 'from' => $from, 'to' => $to]) ?>
+        <div class="pw-actions report-controls">
+            <a class="pw-link" href="<?= esc(site_url('customers/statementPrint/' . $customerId) . '?' . http_build_query(['from' => $from, 'to' => $to]), 'attr') ?>"><?= esc(lang('ReceivableStatement.period_statement')) ?></a>
+        </div>
     <?php endif ?>
     <?php if ($kind === 'aging'): ?>
         <dl class="people-kpis">

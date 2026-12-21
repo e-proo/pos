@@ -51,3 +51,9 @@
 ## إعادة التشغيل
 
 استخدم قاعدة جديدة لكل اختبار كتابة وادمج النتائج لا البيانات. راجع متغيرات التشغيل في رأس كل سكربت أو في اختباراته الأساسية؛ لا تشغّل أي سكربت قبول على بيانات المتجر. عند فحص الترقية، خذ نسخة أولًا من قاعدة أساس فيها معاملات معلومة، ثم قارن أرصدة العملاء والسندات وعمليات البيع والمخزون والقيود بعد الترحيل وبعد الاستعادة المنفصلة.
+
+### Follow-up: customer actions and workspace navigation
+
+- The directory uses one disclosure per row. Profile, edit, statement and follow-up are inside it. Financial links retain the existing sales-report visibility rule; edit still opens the existing customer form. Opening the menu does not resize or select the row.
+- Customer pages now use the same responsive workspace navigation as Receiving: visible links on wider screens, a compact section switcher at smaller sizes, and a persistent current-section marker. Customer activity links retain the selected date range when moving between reports; print views do not include navigation.
+- Focused Chromium testing uses synthetic customer records with the real PHP row and navigation rendering, Bootstrap Table, and Bootstrap Dialog. It does not use the shop database or replace the physical-phone acceptance.

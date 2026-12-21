@@ -288,17 +288,36 @@ function get_customer_data_row(object $person, ?string $total): array
 {
     $controller = get_controller();
 
-    $actions = '';
+    $id = (int) $person->person_id;
+    $edit = anchor(
+        "$controller/view/$id",
+        '<span class="glyphicon glyphicon-edit" aria-hidden="true"></span>',
+        [
+            'class'           => 'modal-dlg',
+            'data-btn-submit' => lang('Common.submit'),
+            'title'           => lang(ucfirst($controller) . '.update')
+        ]
+    );
     if (env('POS_MODERN_UI', 'on') !== 'off' && $controller === 'customers') {
-        $id = (int) $person->person_id;
-        $actions = '<div class="people-row-actions">'
-            . anchor('customers/profile/' . $id, esc(lang('CustomerProfile.title')), ['class' => 'btn btn-default btn-sm']);
-        if ($total !== null) {
-            $actions .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')), ['class' => 'btn btn-default btn-sm'])
-            . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')), ['class' => 'btn btn-default btn-sm'])
-            ;
+        $editLabel = lang('Customers.update');
+        $label = lang('CustomerCollectionWorkspace.row_actions');
+        if ($label === 'CustomerCollectionWorkspace.row_actions') {
+            $label = lang('CustomerCollectionWorkspace.row_actions', [], 'en');
         }
-        $actions .= '</div>';
+        $name = trim(html_entity_decode($person->first_name . ' ' . $person->last_name, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $menu = 'customer-row-actions-' . $id;
+        $links = anchor('customers/profile/' . $id, esc(lang('CustomerProfile.title')), ['autofocus' => 'autofocus'])
+            . anchor("customers/view/$id", esc($editLabel), [
+                'class' => 'modal-dlg', 'data-btn-submit' => lang('Common.submit'), 'title' => $editLabel
+            ]);
+        if ($total !== null) {
+            $links .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')))
+                . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')));
+        }
+        $edit = '<button type="button" class="people-row-trigger" popovertarget="' . $menu . '" aria-label="'
+            . esc($label . ': ' . ($name !== '' ? $name : '#' . $id), 'attr') . '">'
+            . '<span class="glyphicon glyphicon-option-vertical" aria-hidden="true"></span>' . esc($label) . '</button>'
+            . '<div class="people-row-menu" id="' . $menu . '" popover="auto">' . $links . '</div>';
     }
 
     return [
@@ -318,15 +337,7 @@ function get_customer_data_row(object $person, ?string $total): array
                     'title'           => lang('Messages.sms_send')
                 ]
             ),
-        'edit'             => anchor(
-            "$controller/view/$person->person_id",
-            '<span class="glyphicon glyphicon-edit"></span>',
-            [
-                'class'           => 'modal-dlg',
-                'data-btn-submit' => lang('Common.submit'),
-                'title'           => lang(ucfirst($controller) . ".update")
-            ]
-        ) . $actions
+        'edit'             => $edit
     ] + ($total !== null ? ['total' => to_currency($total)] : []);
 }
 

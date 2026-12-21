@@ -1,4 +1,6 @@
 <?= view('partial/header') ?>
+<?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
+<?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
 <section class="pos-credit">
 <header class="pos-credit-hero">
     <div><p class="pos-credit-kicker"><?= esc(lang('Receivables.statement')) ?></p><h2><bdi><?= esc($customer_name) ?></bdi></h2></div>
@@ -6,16 +8,16 @@
         <div><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($outstanding)) ?></bdi></dd></div>
     </dl>
 </header>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id]) ?><?php endif ?>
 <p class="pos-credit-actions">
-    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-        <a class="btn btn-default" href="<?= esc(site_url('customers/profile/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerProfile.title')) ?></a>
-    <?php endif ?>
     <a class="btn btn-default" href="<?= esc(site_url('customers/statementPrint/' . $customer_id), 'attr') ?>">
         <?= esc(lang('ReceivableStatement.period_statement')) ?>
     </a>
+    <?php if (!$workspaceNav): ?>
     <a class="btn btn-default" href="<?= esc(site_url('customers/collectionFollowup/' . $customer_id), 'attr') ?>">
         <?= esc(lang('CollectionFollowup.title')) ?>
     </a>
+    <?php endif ?>
 </p>
 <?php if (!empty($can_open_balances)): ?>
     <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>

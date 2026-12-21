@@ -18,17 +18,7 @@ $inactive = (int) $customer->deleted === 1;
             <button type="button" class="pw-btn btn btn-default modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button>
         <?php endif ?>
     </header>
-    <nav class="pw-tabs" aria-label="<?= esc(lang('CustomerProfile.title'), 'attr') ?>">
-        <a aria-current="page" href="<?= esc(site_url('customers/profile/' . $id), 'attr') ?>"><?= esc(lang('CustomerProfile.overview')) ?></a>
-        <a href="#profile-details"><?= esc(lang('Customers.basic_information')) ?></a>
-        <?php if ($canRead): ?>
-            <?php foreach (['sales', 'collections', 'returns', 'aging'] as $kind): ?>
-                <a href="<?= esc(site_url('customers/activity/' . $id) . '?kind=' . $kind, 'attr') ?>"><?= esc(lang('CustomerActivity.' . $kind)) ?></a>
-            <?php endforeach ?>
-            <a href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a>
-            <a href="<?= esc(site_url('customers/collectionFollowup/' . $id), 'attr') ?>"><?= esc(lang('CollectionFollowup.title')) ?></a>
-        <?php endif ?>
-    </nav>
+    <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'canRead' => $canRead]) ?>
     <?php if ($canRead): ?>
         <dl class="people-kpis">
             <div class="pw-panel"><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($summary['outstanding'])) ?></bdi></dd></div>
