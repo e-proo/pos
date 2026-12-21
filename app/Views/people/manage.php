@@ -8,6 +8,16 @@
 
 <?= view('partial/header') ?>
 
+<?php $peopleModern = env('POS_MODERN_UI', 'on') !== 'off'; ?>
+<?php if ($peopleModern): ?>
+    <?= view('partial/pos_workspace_styles') ?>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
+    <section class="pos-workspace pos-people" aria-labelledby="people-heading">
+        <header class="pw-head people-heading">
+            <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
+        </header>
+<?php endif; ?>
+
 <script type="text/javascript">
     $(document).ready(function() {
         <?= view('partial/bootstrap_tables_locale') ?>
@@ -32,7 +42,7 @@
     });
 </script>
 
-<div id="title_bar" class="btn-toolbar">
+<div id="title_bar" class="btn-toolbar<?= $peopleModern ? ' people-actions' : '' ?>">
     <?php if ($controller_name === 'customers') { ?>
         <?php if (!empty($show_receivables)) { ?>
             <a class="btn btn-default btn-sm" href="<?= esc(site_url('customers/receivables'), 'attr') ?>">
@@ -48,6 +58,7 @@
     </button>
 </div>
 
+<?php if ($peopleModern): ?><div class="pw-panel people-list"><?php endif; ?>
 <div id="toolbar">
     <div class="pull-left btn-toolbar">
         <button id="delete" class="btn btn-default btn-sm">
@@ -62,5 +73,10 @@
 <div id="table_holder">
     <table id="table"></table>
 </div>
+
+<?php if ($peopleModern): ?>
+    </div>
+    </section>
+<?php endif; ?>
 
 <?= view('partial/footer') ?>
