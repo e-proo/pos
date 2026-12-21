@@ -6,12 +6,14 @@ from decimal import Decimal
 from io import BytesIO, StringIO
 import os
 from pathlib import Path
+from time import monotonic
 import re
 from runpy import run_path
 from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
+from openpyxl import load_workbook
 
 f = run_path(str(Path(__file__).with_name('pos-phase1.py')))
 base, db, check, schema = (f[k] for k in ('base', 'db', 'check', 'schema'))
@@ -26,10 +28,11 @@ today = db('SELECT DATE(received_at) FROM T_customer_collection_receipts WHERE r
 check(cid.isdigit() and invoice_day < today, 'fixture has separate invoice and receipt dates')
 past = (date.fromisoformat(invoice_day) - timedelta(days=1)).isoformat()
 opening_ref = '=EXAMPLE(1)'
+long_name = 'اختبارطباعة' * 12
 db(f"INSERT INTO T_customer_opening_batches VALUES ('41000000000000000000000000000000',1,'{past} 10:00:00');"
    f"INSERT INTO T_customer_opening_balances (batch_key,customer_id,source_ref,original_due,opened_at)"
    f" VALUES ('41000000000000000000000000000000',{cid},'{opening_ref}',50,'{past} 10:00:00');"
-   f"UPDATE T_people SET comments='POSITEST_PRIVATE_NOTE', phone_number='001234567' WHERE person_id={cid};")
+   f"UPDATE T_people SET comments='POSITEST_PRIVATE_NOTE', phone_number='001234567', first_name='{long_name}' WHERE person_id={cid};")
 snapshot = lambda: db('CHECKSUM TABLE T_sales,T_sales_payments,T_customer_receivables,T_customer_collection_receipts,'
                       'T_customer_opening_balances,T_customer_return_credits,T_inventory,T_item_quantities')
 before = snapshot()
@@ -104,6 +107,20 @@ with sync_playwright() as p:
                 balance += Decimal(row[4])
                 assert balance == Decimal(row[5])
             assert balance == expected
+        page.set_viewport_size({'width':320, 'height':700})
+        check(page.goto(path+'?range=all').ok and long_name in page.locator('.print-header').inner_text()
+              and page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+              'long Arabic name fits the 320px mobile viewport without cropping')
+        page.emulate_media(media='print')
+        expect(page.locator('.controls')).to_be_hidden()
+        pdf = page.pdf(prefer_css_page_size=True)
+        from subprocess import run
+        pdf_text = run(['pdftotext', '-layout', '-', '-'], input=pdf,
+                       capture_output=True, check=True).stdout.decode('utf-8')
+        check('450.00' in pdf_text and '600.00' in pdf_text and 'POSITEST_PRIVATE_NOTE' not in pdf_text,
+              'actual PDF contains verified closing balance and movements without notes')
+        page.emulate_media(media='screen')
+        page.set_viewport_size({'width':390, 'height':844})
         for fmt in ('html','csv','xlsx'):
             res = ctx.request.get(path + '?' + urlencode({'from':'2026-02-30','format':fmt}))
             check(res.status == 400 and 'content-disposition' not in res.headers, f'invalid period cannot download {fmt}')
@@ -130,13 +147,44 @@ with sync_playwright() as p:
             check(ctx.request.get(contact_path+'?search=001234567').ok, 'contact export requires no financial grant')
         finally:
             db("INSERT INTO T_grants(permission_id,person_id,menu_group) VALUES('reports_sales',1,'office')")
+        db("DELETE FROM T_grants WHERE person_id=1 AND permission_id='customers'")
+        try:
+            res = ctx.request.get(contact_path+'?format=xlsx', max_redirects=0)
+            check(res.status in (302, 303, 401, 403) and 'content-disposition' not in res.headers,
+                  'authenticated employee without customers grant cannot download directory')
+        finally:
+            db("INSERT INTO T_grants(permission_id,person_id,menu_group) VALUES('customers',1,'home')")
         check(snapshot() == before, 'screen and exports do not write the ledger or stock')
 
         # Test the hard limit without using any store data.
         db(f"INSERT INTO T_sales (sale_time,customer_id,employee_id,comment,invoice_number) "
-           f"SELECT '{today} 12:00:00',{cid},1,'',CONCAT('POS41-LIMIT-',seq) FROM seq_1_to_5000;"
+           f"SELECT '{today} 12:00:00',{cid},1,'',CONCAT('POS41-LIMIT-',seq) FROM seq_1_to_4994;"
            f"INSERT INTO T_customer_receivables (sale_id, customer_id, employee_id, original_due, opened_at) "
            "SELECT sale_id, customer_id, 1, 0.01, sale_time FROM T_sales WHERE invoice_number LIKE 'POS41-LIMIT-%';")
+        exact_base = snapshot()
+        start = monotonic()
+        resp = ctx.request.get(path+'?range=all&format=xlsx')
+        elapsed = monotonic() - start
+        x = xlsx_rows(resp)
+        check(len(x[9:]) == 5000 and Decimal(x[7][1]) == Decimal('499.94'),
+              f'exactly 5,000 movements exported in {elapsed:.2f}s with correct closing balance')
+        workbook = load_workbook(BytesIO(resp.body()), data_only=True)
+        try:
+            sheet = workbook.active
+            check(sheet.sheet_view.rightToLeft is True and sheet.max_row == 5009
+                  and Decimal(str(sheet['B8'].value)) == Decimal('499.94')
+                  and sheet['B8'].data_type == 'n' and sheet['C10'].data_type == 's',
+                  'independent Excel reader verifies RTL, numeric balances and text references')
+        finally:
+            workbook.close()
+        c = csv_rows(ctx.request.get(path+'?range=all&format=csv'))
+        check(len(c[9:]) == 5000 and Decimal(c[7][1]) == Decimal('499.94'),
+              'CSV also accepts exactly 5,000 movements with matching balance')
+        check(snapshot() == exact_base, 'maximum size exports leave financial state unchanged')
+        db(f"INSERT INTO T_sales (sale_time,customer_id,employee_id,comment,invoice_number) "
+           f"VALUES ('{today} 12:00:00',{cid},1,'','POS41-LIMIT-EDGE');"
+           f"INSERT INTO T_customer_receivables (sale_id,customer_id,employee_id,original_due,opened_at) "
+           "SELECT sale_id,customer_id,1,0.01,sale_time FROM T_sales WHERE invoice_number='POS41-LIMIT-EDGE';")
         limit_base = snapshot()
         for fmt in ('html','csv','xlsx'):
             res = ctx.request.get(path+'?'+urlencode({'range':'all','format':fmt}))

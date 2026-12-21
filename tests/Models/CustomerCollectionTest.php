@@ -72,13 +72,16 @@ final class CustomerCollectionTest extends CIUnitTestCase
         self::assertSame($oldDate, $this->db->table('sales')->where('sale_id', $sale)->get()->getRowArray()['sale_time']);
 
         $filters = array_fill_keys(['only_cash', 'only_due', 'only_check', 'only_creditcard',
-            'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices', 'is_valid_receipt'], false);
+            'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices', 'is_valid_receipt', 'selected_customer'], false);
         $filters['sale_type'] = 'all';
         $today = date('Y-m-d');
         $sales = new Sale($this->db);
-        $current = $sales->getPaymentsSummary('POS4', $filters + ['start_date' => $today . ' 00:00:00', 'end_date' => $today . ' 23:59:59']);
+        $usesTime = !empty(config(OSPOS::class)->settings['date_or_time_format']);
+        $start = $usesTime ? ' 00:00:00' : '';
+        $end = $usesTime ? ' 23:59:59' : '';
+        $current = $sales->getPaymentsSummary('POS4', $filters + ['start_date' => $today . $start, 'end_date' => $today . $end]);
         $sum = array_sum(array_column($current, 'payment_amount'));
         self::assertSame(600.0, (float)$sum);
-        self::assertEmpty($sales->getPaymentsSummary('POS4', $filters + ['start_date' => '2020-01-01 00:00:00', 'end_date' => '2020-01-01 23:59:59']));
+        self::assertEmpty($sales->getPaymentsSummary('POS4', $filters + ['start_date' => '2020-01-01' . $start, 'end_date' => '2020-01-01' . $end]));
     }
 }
