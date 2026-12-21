@@ -3,5 +3,5 @@
 <?php endif ?>
 <div class="customer-flow-back hidden-print">
     <a class="btn btn-default" href="<?= esc(site_url('customers/statement/' . (int) $customerId), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_account')) ?></a>
-    <a class="btn btn-link" data-customer-origin <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
+    <a class="btn btn-link" data-customer-origin="<?= (int) $customerId ?>" <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
 </div>

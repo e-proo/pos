@@ -15,7 +15,9 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
 <?php if ($peopleModern): ?>
     <?= view('partial/pos_workspace_styles') ?>
     <?php if ($controller_name === 'customers'): ?>
-        <script src="<?= esc(base_url('js/pos-customer-navigation.js'), 'attr') ?>" defer></script>
+        <?php if (empty($show_receivables)): ?>
+            <script src="<?= esc(base_url('js/pos-customer-navigation.js'), 'attr') ?>" defer></script>
+        <?php endif ?>
         <script src="<?= esc(base_url('js/pos-customer-row-actions.js'), 'attr') ?>" defer></script>
     <?php endif ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
@@ -23,7 +25,6 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
         <header class="pw-head people-heading">
             <div>
                 <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
-                <?php if ($customerDirectory): ?><p><?= esc(lang('CustomerExperience.directory_hint')) ?></p><?php endif ?>
             </div>
             <?php if ($customerDirectory): ?>
                 <?= view('people/new_button', ['controller' => $controller_name, 'primary' => true]) ?>
@@ -32,16 +33,19 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>
             <?= view('customers/workspace_nav', ['section' => 'directory']) ?>
             <?php if (isset($people_debt_summary)): ?>
-                <dl class="people-kpis">
-                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.matching', ['count' => $people_debt_summary['count']])) ?></dt><dd><bdi><?= (int) $people_debt_summary['count'] ?></bdi></dd></div>
-                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.balance')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['outstanding'])) ?></bdi></dd></div>
-                    <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['overdue'])) ?></bdi></dd></div>
-                </dl>
-                <div class="people-debt-links pw-actions">
-                    <?php foreach (['overdue', 'today', 'undated'] as $debtFilter): ?>
-                        <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/receivables') . '?' . http_build_query(['filter' => $debtFilter]), 'attr') ?>"><?= esc(lang('ReceivableAging.' . $debtFilter)) ?></a>
-                    <?php endforeach; ?>
-                </div>
+                <details class="pw-disclosure directory-summary">
+                    <summary><?= esc(lang('CustomerExperience.summary')) ?> · <bdi><?= esc(to_currency($people_debt_summary['outstanding'])) ?></bdi></summary>
+                    <dl class="people-kpis">
+                        <div class="pw-panel"><dt><?= esc(lang('CustomerExperience.debtor_count')) ?></dt><dd><bdi><?= (int) $people_debt_summary['count'] ?></bdi></dd></div>
+                        <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.balance')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['outstanding'])) ?></bdi></dd></div>
+                        <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($people_debt_summary['overdue'])) ?></bdi></dd></div>
+                    </dl>
+                    <div class="people-debt-links pw-actions">
+                        <?php foreach (['overdue', 'today', 'undated'] as $debtFilter): ?>
+                            <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/receivables') . '?' . http_build_query(['filter' => $debtFilter]), 'attr') ?>"><?= esc(lang('ReceivableAging.' . $debtFilter)) ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
             <?php endif; ?>
         <?php endif; ?>
 <?php endif; ?>
@@ -64,11 +68,18 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
             pageSize: directoryState.pageSize ?? <?= (int) $config['lines_per_page'] ?>,
             cardView: matchMedia('(max-width: 767px)').matches,
             stickyHeader: false,
+            onLoadError: function () {
+                document.getElementById('directory-error').hidden = false;
+            },
             onLoadSuccess: function () {
+                document.getElementById('directory-error').hidden = true;
                 if (!returnRow || !/^\d+$/.test(returnRow)) return;
                 const button = document.querySelector('[popovertarget="customer-row-actions-' + returnRow + '"]');
                 returnRow = null;
-                if (button) requestAnimationFrame(() => button.scrollIntoView({block: 'center'}));
+                if (button) requestAnimationFrame(() => {
+                    button.focus({preventScroll: true});
+                    button.scrollIntoView({block: 'center'});
+                });
             },
             ignoreClickToSelectOn: (target) => Boolean(target.closest('a, button, .people-row-menu')),
             <?php endif ?>
@@ -88,6 +99,18 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
             }
         }
         syncPeopleView();
+        <?php if ($customerDirectory): ?>
+        const search = document.querySelector('.customer-directory .fixed-table-toolbar .search input');
+        if (search) {
+            search.type = 'search';
+            search.maxLength = 100;
+            search.enterKeyHint = 'search';
+            search.placeholder = <?= json_encode(lang('ReceivableAging.search'), JSON_HEX_TAG) ?>;
+            search.setAttribute('aria-label', <?= json_encode(lang('CustomerExperience.find_customer'), JSON_HEX_TAG) ?>);
+            search.setAttribute('aria-describedby', 'directory-fields');
+        }
+        $('#directory-error button').on('click', () => peopleTable.bootstrapTable('refresh'));
+        <?php endif ?>
         if (peopleMobile.addEventListener) peopleMobile.addEventListener('change', syncPeopleView);
         else if (peopleMobile.addListener) peopleMobile.addListener(syncPeopleView);
         <?php endif; ?>
@@ -95,7 +118,7 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
         <?php if ($controller_name === 'customers'): ?>
         $('#customer-contact-export').on('submit', function () {
             const options = $('#table').bootstrapTable('getOptions');
-            this.elements.search.value = options?.searchText ?? '';
+            this.elements.search.value = document.querySelector('.customer-directory .search input')?.value ?? options?.searchText ?? '';
         });
         <?php endif ?>
 
@@ -162,7 +185,10 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
 </div>
 
 <?php if ($peopleModern && $controller_name === 'customers'): ?>
-    <p class="people-search-hint"><?= esc(lang('ReceivableAging.search')) ?> · <?= esc(lang('Common.email')) ?> · <?= esc(lang('Customers.company_name')) ?></p>
+    <div id="directory-error" role="alert" hidden>
+        <button type="button" class="pw-btn pw-secondary"><?= esc(lang('CustomerExperience.load_error')) ?></button>
+    </div>
+    <p class="sr-only" id="directory-fields"><?= esc(lang('ReceivableAging.search')) ?> · <?= esc(lang('Common.email')) ?> · <?= esc(lang('Customers.company_name')) ?></p>
 <?php endif; ?>
 <div id="table_holder">
     <table id="table"></table>

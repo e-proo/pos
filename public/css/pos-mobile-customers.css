@@ -186,3 +186,49 @@
     .pos-modern .customer-balance-hero .pos-credit-kpis { min-inline-size: min(100%, 185px); }
     .pos-modern .customer-balance-hero .pos-credit-kpis > div { color: #fff; background: #285547; }
 }
+
+@media screen {
+    .pos-modern .customer-fields { margin-block: 8px; border-block-start: 1px solid var(--pos-line,#d5e1db); }
+    .pos-modern .customer-fields > summary { cursor: pointer; color: var(--pos-brand,#12664c); min-height: 44px; }
+    .pos-modern #customer_form .customer-consent {
+        display: flex; align-items: center; gap: 10px; margin: 0 0 8px;
+    }
+    .pos-modern #customer_form .customer-consent > :is(label,div) {
+        width: auto; padding: 0; min-height: 44px; display: flex; align-items: center;
+    }
+    .pos-modern #customer_form .customer-consent input { margin: 0; width: 20px; height: 20px; }
+    .pos-modern #customer_form .form-control:not(textarea),
+    .pos-modern .customer-import-error + form :is(.form-control,.btn) { min-height: 44px; }
+    .pos-modern .customer-import-error + form .fileinput-filename { overflow-wrap: anywhere; white-space: normal; }
+    .pos-modern .customer-import-error + form .fileinput { table-layout: fixed; width: 100%; }
+    .pos-modern .customer-import-error + form .input-group-addon { width: 32%; white-space: normal; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters :is(select,input) { width: 100%; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters .form-group { min-width: 0; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters .form-group:first-child { flex: 2 1 230px; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters label { margin-block-end: 5px; }
+    .pos-modern .customer-credit-workspace .credit-overdue { color: #953519; font-weight: 700; }
+    .pos-modern .customer-credit-workspace .credit-balance { background: var(--credit-tint); font-weight: 700; }
+    .pos-modern .customer-credit-workspace .credit-quick {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    }
+    .pos-modern .customer-credit-workspace .credit-quick .btn {
+        width: auto; margin: 0; color: var(--credit-ink); background: var(--credit-tint); border-radius: 10px;
+    }
+    .pos-modern #collection-projected {
+        margin-block: 12px; padding: 12px; background: var(--credit-tint);
+        border-radius: 10px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap;
+    }
+    .pos-modern :is(#collection-amount,#collection-projected-amount) { font-size: 19px; font-weight: 700; }
+    .pos-modern .pos-credit-receipt .credit-balance { border-radius: 8px; padding: 6px 10px; font-size: 18px; }
+    .pos-modern .pos-credit-receipt .customer-flow-back { margin: 0; }
+    .pos-modern .customer-credit-workspace .opening-upload { margin-block: 12px; }
+    .pos-modern .opening-upload :is(input,code) { max-width: 100%; overflow-wrap: anywhere; }
+    .pos-modern .opening-upload > summary { font-weight: 700; }
+    .pos-modern .customer-credit-workspace .opening-review { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+}
+@media screen and (max-width: 767px) {
+    .pos-modern .customer-credit-workspace .pos-credit-filters > .form-group:first-child { flex-basis: 100%; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters > .btn { flex: 1 1 100px; }
+    .pos-modern .customer-credit-workspace .pos-credit-filters .form-group { margin: 0; }
+    .pos-modern .customer-credit-workspace .pos-credit-table .credit-empty-bucket { display: none; }
+}

@@ -9,13 +9,13 @@ $inactive = (int) $customer->deleted === 1;
 <section class="pos-workspace pos-people people-profile" aria-labelledby="profile-heading">
     <header class="pw-head">
         <div>
-            <a class="pw-link" data-customer-origin <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('Module.customers')) ?></a>
+            <a class="pw-link" data-customer-origin="<?= $id ?>" <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
             <p class="people-profile-kicker"><?= esc(lang('CustomerProfile.title')) ?> · #<?= $id ?></p>
             <h1 id="profile-heading"><bdi><?= esc($name !== '' ? $name : '#' . $id) ?></bdi></h1>
             <?php if ($inactive): ?><span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span><?php endif ?>
         </div>
         <?php if (!$inactive): ?>
-            <button type="button" class="pw-btn btn btn-default modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button>
+            <button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button>
         <?php endif ?>
     </header>
     <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'canRead' => $canRead]) ?>
@@ -25,6 +25,12 @@ $inactive = (int) $customer->deleted === 1;
             <div class="pw-panel"><dt><?= esc(lang('CustomerProfile.open_entries')) ?></dt><dd><?= (int) $summary['open_count'] ?></dd></div>
             <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($summary['overdue'])) ?></bdi></dd></div>
         </dl>
+        <div class="pw-actions profile-shortcuts">
+            <?php if ($canCollect && $summary['open_count'] > 0): ?>
+                <a class="pw-btn" href="<?= esc(site_url('customers/statement/' . $id) . '?collect=1#choose-balance', 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
+            <?php endif ?>
+            <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/statementPrint/' . $id), 'attr') ?>"><?= esc(lang('ReceivableStatement.period_statement')) ?></a>
+        </div>
     <?php endif ?>
     <div class="people-profile-grid">
         <section class="pw-panel" id="profile-details" aria-labelledby="profile-details-heading">
@@ -40,10 +46,6 @@ $inactive = (int) $customer->deleted === 1;
                 <h2 id="profile-services"><?= esc(lang('CustomerProfile.services')) ?></h2>
                 <div class="people-service-grid">
                     <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id), 'attr') ?>"><strong><?= esc(lang('CustomerExperience.outstanding')) ?></strong><span><?= esc(lang('CustomerProfile.debt_hint')) ?></span></a>
-                    <a class="people-service" href="<?= esc(site_url('customers/statementPrint/' . $id), 'attr') ?>"><strong><?= esc(lang('ReceivableStatement.period_statement')) ?></strong><span><?= esc(lang('CustomerProfile.period_hint')) ?></span></a>
-                    <?php if ($canCollect && $summary['open_count'] > 0): ?>
-                        <a class="people-service" href="<?= esc(site_url('customers/statement/' . $id) . '?collect=1#choose-balance', 'attr') ?>"><strong><?= esc(lang('CustomerExperience.collect_now')) ?></strong><span><?= esc(lang('CustomerProfile.collect_hint')) ?></span></a>
-                    <?php endif ?>
                     <a class="people-service" href="<?= esc(site_url('customers/collectionFollowup/' . $id), 'attr') ?>"><strong><?= esc(lang('CollectionFollowup.title')) ?></strong><span><?= esc(lang('CustomerProfile.followup_hint')) ?></span></a>
                 </div>
             </section>

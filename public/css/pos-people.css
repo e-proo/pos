@@ -202,3 +202,61 @@
     .pos-modern .customer-directory .card-view-field-edit { justify-self: end; }
     .pos-modern .customer-directory .card-view-field-edit .card-view-title:empty { display: none; }
 }
+
+@media screen {
+    .pos-modern .customer-directory .directory-summary {
+        background: var(--soft); border: 1px solid var(--line); border-radius: 12px;
+        margin-block-end: 8px; padding-inline: 12px;
+    }
+    .directory-summary > summary { cursor: pointer; flex-wrap: wrap; padding-block: 6px; }
+    .directory-summary .people-kpis { padding-block-start: 8px; }
+    .pos-modern .customer-directory #toolbar:has(#delete:disabled) { display: none; }
+    .pos-modern .customer-directory .fixed-table-toolbar .search { flex: 1 1 250px; }
+    .pos-modern .customer-directory .fixed-table-toolbar .search input {
+        width: 100%; border-radius: 10px; border-color: var(--brand);
+    }
+    .pos-modern .customer-directory :is(.customer-directory-tools .btn, #customer-contact-format) {
+        min-height: 44px; white-space: normal;
+    }
+    .customer-directory #customer-contact-export { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pos-modern .people-profile:not(.customer-report) .people-kpis > :first-child {
+        background: var(--brand); color: white;
+    }
+    .pos-modern .people-profile:not(.customer-report) .people-kpis > :first-child dt { color: inherit; }
+    .profile-shortcuts { margin-block-end: 14px; }
+    .pos-modern .people-profile .people-activity-filter select { min-height: 46px; font-size: 16px; }
+    .pos-modern .people-profile .people-activity-filter .form-control { width: 100%; }
+}
+@media screen and (max-width: 767px) {
+    .pos-modern .customer-directory .fixed-table-toolbar .search { flex-basis: 100%; margin-block: 0; }
+    .pos-modern .customer-directory .card-view-field-checkbox { grid-column: 1; }
+    .pos-modern .customer-directory .card-view-field-edit { grid-column: 2; grid-row: 1; }
+    .pos-modern .customer-directory .card-view-field-checkbox label {
+        min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; margin: 0;
+    }
+    .pos-modern .customer-directory .card-view-field-phone_number { grid-column: 1 / -1; }
+    .pos-modern .customer-directory .card-view-field-phone_number .card-view-value { direction: ltr; text-align: match-parent; }
+    .pos-modern .customer-directory :is(.card-view-field-first_name,.card-view-field-last_name) .card-view-value {
+        font-size: 16px; font-weight: 700;
+    }
+    .pos-modern .customer-directory .card-view { min-width: 0; }
+    .pos-modern .people-profile:not(.customer-report) .people-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .pos-modern .people-profile:not(.customer-report) .people-kpis > :first-child { grid-column: 1/-1; }
+    .profile-shortcuts > a, .people-activity-filter > :is(button,a) { flex: 1 1 110px; }
+}
+@media screen {
+    .pos-modern .people-activity-filter .activity-period { flex-basis: 100%; }
+    .pos-modern .people-activity-filter .activity-period a { background: var(--soft); border-radius: 9px; }
+}
+@media screen and (max-width: 767px) {
+    .pos-modern .customer-directory #table .card-view:not(:empty) {
+        display: block; min-width: 0; overflow-wrap: anywhere; text-align: start;
+    }
+    .pos-modern .customer-directory #table .card-view :is(.card-view-title,.card-view-value) {
+        width: auto; min-width: 0; padding: 0; white-space: normal;
+    }
+    .pos-modern .customer-directory .card-view-field-first_name { grid-area: 2 / 1; }
+    .pos-modern .customer-directory .card-view-field-last_name { grid-area: 2 / 2; }
+    .pos-modern .customer-directory .card-view-field-edit .people-row-trigger { margin: 0; }
+    .pos-modern .customer-directory .card-views { padding-inline: 6px; }
+}

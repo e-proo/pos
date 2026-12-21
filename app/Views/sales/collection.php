@@ -34,7 +34,12 @@ $showBank = $bankEnabled || ($retry && $bankSelected);
                 <label><input name="confirmed_received" type="checkbox" value="1" <?= !empty($draft['confirmed']) ? 'checked' : '' ?>> <?= esc(lang('Collections.confirm_received')) ?></label>
             </div>
         <?php endif ?>
-        <label for="collection-amount"><?= esc(lang('Collections.amount')) ?></label>
+        <div class="credit-quick">
+            <label for="collection-amount"><?= esc(lang('Collections.amount')) ?></label>
+            <?php if (!$retry && env('POS_MODERN_UI', 'on') !== 'off'): ?>
+                <button class="btn btn-default" id="collection-full" type="button"><?= esc(lang('CustomerExperience.full_amount')) ?></button>
+            <?php endif ?>
+        </div>
         <input class="form-control" inputmode="decimal" id="collection-amount" name="amount" type="number" min="0.01" step="0.01"
                value="<?= esc($draft['amount'] ?? '', 'attr') ?>"
                <?= $retry ? '' : 'max="' . esc($debt['balance'], 'attr') . '"' ?> required aria-describedby="collection-projected">
@@ -72,6 +77,11 @@ $showBank = $bankEnabled || ($retry && $bankSelected);
             channel.addEventListener('change', syncChannel);
             syncChannel();
         }
+        document.getElementById('collection-full')?.addEventListener('click', () => {
+            amount.value = amount.max;
+            refresh();
+            amount.focus();
+        });
         amount.addEventListener('input', refresh);
         refresh();
     })();

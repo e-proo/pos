@@ -51,7 +51,10 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             *, *::before, *::after { box-sizing: border-box; }
             main { border-radius: 16px; }
             .controls :is(a, button, input) { min-block-size: 44px; }
-            .controls a { display: inline-flex; align-items: center; }
+            .controls a { display: inline-flex; align-items: center; color: #12664c; padding-inline: .5rem; }
+            .controls :is(a[aria-current],button[type=submit]) { background: #12664c; color: white; border-radius: 8px; }
+            .controls .statement-exports { background: #edf6f1; border-radius: 8px; padding-inline: .7rem; }
+            .controls label { min-width: 0; }
             .statement-exports summary { min-block-size: 44px; align-content: center; cursor: pointer; }
             .statement-exports div { display: flex; flex-wrap: wrap; gap: .55rem; }
             .controls :is(button, input) { border: 1px solid #657e6e; border-radius: 8px; color: inherit; background: #fff; }
@@ -98,6 +101,9 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             </label>
             <button type="submit"><?= $label('show') ?></button>
         </form>
+        <?php foreach (['week' => date('Y-m-d', strtotime('-6 days')), 'month' => date('Y-m-01')] as $shortcut => $start): ?>
+            <a href="<?= esc($statementUrl . '?' . http_build_query(['from' => $start, 'to' => $today]), 'attr') ?>"<?= !$all && $from === $start && $to === $today ? ' aria-current="page"' : '' ?>><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
+        <?php endforeach ?>
         <a href="<?= esc($statementUrl . '?range=all', 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
         <?php if ($period !== null): ?>
             <details class="statement-exports">

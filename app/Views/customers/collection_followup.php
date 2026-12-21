@@ -96,6 +96,13 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
                                            type="<?= $name === 'promise_amount' ? 'text' : 'date' ?>" value="<?= esc($field($name), 'attr') ?>"
                                            <?= $name === 'promise_amount' ? 'inputmode="decimal" maxlength="16" placeholder="250.00"' :
                                                ($action === 'record' ? 'min="' . esc($today, 'attr') . '"' : '') ?>>
+                                    <?php if ($workspaceNav && $name === 'next_on'): ?>
+                                        <div class="credit-quick">
+                                            <?php foreach ([1 => 'tomorrow', 7 => 'next_week'] as $days => $shortcut): ?>
+                                                <button type="button" class="btn btn-default" data-next-date="<?= date('Y-m-d', strtotime("+$days days")) ?>"><?= esc(lang('CustomerExperience.' . $shortcut)) ?></button>
+                                            <?php endforeach ?>
+                                        </div>
+                                    <?php endif ?>
                                 </div>
                             <?php endforeach ?>
                         </div>
@@ -151,4 +158,15 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
         <?php endif ?>
     </nav>
 </div>
+<?php if ($workspaceNav && $canWrite): ?>
+    <script>
+        document.querySelectorAll('[data-next-date]').forEach(button => {
+            button.addEventListener('click', () => {
+                const next = button.form.elements.next_on;
+                next.value = button.dataset.nextDate;
+                next.focus();
+            });
+        });
+    </script>
+<?php endif ?>
 <?= view('partial/footer') ?>

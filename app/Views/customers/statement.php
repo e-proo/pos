@@ -60,7 +60,7 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.opened_due')) ?></span><?= esc(to_currency($invoice['original_due'])) ?></td>
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.collected')) ?></span><?= esc(to_currency($invoice['collected'])) ?></td>
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.credited')) ?></span><?= esc(to_currency($invoice['credited'])) ?></td>
-            <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.remaining')) ?></span><?= esc(to_currency($invoice['remaining'])) ?></td>
+            <td role="cell" class="credit-balance"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('Receivables.remaining')) ?></span><?= esc(to_currency($invoice['remaining'])) ?></td>
             <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.due_date')) ?></span>
                 <?php if (!empty($invoice['opening_id']) || empty($can_edit_due_date)): ?>
                     <?= esc($invoice['due_date'] ?? lang('ReceivableAging.undated')) ?>

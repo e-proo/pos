@@ -29,6 +29,11 @@
     </div>
 </div>
 
+<?php if (!empty($compactCustomer)): ?>
+    <?= view('people/contact_fields', ['person_info' => $person_info]) ?>
+    <details class="pw-disclosure customer-fields">
+        <summary><?= esc(lang('CustomerExperience.details')) ?></summary>
+<?php endif ?>
 <div class="form-group form-group-sm">
     <span id="gender-label" class="control-label col-xs-3<?= !empty($basic_version) ? ' text-danger required' : '' ?>"><?= esc(lang('Common.gender')) ?></span>
     <div class="col-xs-8" role="group" aria-labelledby="gender-label">
@@ -54,35 +59,9 @@
     </div>
 </div>
 
-<div class="form-group form-group-sm">
-    <?= form_label(lang('Common.email'), 'email', ['class' => 'control-label col-xs-3']) ?>
-    <div class="col-xs-8">
-        <div class="input-group">
-            <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-envelope"></span></span>
-            <?= form_input([
-                'name'  => 'email',
-                'id'    => 'email',
-                'class' => 'form-control input-sm',
-                'value' => $person_info->email
-            ]) ?>
-        </div>
-    </div>
-</div>
-
-<div class="form-group form-group-sm">
-    <?= form_label(lang('Common.phone_number'), 'phone_number', ['class' => 'control-label col-xs-3']) ?>
-    <div class="col-xs-8">
-        <div class="input-group">
-            <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-phone-alt"></span></span>
-            <?= form_input([
-                'name'  => 'phone_number',
-                'id'    => 'phone_number',
-                'class' => 'form-control input-sm',
-                'value' => $person_info->phone_number
-            ]) ?>
-        </div>
-    </div>
-</div>
+<?php if (empty($compactCustomer)): ?>
+    <?= view('people/contact_fields', ['person_info' => $person_info, 'emailFirst' => true]) ?>
+<?php endif ?>
 
 <div class="form-group form-group-sm">
     <?= form_label(lang('Common.address_1'), 'address_1', ['class' => 'control-label col-xs-3']) ?>
@@ -167,6 +146,10 @@
         ]) ?>
     </div>
 </div>
+
+<?php if (!empty($compactCustomer)): ?>
+    </details>
+<?php endif ?>
 
 <script type="text/javascript">
     // Validation and submit handling

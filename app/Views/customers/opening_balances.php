@@ -39,7 +39,7 @@
         <p><strong><?= esc(lang('OpeningBalances.total')) ?>:</strong> <bdi><?= esc(to_currency($preview['total'])) ?></bdi></p>
         <?= form_open('opening-balances/approve') ?>
         <input type="hidden" name="key" value="<?= esc($key, 'attr') ?>">
-        <p><label><input type="checkbox" name="confirmed" value="yes" required> <?= esc(lang('OpeningBalances.check')) ?></label></p>
+        <p><label class="opening-review"><input type="checkbox" name="confirmed" value="yes" required> <?= esc(lang('OpeningBalances.check')) ?></label></p>
         <button type="submit" class="btn btn-primary"><?= esc(lang('OpeningBalances.approve')) ?></button>
         <a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('Common.cancel')) ?></a>
         <?= form_close() ?>
@@ -68,11 +68,12 @@
                 <?php endif ?>
             </div>
         <?php endforeach ?>
-        <div class="form-group">
-            <label for="opening-file"><?= esc(lang('OpeningBalances.csv_label')) ?></label>
-            <input id="opening-file" name="balances" type="file" accept=".csv,text/csv" aria-describedby="opening-format">
+        <details class="opening-upload">
+            <summary><?= esc(lang('OpeningBalances.csv_label')) ?></summary>
+            <p><?= esc(lang('OpeningBalances.csv')) ?></p>
+            <input id="opening-file" name="balances" aria-label="<?= esc(lang('OpeningBalances.csv_label'), 'attr') ?>" type="file" accept=".csv,text/csv" aria-describedby="opening-format">
             <p id="opening-format"><code dir="ltr">customer_id,reference,amount,due_date</code></p>
-        </div>
+        </details>
         <button type="submit" class="btn btn-primary"><?= esc(lang('OpeningBalances.preview')) ?></button>
         <?= form_close() ?>
         <script>
@@ -81,9 +82,21 @@
             const customer = $('#opening-customer_id');
             search.on('input', () => customer.val(''));
             customer.on('input', () => search.val(''));
+            const upload = document.getElementById('opening-file');
+            const manual = search.closest('form').find('input.form-control:not(#opening-effective_date)');
+            upload.addEventListener('change', () => {
+                manual.prop('disabled', upload.files.length > 0);
+            });
+            upload.closest('details').addEventListener('toggle', event => {
+                if (!event.target.open) {
+                    upload.value = '';
+                    manual.prop('disabled', false);
+                }
+            });
             search.autocomplete({
                 source: <?= json_encode(site_url('customers/suggest'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>,
-                minChars: 2,
+                minLength: 2,
+                focus: () => false,
                 select: (_event, ui) => {
                     search.val(ui.item.label);
                     customer.val(ui.item.value);

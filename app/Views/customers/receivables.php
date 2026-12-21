@@ -39,6 +39,9 @@
         </select>
     </div>
     <button class="btn btn-primary" type="submit"><?= esc(lang('ReceivableAging.apply')) ?></button>
+    <?php if ($workspaceNav && ($search !== '' || $filter !== 'all' || $sort !== 'overdue')): ?>
+        <a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('CustomerFollowupWorkspace.reset')) ?></a>
+    <?php endif ?>
 </form>
 <?php
 $showCsvExport = \App\Libraries\TableExportPolicy::showsExtraFormats();
@@ -91,10 +94,11 @@ $exportUrl = static fn (string $format): string => site_url('customers/receivabl
                     </th>
                     <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('OpeningBalances.open_entries')) ?></span><?= (int) $row['open_invoices'] + (int) $row['open_opening_balances'] ?></td>
                     <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.balance')) ?></span><?= esc(to_currency($row['outstanding'])) ?></td>
-                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.overdue')) ?></span><?= esc(to_currency($row['overdue'])) ?></td>
-                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.earliest')) ?></span><?= esc($row['earliest_due'] ?? '—') ?></td>
+                    <td role="cell" class="<?= bccomp($row['overdue'], '0', 2) > 0 ? 'credit-overdue' : '' ?>"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.overdue')) ?></span><?= esc(to_currency($row['overdue'])) ?></td>
+                    <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.earliest')) ?></span><bdi><?= esc($row['earliest_due'] ?? lang('ReceivableAging.undated')) ?></bdi>
+                        <?php if ($row['earliest_due'] === $today): ?><span class="label label-warning"><?= esc(lang('ReceivableAging.today')) ?></span><?php endif ?></td>
                     <?php foreach ($buckets as $bucket): ?>
-                        <td role="cell"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.' . $bucket)) ?></span><?= esc(to_currency($row[$bucket])) ?></td>
+                        <td role="cell" class="<?= bccomp($row[$bucket], '0', 2) === 0 ? 'credit-empty-bucket' : '' ?>"><span class="pos-credit-mobile-label" aria-hidden="true"><?= esc(lang('ReceivableAging.' . $bucket)) ?></span><?= esc(to_currency($row[$bucket])) ?></td>
                     <?php endforeach ?>
                 </tr>
             <?php endforeach ?>

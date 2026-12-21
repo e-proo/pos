@@ -39,7 +39,7 @@
     window.posCustomerNavigation = { getOptions };
     if (home) {
         const previous = read();
-        if (previous && Object.hasOwn(keyNames, previous.name) && listPaths[previous.name]) {
+        if (previous && previous.customer === home.dataset.customerOrigin && Object.hasOwn(keyNames, previous.name) && listPaths[previous.name]) {
             const url = build(previous.name, new URLSearchParams(previous.query));
             for (const link of document.querySelectorAll('[data-customer-origin]')) link.href = url.href;
         }
@@ -64,7 +64,10 @@
                 }
             }
         }
-        try { sessionStorage.setItem(storageKey, JSON.stringify({name, query: build(name, query).search})); }
+        const customer = target.pathname.split('/').at(-1);
+        const origin = build(name, query);
+        if (name === 'directory') history.replaceState(history.state, '', origin);
+        try { sessionStorage.setItem(storageKey, JSON.stringify({name, customer, query: origin.search})); }
         catch { /* Links still work if storage is unavailable. */ }
-    });
+    }, true);
 })();

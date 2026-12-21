@@ -58,6 +58,11 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
     <?php if (!$print): ?>
     <form method="get" action="<?= esc($url, 'attr') ?>" class="pw-panel people-activity-filter report-controls">
         <input type="hidden" name="kind" value="<?= esc($kind, 'attr') ?>">
+        <div class="pw-actions activity-period">
+            <?php foreach (['week' => date('Y-m-d', strtotime('-6 days')), 'month' => date('Y-m-01')] as $shortcut => $start): ?>
+                <a class="pw-link" href="<?= $link(['from' => $start, 'to' => $today, 'page' => 1]) ?>"><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
+            <?php endforeach ?>
+        </div>
         <label><?= $label('from') ?><input class="form-control" type="date" name="from" value="<?= esc($from, 'attr') ?>"></label>
         <label><?= $label('to') ?><input class="form-control" type="date" name="to" value="<?= esc($to, 'attr') ?>"></label>
         <label><?= $label('reference') ?><input class="form-control" type="search" name="search" maxlength="100" value="<?= esc($search, 'attr') ?>"></label>
@@ -77,6 +82,18 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
         <button class="pw-btn btn btn-primary" type="submit"><?= $label('filter') ?></button>
         <a class="pw-btn btn btn-default" href="<?= esc($url . '?kind=' . $kind, 'attr') ?>"><?= $label('reset') ?></a>
     </form>
+    <script>
+        (() => {
+            const form = document.querySelector('.people-activity-filter');
+            const {from, to} = form.elements;
+            const constrainPeriod = () => {
+                to.min = from.value;
+                from.max = to.value;
+            };
+            form.addEventListener('input', constrainPeriod);
+            constrainPeriod();
+        })();
+    </script>
     <?php endif ?>
     <dl class="people-kpis">
         <?php foreach ($history['summary'] as $key => $value): ?>

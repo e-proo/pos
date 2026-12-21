@@ -1,9 +1,10 @@
 <?php
 $directory = ['href' => site_url('customers'), 'label' => lang('Module.customers')];
-$directory['customerOrigin'] = true;
 $id = (int) ($customerId ?? 0);
 $canRead = $canRead ?? true;
 if ($id) {
+    $directory['customerOrigin'] = $id;
+    $directory['label'] = lang('CustomerExperience.back_to_list');
     $links = [
         'directory' => $directory,
         'profile' => ['href' => site_url('customers/profile/' . $id), 'label' => lang('CustomerProfile.title')],

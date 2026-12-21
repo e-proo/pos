@@ -9,6 +9,7 @@
  * @var string $employee
  * @var array $config
  */
+$compactCustomer = env('POS_MODERN_UI', 'on') !== 'off';
 ?>
 
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
@@ -36,15 +37,31 @@
                     <p><a href="<?= esc(site_url('customers/statement/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('Receivables.statement')) ?></a></p>
                     <p><a href="<?= esc(site_url('customers/collectionFollowup/' . (int) $person_info->person_id), 'attr') ?>"><?= esc(lang('CollectionFollowup.title')) ?></a></p>
                 <?php endif; ?>
-                <div class="form-group form-group-sm">
+                <?= view('people/form_basic_info', ['compactCustomer' => $compactCustomer]) ?>
+
+                <div class="form-group form-group-sm customer-consent">
                     <?= form_label(lang('Customers.consent'), 'consent', ['class' => 'control-label col-xs-3 text-danger required']) ?>
                     <div class="col-xs-1">
-                        <?= form_checkbox('consent', 1, $person_info->consent == '' ? !$config['enforce_privacy'] : (bool)$person_info->consent) ?>
+                        <?= form_checkbox(['name' => 'consent', 'id' => 'consent'], 1, $person_info->consent == '' ? !$config['enforce_privacy'] : (bool)$person_info->consent) ?>
                     </div>
                 </div>
 
-                <?= view('people/form_basic_info') ?>
+                <div class="form-group form-group-sm">
+                    <?= form_label(lang('Customers.account_number'), 'account_number', ['class' => 'control-label col-xs-3']) ?>
+                    <div class="col-xs-4">
+                        <?= form_input([
+                            'name'  => 'account_number',
+                            'id'    => 'account_number',
+                            'class' => 'form-control input-sm',
+                            'value' => $person_info->account_number
+                        ]) ?>
+                    </div>
+                </div>
 
+                <?php if ($compactCustomer): ?>
+                    <details class="pw-disclosure customer-fields">
+                        <summary><?= esc(lang('CustomerExperience.settings')) ?></summary>
+                <?php endif ?>
                 <div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.discount_type'), 'discount_type', ['class' => 'control-label col-xs-3']) ?>
                     <div class="col-xs-8">
@@ -92,18 +109,6 @@
                             'id'    => 'customer_company_name',
                             'class' => 'form-control input-sm',
                             'value' => $person_info->company_name
-                        ]) ?>
-                    </div>
-                </div>
-
-                <div class="form-group form-group-sm">
-                    <?= form_label(lang('Customers.account_number'), 'account_number', ['class' => 'control-label col-xs-3']) ?>
-                    <div class="col-xs-4">
-                        <?= form_input([
-                            'name'  => 'account_number',
-                            'id'    => 'account_number',
-                            'class' => 'form-control input-sm',
-                            'value' => $person_info->account_number
                         ]) ?>
                     </div>
                 </div>
@@ -201,6 +206,7 @@
                     </div>
                 </div>
 
+                <?php if ($compactCustomer): ?></details><?php endif ?>
                 <?= form_hidden('employee_id', $person_info->employee_id) ?>
             </fieldset>
         </div>
@@ -369,13 +375,19 @@
                             saveError.text(response.message).prop('hidden', false);
                             dialog.find('#submit').prop('disabled', false).css('opacity', '');
                             const date = $(form).find('[name="date"]');
-                            if (response.field === 'date' && date.length) date.trigger('focus');
-                            else saveError.attr('tabindex', '-1').trigger('focus');
+                            if (response.field === 'date') date.closest('details').prop('open', true);
+                            saveError.attr('tabindex', '-1').trigger('focus');
                             return;
                         }
                         dialog_support.hide();
                         if ($('#table').length) table_support.handle_submit("<?= $controller_name ?>", response);
                         else window.location.reload();
+                    },
+                    error: function () {
+                        const modal = $(form).closest('.modal-content');
+                        modal.find('.customer-save-error').text(<?= json_encode(lang('CustomerExperience.unconfirmed'), JSON_HEX_TAG) ?>)
+                            .prop('hidden', false).attr('tabindex', '-1').trigger('focus');
+                        modal.find('#submit').prop('disabled', false).css('opacity', '');
                     },
                     dataType: 'json'
                 });

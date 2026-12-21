@@ -10,8 +10,8 @@
         <?php if (($receipt['channel'] ?? 'cash') === 'bank'): ?>
             <dt><?= esc(lang('Collections.reference')) ?></dt><dd><bdi><?= esc($receipt['reference_code']) ?></bdi></dd>
         <?php endif ?>
-        <dt><?= lang('Collections.amount') ?></dt><dd><bdi><?= esc($receipt['amount']) ?></bdi></dd>
-        <dt><?= lang('Collections.balance') ?></dt><dd><bdi><?= esc($receipt['balance_after']) ?></bdi></dd>
+        <dt><?= lang('Collections.amount') ?></dt><dd class="credit-balance"><bdi><?= esc($receipt['amount']) ?></bdi></dd>
+        <dt><?= esc(lang('CustomerCollectionWorkspace.after')) ?></dt><dd class="credit-balance"><bdi><?= esc($receipt['balance_after']) ?></bdi></dd>
         <dt><?= lang('Collections.recorded_at') ?></dt><dd><bdi><?= esc($receipt['received_at']) ?></bdi></dd>
         <dt><?= lang('Collections.collector') ?></dt><dd><?= esc($receipt['employee_id']) ?></dd>
     </dl>
