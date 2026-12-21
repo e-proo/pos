@@ -9,6 +9,8 @@
  */
 ?>
 
+<?= view('receivings/workspace_styles') ?>
+<div class="recv-workspace pos-workspace recv-edit pw-fields">
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
 <ul id="error_message_box" class="error_message_box"></ul>
 
@@ -69,6 +71,7 @@
 
     </fieldset>
 <?= form_close() ?>
+</div>
 
 <script type="text/javascript">
     $(document).ready(function() {

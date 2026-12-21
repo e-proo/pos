@@ -10,17 +10,19 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-fx-cost-dialog.css'), 'attr') ?>">
-<section class="pos-stock-page recv-workspace" aria-labelledby="fx-retail-title">
+<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="fx-retail-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'fx-retail-title', 'sectionKey' => 'pricing', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
-<div class="recv-fx-toolbar print_hide">
-    <button class="btn btn-primary" id="fx-add-source" type="button" aria-haspopup="dialog" aria-controls="fx-cost-source"><?= $t('add_source') ?></button>
-</div>
+<div class="recv-local-bar">
 <?= view('receivings/fx_retail_nav', ['tab' => $tab], ['saveData' => false]) ?>
+<div class="recv-fx-toolbar print_hide">
+    <button class="btn btn-primary pw-btn" id="fx-add-source" type="button" aria-haspopup="dialog" aria-controls="fx-cost-source"><?= $t('add_source') ?></button>
+</div>
+</div>
 <?php if ($saved): ?><p class="alert alert-success print_hide" role="status"><?= $t('saved') ?></p><?php endif ?>
 <?php if ($error && !$openSource): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
 <?php if ($batch): ?>
-<section class="pos-stock-module" id="fx-printed-batch">
+<section class="pos-stock-module pw-panel" id="fx-printed-batch">
 <h2><?= $t('batch') ?> #<?= (int)$batch['batch_id'] ?></h2>
 <p><bdi><?= esc($batch['recorded_at']) ?> UTC</bdi></p>
 <?php if ($batch['reason']): ?><p><?= $t('reason') ?>: <?= esc($batch['reason']) ?></p><?php endif ?>
@@ -31,36 +33,39 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
         'item' => $unit($line), 'old' => $amount($line['old_price']), 'new' => $amount($line['new_price']),
     ], $batch['lines']),
 ], ['saveData' => false]) ?>
-<button type="button" id="fx-print" class="btn btn-default print_hide"><?= $t('print') ?></button>
+<button type="button" id="fx-print" class="btn btn-default pw-btn pw-secondary print_hide"><?= $t('print') ?></button>
 <?php if ($batch['reversed']): ?><p class="print_hide"><?= $t('reversed') ?></p>
 <?php elseif ($batch['reverses_batch_id'] === null): ?>
-<?= form_open('fx-retail/reverse/' . (int)$batch['batch_id'], ['class' => 'pos-stock-form print_hide', 'id' => 'fx-reverse-form']) ?>
+<details class="pw-disclosure pw-danger print_hide">
+<summary><?= $t('reverse') ?></summary>
+<?= form_open('fx-retail/reverse/' . (int)$batch['batch_id'], ['class' => 'pos-stock-form pw-fields print_hide', 'id' => 'fx-reverse-form']) ?>
 <?= form_hidden('request_key', $batch_key) ?>
 <label for="fx-reason"><?= $t('reason') ?></label>
 <input id="fx-reason" class="form-control" name="reason" minlength="2" maxlength="160" required>
-<button type="submit" class="btn btn-default"><?= $t('reverse') ?></button>
+<button type="submit" class="btn btn-default pw-btn pw-secondary"><?= $t('reverse') ?></button>
 <?= form_close() ?>
+</details>
 <?php endif ?>
 </section>
 <script>document.getElementById('fx-print').addEventListener('click', () => window.print());</script>
 <?php endif ?>
 <div class="print_hide">
 <?php if ($showQueue): ?>
-<section class="pos-stock-module" id="fx-proposals" aria-labelledby="fx-proposals-title">
+<section class="pos-stock-module pw-panel" id="fx-proposals" aria-labelledby="fx-proposals-title">
     <h2 id="fx-proposals-title"><?= $t('automatic_proposals') ?></h2>
     <p><?= $t('automatic_help') ?></p>
     <nav class="pos-stock-actions" aria-label="<?= $t('automatic_proposals') ?>">
         <?php foreach (['', 'SAR', 'USD'] as $code): ?>
             <?= anchor('fx-retail' . ($code === '' ? '' : '?currency=' . $code) . '#fx-proposals',
                 $code === '' ? $t('all_currencies') : $code,
-                ['class' => 'btn ' . (($queueCurrency ?? '') === $code ? 'btn-primary' : 'btn-default'),
+                ['class' => 'btn ' . (($queueCurrency ?? '') === $code ? 'btn-primary pw-btn' : 'btn-default pw-btn pw-secondary'),
                     'aria-current' => ($queueCurrency ?? '') === $code ? 'true' : 'false']) ?>
         <?php endforeach ?>
     </nav>
     <?php if (!$preview): ?><p class="recv-empty"><?= $t('no_proposals') ?></p><?php endif ?>
     <?php if ($queueNext): ?>
         <?= anchor('fx-retail?queue_after=' . (int) $queueNext . ($queueCurrency ? '&currency=' . $queueCurrency : '') . '#fx-proposals',
-            $t('next'), ['class' => 'btn btn-default']) ?>
+            $t('next'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
     <?php endif ?>
 </section>
 <?php endif ?>
@@ -70,9 +75,11 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
         padding: .4rem .55rem;
         vertical-align: middle;
     }
-    #fx-review-table td:has(.fx-review-status--ready, .fx-review-trigger) {
-        inline-size: 1%;
-        text-align: center;
+    @media (min-width: 768px) {
+        #fx-review-table td:has(.fx-review-status--ready, .fx-review-trigger) {
+            inline-size: 1%;
+            text-align: center;
+        }
     }
     #fx-review-table .fx-review-status--ready {
         display: inline-grid;
@@ -148,7 +155,7 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
     #fx-review-table .fx-review-custom { margin-top: .55rem; }
     #fx-review-table .fx-review-custom[hidden] { display: none; }
 </style>
-<section class="pos-stock-module" aria-labelledby="fx-review">
+<section class="pos-stock-module pw-panel" aria-labelledby="fx-review">
 <h2 id="fx-review"><?= $t('preview') ?> · <bdi><?= (int)$preview['step'] ?> YER</bdi></h2>
 <?php if (!$preview['enabled']): ?><p class="alert alert-info"><?= $t('disabled') ?></p><?php endif ?>
 <?= form_open('fx-retail/approve', ['class' => 'recv-price-review', 'id' => 'fx-approve-form']) ?>
@@ -221,7 +228,7 @@ echo view('partial/pos_data_table', [
     'rows' => $reviewRows,
 ], ['saveData' => false]);
 ?>
-<?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
+<?php if ($preview['enabled'] && $hasChoices): ?><div class="recv-price-actions"><button class="btn btn-primary pw-btn" type="submit"><?= $t('approve') ?></button></div><?php endif ?>
 <?= form_close() ?>
 </section>
 <script>
@@ -320,7 +327,7 @@ echo view('partial/pos_data_table', [
 <?php endif ?>
 
 <?php if ($tab === 'attention'): ?>
-<section class="pos-stock-module" id="fx-attention" aria-labelledby="fx-attention-title">
+<section class="pos-stock-module pw-panel" id="fx-attention" aria-labelledby="fx-attention-title">
     <h2 id="fx-attention-title"><?= $t('tracking_review') ?></h2>
     <p><?= $t('tracking_review_help') ?></p>
     <?php if (!$attention): ?><p class="recv-empty"><?= $t('no_attention') ?></p><?php else: ?>
@@ -332,18 +339,18 @@ echo view('partial/pos_data_table', [
             'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
             'reason' => $t($row['reason']),
             'actions' => anchor('fx-retail?tab=attention&item=' . (int) $row['item_id'] . '&line=' . (int) $row['line_id'] . '#fx-cost-source',
-                $t('review_source'), ['class' => 'btn btn-default']),
+                $t('review_source'), ['class' => 'btn btn-default pw-btn pw-secondary']),
         ], $attention),
     ], ['saveData' => false]) ?>
     <?php endif ?>
     <?php if ($attentionNext): ?>
-        <?= anchor('fx-retail?tab=attention&attention_after=' . (int) $attentionNext . '#fx-attention', $t('next'), ['class' => 'btn btn-default']) ?>
+        <?= anchor('fx-retail?tab=attention&attention_after=' . (int) $attentionNext . '#fx-attention', $t('next'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
     <?php endif ?>
 </section>
 <?php endif ?>
 
 <?php if ($tab === 'sources'): ?>
-<section class="pos-stock-module" aria-labelledby="fx-candidates">
+<section class="pos-stock-module pw-panel" aria-labelledby="fx-candidates">
 <h2 id="fx-candidates"><?= $t('sources') ?></h2>
 <?php if ($sources): ?>
 <p><?= esc(lang('ReceivingUi.pick_hint')) ?></p>
@@ -369,22 +376,22 @@ echo view('partial/pos_data_table', [
 ], ['saveData' => false]);
 ?>
 <div class="recv-price-actions">
-    <button class="btn btn-primary" type="submit"><?= $t('preview') ?></button>
+    <button class="btn btn-primary pw-btn" type="submit"><?= $t('preview') ?></button>
     <span class="recv-price-count" hidden><?= esc(lang('ReceivingUi.picked')) ?>: <output>0</output></span>
 </div>
 <?= form_close() ?>
 <script src="<?= esc(base_url('js/pos-receiving-prices.js'), 'attr') ?>" defer></script>
 <?php else: ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_pricing')) ?></p><?php endif ?>
 <nav class="pos-stock-actions recv-price-pagination" aria-label="<?= $t('sources') ?>">
-    <?php if ($next): ?><?= anchor('fx-retail?tab=sources&after=' . (int)$next . '#fx-candidates', $t('next'), ['class' => 'btn btn-default']) ?><?php endif ?>
-    <?php if ($paged): ?><?= anchor('fx-retail?tab=sources#fx-candidates', $t('first'), ['class' => 'btn btn-default']) ?><?php endif ?>
+    <?php if ($next): ?><?= anchor('fx-retail?tab=sources&after=' . (int)$next . '#fx-candidates', $t('next'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?><?php endif ?>
+    <?php if ($paged): ?><?= anchor('fx-retail?tab=sources#fx-candidates', $t('first'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?><?php endif ?>
 </nav>
 </section>
 
 <?php endif ?>
 
 <?php if ($tab === 'history' && !$batch): ?>
-<section class="pos-stock-module">
+<section class="pos-stock-module pw-panel">
 <h2><?= $t('history') ?></h2>
 <?php if ($recent === []): ?><p class="recv-empty"><?= $label('no_batches') ?></p><?php else: ?>
 <?= view('partial/pos_data_table', [

@@ -17,7 +17,7 @@
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-receipt recv-printed-receipt">
+<section class="pos-stock-receipt recv-printed-receipt recv-workspace pos-workspace">
 <?= view('receivings/workspace_nav', ['sectionKey' => 'register']) ?>
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
@@ -37,12 +37,12 @@ if (isset($error_message)) {
 
 echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
 
-<div class="print_hide" id="control_buttons" style="text-align: right;">
-    <button type="button" class="btn btn-info btn-sm" id="show_print_button" onclick="printdoc()"><span class="glyphicon glyphicon-print" aria-hidden="true"></span> <?= esc(lang('Common.print')) ?></button>
-    <?= anchor("receivings", '<span class="glyphicon glyphicon-save">&nbsp;</span>' . lang('Receivings.register'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_sales_button']) ?>
+<div class="print_hide pw-actions" id="control_buttons">
+    <button type="button" class="btn btn-primary pw-btn btn-sm" id="show_print_button" onclick="printdoc()"><span class="glyphicon glyphicon-print" aria-hidden="true"></span> <?= esc(lang('Common.print')) ?></button>
+    <?= anchor("receivings", '<span class="glyphicon glyphicon-save">&nbsp;</span>' . lang('Receivings.register'), ['class' => 'btn btn-default pw-btn pw-secondary btn-sm', 'id' => 'show_sales_button']) ?>
 </div>
 
-<div id="receipt_wrapper">
+<div id="receipt_wrapper" class="pw-panel">
     <div id="receipt_header">
         <?php if ($config['company_logo'] != '') { ?>
             <div id="company_name">
@@ -96,7 +96,7 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
                     <?php if ((int) $line['line_id'] > 0 && isset($itemNames[(int) $line['item_id']])): ?>
                         <li><?= anchor('fx-retail?item=' . (int) $line['item_id'] . '&line=' . (int) $line['line_id'] . '#fx-cost-source',
                             esc(lang('PurchaseFx.preview_reprice')) . ': ' . esc($itemNames[(int) $line['item_id']]),
-                            ['class' => 'btn btn-default']) ?></li>
+                            ['class' => 'btn btn-default pw-btn pw-secondary']) ?></li>
                     <?php endif ?>
                 <?php endforeach ?>
                 </ul>

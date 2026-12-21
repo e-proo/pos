@@ -1,0 +1,120 @@
+@media screen {
+    /* Bootstrap 3 sets a 10px root. Keep this workspace on the POS shell's text scale. */
+    .pos-workspace {
+        --ink: var(--pos-ink, #142f27);
+        --muted: #51665f;
+        --line: var(--pos-line, #d5e1db);
+        --brand: var(--pos-brand, #12664c);
+        --soft: #edf6f1;
+        --pad: clamp(14px, 2vw, 24px);
+        color: var(--ink);
+        font-size: 15px;
+        line-height: 1.55;
+        margin: 0 auto;
+        max-width: 1140px;
+        padding-block: 5px 24px;
+        overflow-wrap: anywhere;
+        text-align: start;
+        font-variant-numeric: tabular-nums;
+    }
+    .pos-workspace :is(h1,h2,h3) { font-family: inherit; font-weight: 750; line-height: 1.45; color: inherit; }
+    .pos-workspace h1 { font-size: clamp(20px, 2.4vw, 27px); }
+    .pos-workspace h2 { font-size: 18px; }
+    .pos-workspace :is(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid #2671be; outline-offset: 2px; }
+    .pos-workspace :is(button, summary) { cursor: pointer; }
+    .pos-workspace :where(.pw-btn,.pw-link,.pw-tabs a,.pw-tabs span) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        gap: 6px;
+        padding: 8px 15px;
+        text-align: center;
+        color: var(--brand);
+        font-weight: 700;
+        text-decoration: none;
+        line-height: 1.4;
+    }
+    .pos-workspace .pw-btn { white-space: normal; font-weight: 700; border-radius: 10px; background: var(--brand); color: white; border: 1px solid transparent; }
+    .pos-workspace .pw-btn:hover { background: #0c4c39; }
+    .pos-workspace .pw-secondary { background: white; border-color: #b9cfc5; color: var(--ink); }
+    .pos-workspace .pw-secondary:hover { background: var(--soft); color: var(--brand); }
+    .pw-head, .pw-tabs, .pw-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .pw-head { justify-content: space-between; }
+    .pos-workspace .pw-tabs {
+        gap: 4px;
+        margin: 6px 0 16px;
+        padding: 0;
+        list-style: none;
+        border-bottom: 1px solid #c7d9d0;
+    }
+    .pos-workspace .pw-tabs :is(a,span) { color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+    .pos-workspace .pw-tabs [aria-current], .pos-workspace .pw-tabs a:hover { color: var(--brand); border-color: var(--brand); text-decoration: none; }
+    .pos-workspace .pw-panel { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 3px 12px #133d2f06; padding: var(--pad); }
+    .pw-fields :is(input:not([type=checkbox],[type=hidden],[type=radio]),select,textarea) {
+        width: 100%;
+        min-height: 46px;
+        padding: 8px 12px;
+        background: #fff;
+        color: var(--ink);
+        border: 1px solid #a8bfb5;
+        border-radius: 9px;
+        font-size: 16px;
+        line-height: 1.5;
+    }
+
+    .pw-disclosure > summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        font-weight: 700;
+        color: var(--brand);
+        list-style: none;
+    }
+    .pw-disclosure > summary::-webkit-details-marker { display: none; }
+    .pw-disclosure > summary::after, .pw-switch::after {
+        content: '';
+        width: 9px;
+        height: 9px;
+        margin-inline: auto 5px;
+        flex: none;
+        border: solid currentColor;
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+    }
+    .pw-disclosure[open] > summary::after, .pw-switch[aria-expanded=true]::after { transform: rotate(225deg); }
+    .pw-disclosure.pw-danger > summary { color: #9a351f; }
+    .pw-switch { display: none; }
+    @media (max-width: 767px) {
+        .pos-workspace { padding: 0; font-size: 14px; }
+        .pos-workspace h2 { font-size: 17px; }
+        .pos-workspace .pw-btn { padding-inline: 10px; }
+        .pw-head { gap: 6px; }
+        .pos-workspace .pw-tabs { gap: 0; margin-block: 4px 12px; }
+        .pos-workspace .pw-tabs > * { flex: 1 1 auto; }
+        .pos-workspace .pw-tabs :is(a,span) { padding: 6px 4px; font-size: 14px; }
+    }
+    @media (max-width: 991px) {
+        .pw-interactive .pw-switch {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 8px 0 14px;
+            padding: 8px 12px;
+            width: 100%;
+            min-height: 46px;
+            color: var(--brand);
+            font: inherit;
+            font-weight: 700;
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+        }
+        .pw-switch span { font-weight: 400; color: var(--muted); }
+        .pw-interactive .pw-switch[aria-expanded=false] + .pw-tabs { display: none; }
+        .pos-workspace .pw-switch + .pw-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; border: 0; }
+        .pw-switch + .pw-tabs a { width: 100%; background: white; border-radius: 8px; }
+        .pw-switch + .pw-tabs [aria-current] { background: var(--soft); }
+    }
+}

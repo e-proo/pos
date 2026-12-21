@@ -159,3 +159,52 @@
 @media print {
     .pos-table-toolbar,.pos-table-pagination,.pos-table-empty { display: none !important; }
 }
+
+/* Opt in with a data-pos-cards ancestor. Keep the desktop table for printing. */
+.pos-card-sort { display: none; }
+@media screen and (max-width: 767px) {
+    .pos-modern .pos-table-toolbar .pos-card-sort { display: block; flex: 1 1 130px; min-width: 0; }
+    .pos-modern .pos-data-viewport:has(.pos-card-grid), .pos-modern .table-responsive:has(.pos-card-grid) {
+        border: 0;
+        overflow: visible;
+    }
+    .pos-modern table.pos-card-grid[data-pos-grid]:not(.report-table) {
+        display: block;
+        width: 100%;
+        min-inline-size: 0 !important;
+        border: 0;
+    }
+    .pos-modern .pos-card-grid:not(.report-table) thead { display: none; }
+    .pos-modern .pos-card-grid:not(.report-table) tbody { display: grid; gap: 12px; }
+    .pos-modern .pos-card-grid:not(.report-table) tbody tr {
+        display: block;
+        min-width: 0;
+        border: 1px solid var(--pos-line, #d5e1db);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .pos-modern table.pos-card-grid[data-pos-grid]:not(.report-table) tbody tr > td {
+        display: flow-root;
+        min-inline-size: 0;
+        padding: 9px 12px;
+        text-align: end;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        background: white;
+        border: 0;
+        border-bottom: 1px solid #edf2ef;
+    }
+    .pos-modern .pos-card-grid:not(.report-table) td::before {
+        content: attr(data-pos-label);
+        float: inline-start;
+        margin-inline-end: 8px;
+        max-width: 48%;
+        text-align: start;
+        color: #51665f;
+        font-weight: 500;
+    }
+    .pos-modern .pos-card-grid:not(.report-table) td:is(:has(details[open]),.pos-table-row-actions)::before { display: none; }
+    .pos-modern .pos-card-grid td :is(.pos-table-date,.pos-table-money) { white-space: normal; }
+    .pos-modern .pos-card-grid td :is(details,form) { text-align: start; }
+    .pos-modern .pos-card-grid tr:has(.pos-table-choice input:checked) { outline: 2px solid var(--pos-brand, #12664c); outline-offset: -2px; }
+}

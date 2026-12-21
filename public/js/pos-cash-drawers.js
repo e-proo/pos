@@ -85,7 +85,7 @@
         dialog.setAttribute("aria-labelledby", title.id);
         const cancel = document.createElement("button");
         cancel.type = "button";
-        cancel.className = "cd-btn cd-secondary";
+        cancel.className = "cd-btn cd-secondary pw-btn pw-secondary";
         cancel.textContent = root.dataset.cancel;
         cancel.addEventListener("click", () => dialog.close());
         const actions = document.createElement("div");

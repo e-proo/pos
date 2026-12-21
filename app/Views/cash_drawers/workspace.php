@@ -67,18 +67,19 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
             <span><?= esc($t($key === 'sale_default' ? 'sales_default' : 'withdraw_default')) ?></span>
         </label>
     <?php endforeach; ?>
-    <button class="cd-btn" type="submit"><?= esc($t('save')) ?></button>
+    <button class="cd-btn pw-btn" type="submit"><?= esc($t('save')) ?></button>
 <?php };
 ?>
 <?= view('partial/header') ?>
+<?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-cash-drawers.css'), 'attr') ?>">
 <script src="<?= esc(base_url('js/pos-cash-drawers.js'), 'attr') ?>" defer></script>
-<main class="pos-drawers" aria-labelledby="drawer-workspace-heading" data-cancel="<?= esc($t('cancel'), 'attr') ?>">
-    <header class="cd-head">
+<main class="pos-drawers pos-workspace pw-fields" aria-labelledby="drawer-workspace-heading" data-cancel="<?= esc($t('cancel'), 'attr') ?>">
+    <header class="cd-head pw-head">
         <h1 id="drawer-workspace-heading"><?= esc($t('title')) ?></h1>
         <?php if ($manager && !$isHistory && !$hasDetail): ?>
             <details class="cd-task" <?= $failedForm === 'saved' && !$retryId ? 'open' : '' ?>>
-                <summary class="cd-btn"><span aria-hidden="true">＋</span><?= esc($t('create')) ?></summary>
+                <summary class="cd-btn pw-btn"><span aria-hidden="true">＋</span><?= esc($t('create')) ?></summary>
                 <form method="post" action="<?= esc($path('/configure'), 'attr') ?>">
                     <h2><?= esc($t('create')) ?></h2>
                     <?= csrf_field() ?>
@@ -88,10 +89,10 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                 </form>
             </details>
         <?php elseif ($manager && $isHistory && !$hasDetail): ?>
-            <a class="cd-link" href="<?= esc(site_url('cashups/history'), 'attr') ?>"><?= esc($t('previous')) ?></a>
+            <a class="cd-link pw-link" href="<?= esc(site_url('cashups/history'), 'attr') ?>"><?= esc($t('previous')) ?></a>
         <?php endif; ?>
     </header>
-    <nav class="cd-tabs" aria-label="<?= esc($t('title'), 'attr') ?>">
+    <nav class="cd-tabs pw-tabs" aria-label="<?= esc($t('title'), 'attr') ?>">
         <a href="<?= esc($path(), 'attr') ?>" <?= !$isHistory && !$hasDetail ? 'aria-current="page"' : '' ?>><?= esc($t('today')) ?></a>
         <a href="<?= esc($path('?tab=history'), 'attr') ?>" <?= $isHistory && !$hasDetail ? 'aria-current="page"' : '' ?>><?= esc($t('history')) ?></a>
         <?php if ($hasDetail): ?><span aria-current="page"><?= esc($t('details')) ?></span><?php endif; ?>
@@ -104,7 +105,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
 
     <?php if ($hasDetail): ?>
         <?php $cash = $isActive ? $totals['cash'] : $detail['expected_cash']; ?>
-        <section class="cd-panel cd-session <?= $isActive ? '' : 'is-closed' ?>" aria-labelledby="drawer-shift-heading">
+        <section class="cd-panel pw-panel cd-session <?= $isActive ? '' : 'is-closed' ?>" aria-labelledby="drawer-shift-heading">
             <div class="cd-session-head">
                 <div>
                     <h2 id="drawer-shift-heading"><?= esc($detail['drawer_name']) ?></h2>
@@ -123,7 +124,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
             <?php if ($isActive): ?>
                 <div class="cd-actions">
                     <details class="cd-task" id="drawer-movement" <?= ($quickWithdrawal || $failedForm === 'movement') ? 'open' : '' ?>>
-                        <summary class="cd-btn"><?= esc($t('move')) ?></summary>
+                        <summary class="cd-btn pw-btn"><?= esc($t('move')) ?></summary>
                         <form method="post" action="<?= esc($path('/movement'), 'attr') ?>">
                             <h2><?= esc($t('move')) ?> · <?= esc($detail['drawer_name']) ?></h2>
                             <?= csrf_field() ?>
@@ -138,11 +139,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                             </label>
                             <label><span><?= esc($t('amount')) ?></span><input required name="amount" inputmode="decimal" dir="ltr" maxlength="24" value="<?= esc($failedForm === 'movement' ? $oldValue('amount') : '', 'attr') ?>"></label>
                             <label><span><?= esc($t('reason')) ?></span><input required name="note" maxlength="240" value="<?= esc($failedForm === 'movement' ? $oldValue('note') : '', 'attr') ?>"></label>
-                            <button class="cd-btn" type="submit"><?= esc($t('submit_move')) ?></button>
+                            <button class="cd-btn pw-btn" type="submit"><?= esc($t('submit_move')) ?></button>
                         </form>
                     </details>
                     <details class="cd-task" id="drawer-close" <?= ($quickClose || $failedForm === 'closed') ? 'open' : '' ?>>
-                        <summary class="cd-btn cd-secondary"><?= esc($t('close')) ?></summary>
+                        <summary class="cd-btn pw-btn cd-secondary pw-secondary"><?= esc($t('close')) ?></summary>
                         <form method="post" action="<?= esc($path('/close'), 'attr') ?>" data-reconcile
                               data-short="<?= esc($t('short'), 'attr') ?>" data-over="<?= esc($t('over'), 'attr') ?>"
                               data-matched="<?= esc($t('matched'), 'attr') ?>" data-invalid="<?= esc($t('error_amount'), 'attr') ?>">
@@ -173,7 +174,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                                 <span data-variance-note="<?= esc($t('variance_note'), 'attr') ?>"><?= esc($t('note')) ?></span>
                                 <textarea name="note" rows="2" maxlength="240"><?= esc($failedForm === 'closed' ? $oldValue('note') : '') ?></textarea>
                             </label>
-                            <button class="cd-btn" type="submit"><?= esc($t('confirm_close')) ?></button>
+                            <button class="cd-btn pw-btn" type="submit"><?= esc($t('confirm_close')) ?></button>
                         </form>
                     </details>
                 </div>
@@ -189,7 +190,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
             <p class="cd-warn"><strong><?= esc($t('note')) ?></strong> · <?= esc($detail['note']) ?></p>
         <?php endif; ?>
         <div class="cd-summaries">
-            <section class="cd-panel">
+            <section class="cd-panel pw-panel">
                 <h2><?= esc($t('cash_breakdown')) ?></h2>
                 <dl class="cd-lines">
                     <div><dt><?= esc($t('opening_cash')) ?></dt><dd><bdi><?= esc($amount($detail['opening_cash'])) ?></bdi></dd></div>
@@ -198,7 +199,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                     <?php endforeach; ?>
                 </dl>
             </section>
-            <section class="cd-panel">
+            <section class="cd-panel pw-panel">
                 <h2><?= esc($t('other_balances')) ?></h2>
                 <p><?= esc($t('not_cash')) ?></p>
                 <dl class="cd-lines">
@@ -223,7 +224,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                 </dl>
             </section>
         </div>
-        <section class="cd-panel" aria-labelledby="drawer-movements-heading">
+        <section class="cd-panel pw-panel" aria-labelledby="drawer-movements-heading">
             <div class="cd-tools">
                 <h2 id="drawer-movements-heading"><?= esc($t('moves')) ?></h2>
                 <?php if (!empty($movements)): ?>
@@ -247,11 +248,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                 <?php endforeach; ?>
             </ul>
             <?php if (!empty($nextMovements)): ?>
-                <a class="cd-link" href="<?= esc($path('?shift=' . (int) $detail['id'] . '&movement_before=' . (int) $nextMovements), 'attr') ?>"><?= esc($t('next')) ?></a>
+                <a class="cd-link pw-link" href="<?= esc($path('?shift=' . (int) $detail['id'] . '&movement_before=' . (int) $nextMovements), 'attr') ?>"><?= esc($t('next')) ?></a>
             <?php endif; ?>
         </section>
     <?php elseif ($isHistory): ?>
-        <section class="cd-panel" aria-labelledby="drawer-history-heading">
+        <section class="cd-panel pw-panel" aria-labelledby="drawer-history-heading">
             <div class="cd-tools">
                 <h2 id="drawer-history-heading"><?= esc($t('history')) ?></h2>
                 <?php if (!empty($history)): ?>
@@ -283,17 +284,17 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                                 <div class="<?= bccomp($diff, '0', 4) !== 0 ? 'cd-short' : '' ?>"><small><?= esc($varianceLabel($diff)) ?></small><strong><bdi><?= esc($amount($diff)) ?></bdi></strong></div>
                             <?php endif; ?>
                         </div>
-                        <a class="cd-btn cd-secondary" href="<?= esc($path('?shift=' . (int) $row['id']), 'attr') ?>"><?= esc($t('view')) ?></a>
+                        <a class="cd-btn pw-btn cd-secondary pw-secondary" href="<?= esc($path('?shift=' . (int) $row['id']), 'attr') ?>"><?= esc($t('view')) ?></a>
                     </li>
                 <?php endforeach; ?>
             </ul>
             <?php if (!empty($nextHistory)): ?>
-                <a class="cd-link" href="<?= esc($path('?tab=history&before=' . (int) $nextHistory), 'attr') ?>"><?= esc($t('next')) ?></a>
+                <a class="cd-link pw-link" href="<?= esc($path('?tab=history&before=' . (int) $nextHistory), 'attr') ?>"><?= esc($t('next')) ?></a>
             <?php endif; ?>
         </section>
     <?php else: ?>
         <?php if (empty($drawers)): ?>
-            <div class="cd-panel cd-empty">
+            <div class="cd-panel pw-panel cd-empty">
                 <h2><?= esc($t('no_drawers')) ?></h2>
                 <p><?= esc($t($manager ? 'cutover_hint' : 'no_assignment')) ?></p>
             </div>
@@ -307,7 +308,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
-            <div class="cd-directory">
+            <div class="cd-directory pw-panel">
                 <?php foreach ($drawers as $drawer): $active = !empty($drawer['shift_id']); $drawerId = (int) $drawer['id']; ?>
                     <article class="cd-drawer" data-row aria-labelledby="drawer-card-<?= $drawerId ?>">
                         <div class="cd-title">
@@ -334,11 +335,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                         <?php endif; ?>
                         <div class="cd-actions">
                             <?php if ($active): ?>
-                                <a class="cd-btn" href="<?= esc($path('?shift=' . (int) $drawer['shift_id']), 'attr') ?>"><?= esc($t('view')) ?></a>
-                                <a class="cd-btn cd-secondary" href="<?= esc($path('?shift=' . (int) $drawer['shift_id'] . '&action=close#drawer-close'), 'attr') ?>"><?= esc($t('close')) ?></a>
+                                <a class="cd-btn pw-btn" href="<?= esc($path('?shift=' . (int) $drawer['shift_id']), 'attr') ?>"><?= esc($t('view')) ?></a>
+                                <a class="cd-btn pw-btn cd-secondary pw-secondary" href="<?= esc($path('?shift=' . (int) $drawer['shift_id'] . '&action=close#drawer-close'), 'attr') ?>"><?= esc($t('close')) ?></a>
                             <?php else: ?>
                                 <details class="cd-task" <?= $failedForm === 'opened' && $retryId === $drawerId ? 'open' : '' ?>>
-                                    <summary class="cd-btn"><?= esc($t('open')) ?></summary>
+                                    <summary class="cd-btn pw-btn"><?= esc($t('open')) ?></summary>
                                     <form method="post" action="<?= esc($path('/open'), 'attr') ?>">
                                         <h2><?= esc($t('open')) ?> · <?= esc($drawer['name']) ?></h2>
                                         <?= csrf_field() ?>
@@ -347,13 +348,13 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                                             <input required name="opening_cash" inputmode="decimal" dir="ltr" maxlength="24" value="<?= esc($failedForm === 'opened' && $retryId === $drawerId ? $oldValue('opening_cash') : '', 'attr') ?>" aria-describedby="drawer-open-help-<?= $drawerId ?>">
                                         </label>
                                         <p id="drawer-open-help-<?= $drawerId ?>"><?= esc($t('opening_hint')) ?></p>
-                                        <button class="cd-btn" type="submit"><?= esc($t('open')) ?></button>
+                                        <button class="cd-btn pw-btn" type="submit"><?= esc($t('open')) ?></button>
                                     </form>
                                 </details>
                             <?php endif; ?>
                             <?php if ($manager): ?>
                                 <details class="cd-task" <?= $failedForm === 'saved' && $retryId === $drawerId ? 'open' : '' ?>>
-                                    <summary class="cd-settings" title="<?= esc($t('configure'), 'attr') ?>">
+                                    <summary class="cd-settings pw-link" title="<?= esc($t('configure'), 'attr') ?>">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                                             <path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h4m4 0h10"/>
                                             <circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>
@@ -379,7 +380,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                                 <?php if (!empty($drawer['withdraw_default'])): ?>
                                     <span><?= esc($t('default_withdraw')) ?></span>
                                     <?php if ($active): ?>
-                                        <a class="cd-link" href="<?= esc($path('?shift=' . (int) $drawer['shift_id'] . '&action=withdraw#drawer-movement'), 'attr') ?>"><?= esc($t('withdraw_default_action')) ?></a>
+                                        <a class="cd-link pw-link" href="<?= esc($path('?shift=' . (int) $drawer['shift_id'] . '&action=withdraw#drawer-movement'), 'attr') ?>"><?= esc($t('withdraw_default_action')) ?></a>
                                     <?php else: ?>
                                         <small><?= esc($t('withdraw_default_closed')) ?></small>
                                     <?php endif; ?>

@@ -1,12 +1,12 @@
 .recv-cost-dialog {
     box-sizing: border-box;
-    inline-size: min(52rem, 832px, calc(100% - 1.25rem));
+    inline-size: min(780px, calc(100% - 24px));
     max-block-size: calc(100% - 1.25rem);
     padding: 0;
     overflow: auto;
     overscroll-behavior: contain;
     border: 1px solid #cfddd7;
-    border-radius: .875rem;
+    border-radius: 16px;
     background: var(--pos-surface, #fff);
     color: var(--pos-text, #19382d);
 }
@@ -20,7 +20,7 @@ body:has(.recv-cost-dialog[open]) {
 }
 
 .recv-cost-dialog-body {
-    padding: clamp(.75rem, 2vw, 1.5rem);
+    padding: var(--pad, 20px);
 }
 
 .recv-cost-dialog .recv-fx-intro {

@@ -6,17 +6,18 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page recv-workspace" aria-labelledby="purchase-fx-title">
+<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="purchase-fx-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'sectionKey' => 'rates', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
     <?php if ($saved): ?>
         <p class="alert alert-success" role="status"><?= $t('saved') ?></p>
         <?php if ($canReviewPricing && in_array($saved, ['SAR', 'USD'], true)): ?>
-            <p><?= anchor('fx-retail?currency=' . $saved . '#fx-proposals', esc(lang('FxRetail.review_currency')), ['class' => 'btn btn-primary']) ?></p>
+            <p><?= anchor('fx-retail?currency=' . $saved . '#fx-proposals', esc(lang('FxRetail.review_currency')), ['class' => 'btn btn-primary pw-btn']) ?></p>
         <?php endif ?>
     <?php endif ?>
     <?php if ($error !== null): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
-    <section class="pos-stock-module" aria-labelledby="fx-current">
+    <div class="recv-columns recv-rates">
+    <section class="pos-stock-module pw-panel" aria-labelledby="fx-current">
         <h2 id="fx-current"><?= $t('current') ?></h2>
         <?php
         $currentRows = [['currency' => 'YER', 'rate' => $t('fixed')]];
@@ -37,9 +38,9 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
             'rows' => $currentRows,
         ], ['saveData' => false]) ?>
     </section>
-    <section class="pos-stock-module" aria-labelledby="fx-record-title">
+    <section class="pos-stock-module pw-panel" aria-labelledby="fx-record-title">
         <h2 id="fx-record-title"><?= $t('new') ?></h2>
-        <?= form_open('purchase-fx/record', ['class' => 'pos-stock-form', 'id' => 'purchase-fx-form']) ?>
+        <?= form_open('purchase-fx/record', ['class' => 'pos-stock-form pw-fields', 'id' => 'purchase-fx-form']) ?>
         <?= form_hidden('request_key', $input['request_key']) ?>
         <p><label for="fx-currency"><?= $t('currency') ?></label>
             <select id="fx-currency" name="currency" class="form-control">
@@ -53,10 +54,11 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
             <input class="form-control" name="effective_at" id="fx-effective" type="datetime-local" value="<?= esc($input['effective_at'], 'attr') ?>" required></p>
         <p><label for="fx-source"><?= $t('source') ?></label>
             <input class="form-control" name="source_reference" id="fx-source" maxlength="160" value="<?= esc($input['source_reference'], 'attr') ?>" required></p>
-        <button class="btn btn-primary" type="submit"><?= $t('save') ?></button>
+        <button class="btn btn-primary pw-btn" type="submit"><?= $t('save') ?></button>
         <?= form_close() ?>
     </section>
-    <section class="pos-stock-module" aria-labelledby="fx-recent-title">
+    </div>
+    <section class="pos-stock-module pw-panel" aria-labelledby="fx-recent-title">
         <h2 id="fx-recent-title"><?= $t('history') ?></h2>
         <?php if ($recent === []): ?><p><?= $t('no_history') ?></p><?php else: ?>
             <?= view('partial/pos_data_table', [

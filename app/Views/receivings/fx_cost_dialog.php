@@ -1,7 +1,7 @@
 <dialog class="recv-cost-dialog print_hide" id="fx-cost-source" aria-labelledby="fx-source-title" data-reopen="<?= $openSource ? 'true' : 'false' ?>">
-<div class="recv-cost-dialog-body recv-fx-config">
+<div class="recv-cost-dialog-body recv-fx-config pw-fields">
     <header class="recv-fx-intro">
-        <form method="dialog" class="recv-cost-close"><button class="btn btn-default" type="submit"><?= $t('close') ?></button></form>
+        <form method="dialog" class="recv-cost-close"><button class="btn btn-default pw-btn pw-secondary" type="submit"><?= $t('close') ?></button></form>
         <h2 id="fx-source-title"><?= $t('source') ?></h2>
         <p><?= $t('guide') ?></p>
         <?php if ($openSource && $error): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
@@ -14,7 +14,7 @@
                 <label for="fx-q"><?= $t('search') ?></label>
                 <input id="fx-q" type="search" name="q" class="form-control" value="<?= esc($lookup, 'attr') ?>" maxlength="80" required>
             </div>
-            <button type="submit" class="btn btn-default"><?= $label('search') ?></button>
+            <button type="submit" class="btn btn-default pw-btn pw-secondary"><?= $label('search') ?></button>
         </form>
         <?php if ($items): ?>
             <?php if (count($items) > 1): ?><p class="recv-fx-hint"><?= $t('choose_result') ?></p><?php endif ?>
@@ -91,9 +91,9 @@
         <div class="recv-fx-submit">
             <p><?= $t('source_save_help') ?></p>
             <?php if ($linkedInvoiceLine !== null): ?>
-                <button class="btn btn-primary" type="submit" name="preview_after_source" value="1"><?= esc(lang('PurchaseFx.preview_save_and_review')) ?></button>
+                <button class="btn btn-primary pw-btn" type="submit" name="preview_after_source" value="1"><?= esc(lang('PurchaseFx.preview_save_and_review')) ?></button>
             <?php else: ?>
-                <button class="btn btn-primary" type="submit"><?= $t('save_source') ?></button>
+                <button class="btn btn-primary pw-btn" type="submit"><?= $t('save_source') ?></button>
             <?php endif ?>
         </div>
     <?= form_close() ?>

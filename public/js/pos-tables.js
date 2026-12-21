@@ -28,13 +28,23 @@
     document.querySelectorAll('table[data-pos-grid]:not(.pos-grid-active)').forEach((table, index) => {
         const mode = table.dataset.posGrid;
         const header = table.tHead?.rows;
-        if (mode === 'style' || header?.length !== 1 || table.tBodies.length !== 1) return;
+        const cards = table.closest('[data-pos-cards]');
+        if ((!cards && mode === 'style') || header?.length !== 1 || table.tBodies.length !== 1) return;
         const columns = Array.from(header[0].cells);
         const body = table.tBodies[0];
         const rows = Array.from(body.rows);
         if (!columns.length || !rows.length || rows.some(row =>
             row.cells.length !== columns.length || Array.from(row.cells).some(cell => cell.colSpan !== 1 || cell.rowSpan !== 1))) return;
 
+        const names = columns.map(column => column.textContent.trim());
+        if (cards && columns.length >= 3) {
+            // Keep the same cells and form controls when the viewport changes.
+            table.classList.add('pos-card-grid');
+            rows.forEach(row => Array.from(row.cells).forEach((cell, i) => {
+                cell.dataset.posLabel = names[i];
+            }));
+        }
+        if (mode === 'style') return;
         if (!table.id) table.id = `pos-grid-${index + 1}`;
         table.classList.add('pos-grid-active');
         const wrapper = el('div', 'pos-table-shell');
@@ -97,7 +107,6 @@
         const empty = el('p', 'pos-table-empty print_hide', labels.empty);
         empty.hidden = true;
 
-        const names = columns.map(column => column.textContent.trim());
         const data = rows.map((row, order) => ({
             row,
             order,
@@ -140,6 +149,29 @@
             next.disabled = start + size >= matches.length;
         };
 
+        // Cards and header buttons share ordering, paging and accessibility state.
+        const mobileSort = table.classList.contains('pos-card-grid') && local
+            ? el('select', 'form-control pos-card-sort') : null;
+        const sortBy = (index, direction) => {
+            sortIndex = index;
+            sign = direction;
+            if (mobileSort) mobileSort.value = index < 0 ? '' : String(sign * (index + 1));
+            columns.filter(head => head.hasAttribute('aria-sort')).forEach(head =>
+                head.setAttribute('aria-sort', head === columns[index] ? (sign > 0 ? 'ascending' : 'descending') : 'none'));
+            if (index < 0) rows.forEach(row => body.append(row));
+            page = 0;
+            refresh();
+        };
+        if (mobileSort) {
+            mobileSort.setAttribute('aria-label', cards.dataset.posCards);
+            mobileSort.setAttribute('aria-controls', table.id);
+            mobileSort.append(new Option(cards.dataset.posCards, ''));
+            mobileSort.addEventListener('change', () => {
+                const value = Number(mobileSort.value);
+                sortBy(Math.abs(value) - 1, value < 0 ? -1 : 1);
+            });
+        }
+
         columns.forEach((column, i) => {
             if (!names[i]) return;
             if (local && !column.hasAttribute('data-pos-nosort') && !column.querySelector('a, button, input, select')) {
@@ -148,14 +180,10 @@
                 sort.lastChild.setAttribute('aria-hidden', 'true');
                 column.append(sort);
                 column.setAttribute('aria-sort', 'none');
-                sort.addEventListener('click', () => {
-                    sign = sortIndex === i ? -sign : 1;
-                    sortIndex = i;
-                    columns.filter(head => head.hasAttribute('aria-sort')).forEach(head =>
-                        head.setAttribute('aria-sort', head === column ? (sign > 0 ? 'ascending' : 'descending') : 'none'));
-                    page = 0;
-                    refresh();
-                });
+                if (mobileSort) {
+                    mobileSort.append(new Option(names[i] + ' ↑', i + 1), new Option(names[i] + ' ↓', -i - 1));
+                }
+                sort.addEventListener('click', () => sortBy(i, sortIndex === i ? -sign : 1));
             }
             if (i === 0 || column.hasAttribute('data-pos-essential') ||
                 rows.some(row => row.cells[i].querySelector('a, button, input, select, textarea, details'))) return;
@@ -171,6 +199,7 @@
             });
         });
         chooser.hidden = menu.children.length === 0;
+        if (mobileSort && mobileSort.options.length > 1) toolbar.append(mobileSort);
         if (mode === 'local' && rows.length > limit) {
             [15, 25, 50].forEach(size => {
                 const option = el('option', '', labels.rows.replace('{0}', size));

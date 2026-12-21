@@ -4,14 +4,14 @@ $locale = current_language_code();
 $direction = str_starts_with($locale, 'ar') ? 'rtl' : 'ltr';
 $table = static function (string $section, array $columns, array $rows) use ($t, $print): void {
     ?>
-    <section data-report-section="<?= esc($section, 'attr') ?>" class="report-section" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+    <section data-report-section="<?= esc($section, 'attr') ?>" class="report-section pw-panel" aria-labelledby="report-<?= esc($section, 'attr') ?>">
         <h2 id="report-<?= esc($section, 'attr') ?>"><?= $t($section) ?></h2>
         <?php if ($section === 'drawer'): ?><p><?= $t('drawer_note') ?></p><?php endif ?>
         <?php if ($section === 'aging'): ?><p><?= $t('estimates_note') ?></p><?php endif ?>
         <?php if ($rows === []): ?>
             <p><?= $t('empty') ?></p>
         <?php else: ?>
-            <div class="report-overflow" tabindex="0" role="region" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+            <div class="report-overflow" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" tabindex="0" role="region" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                 <table class="table table-striped report-table" <?= $print ? '' : 'data-pos-grid="local"' ?> role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                     <thead role="rowgroup"><tr role="row"><?php foreach ($columns as $heading): ?><th role="columnheader" scope="col"><?= $t($heading) ?></th><?php endforeach ?></tr></thead>
                     <tbody role="rowgroup">
@@ -54,16 +54,17 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
 <?= view('receivings/workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
 <?php endif ?>
-<main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace recv-report' ?>" dir="<?= $direction ?>">
+<main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace pos-workspace recv-report' ?>" dir="<?= $direction ?>">
     <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
     <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'sectionKey' => 'reports', 'heading' => $t('title'),
     'intro' => $t('intro'), 'backPath' => 'receivings']) ?><?php endif ?>
-    <p><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
+    <p class="<?= $print ? '' : 'sr-only' ?>"><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
     <?php if ($print): ?>
         <button class="print_hide" type="button" onclick="window.print()"><?= $t('print_now') ?></button>
     <?php else: ?>
+        <div class="recv-local-bar">
         <nav class="recv-section-nav recv-report-tabs print_hide" aria-label="<?= esc(lang('ReceivingUi.report_sections'), 'attr') ?>">
-            <ul>
+            <ul class="recv-subnav">
                 <?php foreach ($sections as $section): ?>
                     <li><a data-report-tab="<?= esc($section, 'attr') ?>"
                         href="<?= esc(site_url('purchase-supplier-reports') . '?' . $query . '&tab=' . $section, 'attr') ?>"<?= $section === $activeSection ? ' aria-current="page"' : '' ?>>
@@ -73,12 +74,13 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
             </ul>
         </nav>
         <div class="report-actions print_hide">
-            <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default']) ?>
+            <?= anchor('purchase-supplier-reports/print?' . $query, $t('print'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
             <?php if (\App\Libraries\TableExportPolicy::showsExtraFormats()): ?>
-                <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default']) ?>
+                <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
             <?php endif ?>
         </div>
-        <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters print_hide">
+        </div>
+        <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters pw-panel pw-fields print_hide">
             <input type="hidden" name="tab" value="<?= esc($activeSection, 'attr') ?>">
             <label><?= $t('from') ?><input class="form-control" type="date" name="from" required value="<?= esc($filters['from'], 'attr') ?>"></label>
             <label><?= $t('through') ?><input class="form-control" type="date" name="through" required value="<?= esc($filters['through'], 'attr') ?>"></label>
@@ -97,7 +99,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
                     <?php endforeach ?>
                 </select>
             </label>
-            <p><button class="btn btn-primary" type="submit"><?= $t('filter') ?></button></p>
+            <p><button class="btn btn-primary pw-btn" type="submit"><?= $t('filter') ?></button></p>
         </form>
     <?php endif ?>
 
@@ -125,7 +127,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
     if ($can_drawer && $show('drawer')) {
         $table('drawer', ['cashup_id'=>'drawer_id','count'=>'count','out'=>'out','returned'=>'returned','net'=>'net'], $cash);
         if ($cash_excluded !== []) {
-            echo '<p>' . $t('cash_excluded') . '</p><ul>';
+            echo '<p>' . $t('cash_excluded') . '</p><ul class="recv-subnav">';
             foreach ($cash_excluded as $code => $amount) {
                 echo '<li><bdi>' . esc($amount . ' ' . $code) . '</bdi></li>';
             }

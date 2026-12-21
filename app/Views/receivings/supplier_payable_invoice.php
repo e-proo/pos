@@ -18,14 +18,15 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page recv-workspace" aria-labelledby="supplier-invoice-title">
+<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="supplier-invoice-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'sectionKey' => 'payables', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?>
         <?php $label = $error === 'shift_required' ? 'CashDrawers.error_shift_required' : 'SupplierPayables.error_' . $error; ?>
         <p class="alert alert-danger" role="alert"><?= lang($label) === $label ? $t('error_invalid_payment') : esc(lang($label)) ?></p>
     <?php endif ?>
-    <section class="pos-stock-module">
+    <div class="recv-columns recv-payment">
+    <section class="pos-stock-module pw-panel">
         <h2><?= $t('summary') ?></h2>
         <dl>
             <dt><?= $t('invoice_total') ?></dt><dd><bdi><?= esc($invoice['invoice_total'] . ' ' . $invoice['currency_code']) ?></bdi></dd>
@@ -40,9 +41,9 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
         <?php if (!$posted): ?><p class="alert alert-warning"><?= $t('not_posted') ?></p><?php endif ?>
     </section>
     <?php if ($posted && bccomp($balance, '0', 4) > 0): ?>
-        <section class="pos-stock-module" aria-labelledby="supplier-pay-title">
+        <section class="pos-stock-module pw-panel" aria-labelledby="supplier-pay-title">
             <h2 id="supplier-pay-title"><?= $opened ? $t('pay') : $t('open') ?></h2>
-            <?= form_open($path . ($opened ? '/pay' : '/open'), ['class' => 'pos-stock-form', 'id' => 'supplier-payment-form']) ?>
+            <?= form_open($path . ($opened ? '/pay' : '/open'), ['class' => 'pos-stock-form pw-fields', 'id' => 'supplier-payment-form']) ?>
             <?= form_hidden('request_key', bin2hex(random_bytes(24))) ?>
             <?php if (!$opened): ?>
                 <p><?= $t('initial_optional') ?></p>
@@ -75,11 +76,12 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
                 <input class="form-control" name="reference" id="supplier-ref" maxlength="160" <?= $opened ? 'required' : '' ?>></p>
             <?php if ($use_automatic_shift): ?><p><?= esc(lang('CashDrawers.automatic_withdraw')) ?></p>
             <?php elseif ($cash_drawers !== []): ?><p><?php $drawerChoices($cash_drawers, 'supplier-drawer', $t); ?></p><?php endif ?>
-            <button class="btn btn-primary" type="submit"><?= $opened ? $t('pay') : $t('open') ?></button>
+            <button class="btn btn-primary pw-btn" type="submit"><?= $opened ? $t('pay') : $t('open') ?></button>
             <?= form_close() ?>
         </section>
     <?php endif ?>
-    <section class="pos-stock-module" aria-labelledby="supplier-history">
+    </div>
+    <section class="pos-stock-module pw-panel" aria-labelledby="supplier-history">
         <h2 id="supplier-history"><?= $t('history') ?></h2>
         <?php if ($payments === []): ?><p><?= $t('none') ?></p><?php else: ?>
         <div class="table-responsive pos-data-viewport">
@@ -100,11 +102,11 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
                 <td><bdi class="pos-table-money"><?= esc($row['payment_amount'] . ' ' . $row['payment_currency']) ?></bdi></td>
                 <td><?= esc($row['reference']) ?></td>
                 <td class="pos-table-row-actions">
-                <?= anchor("$path/voucher/$payId", $t('voucher'), ['class' => 'btn btn-default']) ?>
+                <?= anchor("$path/voucher/$payId", $t('voucher'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
                 <?php if ($posted && $row['reversal_of_id'] === null && !isset($reversed[$payId]) && ($row['payment_method'] !== 'cash' || $use_automatic_shift || $cash_drawers !== [])): ?>
-                    <details>
+                    <details class="pw-disclosure pw-danger">
                         <summary><?= $t('reverse') ?></summary>
-                        <?= form_open("$path/reverse/$payId", ['class' => 'pos-stock-form', 'id' => "supplier-reversal-$payId"]) ?>
+                        <?= form_open("$path/reverse/$payId", ['class' => 'pos-stock-form pw-fields', 'id' => "supplier-reversal-$payId"]) ?>
                         <?= form_hidden('request_key', bin2hex(random_bytes(24))) ?>
                         <p><label for="reverse-date-<?= $payId ?>"><?= $t('payment_date') ?></label>
                             <input class="form-control" type="date" id="reverse-date-<?= $payId ?>" name="payment_date" value="<?= esc($today, 'attr') ?>" min="<?= esc($row['payment_date'], 'attr') ?>" max="<?= esc($today, 'attr') ?>" required></p>

@@ -22,7 +22,13 @@ $sections = [
 ];
 ?>
 <nav class="recv-section-nav print_hide" aria-label="<?= esc(lang('ReceivingUi.workspace'), 'attr') ?>">
-    <ul>
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <button type="button" class="pw-switch" aria-controls="receiving-destinations" aria-expanded="false">
+        <span><?= esc(lang('ReceivingUi.sections')) ?></span>
+        <?= esc(lang('ReceivingUi.nav_' . $sectionKey)) ?>
+    </button>
+    <?php endif ?>
+    <ul id="receiving-destinations" class="pw-tabs">
         <?php foreach ($sections as $key => [$path, $visible]): ?>
             <?php if (!$visible) { continue; } ?>
             <li><a href="<?= esc(site_url($path), 'attr') ?>" data-receiving-section="<?= esc($key, 'attr') ?>"<?= $key === $sectionKey ? ' aria-current="location"' : '' ?>>

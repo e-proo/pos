@@ -1,65 +1,23 @@
-/* Bootstrap 3 sets a 10px root. Keep this workspace on the POS shell's text scale. */
-.pos-drawers {
-    --ink: var(--pos-ink, #142f27);
-    --muted: #51665f;
-    --line: var(--pos-line, #d5e1db);
-    --brand: var(--pos-brand, #12664c);
-    --soft: #edf6f1;
-    --pad: clamp(14px, 2vw, 24px);
-    color: var(--ink);
-    font-size: 15px;
-    line-height: 1.55;
-    margin: 0 auto;
-    max-width: 1140px;
-    padding-block: 5px 24px;
-    overflow-wrap: anywhere;
-    text-align: start;
-    font-variant-numeric: tabular-nums;
-}
 .pos-drawers *, .pos-drawers *::before, .pos-drawers *::after { box-sizing: border-box; min-inline-size: 0; }
 .pos-drawers [hidden] { display: none !important; }
 .pos-drawers :is(h1,h2,p,dl,dd,ul,form) { margin: 0; }
-.pos-drawers :is(h1,h2) { font-family: inherit; font-weight: 750; line-height: 1.45; color: inherit; }
-.pos-drawers h1 { font-size: clamp(20px, 2.4vw, 27px); }
-.pos-drawers h2 { font-size: 18px; }
 .pos-drawers p, .pos-drawers dt, .pos-drawers .cd-muted { color: var(--muted); font-weight: 400; }
 .pos-drawers small { display: block; font-size: 13px; color: var(--muted); }
 .pos-drawers svg { display: block; width: 21px; height: 21px; }
-.pos-drawers :is(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid #2671be; outline-offset: 2px; }
-.pos-drawers :is(button, summary) { cursor: pointer; }
 .pos-drawers :is(button, input, select, textarea) { font: inherit; }
-.pos-drawers :where(.cd-btn,.cd-link,.cd-settings,.cd-tabs a,.cd-tabs span) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    gap: 6px;
-    padding: 8px 15px;
-    text-align: center;
-    color: var(--brand);
-    font-weight: 700;
-    text-decoration: none;
-    line-height: 1.4;
-}
-.pos-drawers .cd-btn { font-weight: 700; border-radius: 10px; background: var(--brand); color: white; border: 1px solid transparent; }
-.pos-drawers .cd-btn:hover { background: #0c4c39; }
-.pos-drawers .cd-secondary { background: white; border-color: #b9cfc5; color: var(--ink); }
 .pos-drawers .cd-settings { background: transparent; border: 0; border-radius: 10px; color: var(--muted); padding: 0; width: 44px; }
-.pos-drawers :is(.cd-secondary,.cd-settings):hover { background: var(--soft); color: var(--brand); }
+.pos-drawers .cd-settings:hover { background: var(--soft); color: var(--brand); }
 .pos-drawers .cd-link { padding-inline: 2px; text-decoration: underline; text-underline-offset: 4px; }
-.cd-head, .cd-tools, .cd-actions, .cd-defaults, .cd-tabs, .cd-pair, .cd-status, .cd-title,
+.cd-tools, .cd-actions, .cd-defaults, .cd-pair, .cd-status, .cd-title,
 .cd-session-head, .cd-balance, .cd-times, .cd-lines > div, .cd-dialog-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 12px;
 }
-.cd-head, .cd-pair, .cd-lines > div { justify-content: space-between; }
-.cd-tabs { gap: 4px; margin: 6px 0 16px; border-bottom: 1px solid #c7d9d0; }
-.pos-drawers .cd-tabs > * { color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
-.pos-drawers .cd-tabs [aria-current], .pos-drawers .cd-tabs a:hover { color: var(--brand); border-color: var(--brand); }
-.cd-panel, .cd-directory { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 3px 12px #133d2f06; }
-.cd-panel, .cd-drawer { padding: var(--pad); }
+.cd-pair, .cd-lines > div { justify-content: space-between; }
+.pos-drawers .cd-directory { padding: 0; }
+.cd-drawer { padding: var(--pad); }
 .cd-tools { margin-block-end: 12px; }
 .cd-count { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
 .cd-count strong { font-size: 17px; color: var(--ink); }
@@ -118,17 +76,6 @@
 .cd-move { grid-template-columns: 1fr 2fr 1fr; }
 .cd-actor { color: var(--muted); font-size: 14px; }
 .cd-move > strong { text-align: end; }
-.pos-drawers :is(input:not([type="checkbox"],[type="hidden"]),select,textarea) {
-    width: 100%;
-    min-height: 46px;
-    padding: 8px 12px;
-    background: #fff;
-    color: var(--ink);
-    border: 1px solid #a8bfb5;
-    border-radius: 9px;
-    font-size: 16px;
-    line-height: 1.5;
-}
 .pos-drawers input[data-filter] { width: min(100%, 310px); margin-inline-start: auto; }
 .pos-drawers input[inputmode="decimal"] { font-weight: 650; font-size: 18px; }
 .pos-drawers form { display: grid; gap: 13px; }
@@ -163,14 +110,8 @@ body:has(.cd-dialog[open]) { overflow: hidden; }
     .cd-record .cd-actor { grid-column: 1 / -1; }
 }
 @media (max-width: 767px) {
-    .pos-drawers { padding: 0; font-size: 14px; }
-    .pos-drawers h2 { font-size: 17px; }
-    .pos-drawers .cd-btn { padding-inline: 10px; }
-    .cd-head { gap: 6px; }
     .cd-head .cd-btn { gap: 3px; }
-    .cd-tabs { gap: 0; margin-block: 4px 12px; }
-    .pos-drawers .cd-tabs > * { flex: 1 1 auto; padding: 6px 4px; font-size: 14px; }
-    .cd-directory { display: grid; gap: 12px; background: transparent; border: 0; box-shadow: none; }
+    .pos-drawers .cd-directory { display: grid; gap: 12px; background: transparent; border: 0; box-shadow: none; }
     .cd-drawer { padding: 14px; gap: 12px 6px; border-radius: 14px; border: 1px solid var(--line); background: white; }
     .cd-title { gap: 8px; }
     .cd-icon { width: 36px; height: 36px; border-radius: 9px; }

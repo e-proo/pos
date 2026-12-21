@@ -1,5 +1,5 @@
 <nav class="recv-section-nav recv-fx-nav print_hide" aria-label="<?= esc(lang('FxRetail.title'), 'attr') ?>">
-    <ul>
+    <ul class="recv-subnav">
         <?php foreach (['proposals', 'attention', 'sources', 'history'] as $section): ?>
             <li><a href="<?= esc(site_url('fx-retail') . ($section === 'proposals' ? '' : '?tab=' . $section), 'attr') ?>"
                 data-fx-tab="<?= $section ?>"<?= $section === $tab ? ' aria-current="page"' : '' ?>>

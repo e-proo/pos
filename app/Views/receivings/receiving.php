@@ -36,7 +36,7 @@ $draftValue = static function (string $name, string $default = '', ?int $line = 
 <?= view('receivings/workspace_styles') ?>
 <script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
 <script src="<?= esc(base_url('js/pos-purchase-preview.js'), 'attr') ?>"></script>
-<section class="pos-stock-page pos-stock-register recv-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
+<section class="pos-stock-page pos-stock-register recv-workspace pos-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
     data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($receiving_request_key ?? '', 'attr') ?>"
     data-pos-supplier="<?= (int) ($supplier_id ?? -1) ?>" data-pos-wait="<?= esc(lang('RegisterUpdate.wait'), 'attr') ?>"
@@ -63,74 +63,57 @@ if (isset($success)) {
 <div class="recv-register-grid">
 <div id="register_wrapper">
 
-    <!-- Top register controls -->
+    <div class="pw-panel recv-entry pw-fields">
+        <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
 
-    <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
-
-    <div class="panel-body form-group">
-        <ul>
-            <li class="pull-left first_li">
-                <label class="control-label"><?= lang(ucfirst($controller_name) . '.mode') ?></label>
-            </li>
-            <li class="pull-left">
-                <?= form_dropdown('mode', $modes, $mode, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
-            </li>
-
-            <?php if ($show_stock_locations) { ?>
-                <li class="pull-left">
-                    <label class="control-label"><?= lang(ucfirst($controller_name) . '.stock_source') ?></label>
-                </li>
-                <li class="pull-left">
-                    <?= form_dropdown('stock_source', $stock_locations, $stock_source, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
-                </li>
-
-                <?php if ($mode == 'requisition') { ?>
-                    <li class="pull-left">
-                        <label class="control-label"><?= lang(ucfirst($controller_name) . '.stock_destination') ?></label>
-                    </li>
-                    <li class="pull-left">
-                        <?= form_dropdown('stock_destination', $stock_locations, $stock_destination, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
-                    </li>
-            <?php
-                }
-            }
-            ?>
-        </ul>
-    </div>
-
-    <?= form_close() ?>
-
-    <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
-
-    <div class="panel-body form-group">
-        <ul>
-            <li class="pull-left first_li">
+        <div class="panel-body form-group">
+            <div class="recv-modes">
+                <div>
+                    <label for="recv-mode"><?= esc(lang(ucfirst($controller_name) . '.mode')) ?></label>
+                    <?= form_dropdown('mode', $modes, $mode, ['id' => 'recv-mode', 'class' => 'form-control', 'onchange' => "$('#mode_form').submit();"]) ?>
+                </div>
+                <?php if ($show_stock_locations): ?>
+                    <div>
+                        <label for="recv-stock_source"><?= esc(lang(ucfirst($controller_name) . '.stock_source')) ?></label>
+                        <?= form_dropdown('stock_source', $stock_locations, $stock_source, ['id' => 'recv-stock_source', 'class' => 'form-control', 'onchange' => "$('#mode_form').submit();"]) ?>
+                    </div>
+                    <?php if ($mode === 'requisition'): ?>
+                        <div>
+                            <label for="recv-stock_destination"><?= esc(lang(ucfirst($controller_name) . '.stock_destination')) ?></label>
+                            <?= form_dropdown('stock_destination', $stock_locations, $stock_destination, ['id' => 'recv-stock_destination', 'class' => 'form-control', 'onchange' => "$('#mode_form').submit();"]) ?>
+                        </div>
+                    <?php endif ?>
+                <?php endif ?>
+            </div>
+        </div>
+        <?= form_close() ?>
+        <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal panel panel-default']) ?>
+        <div class="panel-body form-group">
+            <div class="recv-scan">
                 <label for="item" class="control-label">
                     <?php if ($mode == 'receive' or $mode == 'requisition') { ?>
-                        <?= lang(ucfirst($controller_name) . '.find_or_scan_item') ?>
+                        <?= esc(lang(ucfirst($controller_name) . '.find_or_scan_item')) ?>
                     <?php } else { ?>
-                        <?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?>
+                        <?= esc(lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt')) ?>
                     <?php } ?>
                 </label>
-            </li>
-
-            <li class="pull-left">
-                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => '1']) ?>
-            </li>
-
-            <li class="pull-right">
-                <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
-                    <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang('Sales.new_item') ?>
+                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search']) ?>
+                <button type="button" id="new_item_button" class="btn btn-info pw-btn pw-secondary btn-sm pull-right modal-dlg" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>" data-btn-new="<?= esc(lang('Common.new'), 'attr') ?>" data-href="<?= "items/view" ?>" title="<?= esc(lang('Sales.new_item'), 'attr') ?>">
+                    <span class="glyphicon glyphicon-tag">&nbsp;</span><?= esc(lang('Sales.new_item')) ?>
                 </button>
-            </li>
-        </ul>
+            </div>
+        </div>
+        <?= form_close() ?>
     </div>
 
-    <?= form_close() ?>
-
     <!-- Receiving Items List -->
-    <section class="recv-cart" aria-labelledby="recv-cart-title">
-    <h2 id="recv-cart-title"><?= esc(lang('ReceivingUi.cart')) ?></h2>
+    <section class="recv-cart pw-panel" aria-labelledby="recv-cart-title">
+    <div class="pw-head">
+        <h2 id="recv-cart-title"><?= esc(lang('ReceivingUi.cart')) ?> <bdi>(<?= count($cart) ?>)</bdi></h2>
+        <?php if ($cart): ?>
+            <a class="pw-link recv-jump" data-pw-jump="overall_sale" href="<?= esc(current_url() . '#overall_sale', 'attr') ?>"><?= esc(lang('ReceivingUi.summary')) ?></a>
+        <?php endif ?>
+    </div>
 
     <div class="pos-stock-register-scroll" role="region" tabindex="0" aria-label="<?= esc(lang('ReceivingUi.cart'), 'attr') ?>">
     <?php foreach ($cart as $line => $item): ?>
@@ -183,7 +166,7 @@ if (isset($success)) {
                         <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
-                            <?= '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']' ?>
+                            <small><?= esc($item['stock_name']) ?> · <bdi><?= esc(to_quantity_decimals($item['in_stock'])) ?></bdi></small>
                             <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string)$item['item_location']]) ?>
                         </td>
 
@@ -240,7 +223,8 @@ if (isset($success)) {
                                     <span class="input-group-btn">
                                         <?= form_checkbox([
                                             'form' => $lineForm,
-                                            'id'           => 'discount_toggle',
+                                            'id'           => 'recv-discount-' . $invoiceLine,
+                                            'aria-label'   => lang('Receivings.discount'),
                                             'name'         => 'discount_toggle',
                                             'value'        => 1,
                                             'data-toggle'  => "toggle",
@@ -274,7 +258,7 @@ if (isset($success)) {
                             </button>
                         </td>
                     </tr>
-                    <tr role="row" class="pos-stock-register-description">
+                    <tr role="row" class="pos-stock-register-description"<?= !$item['allow_alt_description'] && ($item['description'] ?? '') === '' ? ' hidden' : '' ?>>
                         <?php if ($item['allow_alt_description'] == 1) {
                         ?>
                             <td style="color: #2F4F4F;"><?= lang('Sales.description_abbrv') . ':' ?></td>
@@ -315,9 +299,12 @@ if (isset($success)) {
 
 <!-- Overall Receiving -->
 
-<aside id="overall_sale" class="panel panel-default" aria-labelledby="recv-summary-title">
+<aside id="overall_sale" class="panel panel-default pw-panel pw-fields" tabindex="-1" aria-labelledby="recv-summary-title">
     <div class="panel-body">
-        <h2 id="recv-summary-title"><?= esc(lang('ReceivingUi.summary')) ?></h2>
+        <div class="pw-head">
+            <h2 id="recv-summary-title"><?= esc(lang('ReceivingUi.summary')) ?></h2>
+            <a class="pw-link recv-jump" data-pw-jump="item" href="<?= esc(current_url() . '#item', 'attr') ?>"><?= esc(lang('ReceivingUi.add_item')) ?></a>
+        </div>
         <?php if (isset($supplier)) { ?>
 
             <table class="sales_table_100">
@@ -373,7 +360,7 @@ if (isset($success)) {
                     'enterkeyhint' => 'search'
                 ]) ?>
 
-                <button type="button" id="new_supplier_button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
+                <button type="button" id="new_supplier_button" class="btn btn-info pw-btn pw-secondary btn-sm modal-dlg" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
                     <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new_supplier') ?>
                 </button>
 
@@ -416,14 +403,14 @@ if (isset($success)) {
                             'id'    => 'comment',
                             'class' => 'form-control input-sm',
                             'value' => $draftValue('comment', $comment),
-                            'rows'  => '4'
+                            'rows'  => '2'
                         ]) ?>
 
                         <div class="recv-actions">
                         <button type="button" class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
                             <span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_receiving') ?>
                         </button>
-                        <button type="button" class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
+                        <button type="button" class="btn btn-sm btn-success pw-btn pull-right" id="finish_receiving_button">
                             <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_receiving') ?>
                         </button>
                         </div>
@@ -437,16 +424,8 @@ if (isset($success)) {
                     <?= form_hidden('receiving_request_key', $receiving_request_key) ?>
 
                     <div class="form-group form-group-sm">
-                        <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>
-                        <?= form_textarea([
-                            'name'  => 'comment',
-                            'id'    => 'comment',
-                            'class' => 'form-control input-sm',
-                            'value' => $draftValue('comment', $comment),
-                            'rows'  => '4'
-                        ]) ?>
                         <?php if ($mode === 'receive' && !empty($can_manage_purchase_fx)): ?>
-                            <section class="pos-stock-form" aria-labelledby="purchase-invoice-heading">
+                            <section class="pos-stock-form pw-fields" aria-labelledby="purchase-invoice-heading">
                                 <h3 id="purchase-invoice-heading"><?= esc(lang('PurchaseFx.invoice_title')) ?></h3>
                                 <label for="purchase-currency"><?= esc(lang('PurchaseFx.currency')) ?></label>
                                 <select id="purchase-currency" name="purchase_currency" class="form-control">
@@ -471,7 +450,7 @@ if (isset($success)) {
                                         <input type="hidden" name="purchase_preview_fingerprint" value="" disabled>
                                         <p><?= esc(lang('PurchaseFx.preview_keep')) ?></p>
                                         <p data-purchase-status role="status" aria-live="polite" tabindex="-1"></p>
-                                        <button type="button" data-purchase-refresh class="btn btn-default"><?= esc(lang('PurchaseFx.preview_refresh')) ?></button>
+                                        <button type="button" data-purchase-refresh class="btn btn-default pw-btn pw-secondary"><?= esc(lang('PurchaseFx.preview_refresh')) ?></button>
                                     </div>
                                     <p><?= esc(lang('PurchaseFx.invoice_scope')) ?></p>
                                     <p><label><?= esc(lang('Receivings.reference')) ?> <input class="form-control" name="purchase_invoice_reference" value="<?= esc($draftValue('purchase_invoice_reference'), 'attr') ?>" maxlength="80" required></label></p>
@@ -484,7 +463,7 @@ if (isset($success)) {
                         <div id="payment_details">
                             <table class="sales_table_100">
                                 <tr>
-                                    <td><?= lang(ucfirst($controller_name) . '.print_after_sale') ?></td>
+                                    <td><label for="recv_print_after_sale"><?= esc(lang(ucfirst($controller_name) . '.print_after_sale')) ?></label></td>
                                     <td>
                                         <?= form_checkbox([
                                             'name'    => 'recv_print_after_sale',
@@ -497,7 +476,7 @@ if (isset($success)) {
                                 </tr>
                                 <?php if ($mode == "receive") { ?>
                                     <tr class="purchase-invoice-legacy-field">
-                                        <td><?= lang(ucfirst($controller_name) . '.reference') ?></td>
+                                        <td><label for="recv_reference"><?= esc(lang(ucfirst($controller_name) . '.reference')) ?></label></td>
                                         <td>
                                             <?= form_input([
                                                 'name'  => 'recv_reference',
@@ -510,7 +489,7 @@ if (isset($success)) {
                                     </tr>
                                 <?php } ?>
                                 <tr class="purchase-invoice-legacy-field">
-                                    <td><?= lang('Sales.payment') ?></td>
+                                    <td><label for="payment_types"><?= esc(lang('Sales.payment')) ?></label></td>
                                     <td>
                                         <?= form_dropdown(
                                             'payment_type',
@@ -518,18 +497,18 @@ if (isset($success)) {
                                             $draftValue('payment_type'),
                                             [
                                                 'id'         => 'payment_types',
-                                                'class'      => 'selectpicker show-menu-arrow',
-                                                'data-style' => 'btn-default btn-sm',
-                                                'data-width' => 'auto'
+                                                'class'      => 'form-control'
                                             ]
                                         ) ?>
                                     </td>
                                 </tr>
                                 <tr class="purchase-invoice-legacy-field">
-                                    <td><?= lang('Sales.amount_tendered') ?></td>
+                                    <td><label for="amount_tendered"><?= esc(lang('Sales.amount_tendered')) ?></label></td>
                                     <td>
                                         <?= form_input([
                                             'name'  => 'amount_tendered',
+                                            'id' => 'amount_tendered',
+                                            'inputmode' => 'decimal',
                                             'value' => $draftValue('amount_tendered'),
                                             'class' => 'form-control input-sm',
                                             'size'  => '5'
@@ -539,11 +518,22 @@ if (isset($success)) {
                             </table>
                         </div>
 
+                        <details class="pw-disclosure" id="recv-notes"<?= trim($draftValue('comment', $comment)) !== '' ? ' open' : '' ?>>
+                            <summary><?= esc(lang('Common.comments')) ?></summary>
+                            <label id="comment_label" class="sr-only" for="comment"><?= lang('Common.comments') ?></label>
+                            <?= form_textarea([
+                                'name'  => 'comment',
+                                'id'    => 'comment',
+                                'class' => 'form-control input-sm',
+                                'value' => $draftValue('comment', $comment),
+                                'rows'  => '2'
+                            ]) ?>
+                        </details>
                         <div class="recv-actions">
                         <button type="button" class="btn btn-sm btn-danger pull-left" id="cancel_receiving_button">
                             <span class="glyphicon glyphicon-remove">&nbsp;</span><?= lang(ucfirst($controller_name) . '.cancel_receiving') ?>
                         </button>
-                        <button type="button" class="btn btn-sm btn-success pull-right" id="finish_receiving_button">
+                        <button type="button" class="btn btn-sm btn-success pw-btn pull-right" id="finish_receiving_button">
                             <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_receiving') ?>
                         </button>
                         </div>
@@ -572,7 +562,9 @@ if (isset($success)) {
             }
         });
 
-        $('#item').focus();
+        if (!window.matchMedia('(pointer: coarse)').matches) {
+            $('#item').focus();
+        }
 
         $('#item, #supplier').keypress(function(event) {
             if (event.which === 13) {

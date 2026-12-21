@@ -1,9 +1,9 @@
 <?php $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page recv-workspace">
+<section class="pos-stock-page recv-workspace pos-workspace">
     <?= view('receivings/workspace_nav', ['sectionKey' => 'payables']) ?>
-    <article class="pos-stock-module">
+    <article class="pos-stock-module pw-panel recv-voucher">
         <h1><?= $payment['reversal_of_id'] === null ? $t('voucher') : $t('reversal') ?> #<?= (int) $payment['payment_id'] ?></h1>
         <dl>
             <dt><?= $t('supplier') ?></dt><dd><?= esc($invoice['company_name']) ?></dd>
@@ -20,8 +20,8 @@
             <?php endif ?>
         </dl>
         <nav class="pos-stock-actions print_hide">
-            <?= anchor('supplier-payables/invoice/' . (int) $invoice['invoice_id'], $t('details'), ['class' => 'btn btn-default']) ?>
-            <button type="button" class="btn btn-default" data-print-voucher><?= $t('print') ?></button>
+            <?= anchor('supplier-payables/invoice/' . (int) $invoice['invoice_id'], $t('details'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
+            <button type="button" class="btn btn-primary pw-btn" data-print-voucher><?= $t('print') ?></button>
         </nav>
     </article>
 </section>
