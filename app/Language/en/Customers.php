@@ -9,7 +9,6 @@ return [
     'avg_discount'                  => 'Average discount',
     'basic_information'             => 'Information',
     'cannot_be_deleted'             => 'Could not delete selected customers, one or more of the selected customers has sales.',
-    'cannot_delete_outstanding'     => 'Customers with an outstanding balance cannot be deleted. Settle the balance first. No selected customers were deleted.',
     'company_name'                  => 'Company',
     'confirm_delete'                => 'Are you sure you want to delete the selected customer(s)?',
     'confirm_restore'               => 'Are you sure you want to restore selected customer(s)?',

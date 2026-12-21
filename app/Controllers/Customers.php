@@ -772,7 +772,7 @@ class Customers extends Persons
         $outcome = $this->customer->deleteAccounts($ids);
         if ($outcome !== 'deleted') {
             $message = $outcome === 'outstanding' && $this->canReadReceivables()
-                ? 'Customers.cannot_delete_outstanding' : 'Customers.cannot_be_deleted';
+                ? 'CustomerCollectionWorkspace.cannot_delete_outstanding' : 'Customers.cannot_be_deleted';
             return $this->response->setJSON(['success' => false, 'message' => lang($message)]);
         }
 
