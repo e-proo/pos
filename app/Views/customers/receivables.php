@@ -38,16 +38,22 @@
     <button class="btn btn-primary" type="submit"><?= esc(lang('ReceivableAging.apply')) ?></button>
 </form>
 <?php
+$showCsvExport = \App\Libraries\TableExportPolicy::showsExtraFormats();
+$showXlsxExport = class_exists(ZipArchive::class);
 $exportUrl = static fn (string $format): string => site_url('customers/receivables') . '?' . http_build_query([
     'q' => $search, 'filter' => $filter, 'sort' => $sort, 'format' => $format,
 ]);
 ?>
-<div class="pos-credit-filters">
-    <a class="btn btn-default" href="<?= esc($exportUrl('csv'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.csv')) ?></a>
-    <?php if (class_exists(ZipArchive::class)): ?>
-        <a class="btn btn-default" href="<?= esc($exportUrl('xlsx'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.xlsx')) ?></a>
-    <?php endif ?>
-</div>
+<?php if ($showXlsxExport || $showCsvExport): ?>
+    <div class="pos-credit-filters">
+        <?php if ($showXlsxExport): ?>
+            <a class="btn btn-default" href="<?= esc($exportUrl('xlsx'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.xlsx')) ?></a>
+        <?php endif ?>
+        <?php if ($showCsvExport): ?>
+            <a class="btn btn-default" href="<?= esc($exportUrl('csv'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.csv')) ?></a>
+        <?php endif ?>
+    </div>
+<?php endif ?>
 <?php if ($rows === []): ?>
     <p class="well pos-credit-empty"><?= esc(lang('ReceivableAging.no_results')) ?></p>
 <?php else: ?>

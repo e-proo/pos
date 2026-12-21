@@ -1,5 +1,6 @@
 <?php
 use App\Libraries\CustomerStatementExport;
+use App\Libraries\TableExportPolicy;
 
 $locale = current_language_code();
 $rtl = in_array(strtolower(explode('-', $locale)[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
@@ -97,7 +98,9 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
         </form>
         <a href="<?= esc($statementUrl . '?range=all', 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
         <?php if ($period !== null): ?>
-            <a href="<?= $exportUrl('csv') ?>">CSV</a>
+            <?php if (TableExportPolicy::showsExtraFormats()): ?>
+                <a href="<?= $exportUrl('csv') ?>">CSV</a>
+            <?php endif ?>
             <?php if ($xlsxEnabled): ?><a href="<?= $exportUrl('xlsx') ?>">Excel (XLSX)</a><?php endif ?>
             <button type="button" id="print-statement"><?= $label('print') ?></button>
         <?php endif ?>
