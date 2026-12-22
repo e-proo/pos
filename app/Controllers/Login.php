@@ -23,6 +23,7 @@ class Login extends BaseController
     {
         $this->employee = model(Employee::class);
         if (!$this->employee->is_logged_in()) {
+            $this->employee->clearInvalidSession();
             $migration = new MY_Migration(config('Migrations'));
             $config = config(OSPOS::class)->settings;
 

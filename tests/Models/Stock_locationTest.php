@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Models;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use App\Models\Stock_location;
@@ -28,7 +29,7 @@ class Stock_locationTest extends CIUnitTestCase
 
         parent::setUp();
 
-        session()->set('person_id', 1);
+        session()->set(EmployeeSessionFixture::data(['person_id' => 1]));
 
         $this->stockLocation = model(Stock_location::class);
     }

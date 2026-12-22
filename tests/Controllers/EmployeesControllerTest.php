@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -72,12 +73,12 @@ class EmployeesControllerTest extends CIUnitTestCase
 
     protected function loginAsAdmin(): void
     {
-        $this->withSession(['person_id' => 1, 'menu_group' => 'office']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1, 'menu_group' => 'office']));
     }
 
     protected function loginAsNonAdmin(int $personId): void
     {
-        $this->withSession(['person_id' => $personId, 'menu_group' => 'home']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => $personId, 'menu_group' => 'home']));
     }
 
     public function testPostSave_RejectsMissingShortAndMalformedNewPasswords(): void

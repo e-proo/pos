@@ -36,7 +36,7 @@ trait AdminAuthTrait
 
         $session = Services::session();
         $session->destroy();
-        $session->set('person_id', $personId);
+        $session->set(EmployeeSessionFixture::data(['person_id' => $personId]));
         $session->set('menu_group', $menuGroup);
 
         $this->withSession($session->get());

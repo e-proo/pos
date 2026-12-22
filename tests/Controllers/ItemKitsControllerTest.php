@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -64,10 +65,10 @@ class ItemKitsControllerTest extends CIUnitTestCase
 
     protected function loginAsAdmin(): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => 1,
             'menu_group' => 'office'
-        ]);
+        ]));
     }
 
     private function createItemKit(): int

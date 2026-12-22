@@ -15,6 +15,7 @@ class IsLoggedIn implements FilterInterface
         $employee = model(Employee::class);
 
         if (!$employee->is_logged_in()) {
+            $employee->clearInvalidSession();
             if ($request->isAJAX()) {
                 return service('response')
                     ->setStatusCode(401)

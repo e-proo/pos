@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -86,10 +87,10 @@ class ReportsControllerTest extends CIUnitTestCase
      */
     protected function loginAs(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     public function testGetIndex_ShowsOnlyGrantedReportLinks(): void

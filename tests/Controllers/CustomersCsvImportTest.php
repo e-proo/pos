@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -50,7 +51,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
     protected function loginAsEmployee(): void
     {
-        $this->withSession(['person_id' => 1, 'menu_group' => 'office']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1, 'menu_group' => 'office']));
     }
 
     protected function createCsvFile(array $rows): string

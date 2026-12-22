@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Models\Employee;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Config\Services;
@@ -162,35 +163,21 @@ class HomeTest extends CIUnitTestCase
         $this->assertEquals(-1, $result['id']);
     }
 
-    /**
-     * Password validation is a raw strlen() check with no whitespace
-     * handling, so a password consisting entirely of spaces still counts
-     * toward the length minimum.
-     */
-    public function testPasswordMinLength_WhitespaceOnlyPasswordCountsTowardLength(): void
+    public function testPasswordMinLength_RejectsWhitespaceOnlyPassword(): void
     {
         $this->resetSession();
+        $original = model(Employee::class)->getInfo(1)->password;
+        $response = $this->post('/home/save', [
+            'employee_id' => 1,
+            'username' => 'admin',
+            'current_password' => 'pointofsale',
+            'password' => '        ',
+        ]);
 
-        try {
-            $response = $this->post('/home/save', [
-                'employee_id' => 1,
-                'username' => 'admin',
-                'current_password' => 'pointofsale',
-                'password' => '        ' // 8 spaces: exactly meets the byte-length minimum
-            ]);
-
-            $response->assertStatus(200);
-            $result = json_decode($response->getJSON(), true);
-            $this->assertTrue($result['success'], 'strlen()-based validation accepts 8 spaces as meeting the minimum length');
-        } finally {
-            // Restore original password
-            $employee = model(Employee::class);
-            $employee->change_password([
-                'username' => 'admin',
-                'password' => password_hash('pointofsale', PASSWORD_DEFAULT),
-                'hash_version' => 2
-            ], 1);
-        }
+        $response->assertStatus(200);
+        $result = json_decode($response->getJSON(), true);
+        $this->assertFalse($result['success']);
+        $this->assertSame($original, model(Employee::class)->getInfo(1)->password);
     }
 
     /**
@@ -304,7 +291,7 @@ class HomeTest extends CIUnitTestCase
      */
     protected function resetSession(): void
     {
-        $this->withSession(['person_id' => 1]); // Admin user
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1])); // Admin user
     }
 
     /**
@@ -344,10 +331,10 @@ class HomeTest extends CIUnitTestCase
      */
     protected function loginAs(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     // ========== BOLA Authorization Tests ==========

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Plugins\WhatsAppPlugin\Tests;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Libraries\Plugins\PluginManager;
 use App\Models\Customer;
 use App\Plugins\WhatsAppPlugin\Controllers\WhatsAppController;
@@ -76,7 +77,7 @@ class WhatsAppControllerTest extends PluginTestCase
         $personId = $this->createEmployee(grants: $grants);
 
         $session = Services::session();
-        $session->set('person_id', $personId);
+        $session->set(EmployeeSessionFixture::data(['person_id' => $personId]));
         $session->set('menu_group', 'home');
 
         return $personId;

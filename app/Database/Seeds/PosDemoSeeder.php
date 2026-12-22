@@ -109,7 +109,11 @@ final class PosDemoSeeder extends Seeder
             $this->require($this->db->transBegin(), 'Unable to start demo transaction.');
 
             try {
-                session()->set('person_id', $actor);
+                $identity = model(Employee::class)->getInfo($actor);
+                session()->set([
+                    'person_id' => $actor,
+                    Employee::SESSION_PROOF => Employee::sessionProof($actor, $identity->password)
+                ]);
                 $stock = model(Stock_location::class);
                 $location = $stock->getDefaultLocationId('sales');
                 $this->require($location !== null && $stock->is_allowed_location($location, 'receivings'),
@@ -215,6 +219,7 @@ final class PosDemoSeeder extends Seeder
             $this->require(model(Employee::class)->change_password([
                 'password' => $passwordHash, 'hash_version' => 2,
             ], $actor), 'Unable to replace the initial administrator password.');
+            session()->set(Employee::SESSION_PROOF, Employee::sessionProof($actor, $passwordHash));
         }
 
         $settings = config(OSPOS::class);
