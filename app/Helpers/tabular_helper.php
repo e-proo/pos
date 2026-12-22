@@ -260,16 +260,16 @@ function customer_headers(): array
         ['first_name'       => lang('Common.first_name')],
         ['email'            => lang('Common.email')],
         ['phone_number'     => lang('Common.phone_number')],
-        ['total'            => lang('Common.total_spent'), 'sortable' => false]
+        ['total'            => lang('CustomerExperience.remaining_due'), 'sortable' => false]
     ];
 }
 
 /**
  * Get the header for the customer tabular view
  */
-function get_customer_manage_table_headers(bool $showTotal): string
+function get_customer_manage_table_headers(bool $showBalance): string
 {
-    $headers = array_values(array_filter(customer_headers(), static fn (array $column): bool => $showTotal || !isset($column['total'])));
+    $headers = array_values(array_filter(customer_headers(), static fn (array $column): bool => $showBalance || !isset($column['total'])));
 
     $employee = model(Employee::class);
     $session = session();
@@ -284,7 +284,7 @@ function get_customer_manage_table_headers(bool $showTotal): string
 /**
  * Get the html data row for the customer
  */
-function get_customer_data_row(object $person, ?string $total): array
+function get_customer_data_row(object $person, ?string $outstanding): array
 {
     $controller = get_controller();
 
@@ -310,7 +310,7 @@ function get_customer_data_row(object $person, ?string $total): array
             . anchor("customers/view/$id", esc($editLabel), [
                 'class' => 'modal-dlg', 'data-btn-submit' => lang('Common.submit'), 'title' => $editLabel
             ]);
-        if ($total !== null) {
+        if ($outstanding !== null) {
             $links .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')))
                 . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')));
         }
@@ -338,7 +338,7 @@ function get_customer_data_row(object $person, ?string $total): array
                 ]
             ),
         'edit'             => $edit
-    ] + ($total !== null ? ['total' => to_currency($total)] : []);
+    ] + ($outstanding !== null ? ['total' => to_currency($outstanding)] : []);
 }
 
 function supplier_headers(): array

@@ -21,6 +21,7 @@ return [
     'next_week' => 'In one week',
     'no_open_debt' => 'No outstanding balance to collect.',
     'outstanding' => 'Accounts due',
+    'remaining_due' => 'Outstanding balance',
     'restart' => 'Open a new form',
     'settings' => 'Account, discount and tax',
     'summary' => 'Debt summary',

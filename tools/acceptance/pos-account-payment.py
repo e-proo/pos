@@ -49,6 +49,7 @@ h.check(forbidden(lambda: h.post(f'collections/opening/{opening}',dict(form,amou
         and snapshot() == after, 'account request cannot be reused for a single debt')
 balance = json.loads(h.request(f'customers/statement/{cid}?format=json'))
 h.check(balance['outstanding'] == '10999.75', 'remaining debt after receipt')
+f['verify_directory_balance'](Decimal('10999.75'), display=11000) # Fixture currency uses zero decimals.
 report = h.request(f'customers/activity/{cid}?kind=collections&search=POS%20{mixed}')
 h.check(f'collections/receipt/{root}' in unescape(report), 'search finds the receipt by a secondary invoice')
 data = list(csv.reader(StringIO(h.request(statement+'&format=csv').lstrip('\ufeff'))))
@@ -59,6 +60,7 @@ bank, bank_form = collect(path,'10999.75','bank','FIFO-WALLET')
 h.check(total(shift,'bank') == Decimal('10999.75') and total(shift,'cash') == Decimal('34000.25')
         and 'FIFO-WALLET' in bank and inventory() == stock, 'bank settles remainder without sale or inventory change')
 h.check(json.loads(h.request(f'customers/statement/{cid}?format=json'))['outstanding'] == '0.00', 'customer settled')
+f['verify_directory_balance'](0)
 h.check('34000.25' in h.request(f'collections/receipt/{root}') and '10999.75' in h.request(f'collections/receipt/{root}'),
         'first account snapshot remains stable')
 

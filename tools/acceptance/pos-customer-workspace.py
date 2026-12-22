@@ -124,7 +124,7 @@ INSERT INTO T_grants (permission_id,person_id,menu_group) SELECT permission_id,{
     expect(all(denied(access(path)) for path in [activity, stmt+"?format=json", print_url, "collections/collect/2"]), "customers-only account denied financial/detail/collection")
     row = result["rows"][0]
     expect("total" not in row and "total" not in json.loads(request(f"customers/row/{cid}")),
-           "customers-only list and row contain no historical purchase total")
+           "customers-only list and row contain no outstanding balance")
     expect("customer_stats_info" not in request(f"customers/view/{cid}"),
            "customers-only edit form omits historical purchase statistics")
     login("qaw40report")
@@ -133,9 +133,10 @@ INSERT INTO T_grants (permission_id,person_id,menu_group) SELECT permission_id,{
     customer_row = json.loads(request(f"customers/row/{cid}"))
     view = request(f"customers/view/{cid}")
     stats_value = re.search(r'name="total"[^>]*value="([^"]+)"', view)
+    outstanding = json.loads(request(stmt+"?format=json"))["outstanding"]
     expect(customer_page["total"] == customer_row["total"] and bool(stats_value)
-           and money(customer_row["total"]) == money(stats_value[1]) > 0,
-           "authorized list and row keep the same nonzero total and statistics remain visible")
+           and money(customer_row["total"]) == Decimal(outstanding),
+           "authorized directory and row match the receivables statement; separate purchase statistics remain visible")
     expect(denied(access("collections/collect/2")),"read-only reports account cannot open collection")
     login("qaw40cashier")
     expect(access("sales")== (200,"/sales") and denied(access("collections/collect/2")), "cashier can sell but cannot collect without financial grant")

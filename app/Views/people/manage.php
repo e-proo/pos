@@ -116,6 +116,12 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
         <?php endif; ?>
 
         <?php if ($controller_name === 'customers'): ?>
+        <?php if (!empty($show_receivables)): ?>
+        // The back/forward cache can restore rows rendered before a collection.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted) $('#table').bootstrapTable('refresh');
+        });
+        <?php endif; ?>
         $('#customer-contact-export').on('submit', function () {
             const options = $('#table').bootstrapTable('getOptions');
             this.elements.search.value = document.querySelector('.customer-directory .search input')?.value ?? options?.searchText ?? '';

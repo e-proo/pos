@@ -50,7 +50,28 @@ class Customer_receivable extends Model
                        COALESCE(c.total, 0.00), 0.00, o.original_due - COALESCE(c.total, 0.00)
                 FROM $opening o
                 LEFT JOIN (SELECT opening_id, SUM(amount) total FROM $c WHERE opening_id IS NOT NULL GROUP BY opening_id) c
-                  ON c.opening_id = o.opening_id";
+                  ON c.opening_id = o.opening_id
+                $openingFilter";
+    }
+
+    /**
+     * Current ledger balances for the visible customer page, using the same entries as the statement.
+     *
+     * @param list<int|string> $customerIds
+     * @return array<int, string>
+     */
+    public function outstandingForCustomers(array $customerIds): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $balances = $this->balancesSql($customerIds);
+        $rows = $this->db->query(
+            "SELECT customer_id, SUM(remaining) AS outstanding FROM ($balances) balances GROUP BY customer_id"
+        )->getResultArray();
+
+        return array_column($rows, 'outstanding', 'customer_id');
     }
 
     public function hasOutstandingForCustomers(array $customerIds): bool

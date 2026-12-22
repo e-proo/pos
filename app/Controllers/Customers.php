@@ -552,10 +552,10 @@ class Customers extends Persons
             return $this->response->setStatusCode(404);
         }
         $canRead = $this->canReadReceivables();
-        $total = $canRead ? ($this->customer->purchaseTotals([$row_id])[$row_id] ?? '0') : null;
+        $outstanding = $canRead ? (model(Customer_receivable::class)->outstandingForCustomers([$row_id])[$row_id] ?? '0') : null;
 
         return $this->response->setHeader('Cache-Control', 'private, no-store')
-            ->setJSON(get_customer_data_row($person, $total));
+            ->setJSON(get_customer_data_row($person, $outstanding));
     }
 
     /**
@@ -572,11 +572,11 @@ class Customers extends Persons
         $people = $this->customer->search($search, $limit, $offset, $sort, $order)->getResult();
         $totalRows = $this->customer->get_found_rows($search);
         $canRead = $this->canReadReceivables();
-        $totals = $canRead ? $this->customer->purchaseTotals(array_column($people, 'person_id')) : [];
+        $balances = $canRead ? model(Customer_receivable::class)->outstandingForCustomers(array_column($people, 'person_id')) : [];
 
         $rows = [];
         foreach ($people as $person) {
-            $rows[] = get_customer_data_row($person, $canRead ? ($totals[$person->person_id] ?? '0') : null);
+            $rows[] = get_customer_data_row($person, $canRead ? ($balances[$person->person_id] ?? '0') : null);
         }
 
         return $this->response->setHeader('Cache-Control', 'private, no-store')

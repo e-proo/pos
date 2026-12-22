@@ -36,6 +36,20 @@ customer_fields = dict.fromkeys(('discount', 'package_id', 'email', 'phone_numbe
 customer_fields.update(first_name=label, last_name='Fixture', date=f'{today} 09:00:00', employee_id=1)
 cid = int(h.json_ok(h.post('customers/save', customer_fields, h.request('customers')),
                     'POS-42 isolated customer')['id'])
+def verify_directory_balance(expected, display=None):
+    display = expected if display is None else display
+    result = json.loads(h.request('customers/search?' + urlencode({
+        'search': label, 'limit': 25, 'offset': 0, 'sort': 'people.person_id', 'order': 'asc',
+    })))
+    row = json.loads(h.request(f'customers/row/{cid}'))
+    stmt = json.loads(h.request(f'customers/statement/{cid}?format=json'))
+    h.check(len(result['rows']) == 1 and h.money(result['rows'][0]['total']) == display
+            and h.money(row['total']) == display and D(stmt['outstanding']) == expected,
+            f'customer directory, row and statement agree: {expected} YER', result['rows'][0].get('total'))
+
+
+h.check(json.dumps('المتبقي عليه', ensure_ascii=True)[1:-1] in h.request('customers'), 'customer directory labels the amount as outstanding')
+verify_directory_balance(0)
 loc = int(fixture['loc'])
 h.json_ok(h.post('items/save', {'name': label, 'category':'Fixture', 'item_number':sku, 'description':'',
                               'tax_names[]':[''], 'tax_percents[]':[''], 'receiving_quantity':1, 'qty_per_pack':1,
@@ -47,6 +61,7 @@ preview = h.post('opening-balances/preview', {'customer_id':cid, 'source_ref':'P
 key = re.search(r'name="key" value="([^"]+)"', preview)[1]
 h.post('opening-balances/approve', {'key':key, 'confirmed':'yes'}, preview)
 opening = int(scalar(f'SELECT opening_id FROM T_customer_opening_balances WHERE customer_id={cid}'))
+verify_directory_balance(20000)
 h.post('office/payment-methods', {'bank':'1','check':'1'}, h.request('office/payment-methods'))
 act('open', {'drawer_id':drawer,'opening_cash':'10000'})
 shift = int(scalar(f'SELECT id FROM T_pos_cash_shifts WHERE open_drawer_id={drawer}'))
@@ -64,6 +79,7 @@ def checkout(qty, tender, due):
 
 full, _ = checkout(6, '0', today)
 mixed, sale_request = checkout(4, '5000', today + dt.timedelta(days=7))
+verify_directory_balance(65000)
 h.check(full != mixed and h.db(f'SELECT sale_id,original_due FROM T_customer_receivables WHERE customer_id={cid} ORDER BY sale_id')
         == [[str(full),'30000.00'],[str(mixed),'15000.00']], 'POS-42 gross 30,000 credit + 20,000 mixed creates 45,000 new debt')
 h.check(h.paid(full) == 0 and h.paid(mixed) == 5000 and h.stock()[sku] == 15,
@@ -93,6 +109,7 @@ h.check(ret not in (full,mixed) and h.db(f'SELECT original_sale_id,kind,amount F
         == [[str(full),'debt_credit','5000.00']] and h.paid(ret) == 0 and h.stock()[sku] == 16,
         'POS-42 linked return credits 5,000 debt and restores one unit without a cash refund')
 
+verify_directory_balance(60000)
 cash_path = f'collections/collect/{full}'
 before_receipt = h.db('CHECKSUM TABLE T_sales,T_inventory,T_item_quantities')
 cash_receipt, cash_form = collect(cash_path, 10000, 'cash')
@@ -100,6 +117,7 @@ h.check(all(x in cash_receipt for x in ('25000.00','10000.00','15000.00')) and
         h.db('CHECKSUM TABLE T_sales,T_inventory,T_item_quantities') == before_receipt,
         'POS-42 cash receipt 25,000 → 15,000; no new sale or stock movement')
 
+verify_directory_balance(50000)
 bank_path = f'collections/opening/{opening}'
 before_receipt = h.db('CHECKSUM TABLE T_sales,T_inventory,T_item_quantities')
 bank_receipt, bank_form = collect(bank_path, 5000, 'bank', 'POS42-WALLET-5000')
@@ -107,6 +125,7 @@ h.check('POS42-WALLET-5000' in bank_receipt and all(x in bank_receipt for x in (
         and h.db('CHECKSUM TABLE T_sales,T_inventory,T_item_quantities') == before_receipt,
         'POS-42 bank receipt 20,000 → 15,000; no new sale or stock movement')
 
+verify_directory_balance(45000)
 receipt_rows = h.db(f'SELECT channel,amount,DATE(received_at),sale_id,opening_id FROM T_customer_collection_receipts WHERE sale_id IN ({full},{mixed}) OR opening_id={opening} ORDER BY receipt_id')
 h.check(receipt_rows == [['cash','10000.00',str(today),str(full),'NULL'],
                          ['bank','5000.00',str(today),'NULL',str(opening)]],

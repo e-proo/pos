@@ -53,6 +53,8 @@ h.check(delete(cid)['success'] is False and customer_state([cid, clean]) == befo
         'opening balance alone still protects customer')
 receipt, _ = collect(f'collections/opening/{opening}', 15000, 'cash')
 h.check('15000.00' in receipt, 'settled outstanding opening balance')
+h.check(h.money(json.loads(h.request(f'customers/row/{cid}'))['total']) == 0,
+        'customer directory row shows zero after the final collection')
 
 ledger = checksums()
 h.check(delete(clean, cid)['success'] is True, 'batch deletion allowed once both accounts are settled')
