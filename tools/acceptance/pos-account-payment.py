@@ -99,6 +99,17 @@ with sync_playwright() as app:
                 assert page.locator('tr[data-kind]').first.evaluate('(el) => getComputedStyle(el).display') == 'table-row'
                 page.emulate_media(media='screen')
                 assert 'POS42Reconciliation' in page.inner_text('.statement-items')
+                page.click('#print-statement')
+                expect(page.locator('#statement-pdf-dialog')).to_be_visible()
+                expect(page.locator('#statement-pdf-dialog [name=scope]')).to_have_count(3)
+                page.locator('#statement-pdf-dialog [value=ledger]').check()
+                page.click('#statement-pdf-generate')
+                expect(page.locator('#statement-pdf-download')).to_be_visible(timeout=20000)
+                with page.expect_download() as generated:
+                    page.click('#statement-pdf-download')
+                assert generated.value.path().read_bytes().startswith(b'%PDF-')
+                page.click('#statement-pdf-close')
+
                 with page.expect_download() as download:
                     page.click('a[href*="format=xlsx"]')
                 book = load_workbook(BytesIO(download.value.path().read_bytes()),read_only=True)

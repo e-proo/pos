@@ -146,3 +146,27 @@ No ledger query, permission, export calculation, or migration changed.
   and existing journey selectors updated for direct Excel download. This environment
   could not launch Chromium (Unix socket denied), so visual layout and actual PDF
   rendering for this change remain unverified on a browser/device.
+
+### Branded independent A4 customer statement PDF (2026-12-23)
+
+The previous print action called the browser's print command on the HTML workspace.
+It could include development overlays and browser-generated URL/date headers. The action
+now opens a compact scope picker (itemized purchases/returns, transaction history, or both),
+fetches only the selected authorized data for the same period, and creates a standalone
+PDF using the existing local jsPDF/AutoTable/Arabic fonts and bidi implementation.
+The PDF includes the configured store name, logo (storefront fallback), address and phone,
+customer name without internal ID, amount summaries, currency, RTL tables and document-owned
+page numbers. No web page, application controls, browser URL or Herd overlay are incorporated.
+The document can be opened in the device PDF viewer for printing, or downloaded directly.
+
+- `tools/acceptance/pos-statement-pdf.py`: 188 successful checks including the prior statement,
+  shift and reconciliation suites. All three scopes produced actual A4 PDFs; signed movements,
+  dates, closing totals, itemized purchases, and RTL data were checked by inspecting PDFs.
+  A synthetic longer document paginated over 20 pages. Unauthorized requests, invalid
+  scopes and periods were denied; financial/inventory checksums remained unchanged.
+- Inspected rasterized actual Arabic PDF pages for all scopes, embedded logo, clear totals,
+  section separation and pagination. No real shop data was used.
+- PHP/JavaScript/Python syntax, translation keys, CSS parsing and frontend build verified.
+  Live browser-dialog and physical printer acceptance are not claimed; browser acceptance
+  assertions were prepared in `pos-account-payment.py`.
+- No database migration or new dependency is required.

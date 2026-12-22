@@ -25,13 +25,12 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
     <header class="print-header pw-head customer-statement-heading">
         <div>
             <?php if ($storeName !== ''): ?><p class="statement-store"><?= esc($storeName) ?></p><?php endif ?>
-            <p class="statement-kicker"><?= $label('customer') ?> · <bdi dir="ltr">#<?= (int) $customerId ?></bdi></p>
             <h1 id="statement-heading"><?= esc(lang('Receivables.statement')) ?></h1>
             <p class="statement-name"><bdi><?= esc($customerName) ?></bdi></p>
         </div>
         <?php if ($period !== null): ?>
             <div class="pw-actions statement-export-actions print_hide">
-                <button class="pw-btn" type="button" id="print-statement"><?= $label('print') ?></button>
+                <button class="pw-btn" type="button" id="print-statement" aria-haspopup="dialog"><?= $label('print') ?></button>
                 <?php if ($xlsxEnabled): ?>
                     <a class="pw-btn pw-secondary statement-export-excel" href="<?= $exportUrl('xlsx') ?>"><?= esc(lang('CustomerActivity.xlsx')) ?></a>
                 <?php endif ?>
@@ -129,6 +128,10 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
     <?php endif ?>
 </main>
 <?php if ($period !== null): ?>
-    <script>document.getElementById('print-statement').addEventListener('click', () => window.print());</script>
+    <?= view('customers/statement_pdf_dialog', [
+        'pdfDataUrl' => $statementUrl . '?' . http_build_query(($all ? ['range' => 'all'] : ['from' => $from, 'to' => $to]) + ['format' => 'pdf-data']),
+        'itemized' => $itemized,
+    ]) ?>
+    <script src="<?= esc(base_url('js/pos-statement-pdf.js'), 'attr') ?>" defer></script>
 <?php endif ?>
 <?= view('partial/footer') ?>

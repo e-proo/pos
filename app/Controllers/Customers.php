@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Libraries\CollectionFollowupInput;
 use App\Libraries\CustomerActivityReport;
 use App\Libraries\CustomerStatementExport;
+use App\Libraries\CustomerStatementPrint;
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\TableExportPolicy;
 use App\Models\Customer;
@@ -189,12 +190,15 @@ class Customers extends Persons
         $range = $this->request->getGet('range') ?? 'period';
         $format = $this->request->getGet('format') ?? 'html';
         $all = $range === 'all';
-        $itemized = $this->request->getGet('items') === '1';
+        $scope = $this->request->getGet('scope');
+        $pdfData = $format === 'pdf-data';
+        $itemized = $pdfData ? $scope !== 'ledger' : $this->request->getGet('items') === '1';
         $purchases = [];
         $state = null;
         $period = null;
         try {
-            if (!in_array($range, ['period', 'all'], true) || !in_array($format, ['html', 'csv', 'xlsx'], true)) {
+            if (!in_array($range, ['period', 'all'], true) || !in_array($format, ['html', 'csv', 'xlsx', 'pdf-data'], true)
+                || ($pdfData && !in_array($scope, CustomerStatementPrint::SCOPES, true))) {
                 throw new InvalidArgumentException();
             }
             $from = $all ? '1000-01-01' : (ReceivableDueDate::parse($this->request->getGet('from')) ?? $from);
@@ -245,6 +249,13 @@ class Customers extends Persons
             'state' => $state,
             'xlsxEnabled' => class_exists(\ZipArchive::class),
         ];
+        if ($pdfData) {
+            if ($state !== null) {
+                return $this->response->setJSON(['error' => $state === 'item_limit'
+                    ? lang('AccountPayment.limit') : CustomerStatementExport::label($state)]);
+            }
+            return $this->response->setJSON(CustomerStatementPrint::payload($data, $this->config, $scope));
+        }
         if ($state !== null || $format === 'html') {
             return view('customers/statement_print', $data);
         }
