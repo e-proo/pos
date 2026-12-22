@@ -16,6 +16,10 @@ $request = Services::request();
 $modern = env('POS_MODERN_UI', 'on') !== 'off';
 $locale = current_language_code();
 $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$storeName = trim((string) ($config['company'] ?? ''));
+$loginLabel = lang('Login.login');
+$pageTitle = $storeName === '' ? $loginLabel : $storeName . ' | ' . $loginLabel;
+$welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName]);
 ?>
 
 <!doctype html>
@@ -24,7 +28,7 @@ $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
 <head>
     <meta charset="utf-8">
     <base href="<?= base_url() ?>">
-    <title><?= esc($config['company']) . ' | ' . esc(lang('Login.login')) ?></title>
+    <title><?= esc($pageTitle) ?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico">
@@ -48,12 +52,12 @@ $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
         <div class="container-login container-fluid d-flex flex-column flex-md-row bg-body shadow rounded m-3 p-4 p-md-0">
             <div class="box-logo d-flex flex-column justify-content-center align-items-center border-end border-secondary-subtle px-4 pb-3 p-md-4">
                 <?php if (isset($config['company_logo']) && !empty($config['company_logo'])): ?>
-                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="<?= esc(lang('Common.logo') . '&nbsp;' . $config['company']) ?>">
+                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
                 <?php else: ?>
-                    <svg class="logo text-primary" role="img" viewBox="0 0 308.57998 308.57997" xmlns="http://www.w3.org/2000/svg">
-                        <title><?= 'Open Source Point of Sale ' . lang('Common.logo') ?></title>
-                        <circle cx="154.28999" cy="154.28999" r="154.28999" fill="currentColor" />
-                        <path fill="#fff" d="M154.88998 145.66999c-.03-1.26-.03-3.29.19-4.29 4.6-11.1 15.57-18.82 28.3-18.82h.41v58.3c0 .12-.03.78-.04.9-.54 16.46-14.01 29.7-30.59 29.7v27.08c21 0 39.17-11.27 49.29-28.07l.07-.11c2.9.45 5.86.75 8.9.75 31.95 0 57.81-26 57.81-57.81 0-30.87-24.37-56.46-55.1-57.81h-30.74c-17.18 0-32.61 7.64-43.22 19.63-10.59-11.92-25.86-19.59-43.02-19.59-31.86 0-57.77 25.91-57.77 57.77 0 31.86 25.91 57.77 57.77 57.77 31.86 0 57.77-25.91 57.77-57.77v-3.68c-.01.01-.02-3.31-.03-3.95zm-57.75 38.33c-16.92 0-30.69-13.77-30.69-30.69s13.77-30.69 30.69-30.69 30.69 13.77 30.69 30.69-13.77 30.69-30.69 30.69zm142.96-19.87c-4.33 11.64-15.57 19.9-28.7 19.9h-.54v-61.47h.54c13.13 0 24.37 8.26 28.7 19.9 1.35 3.25 2.03 6.91 2.03 10.83s-.67 7.59-2.03 10.84z" />
+                    <svg class="logo text-primary" aria-hidden="true" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="32" cy="32" r="31" fill="currentColor" />
+                        <path d="M16 27l4-9h24l4 9v5H16zm3 5v14h26V32M29 46V36h7v10" fill="none"
+                              stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                 <?php endif; ?>
             </div>
@@ -66,7 +70,7 @@ $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
                     <?php elseif (!$isLatest): ?>
                         <?= lang('Login.migration_required') ?>
                     <?php else: ?>
-                        <?= lang('Login.welcome', ['OSPOS']) ?>
+                        <?= esc($welcome) ?>
                     <?php endif; ?>
                 </h3>
 
@@ -192,7 +196,7 @@ $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
             migrateUrl: '<?= site_url('migrate') ?>',
             loginUrl: '<?= site_url('login') ?>',
             i18n: {
-                welcome: <?= json_encode(lang('Login.welcome', ['OSPOS'])) ?>,
+                welcome: <?= json_encode($welcome, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>,
                 initialize: <?= json_encode(lang('Login.initialize')) ?>,
                 initializationRequired: <?= json_encode(lang('Login.initialization_required')) ?>,
                 initializationMessage: <?= json_encode(lang('Login.initialization_message')) ?>,
