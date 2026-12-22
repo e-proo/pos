@@ -26,7 +26,16 @@ for scope in ('ledger','details','all'):
     if data['ledger']:
         h.check(len(data['ledger']['rows']) == 6, 'ledger includes every movement in chronological order')
     if data['details']:
-        h.check(len(data['details']['documents']) == 3, 'itemized data contains two purchases and a return')
+        h.check(len(data['details']['rows']) == 3, 'itemized data contains two purchases and a return')
+        det = data['details']
+        keys = det['fields']
+        h.check('invoice' not in keys and 'documents' not in det and len(det['collections']['rows']) == 2,
+                'flat print omits invoice numbers and lists each actual receipt once')
+        h.check(sum(h.money(row[keys.index('paid')]) for row in det['rows']) == 5000
+                and sum(h.money(row[keys.index('due')]) for row in det['rows']) == 40000,
+                'original sale tender and signed debt credit are separate from later collections')
+        h.check(sum(h.money(row[3]) for row in det['collections']['rows']) == 15000,
+                'receipt cash and bank total matches period ledger')
     h.check(h.money(data['summary'][-1][1]) == 45000, 'PDF closing balance matches the financial ledger')
     # Render a realistic configured Arabic shop heading and the actual returned financial rows.
     data['storeName'] = 'بقالة التجربة'
@@ -52,12 +61,12 @@ for scope in ('ledger','details','all'):
     h.check('A4' in info, 'native A4 document')
     if scope == 'all':
         data['ledger']['rows'] *= 30
-        data['details']['documents'] *= 12
+        data['details']['rows'] *= 12
         stress=out/'multi-page.pdf'
         run(['node', str(root/'pos-statement-pdf-render.cjs'), str(stress)],input=json.dumps(data).encode(),check=True)
         info=run(['pdfinfo',str(stress)],check=True,capture_output=True).stdout.decode()
         pages=int(h.re.search(r'^Pages:\s+(\d+)',info,h.re.M)[1])
-        h.check(pages > 4, f'long ledger and detailed invoices paginate across {pages} pages')
+        h.check(pages > 4, f'long ledger and item rows paginate across {pages} pages')
 for suffix in ('&scope=unknown', '&scope[]=all', ''):
     try:
         h.request(path+suffix)
@@ -85,3 +94,42 @@ try:
 finally:
     h.db("INSERT INTO T_grants(permission_id,person_id,menu_group) VALUES ('reports_sales',1,'office')")
 h.check(snapshot() == before, 'PDF scopes, rendering and rejected requests do not change financial data')
+
+# Table mode uses the same projection, on-screen columns, selected filters and all-page exports.
+from urllib.parse import urlencode
+from html import unescape
+q = {'range':'all','items':'1','layout':'table','columns':'product,price,discount,tax,total,date,payment,paid,due,invoice','sort':'total','direction':'desc'}
+table_path=f'customers/statementPrint/{cid}?'+urlencode(q)
+html=unescape(h.request(table_path))
+h.check('statement-flat-table' in html and 'data-field="invoice"' in html
+        and 'data-field="tax"' in html and 'data-field="quantity"' not in html
+        and 'data-document=' not in html and 'id="closing-balance"' in html,
+        'flat view has chosen fields, invoice ID, and authoritative closing balance')
+selected=json.loads(h.request(table_path+'&format=pdf-data&scope=details'))
+h.check(selected['orientation']=='landscape' and 'invoice' not in selected['details']['fields'] and 'tax' in selected['details']['fields']
+        and 'quantity' not in selected['details']['fields'], 'PDF honors selected columns without printing invoice IDs')
+hidden=json.loads(h.request(table_path+'&q=impossible-item&format=pdf-data&scope=details'))
+h.check(not hidden['details']['rows'] and len(hidden['details']['collections']['rows'])==2
+        and h.money(hidden['summary'][-1][1])==45000,'item search never changes full-period collections or closing balance')
+prior=json.loads(h.request(f'customers/statementPrint/{cid}?from={yesterday}&to={yesterday}&format=pdf-data&scope=details'))
+h.check(not prior['details']['rows'] and not prior['details']['collections']['rows'] and h.money(prior['summary'][-1][1])==20000,
+        'prior period does not include future purchases or receipts')
+h.check(snapshot()==before,'flat view, export and filtering make no financial writes')
+
+# A single account receipt may cover several debts. Verify the parent, not its
+# allocation children, is rendered, and does not rewrite original tender.
+fx = f['fx']
+fx['act']('open', {'drawer_id':fx['drawer'], 'opening_cash':'0'})
+account_path = f'collections/account/{cid}'
+receipt, form = fx['collect'](account_path, '34000.25', 'cash')
+root_id = fx['scalar']("SELECT receipt_id FROM T_customer_collection_receipts WHERE request_key='" + form['request_key'] + "'")
+after = snapshot()
+account = json.loads(h.request(path+'&scope=details'))
+account_receipts = account['details']['collections']['rows']
+h.check(len(account_receipts)==3 and sum(row[1]=='#'+root_id for row in account_receipts)==1
+        and sum(h.money(row[3]) for row in account_receipts)==Decimal('49000.25'),
+        'one FIFO payment across three debts appears once on the actual receipt date')
+h.check(h.money(account['summary'][-1][1])==Decimal('10999.75')
+        and account['details']['rows']==json.loads(h.request(path+'&scope=details'))['details']['rows']
+        and sum(h.money(row[account['details']['fields'].index('paid')]) for row in account['details']['rows'])==5000
+        and snapshot()==after, 'later FIFO collection leaves original tenders and stock unchanged')

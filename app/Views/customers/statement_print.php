@@ -1,5 +1,6 @@
 <?php
 use App\Libraries\CustomerStatementExport;
+use App\Libraries\CustomerStatementFlat;
 use App\Libraries\TableExportPolicy;
 
 $label = static fn (string $key): string => esc(CustomerStatementExport::label($key));
@@ -11,11 +12,19 @@ $formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
 $formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
 $formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $settings['currency_symbol']);
 $money = static fn (string $amount): string => esc($formatter->format((float) $amount));
+$decimal = new NumberFormatter($settings['number_locale'], NumberFormatter::DECIMAL);
+$decimal->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, $precision);
+$decimal->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
+$decimal->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
+$flatMoney = static fn (string $amount): string => esc($decimal->format((float) $amount));
 $statementUrl = site_url('customers/statementPrint/' . $customerId);
 $itemized = $itemized ?? false;
 $filter = $all ? ['range' => 'all'] : ['from' => $from, 'to' => $to];
-$switchUrl = $statementUrl . '?' . http_build_query($filter + ['items' => (int) !$itemized]);
-$filter['items'] = (int) $itemized;
+$flatOptions = ['layout' => 'table', 'columns' => implode(',', array_keys($columns)), 'q' => $search, 'sort' => $sort, 'direction' => $direction];
+$modeOptions = $layout === 'table' ? $flatOptions : [];
+$periodOptions = $filter;
+$filter += ['items' => (int) $itemized] + $modeOptions;
+$modeUrl = static fn (array $options): string => esc($statementUrl . '?' . http_build_query($periodOptions + $options), 'attr');
 $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . http_build_query($filter + ['format' => $format]), 'attr');
 ?>
 <?= view('partial/header', ['pageTitle' => lang('Receivables.statement'), 'responsivePage' => true]) ?>
@@ -45,17 +54,19 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
         <div class="statement-options">
             <div class="statement-periods" role="group" aria-label="<?= esc(lang('ReceivableStatement.period_statement'), 'attr') ?>">
                 <?php foreach (['week' => date('Y-m-d', strtotime('-6 days')), 'month' => date('Y-m-01')] as $shortcut => $start): ?>
-                    <a class="pw-btn pw-secondary" href="<?= esc($statementUrl . '?' . http_build_query(['from' => $start, 'to' => $today, 'items' => (int) $itemized]), 'attr') ?>"<?= !$all && $from === $start && $to === $today ? ' aria-current="page"' : '' ?>><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
+                    <a class="pw-btn pw-secondary" href="<?= esc($statementUrl . '?' . http_build_query(['from' => $start, 'to' => $today, 'items' => (int) $itemized] + $modeOptions), 'attr') ?>"<?= !$all && $from === $start && $to === $today ? ' aria-current="page"' : '' ?>><?= esc(lang('CustomerExperience.' . $shortcut)) ?></a>
                 <?php endforeach ?>
-                <a class="pw-btn pw-secondary" href="<?= esc($statementUrl . '?range=all&items=' . (int) $itemized, 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
+                <a class="pw-btn pw-secondary" href="<?= esc($statementUrl . '?' . http_build_query(['range' => 'all', 'items' => (int) $itemized] + $modeOptions), 'attr') ?>"<?= $all ? ' aria-current="page"' : '' ?>><?= $label('all') ?></a>
             </div>
             <div class="statement-modes" role="group" aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
-                <a class="pw-btn pw-secondary<?= $itemized ? ' statement-mode' : '' ?>" href="<?= esc($itemized ? $switchUrl : $statementUrl . '?' . http_build_query($filter), 'attr') ?>"<?= !$itemized ? ' aria-current="page"' : '' ?>><?= esc(lang('AccountPayment.summary')) ?></a>
-                <a class="pw-btn pw-secondary<?= !$itemized ? ' statement-mode' : '' ?>" href="<?= esc(!$itemized ? $switchUrl : $statementUrl . '?' . http_build_query($filter), 'attr') ?>"<?= $itemized ? ' aria-current="page"' : '' ?>><?= esc(lang('AccountPayment.details')) ?></a>
+                <a class="pw-btn pw-secondary" href="<?= $modeUrl(['items' => 0]) ?>"<?= !$itemized ? ' aria-current="page"' : '' ?>><?= esc(lang('AccountPayment.summary')) ?></a>
+                <a class="pw-btn pw-secondary" href="<?= $modeUrl(['items' => 1]) ?>"<?= $itemized && $layout !== 'table' ? ' aria-current="page"' : '' ?>><?= esc(CustomerStatementFlat::label('invoices')) ?></a>
+                <a class="pw-btn pw-secondary" href="<?= $modeUrl(['items' => 1] + $flatOptions) ?>"<?= $itemized && $layout === 'table' ? ' aria-current="page"' : '' ?>><?= esc(CustomerStatementFlat::label('flat')) ?></a>
             </div>
         </div>
         <form class="pw-fields statement-date-form" method="get" action="<?= esc($statementUrl, 'attr') ?>">
             <input type="hidden" name="items" value="<?= (int) $itemized ?>">
+            <?php foreach ($modeOptions as $name => $value): ?><input type="hidden" name="<?= esc($name, 'attr') ?>" value="<?= esc($value, 'attr') ?>"><?php endforeach ?>
             <label><?= $label('from') ?>
                 <input class="form-control" name="from" type="date" required value="<?= esc($all ? date('Y-m-01') : $from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
             </label>
@@ -73,6 +84,9 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
             <?= $label('to') ?> <bdi><?= esc($to) ?></bdi> · <?= esc(lang($itemized ? 'AccountPayment.details' : 'AccountPayment.summary')) ?>
             <?php if ($currencyCode !== ''): ?><bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?>
         </p>
+        <?php if ($flat !== null): ?>
+            <?= view('customers/statement_flat', compact('flat', 'money', 'flatMoney', 'currencyCode', 'statementUrl', 'periodOptions', 'flatOptions', 'columns', 'search', 'sort', 'direction', 'page', 'receiptPage')) ?>
+        <?php else: ?>
         <dl class="summary statement-totals">
             <div><dt><?= esc(lang('AccountPayment.period_start')) ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
             <div><dt><?= esc(lang('AccountPayment.debts')) ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
@@ -125,11 +139,12 @@ $exportUrl = static fn (string $format): string => esc($statementUrl . '?' . htt
         <?php if (!empty($purchases)): ?>
             <?= view('customers/statement_items', compact('purchases', 'money')) ?>
         <?php endif ?>
+        <?php endif ?>
     <?php endif ?>
 </main>
 <?php if ($period !== null): ?>
     <?= view('customers/statement_pdf_dialog', [
-        'pdfDataUrl' => $statementUrl . '?' . http_build_query(($all ? ['range' => 'all'] : ['from' => $from, 'to' => $to]) + ['format' => 'pdf-data']),
+        'pdfDataUrl' => $statementUrl . '?' . http_build_query($periodOptions + ['format' => 'pdf-data'] + $modeOptions),
         'itemized' => $itemized,
     ]) ?>
     <script src="<?= esc(base_url('js/pos-statement-pdf.js'), 'attr') ?>" defer></script>

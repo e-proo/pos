@@ -151,7 +151,7 @@ class Customer_activity extends Model
         $ids = array_keys($documents);
         $subtotal = $this->lineSubtotal((int) totals_decimals());
         $lines = $this->db->table('sales_items l')
-            ->select("l.sale_id, l.item_id, i.name AS product, l.quantity_purchased AS quantity,
+            ->select("l.sale_id, l.line, l.item_id, i.name AS product, l.quantity_purchased AS quantity,
                       l.item_unit_price AS price, l.discount, l.discount_type, $subtotal AS subtotal", false)
             ->join('items i', 'i.item_id = l.item_id', 'left')
             ->whereIn('l.sale_id', $ids)->orderBy('l.sale_id')->orderBy('l.line')
@@ -159,7 +159,25 @@ class Customer_activity extends Model
         if (count($lines) > $limit) {
             return null;
         }
+        // Stored line taxes, not today's tax rates. Group before joining to avoid
+        // multiplying lines when several taxes apply to the same item.
+        $lineTaxes = [];
+        foreach ($this->db->table('sales_items_taxes')->select('sale_id, line, SUM(item_tax_amount) AS tax, SUM(CASE WHEN tax_type = 1 THEN item_tax_amount ELSE 0 END) AS added', false)
+            ->whereIn('sale_id', $ids)->groupBy(['sale_id', 'line'])->get()->getResultArray() as $tax) {
+            $lineTaxes[$tax['sale_id']][$tax['line']] = $tax;
+        }
+        $tenders = $this->db->table('sales_payments p')->select('p.sale_id, p.payment_type')
+            ->join('customer_collection_receipts cr', 'cr.payment_id = p.payment_id', 'left')
+            ->where('cr.receipt_id', null)->where('p.cash_adjustment', 0)
+            ->whereIn('p.sale_id', $ids)->where('p.payment_amount != p.cash_refund', null, false)
+            ->groupBy(['p.sale_id', 'p.payment_type'])->get()->getResultArray();
+        foreach ($tenders as $tender) {
+            $documents[$tender['sale_id']]['tenders'][] = $tender['payment_type'];
+        }
         foreach ($lines as $line) {
+            $tax = $lineTaxes[$line['sale_id']][$line['line']] ?? [];
+            $line['tax'] = $tax['tax'] ?? '0';
+            $line['added_tax'] = $tax['added'] ?? '0';
             $line['product'] = $line['product'] ?: '#' . $line['item_id'];
             $line['discount'] .= (int) $line['discount_type'] === PERCENT ? '%' : '';
             if (str_contains($line['quantity'], '.')) {

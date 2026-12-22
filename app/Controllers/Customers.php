@@ -6,6 +6,7 @@ use App\Libraries\CollectionFollowupInput;
 use App\Libraries\CustomerActivityReport;
 use App\Libraries\CustomerStatementExport;
 use App\Libraries\CustomerStatementPrint;
+use App\Libraries\CustomerStatementFlat;
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\TableExportPolicy;
 use App\Models\Customer;
@@ -193,6 +194,18 @@ class Customers extends Persons
         $scope = $this->request->getGet('scope');
         $pdfData = $format === 'pdf-data';
         $itemized = $pdfData ? $scope !== 'ledger' : $this->request->getGet('items') === '1';
+        $layout = $this->queryString('layout') === 'table' ? 'table' : 'invoices';
+        $flatMode = $itemized && ($pdfData || $layout === 'table');
+        $flat = null;
+        $columnInput = $this->request->getGet('columns');
+        $columnSelection = is_array($columnInput) ? implode(',', array_filter($columnInput, 'is_string')) : $this->queryString('columns');
+        $columns = CustomerStatementFlat::columns($columnSelection);
+        $search = mb_substr(trim($this->queryString('q')), 0, 100);
+        $sort = $this->queryString('sort') ?: 'date';
+        if (!in_array($sort, CustomerStatementFlat::FIELDS, true)) $sort = 'date';
+        $direction = $this->queryString('direction') === 'desc' ? 'desc' : 'asc';
+        $page = max(1, (int) $this->queryString('page'));
+        $receiptPage = max(1, (int) $this->queryString('receipt_page'));
         $purchases = [];
         $state = null;
         $period = null;
@@ -221,6 +234,17 @@ class Customers extends Persons
                         $period = null;
                         $state = 'item_limit';
                         $this->response->setStatusCode(422);
+                    } elseif ($flatMode) {
+                        $receipts = model(Customer_activity::class)->history($customerId, 'collections', $from, $to, '', 1, 'all', 'all', CustomerStatementExport::MAX_MOVEMENTS);
+                        if (!empty($receipts['over_limit'])) {
+                            $period = null;
+                            $state = 'limit';
+                            $this->response->setStatusCode(422);
+                        } else {
+                            $flat = CustomerStatementFlat::matrix($purchases, $receipts['rows'], $period, $columns, $search, $sort, $direction);
+                            $page = min($page, max(1, (int) ceil(count($flat['rows']) / CustomerStatementFlat::PAGE_SIZE)));
+                            $receiptPage = min($receiptPage, max(1, (int) ceil(count($flat['collections']) / CustomerStatementFlat::PAGE_SIZE)));
+                        }
                     }
                 }
             } finally {
@@ -245,6 +269,8 @@ class Customers extends Persons
             'period' => $period,
             'itemized' => $itemized,
             'purchases' => $purchases,
+            'flat' => $flat, 'layout' => $layout, 'columns' => $columns, 'search' => $search,
+            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage,
             'all' => $all,
             'state' => $state,
             'xlsxEnabled' => class_exists(\ZipArchive::class),

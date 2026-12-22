@@ -45,7 +45,7 @@
             doc.setFillColor(...brand).rect(data.rtl ? w - margin - 2 : margin, y, 2, 7, 'F');
             y += block(value, startX + (data.rtl ? -5 : 5), y + 5, content - 6, 12, true, dark) + 4;
         }
-        function addTable(columns, rows, widths, header = true, size = 10) {
+        function addTable(columns, rows, widths, header = true, size = 10, padding = 2) {
             // The first data field remains first in logical data and appears on the right in Arabic.
             const ordered = values => data.rtl ? [...values].reverse() : values;
             const colStyles = {};
@@ -56,7 +56,7 @@
                 tableWidth: content, showHead: 'everyPage', rowPageBreak: 'avoid',
                 theme: 'grid',
                 styles: {font: 'POSStatement', fontSize: size, textColor: ink, lineColor: line,
-                    lineWidth: 0.14, cellPadding: 2, halign: align, valign: 'middle', overflow: 'linebreak'},
+                    lineWidth: 0.14, cellPadding: padding, halign: align, valign: 'middle', overflow: 'linebreak'},
                 headStyles: {fillColor: brand, textColor: 255, fontStyle: 'bold', lineColor: brand},
                 alternateRowStyles: {fillColor: [246, 249, 247]},
                 columnStyles: colStyles,
@@ -113,13 +113,14 @@
         y += block(data.customerName, startX, y + 3, content, 13, true, ink) + 3;
         y += block(data.scopeLabel, startX, y + 2, content, 10, true, brand) + 2;
         y += block(data.period + (data.currency ? '  (' + data.currency + ')' : ''), startX, y + 2, content, 9, false, muted) + 5;
-        cards(data.summary, true);
+        const flat = data.details && Array.isArray(data.details.rows);
+        if (!flat) cards(data.summary, true);
         y += 2;
 
         if (data.ledger) {
             heading(data.ledger.title);
             if (data.ledger.rows.length) {
-                addTable(data.ledger.columns, data.ledger.rows, [39, 37, 42, 33, content - 151]);
+                addTable(data.ledger.columns, data.ledger.rows, [.21,.2,.23,.18,.18].map(part => part * content));
             } else {
                 y += block(data.ledger.empty, startX, y + 3, content, 9, false, muted) + 5;
             }
@@ -138,7 +139,36 @@
             for (let i = 0; i < item.totals.length; i += 3) required += cardHeight(item.totals.slice(i, i + 3)) + 3;
             return required <= 100 ? required + 5 : documentHeaderHeight(item) + 27;
         }
-        if (data.details) {
+        if (flat) {
+            heading(data.details.title, 24);
+            y += block(data.details.note, startX, y + 2, content, 8, false, muted) + 4;
+            if (data.details.filterNote) y += block(data.details.filterNote, startX, y + 2, content, 8, false, muted) + 4;
+            if (data.details.rows.length) {
+                // Scale widths for the current column selection, with extra space for names.
+                const weights = {product: 2.05, quantity: .9, price: 1, discount: .8, tax: .85, total: 1, date: 1.2, payment: 1.05, paid: 1.1, due: 1.1};
+                const proportions = data.details.fields.map(key => weights[key] || 1);
+                const sum = proportions.reduce((a,b) => a+b, 0);
+                addTable(data.details.columns, data.details.rows, proportions.map(x => x * content / sum), true, 9, 1.15);
+            } else {
+                y += block(data.details.empty, startX, y + 3, content, 9, false, muted) + 5;
+            }
+            const collections = data.details.collections;
+            heading(collections.title, 25);
+            if (collections.rows.length) addTable(collections.columns, collections.rows, [content*.30, content*.20, content*.25, content*.25], true, 9, 1.15);
+            else y += block(collections.empty, startX, y + 3, content, 9, false, muted) + 4;
+            heading(data.details.summaryTitle, 24);
+            // Two label/amount pairs per row; much smaller than one panel per invoice.
+            const pairs = [];
+            for (let i=0; i<data.summary.length-1; i+=2) {
+                const a=data.summary[i], b=data.summary[i+1];
+                pairs.push(i+1 < data.summary.length-1 ? [...a,...b] : [...a,'','']);
+            }
+            if (pairs.length) addTable([], pairs, [content*.33,content*.17,content*.33,content*.17], false, 9, 1.2);
+            ensure(12);
+            doc.setFillColor(...pale).roundedRect(margin, y, content, 10, 1.5, 1.5, 'F');
+            block(data.summary.at(-1).join('   ·   '), startX + (data.rtl ? -3 : 3), y + 6.5, content-6, 11, true, dark);
+            y += 12;
+        } else if (data.details) {
             // Do not strand the section heading/note at the bottom of a ledger page.
             const first = data.details.documents[0];
             const noteHeight = wrap(data.details.note, content, 9, false).length * 3.94;
@@ -238,7 +268,7 @@
             if (!root.jspdf?.jsPDF || typeof root.posGetPrintFont !== 'function' || typeof root.bidi_js !== 'function') throw new Error(dialog.dataset.error);
             const fonts = await root.posGetPrintFont(data.printFont);
             if (abort.signal.aborted || !dialog.open) return;
-            const doc = build(new root.jspdf.jsPDF({format: 'a4', unit: 'mm', compress: true}), data, fonts, root.bidi_js);
+            const doc = build(new root.jspdf.jsPDF({format: 'a4', orientation: data.orientation || 'portrait', unit: 'mm', compress: true}), data, fonts, root.bidi_js);
             activeUrl = URL.createObjectURL(doc.output('blob'));
             open.href = activeUrl;
             download.href = activeUrl;

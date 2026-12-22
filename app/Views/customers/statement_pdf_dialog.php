@@ -14,7 +14,7 @@ $printLabel = static fn (string $key) => esc(CustomerStatementPrint::label($key)
         <fieldset class="statement-pdf-choices">
             <?php foreach (CustomerStatementPrint::SCOPES as $scope): ?>
                 <label><input name="scope" type="radio" value="<?= esc($scope, 'attr') ?>"
-                    <?= $scope === ($itemized ? 'all' : 'ledger') ? 'checked' : '' ?>>
+                    <?= $scope === ($itemized ? 'details' : 'ledger') ? 'checked' : '' ?>>
                     <span><?= $printLabel($scope) ?></span></label>
             <?php endforeach ?>
         </fieldset>

@@ -55,6 +55,22 @@ final class CustomerStatementExport
         $period = $data['period'];
         yield [[$label('customer'), $data['customerName'], '#' . $data['customerId']], []];
         yield [[$label('from'), $data['all'] ? $label('all') : $data['from'], $label('to'), $data['to'], $data['currencyCode']], []];
+        if (isset($data['flat'])) {
+            $flat = $data['flat'];
+            $fields = array_keys($flat['columns']);
+            $numeric = array_keys(array_filter($fields, static fn ($key) => in_array($key, CustomerStatementFlat::NUMERIC, true)));
+            yield [[lang('AccountPayment.purchases'), CustomerStatementFlat::label('note')], []];
+            yield [array_values($flat['columns']), []];
+            foreach ($flat['rows'] as $row) {
+                yield [array_map(static fn ($key) => $row[$key] ?? '—', $fields), $numeric];
+            }
+            yield [[CustomerStatementFlat::label('collections')], []];
+            yield [$flat['collectionColumns'], []];
+            foreach ($flat['collections'] as $row) yield [$row, [3]];
+            yield [[CustomerStatementFlat::label('summary'), CustomerStatementFlat::label('whole_period')], []];
+            foreach ($flat['summary'] as [$title, $amount]) yield [[$title, $amount ?? '—'], [1]];
+            return;
+        }
         yield [[lang('AccountPayment.period_start'), $period['opening']], [1]];
         yield [[lang('AccountPayment.debts'), $period['totals']['invoice']], [1]];
         yield [[lang('AccountPayment.opening_entries'), $period['totals']['opening_entry']], [1]];
@@ -153,7 +169,7 @@ final class CustomerStatementExport
         $pkg = 'http://schemas.openxmlformats.org/package/2006/relationships';
         $sheet = '<worksheet xmlns="' . $ns . '"><sheetViews><sheetView workbookViewId="0" rightToLeft="'
             . (int) $rtl . '"/></sheetViews><cols><col min="1" max="4" width="25" customWidth="1"/>'
-            . '<col min="5" max="6" width="19" customWidth="1"/></cols><sheetData>';
+            . '<col min="5" max="11" width="19" customWidth="1"/></cols><sheetData>';
         $number = 0;
         foreach ($rows as [$values, $numeric]) {
             $sheet .= '<row r="' . ++$number . '">';

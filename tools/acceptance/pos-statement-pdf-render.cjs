@@ -17,5 +17,5 @@ const context = {window: {posRegisterPrintFont: (name, value) => {
 for (const name of ['print-fonts/' + key + '.js', 'pos-pdf-text.js', 'pos-statement-pdf.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../public/js', name), 'utf8'), context);
 }
-const doc = context.module.exports(new jsPDF({format:'a4', unit:'mm', compress:true}), data, fonts, bidi);
+const doc = context.module.exports(new jsPDF({format:'a4', orientation:data.orientation || 'portrait', unit:'mm', compress:true}), data, fonts, bidi);
 fs.writeFileSync(process.argv[2], Buffer.from(doc.output('arraybuffer')));

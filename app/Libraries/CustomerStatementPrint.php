@@ -76,23 +76,24 @@ final class CustomerStatementPrint
         }
         $details = null;
         if ($scope !== 'ledger') {
-            $columns = CustomerStatementExport::columns();
-            $details = ['title' => lang('AccountPayment.purchases'), 'note' => lang('AccountPayment.note'),
-                'empty' => self::label('no_purchases'), 'columns' => array_values($columns), 'documents' => []];
-            foreach ($data['purchases'] as $document) {
-                $info = CustomerStatementExport::document($document);
-                $rows = [];
-                foreach ($document['lines'] as $line) {
-                    $rows[] = array_map(static fn ($key) => in_array($key, ['price', 'subtotal'], true) ? $money($line[$key]) : (string) $line[$key], array_keys($columns));
-                }
-                $totals = [];
-                foreach ($info['summary'] as $key => $value) {
-                    $totals[] = [lang('AccountPayment.' . $key), $money($value)];
-                }
-                $details['documents'][] = ['title' => $info['title'], 'reference' => $info['reference'],
-                    'occurredAt' => $document['occurred_at'], 'original' => $info['original'],
-                    'rows' => $rows, 'totals' => $totals];
-            }
+            $flat = $data['flat'];
+            $columns = CustomerStatementFlat::columns(implode(',', array_keys($flat['columns'])), true);
+            $fields = array_keys($columns);
+            $details = [
+                'title' => lang('AccountPayment.purchases'), 'note' => CustomerStatementFlat::label('note'),
+                'empty' => CustomerStatementFlat::label('no_rows'), 'columns' => array_values($columns), 'fields' => $fields,
+                'rows' => array_map(static fn ($row) => array_map(static fn ($key) =>
+                    in_array($key, CustomerStatementFlat::NUMERIC, true) && $key !== 'quantity'
+                        ? $money($row[$key]) : ($key === 'date' ? substr($row[$key], 0, 10) : (string) $row[$key]), $fields), $flat['rows']),
+                'collections' => [
+                    'title' => CustomerStatementFlat::label('collections'), 'columns' => $flat['collectionColumns'],
+                    'rows' => array_map(static fn ($row) => [$row[0], $row[1], $row[2], $money($row[3])], $flat['collections']),
+                    'empty' => lang('CustomerActivity.empty'),
+                ],
+                'summaryTitle' => CustomerStatementFlat::label('summary'),
+                'filterNote' => $data['search'] !== '' ? CustomerStatementFlat::label('filter_note') : '',
+            ];
+            $summary = array_map(static fn ($pair) => [$pair[0], $money($pair[1])], $flat['summary']);
         }
         return [
             'scope' => $scope, 'printFont' => PrintFontPolicy::selected($settings), 'rtl' => preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', current_language_code()) === 1,
@@ -103,7 +104,7 @@ final class CustomerStatementPrint
             'period' => $data['all'] ? $label('all') . ' · ' . $label('to') . ' ' . $data['to']
                 : $label('from') . ' ' . $data['from'] . ' · ' . $label('to') . ' ' . $data['to'],
             'currency' => $data['currencyCode'] ?: $settings['currency_symbol'], 'summary' => $summary, 'ledger' => $ledger,
-            'details' => $details, 'page' => self::label('page'),
+            'details' => $details, 'orientation' => $details !== null && count($details['fields']) > 8 ? 'landscape' : 'portrait', 'page' => self::label('page'),
         ];
     }
 }
