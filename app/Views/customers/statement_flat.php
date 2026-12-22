@@ -2,18 +2,25 @@
 use App\Libraries\CustomerStatementFlat as Flat;
 $l = static fn ($key) => esc(Flat::label($key));
 $size = Flat::PAGE_SIZE;
+$tabOptions = !empty($splitWorkspace) ? ['tab'=>'purchases'] : [];
 $count = count($flat['rows']);
 $offset = ($page - 1) * $size;
-$pageUrl = static fn ($target) => esc($statementUrl . '?' . http_build_query($periodOptions + ['items' => 1, 'page' => $target, 'receipt_page' => $receiptPage] + $flatOptions) . '#statement-flat-items', 'attr');
+$pageUrl = static fn ($target) => esc($statementUrl . '?' . http_build_query($periodOptions + $tabOptions + ['items' => 1, 'page' => $target, 'receipt_page' => $receiptPage] + $flatOptions) . '#statement-flat-items', 'attr');
 $receiptCount = count($flat['collections']);
 $receiptOffset = ($receiptPage - 1) * $size;
 $receiptUrl = static fn ($target) => esc($statementUrl . '?' . http_build_query($periodOptions + ['items' => 1, 'page' => $page, 'receipt_page' => $target] + $flatOptions) . '#flat-collections-heading', 'attr');
 ?>
+<?php if (!empty($splitWorkspace)): ?>
+    <div class="account-balance-ribbon">
+        <div><span><?= esc(lang('CustomerAccountWorkspace.period_balance')) ?><?php if ($currencyCode): ?> <bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?></span><strong id="closing-balance"><bdi><?= $flatMoney($flat['summary'][array_key_last($flat['summary'])][1]) ?></bdi></strong></div>
+        <a class="pw-btn pw-secondary" href="<?= esc($statementUrl . '?' . http_build_query($periodOptions + ['tab'=>'collections']), 'attr') ?>"><?= esc(lang('CustomerAccountWorkspace.collections')) ?></a>
+    </div>
+<?php endif ?>
 <section id="statement-flat-items" class="pw-panel statement-flat" aria-labelledby="flat-items-heading">
     <h2 id="flat-items-heading"><?= $l('flat') ?></h2>
     <p class="statement-flat-note"><?= $l('note') ?></p>
     <form method="get" action="<?= esc($statementUrl, 'attr') ?>#statement-flat-items" class="statement-flat-tools print_hide">
-        <?php foreach ($periodOptions + ['items' => 1, 'layout' => 'table'] as $name => $value): ?>
+        <?php foreach ($periodOptions + $tabOptions + ['items' => 1, 'layout' => 'table'] as $name => $value): ?>
             <input type="hidden" name="<?= esc($name, 'attr') ?>" value="<?= esc($value, 'attr') ?>">
         <?php endforeach ?>
         <label class="statement-flat-search"><?= $l('search') ?>
@@ -73,6 +80,7 @@ $receiptUrl = static fn ($target) => esc($statementUrl . '?' . http_build_query(
         </div>
     </nav>
 </section>
+<?php if (empty($splitWorkspace)): ?>
 <section class="pw-panel statement-flat" aria-labelledby="flat-collections-heading">
     <h2 id="flat-collections-heading"><?= $l('collections') ?></h2>
     <?php if (!$flat['collections']): ?><p class="notice"><?= esc(lang('CustomerActivity.empty')) ?></p>
@@ -103,3 +111,5 @@ $receiptUrl = static fn ($target) => esc($statementUrl . '?' . http_build_query(
         <?php endforeach ?>
     </dl>
 </section>
+
+<?php endif ?>

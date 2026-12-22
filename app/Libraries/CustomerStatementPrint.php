@@ -34,22 +34,83 @@ final class CustomerStatementPrint
         return $size === false ? '' : 'data:' . $size['mime'] . ';base64,' . base64_encode(file_get_contents($file));
     }
 
-    public static function payload(array $data, array $settings, string $scope): array
+    private static function formatter(array $settings): callable
     {
-        $period = $data['period'];
         $formatter = new NumberFormatter($settings['number_locale'], NumberFormatter::DECIMAL);
         $precision = max(2, totals_decimals());
         $formatter->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, $precision);
         $formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
         $formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
-        // The document declares its currency once. Keeping signs attached to numbers
-        // avoids ambiguous currency/sign ordering in an RTL financial table.
-        $money = static fn ($value): string => $value === null ? '—' : $formatter->format((float) $value);
+        return static fn ($value): string => $value === null ? '—' : $formatter->format((float) $value);
+    }
+
+    private static function branding(array $settings, string $customerName, string $currency): array
+    {
+        return [
+            'printFont' => PrintFontPolicy::selected($settings),
+            'rtl' => preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', current_language_code()) === 1,
+            'title' => lang('Receivables.statement'),
+            'storeName' => $settings['company'] ?? '', 'address' => $settings['address'] ?? '', 'phone' => $settings['phone'] ?? '',
+            'logo' => self::logoData((string) ($settings['company_logo'] ?? '')),
+            'customerName' => $customerName, 'currency' => $currency ?: $settings['currency_symbol'],
+            'page' => self::label('page'),
+        ];
+    }
+
+    /** The filtered operational report uses the identical source rows as its XLSX export. */
+    public static function activityPayload(array $data, array $settings): array
+    {
+        $kind = $data['kind'];
+        $money = self::formatter($settings);
+        $customer = trim($data['customer']->first_name . ' ' . $data['customer']->last_name);
+        $label = CustomerActivityReport::label(...);
+        $summary = [];
+        $rows = $columns = $fields = [];
+        if ($kind === 'aging') {
+            foreach (CustomerActivityReport::aging($data['history']['rows'][0] ?? []) as $field => $amount) {
+                $summary[] = [lang('ReceivableAging.' . $field), $money($amount)];
+            }
+            $period = $label('as_of') . ' ' . $data['today'];
+        } else {
+            foreach ($data['history']['summary'] as $field => $amount) {
+                $summary[] = [$label($field), in_array($field, ['count', 'unknown_returns'], true) ? (string) $amount : $money($amount)];
+            }
+            $fields = CustomerActivityReport::columns($kind);
+            $columns = array_map($label, $fields);
+            foreach ($data['history']['rows'] as $entry) {
+                $rows[] = array_map(static function ($field) use ($entry, $money) {
+                    if (CustomerActivityReport::isNumeric($field)) return $money($entry[$field] ?? null);
+                    return CustomerActivityReport::cell($field, $entry);
+                }, $fields);
+            }
+            $period = ($data['all'] ? CustomerStatementExport::label('all') : $label('from') . ' ' . $data['from'])
+                . ' · ' . $label('to') . ' ' . ($data['to'] ?: $data['today']);
+            $period .= ' · ' . $label('report_filter') . ': ' . $label($kind === 'collections' ? $data['channel'] : $data['type']);
+            if ($data['search'] !== '') $period .= ' · ' . $label('reference') . ': ' . $data['search'];
+        }
+        return self::branding($settings, $customer, $data['currency']) + [
+            'scope' => 'report', 'scopeLabel' => $label($kind), 'period' => $period,
+            'summary' => $summary, 'ledger' => null, 'details' => null,
+            'report' => ['title' => $label($kind), 'note' => $label($kind . '_basis'),
+                'columns' => $columns, 'fields' => $fields, 'rows' => $rows, 'empty' => $label('empty')],
+            'orientation' => count($columns) > 6 ? 'landscape' : 'portrait',
+        ];
+    }
+
+    public static function payload(array $data, array $settings, string $scope): array
+    {
+        $period = $data['period'];
+        $money = self::formatter($settings);
         $label = CustomerStatementExport::label(...);
         $summary = [
             [lang('AccountPayment.period_start'), $money($period['opening'])],
             [lang('AccountPayment.debts'), $money($period['totals']['invoice'])],
         ];
+        if (!empty($data['purchaseSummary'])) {
+            $summary[] = [CustomerStatementFlat::label('purchase_total'), $money($data['purchaseSummary']['invoice_total'])];
+            $summary[] = [lang('CustomerActivity.paid_at_sale'), $money($data['purchaseSummary']['paid_at_sale'])];
+            $summary[] = [CustomerStatementFlat::label('refund'), $money($data['purchaseSummary']['cash_refunded'])];
+        }
         if (bccomp($period['totals']['opening_entry'], '0', 2) > 0) {
             $summary[] = [lang('AccountPayment.opening_entries'), $money($period['totals']['opening_entry'])];
         }
@@ -95,16 +156,13 @@ final class CustomerStatementPrint
             ];
             $summary = array_map(static fn ($pair) => [$pair[0], $money($pair[1])], $flat['summary']);
         }
-        return [
-            'scope' => $scope, 'printFont' => PrintFontPolicy::selected($settings), 'rtl' => preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', current_language_code()) === 1,
-            'title' => lang('Receivables.statement'), 'scopeLabel' => self::label($scope),
-            'storeName' => $data['storeName'], 'address' => $settings['address'] ?? '', 'phone' => $settings['phone'] ?? '',
-            'logo' => self::logoData((string) ($settings['company_logo'] ?? '')),
-            'customerName' => $data['customerName'],
+        $settings['company'] = $data['storeName'];
+        return self::branding($settings, $data['customerName'], $data['currencyCode']) + [
+            'scope' => $scope, 'scopeLabel' => self::label($scope),
             'period' => $data['all'] ? $label('all') . ' · ' . $label('to') . ' ' . $data['to']
                 : $label('from') . ' ' . $data['from'] . ' · ' . $label('to') . ' ' . $data['to'],
-            'currency' => $data['currencyCode'] ?: $settings['currency_symbol'], 'summary' => $summary, 'ledger' => $ledger,
-            'details' => $details, 'orientation' => $details !== null && count($details['fields']) > 8 ? 'landscape' : 'portrait', 'page' => self::label('page'),
+            'summary' => $summary, 'ledger' => $ledger,
+            'details' => $details, 'orientation' => $details !== null && count($details['fields']) > 8 ? 'landscape' : 'portrait',
         ];
     }
 }

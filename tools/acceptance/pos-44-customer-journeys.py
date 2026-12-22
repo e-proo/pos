@@ -98,7 +98,7 @@ with sync_playwright() as app:
             visit(f"customers/activity/{cid}?kind={kind}")
             if kind == "sales":
                 page.locator(".activity-period a").first.click()
-                page.select_option("[name=type]", "mixed")
+                page.select_option("select[name=type]", "mixed")
                 page.click(".people-activity-filter button")
                 assert "type=mixed" in page.url and "from=" in page.url
         visit("customers/collectionQueue")

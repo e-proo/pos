@@ -29,7 +29,7 @@ $inactive = (int) $customer->deleted === 1;
             <?php if ($canCollect && $summary['open_count'] > 0): ?>
                 <a class="pw-btn" href="<?= esc(site_url('collections/account/' . $id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
             <?php endif ?>
-            <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/statementPrint/' . $id) . '?items=1', 'attr') ?>"><?= esc(lang('AccountPayment.details')) ?></a>
+            <a class="pw-btn pw-secondary" href="<?= esc(site_url('customers/statementPrint/' . $id) . '?tab=purchases&items=1&layout=table', 'attr') ?>"><?= esc(lang('AccountPayment.details')) ?></a>
         </div>
     <?php endif ?>
     <div class="people-profile-grid">

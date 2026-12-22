@@ -76,14 +76,14 @@ with sync_playwright() as playwright:
     for sale_type, (summary, details) in expected.items():
         open_activity(kind='sales', type=sale_type, **{'from': today, 'to': today})
         expect(entries).to_have_count(1)
-        amounts = [number(value) for value in entries.first.locator('dl dd').all_inner_texts()]
+        amounts = [number(entries.first.locator(f'td[data-field={field}] bdi').inner_text()) for field in ('invoice_total','paid_at_sale','collected','remaining')]
         check(kpis() == summary and amounts == details, f'{sale_type} sale and original invoice total', (kpis(), amounts))
 
     open_activity(kind='collections')
     check(kpis() == [2, 600, 600, 0], 'two subsequent collections total 600')
     open_activity(kind='returns')
     check(kpis() == [2, 400, 200, 200, 0], 'two returns: 200 stock-return cash refund and 200 debt reduction')
-    check({number(entry.locator('dl dd').nth(2).inner_text()) for entry in entries.all()} == {2, 4},
+    check({number(entry.locator('td[data-field=original_sale_id] bdi').inner_text()) for entry in entries.all()} == {2, 4},
           'returns refer to both original sales')
 
     open_activity(kind='sales', type='mixed', search='81201')

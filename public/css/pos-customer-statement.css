@@ -190,3 +190,99 @@
     .customer-statement .statement-flat .statement-totals dd { font-size: 16px; }
     .customer-statement .statement-flat .statement-closing dd { font-size: 20px; }
 }
+
+/* One customer account workspace: the primary tabs remain visible on small screens. */
+@media screen {
+    .customer-statement .account-workspace-tabs {
+        display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;
+        margin-block:12px; padding:5px; border:1px solid var(--line);
+        border-radius:14px; background:#fff;
+    }
+    .customer-statement .account-workspace-tab {
+        display:flex; align-items:center; justify-content:center; gap:8px; text-align:center;
+        min-height:48px; min-width:0; padding:10px 12px; border-radius:10px; font-weight:700;
+        color:var(--muted); text-decoration:none; line-height:1.3;
+    }
+    .account-workspace-tab .glyphicon { color:var(--brand); font-size:16px; }
+    .customer-statement .account-workspace-tab[aria-current] { background:var(--soft); color:var(--brand); box-shadow:inset 0 -2px 0 var(--brand); }
+    .customer-statement .account-workspace-tab:hover { background:var(--soft); color:var(--brand); }
+    .customer-statement .account-workspace-period { padding:12px 14px; margin-block:10px; }
+    .account-period-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; }
+    .account-period-head > div:first-child { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; color:var(--muted); }
+    .account-period-head strong { color:var(--ink); }
+    .account-custom-period { margin-top:8px; padding-top:6px; border-top:1px solid var(--line); }
+    .account-custom-period summary { cursor:pointer; color:var(--brand); min-height:40px; padding-block:10px; font-weight:650; }
+    .account-custom-period form { padding-block-end:4px; }
+    .account-purchase-views { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-block:14px; }
+    .account-view-label { font-weight:650; color:var(--muted); }
+    .account-view-buttons { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+    .account-view-buttons a[aria-current], .account-document-kinds a[aria-current] { background:var(--soft); color:var(--brand); border-color:var(--brand); }
+    .account-document-kinds { display:flex; gap:8px; margin-block:8px 14px; }
+    .account-summary-tools { display:flex; justify-content:flex-end; margin-block:10px; }
+    .account-balance-ribbon { display:flex; gap:12px; align-items:center; justify-content:space-between; border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin-block:12px; background:var(--soft); }
+    .account-balance-ribbon > div { min-width:0; display:grid; gap:4px; }
+    .account-balance-ribbon span { font-size:13px; color:var(--muted); }
+    .account-balance-ribbon strong { font-size:20px; color:var(--brand); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .account-report-panel { min-inline-size:0; margin-block:14px; }
+    .account-report-heading { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+    .account-report-heading h2 { margin:0 0 8px; }
+    .account-report-heading p { font-size:13px; color:var(--muted); line-height:1.55; margin:0; }
+    .account-report-currency { background:var(--soft); color:var(--brand); border-radius:7px; padding:6px 9px; font-weight:700; flex:none; }
+    .account-report-filter { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-block:18px; }
+    .account-report-filter label { min-width:0; margin:0; display:grid; gap:4px; flex:1 1 150px; }
+    .account-report-filter .account-filter-search { flex:2 1 240px; }
+    .account-report-filter .form-control { min-height:44px; }
+    .account-summary-label { font-size:13px; color:var(--muted); margin:0; font-weight:650; }
+    .customer-statement .account-report-kpis, .customer-statement .account-summary-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .customer-statement .account-summary-kpis .statement-closing { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .customer-statement .account-summary-kpis .statement-closing dt { margin:0; }
+    .customer-statement .account-summary-kpis .statement-closing dd { font-size:22px; }
+    .customer-statement .account-report-kpis dd { font-size:18px; }
+    .customer-statement .account-report-table :is(th,td) { font-size:12.5px; }
+    .customer-statement .account-report-table td.numeric { white-space:nowrap; overflow-wrap:normal; }
+    .customer-statement .account-report-table td[data-field=occurred_at] { white-space:nowrap; }
+    .account-report-table .account-reference { overflow-wrap:anywhere; }
+    .account-document-link { display:inline-flex; align-items:center; gap:6px; color:var(--brand); font-weight:650; min-height:36px; }
+    .account-document-link .glyphicon { font-size:11px; }
+}
+@media screen and (max-width:991px) {
+    .customer-statement .account-summary-kpis, .customer-statement .account-report-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media screen and (max-width:767px) {
+    .customer-statement .account-workspace-tabs { gap:4px; padding:4px; margin-block:10px; }
+    .customer-statement .account-workspace-tab { flex-direction:column; font-size:12px; gap:4px; min-height:60px; padding:8px 4px; }
+    .account-workspace-tab .glyphicon { font-size:15px; }
+    .account-period-head > div { width:100%; }
+    .account-period-head .statement-periods { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .account-period-head .statement-periods > a { min-width:0; padding-inline:4px; font-size:12px; white-space:normal; }
+    .account-view-label { display:none; }
+    .account-view-buttons { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; }
+    .account-view-buttons a { min-width:0; font-size:12px; padding-inline:5px; text-align:center; }
+    .account-document-kinds a { flex:1; font-size:13px; }
+    .account-report-filter { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .account-report-filter label { grid-column:1/-1; }
+    .account-report-filter .form-control { font-size:16px; }
+    .customer-statement .account-summary-kpis, .customer-statement .account-report-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .customer-statement .account-summary-kpis dd, .customer-statement .account-report-kpis dd { font-size:16px; }
+    .customer-statement .account-report-table td[data-field=occurred_at], .customer-statement .account-report-table td.numeric { white-space:normal; overflow-wrap:anywhere; }
+    .customer-statement .account-report-table td[data-field=id] { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:5px; }
+    .customer-statement .account-report-table td[data-field=reference_code] { grid-column:1/-1; }
+    .account-document-link { min-height:44px; }
+    .account-balance-ribbon { flex-wrap:wrap; padding:12px; }
+    .account-balance-ribbon a { flex:1 1 100px; text-align:center; }
+}
+@media print {
+    .account-workspace-tabs, .account-purchase-views, .account-document-kinds, .account-summary-tools, .account-report-filter { display:none!important; }
+}
+@media screen {
+    .account-period-value { white-space:normal; min-width:0; overflow-wrap:normal; font-size:13px; }
+    .customer-statement .account-summary-kpis .statement-closing:first-child { order:0; }
+}
+@media screen {
+    .account-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-block:10px; }
+    .account-section-heading .statement-period-caption { margin:0; }
+    .account-custom-period summary { display:flex; align-items:center; justify-content:space-between; gap:8px; list-style:none; }
+    .account-custom-period summary::-webkit-details-marker { display:none; }
+    .account-custom-period summary::after { content:'▾'; color:var(--muted); }
+    .account-custom-period[open] summary::after { content:'▴'; }
+}

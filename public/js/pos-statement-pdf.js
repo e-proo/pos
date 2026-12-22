@@ -114,7 +114,7 @@
         y += block(data.scopeLabel, startX, y + 2, content, 10, true, brand) + 2;
         y += block(data.period + (data.currency ? '  (' + data.currency + ')' : ''), startX, y + 2, content, 9, false, muted) + 5;
         const flat = data.details && Array.isArray(data.details.rows);
-        if (!flat) cards(data.summary, true);
+        if (!flat && !data.report) cards(data.summary, true);
         y += 2;
 
         if (data.ledger) {
@@ -139,7 +139,18 @@
             for (let i = 0; i < item.totals.length; i += 3) required += cardHeight(item.totals.slice(i, i + 3)) + 3;
             return required <= 100 ? required + 5 : documentHeaderHeight(item) + 27;
         }
-        if (flat) {
+        if (data.report) {
+            heading(data.report.title, 24);
+            y += block(data.report.note, startX, y + 2, content, 9, false, muted) + 5;
+            if (data.summary.length) cards(data.summary);
+            if (data.report.fields.length && data.report.rows.length) {
+                const weights = data.report.fields.map(key => ({id:.75, occurred_at:1.5, reference:1.4, reference_code:1.4, original_reference:1.2, original_sale_id:.8}[key] || 1));
+                const sum = weights.reduce((a,b) => a+b,0);
+                addTable(data.report.columns, data.report.rows, weights.map(x=>x*content/sum), true, 9, 1.3);
+            } else if (data.report.fields.length) {
+                y += block(data.report.empty, startX, y+3, content, 9, false, muted) + 5;
+            }
+        } else if (flat) {
             heading(data.details.title, 24);
             y += block(data.details.note, startX, y + 2, content, 8, false, muted) + 4;
             if (data.details.filterNote) y += block(data.details.filterNote, startX, y + 2, content, 8, false, muted) + 4;
@@ -248,7 +259,7 @@
         event.preventDefault();
         if (generate.disabled) return;
         const scope = new FormData(form).get('scope');
-        if (!['ledger', 'details', 'all'].includes(scope)) return;
+        if (!['ledger', 'details', 'all', 'report'].includes(scope)) return;
         clearResult();
         generate.disabled = true;
         form.querySelector('fieldset').disabled = true;

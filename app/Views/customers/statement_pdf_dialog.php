@@ -12,10 +12,10 @@ $printLabel = static fn (string $key) => esc(CustomerStatementPrint::label($key)
         <h2 id="statement-pdf-title"><?= $printLabel('title') ?></h2>
         <p><?= $printLabel('select') ?></p>
         <fieldset class="statement-pdf-choices">
-            <?php foreach (CustomerStatementPrint::SCOPES as $scope): ?>
+            <?php foreach (!empty($reportScope) ? ['report', ...CustomerStatementPrint::SCOPES] : CustomerStatementPrint::SCOPES as $scope): ?>
                 <label><input name="scope" type="radio" value="<?= esc($scope, 'attr') ?>"
-                    <?= $scope === ($itemized ? 'details' : 'ledger') ? 'checked' : '' ?>>
-                    <span><?= $printLabel($scope) ?></span></label>
+                    <?= $scope === (!empty($reportScope) ? 'report' : ($itemized ? 'details' : 'ledger')) ? 'checked' : '' ?>>
+                    <span><?= $scope === 'report' ? esc(lang('CustomerAccountWorkspace.report')) : $printLabel($scope) ?></span></label>
             <?php endforeach ?>
         </fieldset>
         <p id="statement-pdf-status" role="status" aria-live="polite"></p>

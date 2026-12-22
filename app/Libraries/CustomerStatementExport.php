@@ -72,6 +72,11 @@ final class CustomerStatementExport
             return;
         }
         yield [[lang('AccountPayment.period_start'), $period['opening']], [1]];
+        if (!empty($data['purchaseSummary'])) {
+            yield [[CustomerStatementFlat::label('purchase_total'), $data['purchaseSummary']['invoice_total']], [1]];
+            yield [[lang('CustomerActivity.paid_at_sale'), $data['purchaseSummary']['paid_at_sale']], [1]];
+            yield [[CustomerStatementFlat::label('refund'), $data['purchaseSummary']['cash_refunded'] ?? '—'], [1]];
+        }
         yield [[lang('AccountPayment.debts'), $period['totals']['invoice']], [1]];
         yield [[lang('AccountPayment.opening_entries'), $period['totals']['opening_entry']], [1]];
         yield [[lang('Receivables.collected'), $period['totals']['collection']], [1]];

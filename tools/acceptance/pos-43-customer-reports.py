@@ -113,8 +113,11 @@ with sync_playwright() as p:
                     and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     and page.get_by_text('POS42-WALLET-5000', exact=True).count() == 1,
                     f'POS-43 Arabic report usable at {width}px without horizontal overflow')
-        link = page.get_by_role('link', name='طباعة / PDF').get_attribute('href')
-        h.check('&format=print' in link and 'channel=bank' in link, 'POS-43 print navigation keeps active filter')
+        page.locator('#print-statement').click()
+        link = page.locator('#statement-pdf-dialog').get_attribute('data-url')
+        h.check('format=pdf-data' in link and 'channel=bank' in link
+                and page.locator('[name=scope][value=report]').is_checked(), 'POS-43 native print navigation keeps active filter')
+        page.locator('#statement-pdf-close').click()
         page.goto(h.base + '/' + path('collections', format='print', channel='bank', **dates))
         page.emulate_media(media='print')
         h.check(page.locator('.report-controls').first.is_hidden() and page.pdf().startswith(b'%PDF-'),

@@ -30,6 +30,25 @@ final class CustomerActivityReport
         return $values;
     }
 
+    /** Shared field order for the screen, the export and the native PDF. */
+    public static function columns(string $kind): array
+    {
+        return self::COLUMNS[$kind];
+    }
+
+    public static function isNumeric(string $field): bool
+    {
+        return in_array($field, self::NUMERIC, true);
+    }
+
+    public static function cell(string $field, array $entry): string
+    {
+        $value = $entry[$field] ?? '';
+        if ($value !== '' && self::isNumeric($field)) return self::decimal((string) $value);
+        if ($field === 'channel' || $field === 'payment_class') return self::label($value === '' ? 'unknown' : $value);
+        return (string) $value;
+    }
+
     public static function rows(string $kind, string $customer, int $customerId, string $currency, array $filters, array $history): iterable
     {
         yield [[self::label('report'), self::label($kind), $customer, '#' . $customerId, $currency], []];

@@ -56,10 +56,16 @@ class Customers extends Persons
 
     public function getActivity(int $customerId): string|ResponseInterface
     {
+        return $this->customerActivity($customerId);
+    }
+
+    /** Preserve old URLs and exports; all interactive activity now lives in the statement workspace. */
+    private function customerActivity(int $customerId, ?string $workspaceKind = null): string|ResponseInterface
+    {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if (!$this->canReadReceivables()) return $this->response->setStatusCode(403);
         if (!$this->customer->exists($customerId)) return $this->response->setStatusCode(404);
-        $kind = $this->request->getGet('kind') ?? 'sales';
+        $kind = $workspaceKind ?? $this->request->getGet('kind') ?? 'sales';
         $type = $this->request->getGet('type') ?? 'all';
         $channel = $this->request->getGet('channel') ?? 'all';
         $format = $this->request->getGet('format') ?? 'html';
@@ -69,10 +75,23 @@ class Customers extends Persons
         try {
             $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
             $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
-            if (!in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
+            $range = $this->request->getGet('range') ?? 'period';
+            if ($workspaceKind !== null) {
+                if ($range === 'all') {
+                    $from = '';
+                    $to = $today;
+                } else {
+                    $from = $from ?: date('Y-m-01');
+                    $to = $to ?: $today;
+                }
+            }
+            if (!in_array($range, ['period', 'all'], true)
+                || ($workspaceKind !== null && $to > $today)
+                || !in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
                 || !in_array($channel, ['all', 'cash', 'bank'], true)
                 || !in_array($kind, ['sales', 'collections', 'returns', 'aging'], true)
-                || !in_array($format, ['html', 'print', 'xlsx', 'csv'], true)
+                || !in_array($format, ['html', 'print', 'xlsx', 'csv', 'pdf-data'], true)
+                || ($format === 'pdf-data' && ($workspaceKind === null || $this->request->getGet('scope') !== 'report'))
                 || !is_string($page) || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
                 || !is_string($search) || mb_strlen($search) > 100 || ($from !== '' && $to !== '' && $from > $to)) {
                 throw new InvalidArgumentException();
@@ -85,6 +104,20 @@ class Customers extends Persons
         $search = trim($search);
         $type = $kind === 'sales' ? $type : 'all';
         $channel = $kind === 'collections' ? $channel : 'all';
+        $accountTab = match ($kind) {
+            'collections' => 'collections',
+            'aging' => 'aging',
+            default => 'purchases',
+        };
+        $activityOptions = ['tab' => $accountTab];
+        if ($accountTab === 'purchases') $activityOptions += ['view' => 'documents', 'kind' => $kind];
+        $all = $workspaceKind !== null ? $range === 'all' : $from === '' && $to === '';
+        $periodOptions = $all ? ['range' => 'all'] : ['from' => $from ?: '1000-01-01', 'to' => $to ?: $today];
+        if ($workspaceKind === null && $format === 'html') {
+            return redirect()->to(site_url('customers/statementPrint/' . $customerId) . '?' . http_build_query(
+                $periodOptions + $activityOptions + compact('type', 'channel', 'search', 'page')
+            ))->setHeader('Cache-Control','private, no-store');
+        }
         $customer = $this->customer->getInfo($customerId);
         $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
         $xlsxEnabled = class_exists(\ZipArchive::class);
@@ -117,8 +150,13 @@ class Customers extends Persons
                 : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
             return $this->sendCustomerExport('customer-report-' . $customerId . '-' . $kind, $format, $bytes);
         }
-        return view('customers/activity', compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page',
-            'canDocument', 'history', 'type', 'channel', 'today', 'currency', 'print', 'xlsxEnabled', 'csvEnabled'));
+        $data = compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument',
+            'history', 'type', 'channel', 'today', 'currency', 'print', 'xlsxEnabled', 'csvEnabled',
+            'accountTab', 'activityOptions', 'periodOptions', 'all');
+        if ($format === 'pdf-data') {
+            return $this->response->setJSON(CustomerStatementPrint::activityPayload($data, $this->config));
+        }
+        return view($print ? 'customers/activity' : 'customers/activity_workspace', $data);
     }
 
     public function getProfile(int $customerId): string|ResponseInterface
@@ -193,8 +231,26 @@ class Customers extends Persons
         $all = $range === 'all';
         $scope = $this->request->getGet('scope');
         $pdfData = $format === 'pdf-data';
-        $itemized = $pdfData ? $scope !== 'ledger' : $this->request->getGet('items') === '1';
-        $layout = $this->queryString('layout') === 'table' ? 'table' : 'invoices';
+        $requestedTab = $this->request->getGet('tab');
+        if ($requestedTab !== null && !in_array($requestedTab, ['summary', 'purchases', 'collections', 'aging'], true)) {
+            return $this->response->setStatusCode(400);
+        }
+        $accountTab = $requestedTab ?? ($this->request->getGet('items') === '1' ? 'purchases' : 'summary');
+        $requestedView = $this->request->getGet('view');
+        if ($requestedView !== null && ($accountTab !== 'purchases' || $requestedView !== 'documents')) {
+            return $this->response->setStatusCode(400);
+        }
+        $documents = $accountTab === 'purchases' && $requestedView === 'documents';
+        if (($accountTab === 'collections' || $accountTab === 'aging' || $documents) && (!$pdfData || $scope === 'report')) {
+            $reportKind = $documents ? ($this->request->getGet('kind') ?? 'sales') : $accountTab;
+            if ($documents && !in_array($reportKind, ['sales', 'returns'], true)) return $this->response->setStatusCode(400);
+            return $this->customerActivity($customerId, $reportKind);
+        }
+        $itemized = $pdfData ? $scope !== 'ledger' : $accountTab === 'purchases';
+        $layout = $this->queryString('layout') === 'table' || ($requestedTab === 'purchases' && $this->queryString('layout') !== 'invoices') ? 'table' : 'invoices';
+        $splitWorkspace = $requestedTab !== null || ($format === 'html' && $this->request->getGet('items') === null);
+        $purchaseSummary = null;
+        $summaryMode = $splitWorkspace && $accountTab === 'summary' && !$itemized;
         $flatMode = $itemized && ($pdfData || $layout === 'table');
         $flat = null;
         $columnInput = $this->request->getGet('columns');
@@ -206,6 +262,7 @@ class Customers extends Persons
         $direction = $this->queryString('direction') === 'desc' ? 'desc' : 'asc';
         $page = max(1, (int) $this->queryString('page'));
         $receiptPage = max(1, (int) $this->queryString('receipt_page'));
+        $ledgerPage = max(1, (int) $this->queryString('ledger_page'));
         $purchases = [];
         $state = null;
         $period = null;
@@ -220,7 +277,8 @@ class Customers extends Persons
                 throw new InvalidArgumentException();
             }
             $db = db_connect();
-            if ($itemized && !$db->transBegin()) {
+            $snapshot = $itemized || $summaryMode;
+            if ($snapshot && !$db->transBegin()) {
                 return $this->response->setStatusCode(503);
             }
             try {
@@ -228,6 +286,15 @@ class Customers extends Persons
                 if ($period === null) {
                     $state = 'limit';
                     $this->response->setStatusCode(422);
+                } elseif ($summaryMode) {
+                    $activity = model(Customer_activity::class);
+                    $sales = $activity->history($customerId, 'sales', $from, $to, '', 1);
+                    $returns = $activity->history($customerId, 'returns', $from, $to, '', 1);
+                    $purchaseSummary = [
+                        'invoice_total' => $sales['summary']['invoice_total'] ?? '0',
+                        'paid_at_sale' => $sales['summary']['paid_at_sale'] ?? '0',
+                        'cash_refunded' => !empty($returns['summary']['unknown_returns']) ? null : ($returns['summary']['cash_refunded'] ?? '0'),
+                    ];
                 } elseif ($itemized) {
                     $purchases = model(Customer_activity::class)->purchases($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
                     if ($purchases === null) {
@@ -248,7 +315,7 @@ class Customers extends Persons
                     }
                 }
             } finally {
-                if ($itemized) {
+                if ($snapshot) {
                     $db->transRollback(); // Release the read snapshot without persisting any changes.
                 }
             }
@@ -257,6 +324,10 @@ class Customers extends Persons
             $this->response->setStatusCode(400);
         }
 
+        if ($period !== null && $splitWorkspace) {
+            $ledgerPage = min($ledgerPage, max(1, (int) ceil(count($period['entries']) / CustomerStatementFlat::PAGE_SIZE)));
+            if ($itemized && !$flatMode) $page = min($page, max(1, (int) ceil(count($purchases) / CustomerStatementFlat::PAGE_SIZE)));
+        }
         $customer = $this->customer->getInfo($customerId);
         $data = [
             'customerId' => $customerId,
@@ -270,7 +341,8 @@ class Customers extends Persons
             'itemized' => $itemized,
             'purchases' => $purchases,
             'flat' => $flat, 'layout' => $layout, 'columns' => $columns, 'search' => $search,
-            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage,
+            'accountTab' => $accountTab, 'splitWorkspace' => $splitWorkspace, 'purchaseSummary' => $purchaseSummary,
+            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
             'all' => $all,
             'state' => $state,
             'xlsxEnabled' => class_exists(\ZipArchive::class),
