@@ -145,3 +145,13 @@ footer a:not(:hover) {
 [dir="rtl"] #login-form .form-floating > .form-control:not(:placeholder-shown) ~ label {
     transform: scale(.85) translateY(-.5rem) translateX(-.15rem);
 }
+
+/* The bundled storefront mark stays compact; uploaded logos keep their existing sizing. */
+.box-logo .pos-store-logo {
+    width: min(100%, 144px);
+    height: auto;
+    filter: none;
+}
+@media (max-width: 767.98px) {
+    .box-logo .pos-store-logo { width: 64px; }
+}

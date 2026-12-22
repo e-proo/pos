@@ -34,7 +34,10 @@
                 <?= form_label(lang('Config.company_logo'), 'company_logo', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
                 <div class="col-xs-9 col-sm-6 col-md-5 col-lg-4">
                     <div class="fileinput <?= $logo_exists ? 'fileinput-exists' : 'fileinput-new' ?>" data-provides="fileinput">
-                        <div class="fileinput-new thumbnail" style="width: 200px; height: 200px;"></div>
+                        <div class="fileinput-new thumbnail" style="width: 200px; height: 200px;">
+                            <img src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>" width="96" height="96"
+                                 style="margin-top: 46px;" alt="<?= esc(lang('Config.company_logo'), 'attr') ?>">
+                        </div>
                         <div class="fileinput-preview fileinput-exists thumbnail" style="max-width: 200px; max-height: 200px;">
                             <img data-src="holder.js/100%x100%" alt="<?= esc(lang('Config.company_logo')) ?>" src="<?= esc($logo_src, 'attr') ?>" style="max-height: 100%; max-width: 100%;">
                         </div>

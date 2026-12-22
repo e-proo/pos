@@ -23,7 +23,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     <base href="<?= base_url() ?>">
     <title><?= esc($config['company']) ?></title>
     <meta name="robots" content="noindex, nofollow">
-    <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico">
+    <?= view('partial/app_icon') ?>
     <?php $theme = (empty($config['theme']) ? 'flatly' : esc($config['theme'])); ?>
     <link rel="stylesheet" href="resources/bootswatch/<?= "$theme" ?>/bootstrap.min.css">
 

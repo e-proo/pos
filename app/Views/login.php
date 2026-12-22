@@ -31,7 +31,7 @@ $welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName])
     <title><?= esc($pageTitle) ?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico">
+    <?= view('partial/app_icon') ?>
     <?php
     $theme = (empty($config['theme'])
         || 'paper' == $config['theme']
@@ -54,11 +54,8 @@ $welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName])
                 <?php if (isset($config['company_logo']) && !empty($config['company_logo'])): ?>
                     <img class="logo w-100" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
                 <?php else: ?>
-                    <svg class="logo text-primary" aria-hidden="true" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-                        <circle cx="32" cy="32" r="31" fill="currentColor" />
-                        <path d="M16 27l4-9h24l4 9v5H16zm3 5v14h26V32M29 46V36h7v10" fill="none"
-                              stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
+                    <img class="logo pos-store-logo" src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>"
+                         width="144" height="144" alt="">
                 <?php endif; ?>
             </div>
             <section class="box-login d-flex flex-column justify-content-center align-items-center p-md-4">
