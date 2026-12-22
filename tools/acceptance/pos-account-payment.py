@@ -85,9 +85,20 @@ with sync_playwright() as app:
                 expect(page.locator(".pos-credit-receipt tbody tr")).to_have_count(3)
                 assert page.pdf().startswith(b"%PDF-")
             if url == statement:
+                expect(page.locator('.pos-nav')).to_be_visible()
+                expect(page.locator('.customer-statement .customer-section-nav')).to_be_visible()
+                expect(page.locator('.customer-statement .pw-tabs [aria-current=page]')).to_have_attribute('href', base+f'/customers/statementPrint/{cid}')
                 expect(page.locator('.statement-items article')).to_have_count(3)
+                assert page.locator('tr[data-kind]').first.evaluate('(el) => getComputedStyle(el).display') == ('grid' if width < 768 else 'table-row')
+                assert page.locator('#print-statement').bounding_box()['height'] >= 44
+                page.emulate_media(media='print')
+                expect(page.locator('.pos-nav')).to_be_hidden()
+                expect(page.locator('.topbar')).to_be_hidden()
+                expect(page.locator('.controls')).to_be_hidden()
+                expect(page.locator('#print-statement')).to_be_hidden()
+                assert page.locator('tr[data-kind]').first.evaluate('(el) => getComputedStyle(el).display') == 'table-row'
+                page.emulate_media(media='screen')
                 assert 'POS42Reconciliation' in page.inner_text('.statement-items')
-                page.click('.statement-exports summary')
                 with page.expect_download() as download:
                     page.click('a[href*="format=xlsx"]')
                 book = load_workbook(BytesIO(download.value.path().read_bytes()),read_only=True)

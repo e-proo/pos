@@ -90,9 +90,8 @@ with sync_playwright() as app:
         visit(f"customers/receivableDueDate/{sale}")
         visit(f"customers/statementPrint/{cid}?range=all")
         page.locator('.controls a[href*="from="]').first.click()
-        page.click(".statement-exports summary")
         with page.expect_download() as download:
-            page.click('.statement-exports a[href*="xlsx"]')
+            page.click('.statement-export-excel')
         assert download.value.path().read_bytes().startswith(b"PK")
         assert page.pdf(prefer_css_page_size=True).startswith(b"%PDF-")
         for kind in ("sales", "collections", "returns", "aging"):

@@ -1,0 +1,118 @@
+/* Statement screen uses the shared workspace and the same POS shell as the customer file.
+   Print is deliberately independent from the responsive cards and application navigation. */
+.customer-statement { min-inline-size: 0; }
+.customer-statement .statement-store { display: none; }
+.customer-statement .movement-label { display: none; }
+.customer-statement .statement-table { width: 100%; margin: 0; }
+.customer-statement .statement-table :is(th,td) { text-align: start; vertical-align: middle; }
+.customer-statement .statement-table .numeric { text-align: end; font-variant-numeric: tabular-nums; }
+.customer-statement .statement-table .reference { overflow-wrap: anywhere; }
+.customer-statement .summary dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.customer-statement .statement-kicker, .customer-statement .statement-name { margin: 0; }
+
+@media screen {
+    .customer-statement .customer-statement-heading {
+        background: var(--pos-deep, #103d31);
+        color: #fff;
+        border-radius: var(--pos-radius, 16px);
+        padding: var(--pad);
+        gap: 12px;
+    }
+    .customer-statement .statement-kicker { color: #d0e7dd; font-size: 13px; }
+    .customer-statement .statement-name { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+    .customer-statement h1 { margin: 3px 0 5px; }
+    .customer-statement .statement-export-actions { gap: 8px; }
+    .customer-statement .controls { margin-block: 14px 16px; padding: 14px; }
+    .customer-statement .statement-options,
+    .customer-statement .statement-periods,
+    .customer-statement .statement-modes {
+        display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; align-items: center;
+    }
+    .customer-statement .statement-options { justify-content: space-between; gap: 10px; margin-block-end: 12px; }
+    .customer-statement .controls [aria-current] { background: var(--soft); border-color: var(--brand); color: var(--brand); }
+    .customer-statement .statement-date-form {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 10px;
+        margin: 0;
+    }
+    .customer-statement .statement-date-form label { display: grid; gap: 4px; min-inline-size: 0; margin: 0; }
+    .customer-statement .statement-date-form input { min-width: 0; text-align: start; }
+    .customer-statement .statement-date-form button { min-height: 46px; }
+    .customer-statement .statement-period-caption { margin: 10px 2px; color: var(--muted); }
+    .customer-statement .summary {
+        display: grid; gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); margin-block: 10px 16px;
+    }
+    .customer-statement .summary > div {
+        min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+    }
+    .customer-statement .summary dt { font-size: 13px; color: var(--muted); font-weight: 600; margin-block-end: 5px; }
+    .customer-statement .statement-totals dd { font-size: 19px; }
+    .customer-statement .summary .statement-closing { background: var(--soft); border-color: var(--brand); }
+    .customer-statement .statement-closing dd { color: var(--brand); }
+    .customer-statement :is(.statement-movements,.statement-document) { margin-block: 12px; }
+    .customer-statement :is(h2,h3) { margin: 0 0 12px; }
+    .customer-statement .statement-document h3 { font-size: 16px; margin: 0; }
+    .customer-statement .statement-document header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; margin-block-end: 12px; }
+    .customer-statement .statement-document header > bdi { color: var(--muted); font-size: 13px; }
+    .customer-statement .statement-items { margin-block-start: 22px; }
+    .customer-statement .statement-items > p { color: var(--muted); }
+    .customer-statement .statement-document .summary { margin-block-end: 0; }
+    .customer-statement .statement-document .summary > div { background: var(--soft); padding: 9px; }
+    .customer-statement .table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+    .customer-statement .statement-table { border-collapse: separate; border-spacing: 0; }
+    .customer-statement .statement-table thead th { background: #f5f8f6; color: var(--ink); }
+    .customer-statement .statement-table :is(th,td) { padding: 10px 12px; border-color: var(--line); }
+    .customer-statement .statement-table .numeric { white-space: normal; overflow-wrap: anywhere; }
+    .customer-statement .statement-table .reference { max-width: 28ch; }
+    .customer-statement .statement-movements td:last-child { font-weight: 700; }
+    .customer-statement .statement-movements tr[data-kind="collection"] td:nth-last-child(2),
+    .customer-statement .statement-movements tr[data-kind="return"] td:nth-last-child(2) { color: var(--brand); font-weight: 650; }
+    .customer-statement .notice { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .customer-statement .notice[role=alert] { border-color: #c98c63; color: #8b351b; }
+}
+@media screen and (max-width: 767px) {
+    .customer-statement .customer-statement-heading > div { width: 100%; min-width: 0; }
+    .customer-statement .statement-export-actions > * { flex: 1 1 120px; }
+    .customer-statement .statement-options > div { width: 100%; }
+    .customer-statement .statement-options a { flex: 1 1 0; padding-inline: 6px; font-size: 13px; }
+    .customer-statement .statement-date-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .customer-statement .statement-date-form button { grid-column: 1 / -1; }
+    .customer-statement .statement-date-form input { padding-inline: 6px; font-size: 16px; }
+    .customer-statement .summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    .customer-statement .statement-totals .statement-closing { grid-column: 1 / -1; }
+    .customer-statement .statement-totals dd { font-size: 17px; }
+    .customer-statement .statement-movements { padding: 0; border: none; box-shadow: none; background: transparent; }
+    .customer-statement .table-wrap { overflow: visible; border: 0; }
+    .customer-statement .statement-table { display: block; background: transparent; }
+    .customer-statement .statement-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .customer-statement .statement-table tbody { display: grid; gap: 8px; }
+    .customer-statement .statement-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 10px; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .customer-statement .statement-table tbody tr > td { display: block; min-width: 0; border: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; background: transparent; }
+    .customer-statement .statement-table .reference { grid-column: 1 / -1; max-width: none; }
+    .customer-statement .statement-table .numeric { text-align: start; }
+    .customer-statement .movement-label { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+}
+@page { size: A4; margin: 13mm; }
+@media print {
+    body:has(.customer-statement) { background: #fff !important; color: #000; height: auto; font: 10pt/1.45 system-ui, Tahoma, Arial, sans-serif; }
+    body:has(.customer-statement) :is(.topbar,.navbar,.pos-nav,.pos-skip,#footer,.modal,.modal-backdrop),
+    .customer-statement :is(.controls,.statement-export-actions,.customer-section-nav) { display: none !important; }
+    body:has(.customer-statement) :is(.wrapper,.container,.row) { width: auto !important; max-width: none !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+    .customer-statement { width: 100%; max-width: none; margin: 0; padding: 0; color: #000; font-size: 10pt; }
+    .customer-statement .statement-store { display: block; margin: 0; font-weight: 700; }
+    .customer-statement .print-header { border-block-end: 1px solid #333; padding-block-end: 7pt; margin-block-end: 7pt; break-after: avoid; }
+    .customer-statement h1 { font-size: 17pt; margin: 3pt 0; }
+    .customer-statement .statement-name { font-size: 12pt; font-weight: 700; }
+    .customer-statement :is(h2,h3) { font-size: 12pt; margin: 7pt 0 4pt; break-after: avoid; }
+    .customer-statement .summary { display: flex; flex-wrap: wrap; gap: 4pt; margin-block: 6pt; break-after: avoid; }
+    .customer-statement .summary > div { flex: 1 1 26%; padding: 4pt; border: 1px solid #aaa; break-inside: avoid; min-width: 0; }
+    .customer-statement .table-wrap { overflow: visible !important; }
+    .customer-statement table { display: table; border-collapse: collapse; font-size: 9pt; }
+    .customer-statement thead { display: table-header-group; }
+    .customer-statement .statement-table :is(th,td) { padding: 3pt 4pt; border-block-end: 1px solid #aaa; }
+    .customer-statement .statement-table th { border-block: 1px solid #333; }
+    .customer-statement tr { break-inside: avoid; }
+    .customer-statement .statement-document { margin-block: 10pt; border-block-start: 1px solid #333; }
+    .customer-statement .statement-document header { break-after: avoid; }
+    .customer-statement .statement-document .summary { break-before: avoid; break-after: auto; }
+}

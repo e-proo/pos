@@ -126,3 +126,23 @@
 - رصيد 45,000.00 ودفعة 34,000.25. التوزيع 15,000.00 افتتاحي و15,000.00 على الآجل بعد المرتجع و4,000.25 على المختلط. المتبقي 10,999.75. في اختبار منفصل عبر خادمي PHP وجلسَتين مستقلتين على قاعدة واحدة، تسابق طلبان بنكيان مختلفان كل منهما 34,000.00 مقابل 45,000.00. تم أحدهما ورُفض الآخر برمز 409 وسُجلت حركة بنكية واحدة.
 - نجح 85 تحققًا في [فحص الكشف](../tools/acceptance/pos-41-statement-export.py) و122 في [فحص التقارير](../tools/acceptance/pos-43-customer-reports.py) و7 في اختبار نموذج التحصيل. نجح 42 اختبار PHPUnit موجّهًا مع 92 تحققًا وتنبيه تقادم واحد. يشمل [اختبار النموذج](../tests/Models/CustomerCollectionTest.php) فشل تخصيص ثانٍ وتراجع الأول، وترتيب تاريخين عكس ترتيب المعرّف، واحتساب الدفعة مرة واحدة عبر فاتورتين.
 - تمت مراجعة صفحات PDF عربية مولّدة من Chromium ببيانات تجريبية. لم تُختبر الطابعة والهاتف الفعليان أو حزمة المشروع الكاملة في هذه الجولة.
+
+### Statement workspace follow-up (2026-12-23, Yemen)
+
+The period/itemized statement previously rendered a standalone HTML document, which bypassed
+the POS navigation and visual identity. Both modes now use the authenticated shared header,
+customer workspace navigation, shared workspace controls, visible PDF/Excel actions,
+period chips, date filters, and consistent summary/table styling. On narrow screens, both
+ledger and item tables reflow into labeled cards in the page scroll flow. A4 print CSS hides
+the application navigation/actions and restores table layout with repeating headers.
+No ledger query, permission, export calculation, or migration changed.
+
+- Local isolated MariaDB/PHP acceptance: `tools/acceptance/pos-statement-workspace.py`
+  passed all 153 checks (including cash-shift and POS-42 reconciliation fixtures).
+  Both statement modes and three periods preserved the ledger values, references, row count,
+  valid RTL Excel, CSV totals, and unchanged financial/inventory checksums.
+- PHP lint, CSS parsing, Python syntax and frontend build passed.
+- Mobile/desktop browser assertions have been added to the account-payment acceptance
+  and existing journey selectors updated for direct Excel download. This environment
+  could not launch Chromium (Unix socket denied), so visual layout and actual PDF
+  rendering for this change remain unverified on a browser/device.

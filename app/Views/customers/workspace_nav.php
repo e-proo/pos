@@ -11,6 +11,7 @@ if ($id) {
     ];
     if ($canRead) {
         $links['statement'] = ['href' => site_url('customers/statement/' . $id), 'label' => lang('CustomerExperience.outstanding')];
+        $links['account_statement'] = ['href' => site_url('customers/statementPrint/' . $id), 'label' => lang('Receivables.statement')];
         $activityLinks = [];
         foreach (['sales', 'collections', 'returns', 'aging'] as $kind) {
             $query = array_filter(['kind' => $kind, 'from' => $from ?? '', 'to' => $to ?? ''], static fn ($value) => $value !== '');

@@ -21,7 +21,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
 <head>
     <meta charset="utf-8">
     <base href="<?= base_url() ?>">
-    <title><?= esc($config['company']) ?></title>
+    <title><?= esc(isset($pageTitle) ? $pageTitle . ' | ' . $config['company'] : $config['company']) ?></title>
     <meta name="robots" content="noindex, nofollow">
     <?= view('partial/app_icon') ?>
     <?php $theme = (empty($config['theme']) ? 'flatly' : esc($config['theme'])); ?>
@@ -43,6 +43,9 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <!-- endinject -->
     <?php endif; ?>
 
+    <?php if (!$modern && !empty($responsivePage)): ?>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?php endif ?>
     <?php if ($modern): ?>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="theme-color" content="#103d31">
