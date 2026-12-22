@@ -11,7 +11,7 @@ function lang(string $tag, array $args = [], ?string $locale = null): string {
     $cache[$file] ??= is_file($file) ? require $file : [];
     return $cache[$file][$key] ?? $tag;
 }
-foreach (['CustomerStatementFlat', 'CustomerStatementExport', 'CustomerStatementPrint', 'PrintFontPolicy', 'SaleTenderPolicy'] as $class) {
+foreach (['CustomerStatementFlat', 'CustomerStatementExport', 'CustomerStatementPrint', 'PrintDocument', 'PrintFontPolicy', 'SaleTenderPolicy'] as $class) {
     require dirname(__DIR__, 2) . "/app/Libraries/$class.php";
 }
 use App\Libraries\CustomerStatementFlat as Flat;

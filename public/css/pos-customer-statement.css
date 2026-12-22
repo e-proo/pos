@@ -118,27 +118,6 @@
 }
 
 @media screen {
-    .statement-pdf-dialog {
-        width: min(460px, calc(100% - 24px)); max-height: calc(100% - 24px);
-        border: 1px solid var(--line, #d5e1db); border-radius: 16px; padding: 20px;
-        background: #fff; color: var(--ink, #142f27); margin: auto;
-        box-shadow: 0 12px 50px #103d3133; overflow: auto;
-    }
-    .statement-pdf-dialog::backdrop { background: #102e25a0; }
-    .statement-pdf-dialog h2 { margin: 0 0 8px; }
-    .statement-pdf-dialog p { color: var(--muted); }
-    .statement-pdf-dialog .statement-pdf-choices { display: grid; gap: 8px; border: 0; padding: 0; margin-block: 12px; }
-    .statement-pdf-choices label { display: flex; gap: 10px; align-items: center; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; margin: 0; }
-    .statement-pdf-choices label:has(:checked) { background: var(--soft); border-color: var(--brand); }
-    .statement-pdf-choices input { width: 20px; height: 20px; margin: 0; accent-color: var(--brand); flex: none; }
-    .statement-pdf-dialog .statement-pdf-buttons > * { flex: 1 1 120px; }
-    .statement-pdf-dialog [hidden] { display: none !important; }
-    .statement-pdf-dialog #statement-pdf-status:empty { display: none; }
-}
-@media print {
-    .statement-pdf-dialog { display: none !important; }
-}
-@media screen {
     .customer-statement .statement-flat { margin-block: 14px; min-inline-size: 0; }
     .statement-flat-note { color: var(--muted); font-size: 13px; line-height: 1.5; }
     .statement-flat-tools { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-block: 14px; }
