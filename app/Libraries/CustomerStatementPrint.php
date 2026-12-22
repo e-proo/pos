@@ -95,7 +95,7 @@ final class CustomerStatementPrint
             }
         }
         return [
-            'scope' => $scope, 'rtl' => preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', current_language_code()) === 1,
+            'scope' => $scope, 'printFont' => PrintFontPolicy::selected($settings), 'rtl' => preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', current_language_code()) === 1,
             'title' => lang('Receivables.statement'), 'scopeLabel' => self::label($scope),
             'storeName' => $data['storeName'], 'address' => $settings['address'] ?? '', 'phone' => $settings['phone'] ?? '',
             'logo' => self::logoData((string) ($settings['company_logo'] ?? '')),

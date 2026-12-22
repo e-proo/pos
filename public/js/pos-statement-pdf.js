@@ -57,7 +57,7 @@
             doc.setFillColor(...brand).rect(data.rtl ? w - margin - 2 : margin, y, 2, 7, 'F');
             y += block(value, startX + (data.rtl ? -5 : 5), y + 5, content - 6, 12, true, dark) + 4;
         }
-        function addTable(columns, rows, widths, header = true, size = 9) {
+        function addTable(columns, rows, widths, header = true, size = 10) {
             // The first data field remains first in logical data and appears on the right in Arabic.
             const ordered = values => data.rtl ? [...values].reverse() : values;
             const colStyles = {};
@@ -143,7 +143,7 @@
         const detailWidths = [content - 109, 21, 30, 21, 37];
         function documentSpace(item) {
             const rowHeight = (values, bold) => Math.max(...values.map((value, index) =>
-                wrap(value, detailWidths[index] - 4, 9, bold).length * 3.9 + 4));
+                wrap(value, detailWidths[index] - 4, 10, bold).length * 4.4 + 4));
             // Keep a normal small purchase together; allow long invoices to span pages.
             let required = documentHeaderHeight(item) + 2 + rowHeight(data.details.columns, true) + 5;
             for (const row of item.rows) required += rowHeight(row, false);
@@ -247,8 +247,10 @@
                 return;
             }
             if (abort.signal.aborted || !dialog.open) return;
-            if (!root.jspdf?.jsPDF || !root.posExportFonts || typeof root.bidi_js !== 'function') throw new Error(dialog.dataset.error);
-            const doc = build(new root.jspdf.jsPDF({format: 'a4', unit: 'mm', compress: true}), data, root.posExportFonts, root.bidi_js);
+            if (!root.jspdf?.jsPDF || typeof root.posGetPrintFont !== 'function' || typeof root.bidi_js !== 'function') throw new Error(dialog.dataset.error);
+            const fonts = await root.posGetPrintFont(data.printFont);
+            if (abort.signal.aborted || !dialog.open) return;
+            const doc = build(new root.jspdf.jsPDF({format: 'a4', unit: 'mm', compress: true}), data, fonts, root.bidi_js);
             activeUrl = URL.createObjectURL(doc.output('blob'));
             open.href = activeUrl;
             download.href = activeUrl;

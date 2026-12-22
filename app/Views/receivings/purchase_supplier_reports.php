@@ -1,6 +1,7 @@
 <?php
 $t = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
 $locale = current_language_code();
+$printFont = \App\Libraries\PrintFontPolicy::selected(config('OSPOS')->settings);
 $direction = str_starts_with($locale, 'ar') ? 'rtl' : 'ltr';
 $table = static function (string $section, array $columns, array $rows) use ($t, $print): void {
     ?>
@@ -42,11 +43,12 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
 ?>
 <?php if ($print): ?>
 <!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>" dir="<?= $direction ?>">
+<html lang="<?= esc($locale, 'attr') ?>" dir="<?= $direction ?>" data-pos-print-font="<?= esc($printFont, 'attr') ?>">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $t('title') ?></title>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
+    <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
 </head>
 <body>
 <?php else: ?>

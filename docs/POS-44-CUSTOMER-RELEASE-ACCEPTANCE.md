@@ -170,3 +170,33 @@ The document can be opened in the device PDF viewer for printing, or downloaded 
   Live browser-dialog and physical printer acceptance are not claimed; browser acceptance
   assertions were prepared in `pos-account-payment.py`.
 - No database migration or new dependency is required.
+
+### Store-wide print font selection (2026-12-23, Yemen)
+
+Office → Print settings allows administrators to select and preview Tajawal, IBM Plex
+Sans Arabic, Noto Sans Arabic or Cairo. Tajawal is used when the setting is absent or
+invalid, including existing stores without a migration. Saving uses the existing
+app_config key-value store and immediately refreshes settings. The shared browser
+document style applies the chosen typeface to printed receipts, vouchers, A4 reports
+and the isolated supplier statement print view. The dedicated customer PDF renderer
+and table PDF export adapter embed the selected local font. No Internet connection
+is needed. The dedicated barcode label font setting and separate legacy email-only
+Dompdf attachments are unchanged.
+
+Both weights of each bundled OFL font preserve Arabic OpenType shaping and include
+the 125 basic Arabic presentation characters. Tajawal and Cairo missing isolated
+forms are aliases of their original base glyphs; all connected forms remain intact.
+The derived faces are renamed and original OFL notices and source hashes included.
+See public/fonts/pos-print/README.md and the reproducible generator.
+
+- tools/acceptance/pos-print-fonts.py: 227 successful checks, including the existing
+  statement, shift, reconciliation and native PDF suites; default on a fresh DB,
+  all four persisted choices, report API and receipt selection, real A4 PDF
+  rendering with signed balances and embedded fonts, table-PDF adapter output,
+  invalid/array input, CSRF, and non-admin Office access denial.
+- Visually inspected real PDF samples for all four fonts, notably the repaired
+  Tajawal and Cairo, and the larger statement table text. All eight faces have
+  complete basic presentation mappings and GSUB/GPOS tables.
+- PHP/JavaScript/Python syntax, CSS parsing, and frontend build verified. Physical
+  printer/browser layout tests are still field acceptance; the PDF renderer
+  itself was exercised directly. No financial records changed and no DB migration.

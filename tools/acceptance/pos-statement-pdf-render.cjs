@@ -6,10 +6,16 @@ const {jsPDF} = require('jspdf');
 const {applyPlugin} = require('jspdf-autotable');
 const bidi = require('bidi-js');
 applyPlugin(jsPDF);
-const context = {window: {}, module: {exports: {}}, console};
-for (const name of ['pos-export-fonts.js', 'pos-statement-pdf.js']) {
+const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+const key = data.printFont || 'tajawal';
+if (!['tajawal', 'ibm-plex', 'noto-sans', 'cairo'].includes(key)) throw new Error('unsupported print font');
+let fonts;
+const context = {window: {posRegisterPrintFont: (name, value) => {
+    if (name !== key) throw new Error('unexpected font');
+    fonts = value;
+}}, module: {exports: {}}, console};
+for (const name of ['print-fonts/' + key + '.js', 'pos-statement-pdf.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../public/js', name), 'utf8'), context);
 }
-const data = JSON.parse(fs.readFileSync(0, 'utf8'));
-const doc = context.module.exports(new jsPDF({format:'a4', unit:'mm', compress:true}), data, context.window.posExportFonts, bidi);
+const doc = context.module.exports(new jsPDF({format:'a4', unit:'mm', compress:true}), data, fonts, bidi);
 fs.writeFileSync(process.argv[2], Buffer.from(doc.output('arraybuffer')));

@@ -14,6 +14,10 @@ if ($canManagePricing) {
 }
 if ($canManageSaleTenders) {
     $extraCards[] = [
+        'path' => 'office/print-settings', 'label' => \App\Libraries\PrintFontPolicy::label('title'),
+        'description' => \App\Libraries\PrintFontPolicy::label('hint'),
+    ];
+    $extraCards[] = [
         'path' => 'office/payment-methods', 'label' => lang('SalesCheckout.tender_settings'),
         'description' => lang('SalesCheckout.tender_settings_help'),
     ];

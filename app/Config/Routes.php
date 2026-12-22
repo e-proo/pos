@@ -35,6 +35,8 @@ $routes->get('fx-retail', 'Fx_retail::getIndex');
 $routes->get('fx-retail/batch/(:num)', 'Fx_retail::getBatch/$1');
 $routes->get('office/payment-methods', 'Sale_payment_settings::getIndex');
 $routes->post('office/payment-methods', 'Sale_payment_settings::postUpdateSettings');
+$routes->get('office/print-settings', 'Print_settings::getIndex');
+$routes->post('office/print-settings', 'Print_settings::postUpdateSettings');
 $routes->get('office/pricing-settings', 'Pricing_settings::getIndex');
 $routes->post('office/pricing-settings', 'Pricing_settings::postUpdateSettings');
 $routes->post('fx-retail/settings', 'Pricing_settings::postUpdateSettings');

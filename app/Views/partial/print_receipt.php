@@ -7,7 +7,9 @@
 ?>
 
 <script type="text/javascript">
-    function printdoc() {
+    async function printdoc() {
+        // A receipt must use the selected local face before printing or auto-returning.
+        await window.posPrintFontReady;
         // Install Firefox addon in order to use this plugin
         if (window.jsPrintSetup) {
             // Set top margins in millimeters
@@ -56,9 +58,9 @@
     }
 
     <?php if ($print_after_sale) { ?>
-        $(window).on('load', (function() {
+        $(window).on('load', (async function() {
             // Executes when complete page is fully loaded, including all frames, objects and images
-            printdoc();
+            await printdoc();
 
             // After a delay, return to sales view
             setTimeout(function() {

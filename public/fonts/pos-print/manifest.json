@@ -1,0 +1,50 @@
+{
+  "tajawal": {
+    "normal": {
+      "source_sha256": "1ff8bd943a261c9dd7906bdb1993cab87b6d925a7fb5f848cdb51ed301531090",
+      "derived_sha256": "5e69de1e2856e8ac6496b3ffae9f8f17916d6d36feb248d0c2d2c53304449a28",
+      "isolated_aliases": 36
+    },
+    "bold": {
+      "source_sha256": "0342ab6b74b6bd1b4b5bf7beda45a9734a2b3147a31e8a3a45b6a3417a52d9d7",
+      "derived_sha256": "c5c5cf175719baa5b166e20795676a62ec8f30b62e24749276a32c754600c485",
+      "isolated_aliases": 36
+    }
+  },
+  "ibm-plex": {
+    "normal": {
+      "source_sha256": "6f611412270a132bbac838da9259d4c68569b4175f3b3b8fa3fa36a30b56dab9",
+      "derived_sha256": "864f40d5b45151acee5b17829bba3d076980ceb9eec161ef143ba971fedab0ac",
+      "isolated_aliases": 0
+    },
+    "bold": {
+      "source_sha256": "597bd5502e5997be4414e4c9c88834b30ff3784250c84f20bce2b20e53ebd467",
+      "derived_sha256": "e19f93c70ee7ac909a38d19d1952ad16b9981d62d49b204f120ff4db310e51c8",
+      "isolated_aliases": 0
+    }
+  },
+  "noto-sans": {
+    "normal": {
+      "source_sha256": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+      "derived_sha256": "48bae9dc4a2ca42a890b845fcdeabb97f53584583fe9b5042fd7a49c9dcec0d3",
+      "isolated_aliases": 0
+    },
+    "bold": {
+      "source_sha256": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+      "derived_sha256": "2f584b9efcd858047a6fa4289986215a4e82a9a77b3c35c2e77016ff9a3bd41d",
+      "isolated_aliases": 0
+    }
+  },
+  "cairo": {
+    "normal": {
+      "source_sha256": "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964",
+      "derived_sha256": "787250758463e97a135d93c52f8655705659749af66f17e087d22f8a0a6bac21",
+      "isolated_aliases": 36
+    },
+    "bold": {
+      "source_sha256": "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964",
+      "derived_sha256": "d1fddcbeb27a07c7ee7ec18d552dcfbbd20c7484c7caec6042ce0b9fa8fef717",
+      "isolated_aliases": 36
+    }
+  }
+}

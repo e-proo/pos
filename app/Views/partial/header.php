@@ -12,11 +12,12 @@ $request = Services::request();
 $modern = env('POS_MODERN_UI', 'on') !== 'off';
 $locale = current_language_code();
 $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$printFont = \App\Libraries\PrintFontPolicy::selected($config);
 $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
 ?>
 
 <!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
+<html data-pos-print-font="<?= esc($printFont, 'attr') ?>" lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">
@@ -61,6 +62,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
 
+    <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
     <?= view('partial/header_js') ?>
     <?= view('partial/lang_lines') ?>
 
