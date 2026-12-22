@@ -474,7 +474,7 @@
     }
 
     .pos-modern .pos-stock-register-line .is-update a,
-    .pos-modern .pos-stock-register-line .is-delete a {
+    .pos-modern .pos-stock-register-line .is-delete button {
         min-height: 44px;
         min-width: 44px;
         display: inline-flex;

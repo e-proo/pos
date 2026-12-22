@@ -581,7 +581,7 @@ class Sales extends Secure_Controller
      * @return ResponseInterface
      * @noinspection PhpUnused
      */
-    public function getDeletePayment(string $payment_id): ResponseInterface|string
+    public function postDeletePayment(string $payment_id): ResponseInterface|string
     {
         helper('url');
 
@@ -761,7 +761,7 @@ class Sales extends Secure_Controller
      * @throws ReflectionException
      * @noinspection PhpUnused
      */
-    public function getDeleteItem(int $itemId): ResponseInterface|string
+    public function postDeleteItem(int $itemId): ResponseInterface|string
     {
         $this->sale_lib->delete_item($itemId);
 
@@ -776,7 +776,7 @@ class Sales extends Secure_Controller
      * @return ResponseInterface
      * @noinspection PhpUnused
      */
-    public function getRemoveCustomer(): ResponseInterface|string
+    public function postRemoveCustomer(): ResponseInterface|string
     {
         $this->sale_lib->clear_giftcard_remainder();
         $this->sale_lib->clear_rewards_remainder();
@@ -1376,7 +1376,7 @@ class Sales extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getSendPdf(int $saleId, string $type = 'invoice'): ResponseInterface
+    public function postSendPdf(int $saleId, string $type = 'invoice'): ResponseInterface
     {
         $personId = $this->session->get('person_id');
 
@@ -1430,7 +1430,7 @@ class Sales extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getSendReceipt(int $saleId): ResponseInterface
+    public function postSendReceipt(int $saleId): ResponseInterface
     {
         $personId = $this->session->get('person_id');
 
@@ -1887,8 +1887,17 @@ class Sales extends Secure_Controller
             return redirect()->to('no_access/sales/reports_sales');
         }
 
-        $data = $this->_load_sale_data($saleId);
-        $this->sale_lib->clear_all();
+        if (!$this->sale->exists($saleId)) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $registerSession = $this->session->get();
+        try {
+            $data = $this->_load_sale_data($saleId);
+        } finally {
+            $this->session->remove(array_keys(array_diff_key($this->session->get(), $registerSession)));
+            $this->session->set($registerSession);
+        }
 
         return view('sales/' . $data['invoice_view'], $data);
     }
@@ -2228,11 +2237,14 @@ class Sales extends Secure_Controller
      * @return ResponseInterface
      * @noinspection PhpUnused
      */
-    public function getDiscardSuspendedSale(): ResponseInterface|string
+    public function postDiscardSuspendedSale(): ResponseInterface|string
     {
-        $suspended_id = $this->sale_lib->get_suspended_id();
+        $suspendedId = (int) $this->session->get('suspended_id');
+        if ($suspendedId <= 0 || $this->sale->getSaleStatus($suspendedId) !== SUSPENDED) {
+            return $this->response->setStatusCode(409);
+        }
         $this->sale_lib->clear_all();
-        $this->sale->delete_suspended_sale($suspended_id);
+        $this->sale->delete_suspended_sale($suspendedId);
         return $this->reload();
     }
 

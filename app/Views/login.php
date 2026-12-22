@@ -299,7 +299,7 @@ $welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName])
                             if (response.success) {
                                 APP_STATE.isNewInstall = false;
                                 APP_STATE.isLatest = true;
-                                showMigrationSuccess();
+                                window.location.assign(APP_STATE.loginUrl);
                             } else {
                                 showMigrationError(response.message || APP_STATE.i18n.migrationFailed);
                             }

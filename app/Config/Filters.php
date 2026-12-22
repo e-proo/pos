@@ -5,7 +5,7 @@ namespace Config;
 use App\Filters\Throttle;
 use CodeIgniter\Config\Filters as BaseFilters;
 use CodeIgniter\Filters\Cors;
-use CodeIgniter\Filters\CSRF;
+use App\Filters\StrictCsrf;
 use CodeIgniter\Filters\DebugToolbar;
 use CodeIgniter\Filters\ForceHTTPS;
 use CodeIgniter\Filters\Honeypot;
@@ -27,7 +27,7 @@ class Filters extends BaseFilters
      * or [filter_name => [classname1, classname2, ...]]
      */
     public array $aliases = [
-        'csrf'          => CSRF::class,
+        'csrf'          => StrictCsrf::class,
         'toolbar'       => DebugToolbar::class,
         'honeypot'      => Honeypot::class,
         'invalidchars'  => InvalidChars::class,
@@ -78,7 +78,7 @@ class Filters extends BaseFilters
         'before' => [
             'honeypot',
             'isLoggedIn' => ['except' => ['login', 'migrate', 'plugins/*/webhook']],
-            'csrf' => ['except' => ['login', 'migrate', 'plugins/*/webhook']],
+            'csrf' => ['except' => ['plugins/*/webhook']],
             'invalidchars',
         ],
         'after' => [

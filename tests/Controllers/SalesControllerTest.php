@@ -22,7 +22,7 @@ use Tests\Support\SaleFixtureTrait;
  * A cashier holding only the base "sales" grant (no "reports_sales") must
  * not be able to reach the per-sale endpoints that getManage() gates
  * behind reports_sales: getSearch, getRow, getEdit, postSave, getReceipt,
- * getInvoice, getSendPdf, getSendReceipt.
+ * getInvoice, postSendPdf, postSendReceipt.
  *
  * Also covers: getSearch() (the AJAX endpoint that
  * supplies every row of the Sales Takings list) was the one sibling that
@@ -240,7 +240,7 @@ class SalesControllerTest extends CIUnitTestCase
         $saleId = $this->createSale($cashierId);
         $this->loginAs($cashierId);
 
-        $response = $this->get('/sales/sendpdf/' . $saleId);
+        $response = $this->post('/sales/sendpdf/' . $saleId);
 
         $response->assertStatus(403);
         $result = json_decode($response->getJSON(), true);
@@ -253,7 +253,7 @@ class SalesControllerTest extends CIUnitTestCase
         $saleId = $this->createSale($cashierId);
         $this->loginAs($cashierId);
 
-        $response = $this->get('/sales/sendreceipt/' . $saleId);
+        $response = $this->post('/sales/sendreceipt/' . $saleId);
 
         $response->assertStatus(403);
         $result = json_decode($response->getJSON(), true);

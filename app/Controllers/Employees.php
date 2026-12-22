@@ -110,6 +110,15 @@ class Employees extends Persons
         $currentUser = $this->employee->get_logged_in_employee_info();
 
         if ($employeeId != NEW_ENTRY) {
+            // An edit must refer to a real employee. The model otherwise treats
+            // an unknown ID as a creation request, bypassing creation checks.
+            if (!$this->employee->exists($employeeId)) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => lang('Employees.error_adding_updating'),
+                    'id'      => $employeeId
+                ]);
+            }
             $targetEmployee = $this->employee->getInfo($employeeId);
             if (!$this->employee->canModifyEmployee($targetEmployee->person_id, $currentUser->person_id)) {
                 return $this->response->setJSON([
@@ -118,6 +127,26 @@ class Employees extends Persons
                     'id'      => NEW_ENTRY
                 ]);
             }
+        }
+
+        // Validate the raw password here, not only in the browser form. An
+        // existing employee may leave it blank to keep their current password.
+        $password = $this->request->getPost('password');
+        $passwordProvided = $password !== null && $password !== '';
+        if (!$passwordProvided && $employeeId === NEW_ENTRY) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => lang('Employees.password_required'),
+                'id'      => $employeeId
+            ]);
+        }
+        if ($passwordProvided && (!is_string($password) || !mb_check_encoding($password, 'UTF-8')
+            || trim($password) === '' || str_contains($password, "\0") || mb_strlen($password, 'UTF-8') < 8)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => lang('Employees.password_minlength'),
+                'id'      => $employeeId
+            ]);
         }
 
         $firstName = $this->request->getPost('first_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
@@ -180,7 +209,7 @@ class Employees extends Persons
             ]);
         }
 
-        if (!empty($this->request->getPost('password')) && ENVIRONMENT != 'testing' && filter_var(getenv('DISALLOW_PASSWORD_CHANGE'), FILTER_VALIDATE_BOOLEAN)) {
+        if ($passwordProvided && ENVIRONMENT != 'testing' && filter_var(getenv('DISALLOW_PASSWORD_CHANGE'), FILTER_VALIDATE_BOOLEAN)) {
             return $this->response->setJSON([
                 'success' => false,
                 'message' => lang('Employees.error_password_change_disallowed'),
@@ -189,11 +218,11 @@ class Employees extends Persons
         }
 
         // Password has been changed OR first time password set
-        if (!empty($this->request->getPost('password')) && ENVIRONMENT != 'testing') {
+        if ($passwordProvided && ENVIRONMENT != 'testing') {
             $exploded = explode(":", $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
             $employeeData = [
                 'username'      => $this->request->getPost('username', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'password'      => password_hash($this->request->getPost('password'), PASSWORD_DEFAULT),
+                'password'      => password_hash($password, PASSWORD_DEFAULT),
                 'hash_version'  => 2,
                 'language_code' => $exploded[0],
                 'language'      => $exploded[1]

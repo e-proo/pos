@@ -29,7 +29,7 @@ if (isset($error_message)) {
     <script type="text/javascript">
         $(document).ready(function() {
             const send_email = function() {
-                $.get('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/quote") ?>',
+                $.post('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/quote") ?>', {},
                     function(response) {
                         $.notify({
                             message: response.message
@@ -67,7 +67,9 @@ if (isset($error_message)) {
         </a>
     <?php endif; ?>
     <?= anchor('sales', '<span class="glyphicon glyphicon-shopping-cart">&nbsp;</span>' . lang('Sales.register'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_sales_button']) ?>
-    <?= anchor('sales/discardsuspendedsale', '<span class="glyphicon glyphicon-remove">&nbsp;</span>' . lang('Sales.discard'), ['class' => 'btn btn-danger btn-sm', 'id' => 'discard_quote_button']) ?>
+    <?= form_open('sales/discardsuspendedsale', ['class' => 'pos-inline-action', 'style' => 'display:inline-block']) ?>
+        <button type="submit" class="btn btn-danger btn-sm" id="discard_quote_button"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= esc(lang('Sales.discard')) ?></button>
+    <?= form_close() ?>
 </div>
 
 <div id="page-wrap">

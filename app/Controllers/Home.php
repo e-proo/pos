@@ -80,7 +80,8 @@ class Home extends Secure_Controller
                 // Validate password length BEFORE hashing
                 $newPassword = $this->request->getPost('password');
 
-                if (strlen($newPassword) < 8) {
+                if (!is_string($newPassword) || !mb_check_encoding($newPassword, 'UTF-8')
+                    || trim($newPassword) === '' || str_contains($newPassword, "\0") || mb_strlen($newPassword, 'UTF-8') < 8) {
                     return $this->response->setJSON([
                         'success' => false,
                         'message' => lang('Employees.password_minlength'),

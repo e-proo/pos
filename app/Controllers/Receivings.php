@@ -277,7 +277,7 @@ class Receivings extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getDeleteItem($item_number): string
+    public function postDeleteItem($item_number): string
     {
         $this->receiving_lib->delete_item($item_number);
 
@@ -366,7 +366,7 @@ class Receivings extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getRemoveSupplier(): string
+    public function postRemoveSupplier(): string
     {
         $this->receiving_lib->clear_reference();
         $this->receiving_lib->remove_supplier();
@@ -852,7 +852,13 @@ class Receivings extends Secure_Controller
                 return $this->response->setStatusCode(403);
             }
         }
-        return $this->renderReceivingReceipt((int) $receiving_id);
+        $registerSession = $this->session->get();
+        try {
+            return $this->renderReceivingReceipt((int) $receiving_id);
+        } finally {
+            $this->session->remove(array_keys(array_diff_key($this->session->get(), $registerSession)));
+            $this->session->set($registerSession);
+        }
     }
 
     private function renderReceivingReceipt(int $receiving_id): string

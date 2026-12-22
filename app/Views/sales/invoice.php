@@ -33,7 +33,7 @@ if (isset($error_message)) {
     <script type="text/javascript">
         $(document).ready(function() {
             const send_email = function() {
-                $.get('<?= site_url() . "sales/sendPdf/$sale_id_num" ?>',
+                $.post('<?= site_url() . "sales/sendPdf/$sale_id_num" ?>', {},
                     function(response) {
                         $.notify({
                             message: response.message

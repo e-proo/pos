@@ -30,8 +30,6 @@ class Login extends BaseController
                 ? $config['gcaptcha_enable']
                 : false;
 
-            $migration->migrateToCI4();
-
             $currentVersion = MY_Migration::getCurrentVersion();
 
             if ($currentVersion === null) {

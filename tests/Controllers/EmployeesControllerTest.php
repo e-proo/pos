@@ -80,6 +80,102 @@ class EmployeesControllerTest extends CIUnitTestCase
         $this->withSession(['person_id' => $personId, 'menu_group' => 'home']);
     }
 
+    public function testPostSave_RejectsMissingShortAndMalformedNewPasswords(): void
+    {
+        $this->loginAsAdmin();
+        $employeeCount = $this->db->table('employees')->countAllResults();
+        $peopleCount = $this->db->table('people')->countAllResults();
+
+        foreach ([null, '', 'x', '0', '1234567', 'مرحبا', '        ', ['password123']] as $password) {
+            $fields = [
+                'first_name' => 'Weak',
+                'last_name'  => 'Password',
+                'email'      => 'weak-password@test.com',
+                'username'   => 'weak_password',
+                'language'   => 'en:english',
+                'grant_customers' => 'customers'
+            ];
+            if ($password !== null) {
+                $fields['password'] = $password;
+            }
+            $response = $this->post('/employees/save', $fields);
+            $response->assertStatus(200);
+            $result = json_decode($response->getJSON(), true);
+            $this->assertFalse($result['success']);
+        }
+
+        $this->assertSame($employeeCount, $this->db->table('employees')->countAllResults());
+        $this->assertSame($peopleCount, $this->db->table('people')->countAllResults());
+    }
+
+    public function testPostSave_RejectsShortEditButKeepsPasswordWhenLeftBlank(): void
+    {
+        $employeeId = $this->createEmployee(email: 'password-edit@test.com', username: 'password_edit');
+        $this->loginAsAdmin();
+        $original = $this->db->table('employees')->where('person_id', $employeeId)->get()->getRowArray();
+        $fields = [
+            'first_name' => 'Edited',
+            'last_name'  => 'Employee',
+            'email'      => 'password-edit@test.com',
+            'username'   => 'password_edit',
+            'language'   => 'en:english'
+        ];
+
+        $response = $this->post('/employees/save/' . $employeeId, $fields + ['password' => 'x']);
+        $response->assertStatus(200);
+        $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($original['password'], $this->db->table('employees')->where('person_id', $employeeId)->get()->getRowArray()['password']);
+        $this->assertNotSame('Edited', $this->db->table('people')->where('person_id', $employeeId)->get()->getRowArray()['first_name']);
+
+        $response = $this->post('/employees/save/' . $employeeId, $fields + ['password' => '']);
+        $response->assertStatus(200);
+        $this->assertTrue(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($original['password'], $this->db->table('employees')->where('person_id', $employeeId)->get()->getRowArray()['password']);
+        $this->assertSame('Edited', $this->db->table('people')->where('person_id', $employeeId)->get()->getRowArray()['first_name']);
+    }
+
+    public function testPostSave_AcceptsAnEightCharacterNewPassword(): void
+    {
+        $this->loginAsAdmin();
+
+        $response = $this->post('/employees/save', [
+            'first_name'      => 'Valid',
+            'last_name'       => 'Password',
+            'username'        => 'valid_password',
+            'email'           => 'valid-password@test.com',
+            'phone_number'    => '',
+            'address_1'       => '',
+            'address_2'       => '',
+            'city'            => '',
+            'state'           => '',
+            'zip'             => '',
+            'country'         => '',
+            'comments'        => '',
+            'language'        => 'en:english',
+            'password'        => '12345678',
+            'grant_customers' => 'customers'
+        ]);
+        $response->assertStatus(200);
+        $this->assertTrue(json_decode($response->getJSON(), true)['success']);
+        $this->assertNotNull($this->db->table('employees')->where('username', 'valid_password')->get()->getRow());
+    }
+
+    public function testPostSave_RejectsUnknownEmployeeIdInsteadOfCreatingAccount(): void
+    {
+        $this->loginAsAdmin();
+        $employeeCount = $this->db->table('employees')->countAllResults();
+        $response = $this->post('/employees/save/9999999', [
+            'first_name' => 'Unexpected',
+            'last_name' => 'Employee',
+            'username' => 'unexpected_employee',
+            'email' => 'unexpected-employee@test.com',
+            'language' => 'en:english'
+        ]);
+        $response->assertStatus(200);
+        $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($employeeCount, $this->db->table('employees')->countAllResults());
+    }
+
     public function testNonAdminCannotViewAdminAccount(): void
     {
         $nonAdminId = $this->createNonAdminEmployee();

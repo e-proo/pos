@@ -46,7 +46,7 @@ use App\Models\Employee;
 
 <?= view('partial/header') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>">
-<script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
+<script src="<?= esc(base_url('js/pos-register-update.js?v=csrf1'), 'attr') ?>"></script>
 <script src="<?= esc(base_url('js/pos-checkout.js'), 'attr') ?>"></script>
 <section class="pos-sale-workspace" aria-labelledby="pos-sale-title" data-pos-register="sales"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
@@ -208,7 +208,9 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                         <tr class="pos-sale-line" role="row">
                             <td role="cell" class="pos-sale-delete" data-pos-label="<?= esc(lang('Common.delete'), 'attr') ?>">
                                 <?php
-                                echo anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete') . ': ' . $item['name']]);
+                                echo form_open("$controller_name/deleteItem/$line", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']);
+                                echo '<button type="submit" class="btn btn-link btn-sm" aria-label="' . esc(lang('Common.delete') . ': ' . $item['name'], 'attr') . '"><span class="glyphicon glyphicon-trash" aria-hidden="true"></span></button>';
+                                echo form_close();
                                 echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string)$item['item_location']]);
                                 echo form_input(['form' => $lineForm, 'type' => 'hidden', 'name' => 'item_id', 'value' => $item['item_id']]);
                                 ?>
@@ -334,7 +336,6 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
 <div id="overall_sale" class="panel panel-default pos-sale-summary" tabindex="-1">
     <div class="panel-body">
-        <?= form_open("$controller_name/selectCustomer", ['id' => 'select_customer_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
             <?php if (isset($customer)) { ?>
                 <table class="sales_table_100">
                     <tr>
@@ -383,13 +384,11 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                     <?php endif; ?>
                 </table>
 
-                <?= anchor(
-                    "$controller_name/removeCustomer",
-                    '<span class="glyphicon glyphicon-remove">&nbsp;</span>' . lang('Common.remove') . ' ' . lang('Customers.customer'),
-                    ['class' => 'btn btn-danger btn-sm', 'id' => 'remove_customer_button', 'data-pos-register-update' => '1', 'title' => lang('Common.remove') . ' ' . lang('Customers.customer')]
-                )
-                ?>
+                <?= form_open("$controller_name/removeCustomer", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?>
+                    <button type="submit" class="btn btn-danger btn-sm" id="remove_customer_button"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= esc(lang('Common.remove') . ' ' . lang('Customers.customer')) ?></button>
+                <?= form_close() ?>
             <?php } else { ?>
+                <?= form_open("$controller_name/selectCustomer", ['id' => 'select_customer_form', 'data-pos-register-update' => '1', 'class' => 'form-horizontal']) ?>
                 <div class="form-group" id="select_customer">
                     <label id="customer_label" for="customer" class="control-label" style="margin-bottom: 1em; margin-top: -1em;">
                         <?= lang(ucfirst($controller_name) . '.select_customer') . esc(" $customer_required") ?>
@@ -403,8 +402,8 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                         <span class="glyphicon glyphicon-share-alt">&nbsp;</span><?= lang(ucfirst($controller_name) . '.key_help') ?>
                     </button>
                 </div>
+                <?= form_close() ?>
             <?php } ?>
-        <?= form_close() ?>
 
         <table class="sales_table_100" id="sale_totals">
             <tr>
@@ -565,7 +564,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                         <tbody id="payment_contents">
                             <?php foreach ($payments as $payment_id => $payment) { ?>
                                 <tr>
-                                    <td><?= anchor("$controller_name/deletePayment/". esc(base64url_encode($payment_id), 'url'), '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete')]) ?></td>
+                                    <td><?= form_open("$controller_name/deletePayment/" . base64url_encode($payment_id), ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?><button type="submit" class="btn btn-link btn-sm" aria-label="<?= esc(lang('Common.delete'), 'attr') ?>"><span class="glyphicon glyphicon-trash" aria-hidden="true"></span></button><?= form_close() ?></td>
                                     <td><?= $payment['payment_type'] ?></td>
                                     <td style="text-align: right;"><?= to_currency($payment['payment_amount']) ?></td>
                                 </tr>

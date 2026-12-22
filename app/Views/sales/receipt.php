@@ -29,7 +29,7 @@ if (isset($error_message)) {
     <script type="text/javascript">
         $(document).ready(function() {
             const send_email = function() {
-                $.get('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/receipt") ?>',
+                $.post('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/receipt") ?>', {},
                     function(response) {
                         $.notify({
                             message: response.message
