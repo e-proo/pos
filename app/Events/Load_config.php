@@ -31,7 +31,14 @@ class Load_config
         $config = config(OSPOS::class);
 
         if (!$migration->isLatest()) {
-            $this->session->destroy();
+            // Invalidate application state while retaining the anonymous CSRF
+            // session used by the installation/upgrade form.
+            $hadIdentity = $this->session->has('person_id');
+            $tokenName = config('Security')->tokenName;
+            $this->session->remove(array_values(array_diff(array_keys($this->session->get()), [$tokenName])));
+            if ($hadIdentity) {
+                $this->session->regenerate(true);
+            }
         }
 
         $this->setDefaultLanguage($config);
