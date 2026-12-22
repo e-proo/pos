@@ -40,9 +40,10 @@ for scope in ('ledger','details','all'):
             and 'pos.test' not in content and 'Herd' not in content, f'{scope}: actual PDF includes branding, balance, no app/browser chrome')
     h.check(('POS42Reconciliation' in content) == (scope != 'ledger'), 'PDF product content matches its selected scope')
     logical = ''.join(c for c in unicodedata.normalize('NFKC', content) if unicodedata.category(c) != 'Cf')
-    h.check(('الحركة' in logical) == (scope != 'details')
+    h.check(('الحركة المالية' in logical) == (scope != 'details')
             and ('الرصيد الجاري' in logical) == (scope != 'details'),
             'PDF includes the ledger columns only when requested')
+    h.check('سالم مثال' in logical and 'بقالة التجربة' in logical, 'Arabic spelling and lam/alef order preserved')
     if scope != 'details':
         h.check('20,000.00' in content and '-5,000.00' in content,
                 'signed PDF transaction amounts are preserved')

@@ -51,7 +51,7 @@ for font in ('tajawal','ibm-plex','noto-sans','cairo'):
     run(['node',str(root/'pos-statement-pdf-render.cjs'),str(pdf)],input=json.dumps(data).encode(),check=True)
     content=run(['pdftotext','-layout',str(pdf),'-'],check=True,capture_output=True).stdout.decode()
     logical=''.join(c for c in unicodedata.normalize('NFKC',content) if unicodedata.category(c) != 'Cf')
-    h.check('45,000.00' in content and '-5,000.00' in content and 'مثال' in logical
+    h.check('45,000.00' in content and '-5,000.00' in content and 'سالم مثال' in logical and 'بقالة التجربة' in logical and 'بالكامل' in logical
             and 'الرصيد الجاري' in logical,'actual PDF renders Arabic and exact financial values: '+font)
     report_fonts=run(['pdffonts',str(pdf)],check=True,capture_output=True).stdout.decode()
     h.check('POSStatement' in report_fonts and 'CID TrueType' in report_fonts,'local font embedded in real PDF: '+font)
@@ -60,8 +60,9 @@ for font in ('tajawal','ibm-plex','noto-sans','cairo'):
     table_pdf=out/(font+'-table.pdf')
     run(['node',str(root/'pos-print-font-table.cjs'),font,str(table_pdf)],check=True)
     table_text=run(['pdftotext','-layout',str(table_pdf),'-'],check=True,capture_output=True).stdout.decode()
-    h.check('4,600.00' in table_text and '-1,900.00' in table_text,
-            'table PDF adapter renders selected font and signed values: '+font)
+    table_logical=''.join(c for c in unicodedata.normalize('NFKC',table_text) if unicodedata.category(c) != 'Cf')
+    h.check('4,600.00' in table_text and '-1,900.00' in table_text and all(word in table_logical for word in ('سالم مثال','بالكامل','بقالة','المالية')),
+            'table PDF adapter preserves Arabic spelling and signed values: '+font)
 for bad in ('other','../tajawal','', {'print_font[]':'tajawal'}):
     try:
         h.post(path,bad if isinstance(bad,dict) else {'print_font':bad},h.request(path))

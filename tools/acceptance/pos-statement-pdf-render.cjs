@@ -14,7 +14,7 @@ const context = {window: {posRegisterPrintFont: (name, value) => {
     if (name !== key) throw new Error('unexpected font');
     fonts = value;
 }}, module: {exports: {}}, console};
-for (const name of ['print-fonts/' + key + '.js', 'pos-statement-pdf.js']) {
+for (const name of ['print-fonts/' + key + '.js', 'pos-pdf-text.js', 'pos-statement-pdf.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../public/js', name), 'utf8'), context);
 }
 const doc = context.module.exports(new jsPDF({format:'a4', unit:'mm', compress:true}), data, fonts, bidi);

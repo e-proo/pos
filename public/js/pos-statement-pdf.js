@@ -1,10 +1,9 @@
 /* Build a real A4 PDF from authorized report data, never from the browser DOM.
- * Uses the existing local DejaVu fonts, jsPDF Arabic shaper, bidi and AutoTable. */
+ * Uses the selected local print font, shared Arabic text adapter and AutoTable. */
 (function (root) {
     'use strict';
     const dark = [16, 61, 49], brand = [18, 102, 76], ink = [20, 47, 39];
     const muted = [69, 96, 86], line = [211, 225, 218], pale = [232, 243, 237];
-    const rtlText = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
 
     function build(doc, data, fonts, bidiFactory) {
         const bidi = bidiFactory();
@@ -14,18 +13,7 @@
             doc.addFont(file, 'POSStatement', style);
         }
         doc.setFont('POSStatement', 'normal');
-        doc.setR2L(false);
-        const text = doc.text;
-        doc.text = function (value, x, y, settings) {
-            const visual = str => {
-                if (!rtlText.test(str)) return str;
-                const shaped = doc.processArabic(str);
-                return bidi.getReorderedString(shaped, bidi.getEmbeddingLevels(shaped, data.rtl ? 'rtl' : 'auto'));
-            };
-            return text.call(this, Array.isArray(value) ? value.map(visual) : visual(String(value)), x, y, {
-                ...settings, isInputVisual: true, isInputRtl: false, isOutputVisual: true, isOutputRtl: false
-            });
-        };
+        root.posInstallPdfText(doc, bidi, data.rtl);
         doc.setProperties({title: data.title, subject: data.scopeLabel, author: data.storeName});
         const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
         const margin = 13, content = w - margin * 2, end = h - 18, top = 27;

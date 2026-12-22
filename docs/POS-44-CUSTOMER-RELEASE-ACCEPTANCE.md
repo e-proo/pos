@@ -200,3 +200,26 @@ See public/fonts/pos-print/README.md and the reproducible generator.
 - PHP/JavaScript/Python syntax, CSS parsing, and frontend build verified. Physical
   printer/browser layout tests are still field acceptance; the PDF renderer
   itself was exercised directly. No financial records changed and no DB migration.
+
+### Arabic PDF glyph order follow-up (2026-12-23)
+
+The reported examples سالم، بالكامل، بقالة، المالية were reproducible on jsPDF 4.2.1:
+the old adapters manually shaped/reordered Arabic, then jsPDF's automatic preProcessText
+Arabic parser shaped the visual text again, creating an incorrect lam-alef ligature.
+The shared pos-pdf-text adapter now removes only that automatic callback per PDF instance,
+shapes/reorders each already-wrapped logical line exactly once, and measures the exact
+visual glyphs for alignment. LTR runs (dates and times, signed numbers, currency abbreviations,
+references and SKUs) are isolated for bidi processing; invisible isolation controls are
+removed before rendering. Actual lam-alef ligatures remain correct. Both statement PDFs
+and table PDF exports use the same adapter.
+
+- tools/acceptance/pos-pdf-arabic-text.cjs: 80 successful assertions on the four local fonts:
+  exact visual glyph sequences, proper lam/alef distinction, mixed directions, multiline
+  wrapping, measurement, retained unrelated callbacks and independent document handling.
+- tools/acceptance/pos-pdf-arabic-report.py: 76 successful checks across real A4 statement
+  PDFs and table PDF adapter output; extracted the exact Arabic words, dates, references,
+  signed amounts and balances on all four faces. Visually inspected the corrected Tajawal
+  document. The PDF example contains synthetic data.
+- JS syntax, PHP view lint, and Gulp debug/prod JS asset builds passed. The existing
+  DB-backed acceptance assertions were strengthened but the full PHP suite was not
+  rerun during this fix (dependency download delay). No DB, financial logic or font files changed.

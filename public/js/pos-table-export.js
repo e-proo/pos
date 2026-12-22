@@ -24,25 +24,7 @@
                     doc.addFont(file, 'POSPrintFont', style);
                 });
                 doc.setFont('POSPrintFont', 'normal');
-                const drawText = doc.text;
-                doc.text = function (text, x, y, settings) {
-                    const visualOrder = line => {
-                        if (!rtlText.test(line)) {
-                            return line;
-                        }
-                        const shaped = doc.processArabic(line);
-                        return bidi.getReorderedString(shaped, bidi.getEmbeddingLevels(shaped, rtl ? 'rtl' : 'auto'));
-                    };
-                    text = Array.isArray(text) ? text.map(visualOrder) : visualOrder(text);
-                    settings = {
-                        ...settings,
-                        isInputVisual: true,
-                        isInputRtl: false,
-                        isOutputVisual: true,
-                        isOutputRtl: false
-                    };
-                    return drawText.call(this, text, x, y, settings);
-                };
+                window.posInstallPdfText(doc, bidi, rtl);
             };
         }
 
