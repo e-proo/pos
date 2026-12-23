@@ -10,6 +10,7 @@ from subprocess import run
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor
 import unicodedata
+from decimal import Decimal
 
 root=Path(__file__).resolve().parent
 f=run_path(str(root/'pos-statement-pdf.py'))
@@ -44,17 +45,17 @@ for font in ('tajawal','ibm-plex','noto-sans','cairo'):
     h.check(check_font(statement,font) and check_font(h.request('sales/receipt/1'),font),
             f'{font}: customer statement and sales receipt use the same stored font')
     data=json.loads(h.request(report))
-    h.check(data['printFont']==font and h.money(data['summary'][-1][1])==45000,
+    h.check(data['printFont']==font and h.money(data['summary'][-1][1])==Decimal('10999.75'),
             f'{font}: PDF obtains current server preference and reconciled balance')
     data.update(storeName='بقالة التجربة',customerName='سالم مثال',address='شارع السوق، اليمن',phone='777123456')
     pdf=out/(font+'.pdf')
     run(['node',str(root/'pos-statement-pdf-render.cjs'),str(pdf)],input=json.dumps(data).encode(),check=True)
     content=run(['pdftotext','-layout',str(pdf),'-'],check=True,capture_output=True).stdout.decode()
     logical=''.join(c for c in unicodedata.normalize('NFKC',content) if unicodedata.category(c) != 'Cf')
-    h.check('45,000.00' in content and '-5,000.00' in content and 'سالم مثال' in logical and 'بقالة التجربة' in logical and 'بالكامل' in logical
+    h.check('10,999.75' in content and '-5,000.00' in content and 'سالم مثال' in logical and 'بقالة التجربة' in logical and 'آجل' in logical
             and 'الرصيد الجاري' in logical,'actual PDF renders Arabic and exact financial values: '+font)
     report_fonts=run(['pdffonts',str(pdf)],check=True,capture_output=True).stdout.decode()
-    h.check('POSStatement' in report_fonts and 'CID TrueType' in report_fonts,'local font embedded in real PDF: '+font)
+    h.check('POSPrint' in report_fonts and 'CID TrueType' in report_fonts and all('yes' in line for line in report_fonts.splitlines()[2:] if 'CID TrueType' in line),'local font embedded in real PDF: '+font)
     h.check('window.posRegisterPrintFont("' + font + '"' in h.request(f'js/print-fonts/{font}.js'),
             'selected font is served locally: '+font)
     table_pdf=out/(font+'-table.pdf')

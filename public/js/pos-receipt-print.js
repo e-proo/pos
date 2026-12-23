@@ -63,7 +63,7 @@
         try { model = JSON.parse(get('[data-receipt-model]').textContent); }
         catch (_) { status.textContent = panel.dataset.error; return; }
 
-        const preview=model.receiptStyle ? exactPreview(document.querySelector('[data-receipt-preview]'),()=>{
+        const preview=(model.receiptStyle || model.exactPreview) ? exactPreview(document.querySelector('[data-receipt-preview]'),()=>{
             status.textContent=panel.dataset.previewError || panel.dataset.ready;
         }) : null;
         const clear = () => {

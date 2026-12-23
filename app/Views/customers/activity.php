@@ -33,7 +33,7 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
     </div>
     <div class="pw-actions report-controls">
         <?php if ($print): ?>
-            <button type="button" class="pw-btn btn btn-primary" id="customer-report-print"><?= $label('print_now') ?></button>
+            <button type="button" class="pw-btn btn btn-primary" id="print-statement"><?= $label('print_now') ?></button>
             <a class="pw-btn btn btn-default" href="<?= $link(['page' => 1]) ?>"><?= $label('report') ?></a>
         <?php else: ?>
             <a class="pw-btn btn btn-default" href="<?= $link(['page' => 1, 'format' => 'print']) ?>"><?= $label('print') ?></a>
@@ -149,6 +149,11 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
     <?php endif ?>
 </section>
 <?php if ($print): ?>
-<script src="<?= esc(base_url('js/pos-customer-report-print.js'), 'attr') ?>" defer></script>
+<?= view('customers/statement_pdf_dialog', [
+    'pdfDataUrl'=>site_url('customers/statementPrint/'.$customerId).'?'.http_build_query(
+        $periodOptions+$activityOptions+['type'=>$type,'channel'=>$channel,'search'=>$search,'format'=>'pdf-data']
+    ), 'itemized'=>false,'reportScope'=>true,
+]) ?>
+<script src="<?= esc(base_url('js/pos-statement-pdf.js'), 'attr') ?>" defer></script>
 <?php endif ?>
 <?= view('partial/footer') ?>

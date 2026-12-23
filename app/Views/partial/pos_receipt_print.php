@@ -19,7 +19,7 @@ $autoDownload = in_array($autoPrint ?? false, [true, 1, '1', 'true'], true);
                 <span class="glyphicon glyphicon-print" aria-hidden="true"></span> <?= esc(PrintDocument::label('title')) ?>
             </a>
             <a class="btn btn-default btn-sm" data-receipt-download download="<?= esc($filename, 'attr') ?>" aria-disabled="true"><?= esc(PrintDocument::label('download')) ?></a>
-            <?php if (empty($nativeReceipt['receiptStyle'])): ?>
+            <?php if (empty($nativeReceipt['receiptStyle']) && empty($fixedPaper)): ?>
             <label class="pos-receipt-paper">
                 <span><?= esc(ReceiptPrint::label('paper')) ?></span>
                 <select data-receipt-paper class="form-control input-sm">

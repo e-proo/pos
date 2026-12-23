@@ -7,6 +7,7 @@ use App\Libraries\FinancialPrint;
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\RegisterCheckout;
 use App\Libraries\ReceiptPrint;
+use App\Libraries\SaleDocumentPrint;
 use App\Libraries\SaleTenderPolicy;
 
 use App\Libraries\Barcode_lib;
@@ -917,7 +918,7 @@ class Sales extends Secure_Controller
                         return $this->registerReceipt($saved);
                     }
                     return $saved['invoice_number']
-                        ? view('sales/' . $saved['invoice_view'], $saved)
+                        ? $this->documentView($saved, $saved['invoice_view'])
                         : $this->receiptView($saved);
                 }
             } elseif (!hash_equals($this->inventoryRequestKey(), $requestKey)) {
@@ -1091,7 +1092,10 @@ class Sales extends Secure_Controller
             }
             $returnTotal = bcsub('0',$signedTotal,2);
         }
-        if (!$managedReturn && !$totals['payments_cover_total'] && !$invoiceCheckout && !$this->sale_lib->is_quote_mode()) {
+        // A work order, like a quote, is a suspended estimate rather than a
+        // completed sale; an unpriced work order cannot require payment.
+        if (!$managedReturn && !$totals['payments_cover_total'] && !$invoiceCheckout
+            && !$this->sale_lib->is_quote_mode() && !$this->sale_lib->is_work_order_mode()) {
             $data['error'] = lang('Sales.amount_due_not_covered');
             return $this->reload($data);
         }
@@ -1215,7 +1219,7 @@ class Sales extends Secure_Controller
                     triggerPluginEvent('sale_completed', $data['sale_id_num'], $saleType, $pluginData);
 
                     $this->sale_lib->clear_all();
-                    return $checkout !== null ? $this->registerReceipt($data) : view('sales/' . $invoiceView, $data);
+                    return $checkout !== null ? $this->registerReceipt($data) : $this->documentView($data, $invoiceView);
                 }
             }
         } elseif ($this->sale_lib->is_work_order_mode()) {
@@ -1267,7 +1271,7 @@ class Sales extends Secure_Controller
                 $data['barcode'] = null;
 
                 $this->sale_lib->clear_all();
-                return view('sales/work_order', $data);
+                return $this->documentView($data, 'work_order');
             }
         } elseif ($this->sale_lib->is_quote_mode()) {
             $data['sales_quote'] = lang('Sales.quote');
@@ -1312,7 +1316,7 @@ class Sales extends Secure_Controller
                 $data['barcode'] = null;
 
                 $this->sale_lib->clear_all();
-                return view('sales/quote', $data);
+                return $this->documentView($data, 'quote');
             }
         } else {
             // Save the data to the sales table
@@ -1450,6 +1454,30 @@ class Sales extends Secure_Controller
         return view('sales/receipt', $data);
     }
 
+    /** A4 document from the authorized saved transaction, with no register mutation. */
+    private function documentView(array $data, string $type): string
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $canonical = SaleDocumentPrint::type($type);
+        $data['nativeDocument'] = null;
+        try {
+            $financial = null;
+            if (in_array($canonical, ['invoice','tax_invoice'], true) && (int) ($data['sale_status'] ?? -1) === COMPLETED) {
+                $id = (int) $data['sale_id_num'];
+                $financial = ReceiptPrint::saleSettlement($this->sale->getReceiptTenders($id), model(Customer_receivable::class)->dueDateDetails($id));
+            }
+            $data['nativeDocument'] = SaleDocumentPrint::document($data, $this->config, $canonical, $financial);
+        } catch (\Throwable $error) {
+            log_message('error', 'Native sales document failed for sale {id}: {error}', [
+                'id' => $data['sale_id_num'] ?? 0, 'error' => $error->getMessage(),
+            ]);
+        }
+        // Customized views are not shipped with the application. Use the
+        // corresponding built-in template if no local customized view exists.
+        $view = $type !== $canonical && is_file(APPPATH . 'Views/sales/' . $type . '.php') ? $type : $canonical;
+        return view('sales/' . $view, $data);
+    }
+
     /**
      * Email PDF invoice to customer. Used in app/Views/sales/form.php, invoice.php, quote.php, tax_invoice.php and work_order.php
      *
@@ -1463,14 +1491,23 @@ class Sales extends Secure_Controller
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Sales.not_authorized')]);
         }
 
-        $saleData = $this->_load_sale_data($saleId);
+        if (!in_array($type, ['invoice','quote','work_order','receipt'], true) || !$this->sale->exists($saleId)) {
+            return $this->response->setStatusCode(404)->setJSON(['success'=>false, 'message'=>lang('Sales.not_authorized')]);
+        }
+        $registerSession = $this->session->get();
+        try {
+            $saleData = $this->_load_sale_data($saleId);
+        } finally {
+            $this->session->remove(array_keys(array_diff_key($this->session->get(), $registerSession)));
+            $this->session->set($registerSession);
+        }
 
         $result = false;
         $message = lang('Sales.invoice_no_email');
 
         if (!empty($saleData['customer_email'])) {
             $to = $saleData['customer_email'];
-            $number = array_key_exists($type . "_number", $saleData) ?  $saleData[$type . "_number"] : "";
+            $number = (string) ($saleData[$type . "_number"] ?? "");
             $subject = lang('Sales.' . $type) . ' ' . $number;
 
             $text = $this->config['invoice_email_message'];
@@ -1491,15 +1528,26 @@ class Sales extends Secure_Controller
 
             // Load PDF helper
             helper(['dompdf', 'file']);
-            $filename = sys_get_temp_dir() . '/' . lang('Sales.' . $type) . '-' . str_replace('/', '-', $number) . '.pdf';
-            if (file_put_contents($filename, create_pdf($html)) !== false) {
-                $result = $this->email_lib->sendEmail($to, $subject, $text, $filename);
+            // Keep each attachment isolated (concurrent requests must not
+            // overwrite another customer's document), and remove private data
+            // immediately after attempting delivery. Preserve the friendly name.
+            $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pos-mail-' . bin2hex(random_bytes(16));
+            if (mkdir($directory, 0700)) {
+                $safeNumber = preg_replace('/[^\p{L}\p{N}._ -]/u', '-', $number) ?? '';
+                $safeName = preg_replace('/[^\p{L}\p{N}._ -]/u', '-', lang('Sales.' . $type)) ?? 'document';
+                $filename = $directory . DIRECTORY_SEPARATOR . $safeName . '-' . mb_substr($safeNumber, 0, 80) . '.pdf';
+                try {
+                    if (file_put_contents($filename, create_pdf($html)) !== false) {
+                        $result = $this->email_lib->sendEmail($to, $subject, $text, $filename);
+                    }
+                } finally {
+                    if (is_file($filename)) unlink($filename);
+                    rmdir($directory);
+                }
             }
 
             $message = lang($result ? "Sales." . $type . "_sent" : "Sales." . $type . "_unsent") . ' ' . $to;
         }
-
-        $this->sale_lib->clear_all();
 
         return $this->response->setJSON(['success' => $result, 'message' => $message, 'id' => $saleId]);
     }
@@ -1658,6 +1706,8 @@ class Sales extends Secure_Controller
         $data['comments'] = $sale_info['comment'];
         $data['invoice_number'] = $sale_info['invoice_number'];
         $data['quote_number'] = $sale_info['quote_number'];
+        $data['work_order_number'] = $this->sale_lib->get_work_order_number();
+        $data['sale_type'] = (int) $sale_info['sale_type'];
         $data['sale_status'] = $sale_info['sale_status'];
 
         $data['company_info'] = implode("\n", [$this->config['address'], $this->config['phone']]);
@@ -1978,7 +2028,21 @@ class Sales extends Secure_Controller
             $this->session->set($registerSession);
         }
 
-        return view('sales/' . $data['invoice_view'], $data);
+        // Historical drafts must not be mislabeled as finalized invoices.
+        // A historical work order has no persisted show-price preference, so
+        // use the safe no-price view. Reprinting never enables draft deletion.
+        $data['historicalDocument'] = true;
+        $data['email_receipt'] = false;
+        $data['print_after_sale'] = false;
+        $data['sales_work_order'] = lang('Sales.work_order');
+        $data['work_order_number_label'] = lang('Sales.work_order_number');
+        $data['print_price_info'] = false;
+        $type = match ($data['sale_type']) {
+            SALE_TYPE_QUOTE => 'quote',
+            SALE_TYPE_WORK_ORDER => 'work_order',
+            default => $data['invoice_view'],
+        };
+        return $this->documentView($data, $type);
     }
 
     /**

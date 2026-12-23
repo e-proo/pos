@@ -32,3 +32,13 @@
         .pos-receipt-navigation > a > .btn { width: 100%; }
     }
 }
+
+/* The sales A4 preview displays the exact native PDF bytes; old HTML is only
+   an accessible fallback when the local PDF.js worker cannot render. */
+@media screen {
+    .pos-a4-document-preview { width: min(100%, 210mm); margin: 1rem auto; }
+    .pos-a4-document-preview[data-orientation="landscape"] { width: min(100%, 297mm); }
+    .pos-a4-document-preview .pos-receipt-pdf-preview canvas { display: block; width: 100%; height: auto; background: #fff; border: 1px solid #d5e1db; }
+    .pos-a4-document-preview .pos-receipt-pdf-preview canvas + canvas { margin-top: 8px; }
+    .pos-a4-document-preview .pos-receipt-pdf-preview[hidden] { display: none !important; }
+}
