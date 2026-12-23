@@ -21,11 +21,6 @@ use App\Libraries\ReceiptPrint;
 
 <div id="receipt_wrapper" style="font-size: <?= $config['receipt_font_size'] ?>px;">
     <div id="receipt_header">
-        <?php if ($config['company_logo'] != '') { ?>
-            <div id="company_name">
-                <img id="image" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="company_logo">
-            </div>
-        <?php } ?>
 
         <?php if ($config['receipt_show_company_name']) { ?>
             <div id="company_name"><?= nl2br(esc($config['company'])) ?></div>
@@ -189,9 +184,9 @@ use App\Libraries\ReceiptPrint;
         <?php endif ?>
     </table>
 
-    <div id="sale_return_policy">
-        <?= nl2br(esc($config['return_policy'])) ?>
-    </div>
+    <?php if (ReceiptPrint::returnPolicy($config['return_policy'] ?? '') !== ''): ?>
+        <div id="sale_return_policy"><?= nl2br(esc(ReceiptPrint::returnPolicy($config['return_policy'] ?? ''))) ?></div>
+    <?php endif ?>
 
     <div id="barcode">
         <?= $barcode ?><br>

@@ -8,11 +8,28 @@ use Throwable;
 /** Maps committed sale/return/collection records to the shared native PDF contract. */
 final class ReceiptPrint
 {
+    public const PAPER_KEY = 'pos_receipt_paper';
+    public const PAPER_DEFAULT = 'thermal-58';
+    public const PAPERS = ['thermal-58', 'thermal-80', 'a4'];
+
+    public static function paper(array $settings): string
+    {
+        $paper = $settings[self::PAPER_KEY] ?? null;
+        return in_array($paper, self::PAPERS, true) ? $paper : self::PAPER_DEFAULT;
+    }
+
+    /** The office field is optional. A bare negative answer is not a return policy. */
+    public static function returnPolicy(mixed $value): string
+    {
+        $text = trim(self::plain(is_string($value) ? $value : ''));
+        return in_array(mb_strtolower($text), ['', 'لا', 'no', 'none', 'لا يوجد', 'test'], true) ? '' : $text;
+    }
+
     public static function label(string $key): string
     {
         $tag = 'ReceiptPrint.' . $key;
         $text = lang($tag);
-        return $text === $tag ? lang($tag, [], 'en') : $text;
+        return ($text === $tag || $text === '') ? lang($tag, [], 'en') : $text;
     }
 
     public static function saleSettlement(array $tenders, ?array $receivable): array
@@ -81,7 +98,7 @@ final class ReceiptPrint
         $money = static fn ($value): string => to_currency_no_money((string) $value);
         $currency = trim((string) ($settings['currency_code'] ?? '')) ?: (string) ($settings['currency_symbol'] ?? '');
         $title = $isReturn ? self::label('return_receipt') : lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt');
-        $meta = [];
+        $meta = [[lang('Sales.id'), (string) $data['sale_id']], [lang('Sales.date'), (string) $data['transaction_time']]];
         if (!empty($data['customer'])) $meta[] = [lang('Customers.customer'), self::plain((string) $data['customer'])];
         if (!empty($data['invoice_number'])) $meta[] = [lang('Sales.invoice_number'), self::plain((string) $data['invoice_number'])];
         if ($isReturn && !empty($return['original_sale_id'])) $meta[] = [lang('Receivables.original_receipt'), 'POS ' . $return['original_sale_id']];
@@ -150,9 +167,10 @@ final class ReceiptPrint
             }
         }
         $sections = [self::pairs($meta), ['type'=>'table','columns'=>$columns,'rows'=>$rows,
-            'weights'=>$short ? [3,1,2] : [3,1,1.6,1.8],
-            'numeric'=>$short ? [1,2] : [1,2,3], 'stackedFirst'=>true], self::pairs($summary, true), self::pairs($settlement, true)];
-        if (!empty($settings['return_policy'])) $sections[] = ['type'=>'text','text'=>self::plain($settings['return_policy'])];
+            'weights'=>$short ? [4,1.7,2.3] : [3.8,1.7,2.25,2.25],
+            'numeric'=>$short ? [1,2] : [1,2,3]], self::pairs($summary, true), self::pairs($settlement, true)];
+        $policy = self::returnPolicy($settings['return_policy'] ?? '');
+        if ($policy !== '') $sections[] = ['type'=>'text','text'=>$policy];
         // Standard receipt templates historically contain a receipt barcode. Keep
         // the sale reference scannable; the compact template never printed it.
         if (!$compact) {
@@ -165,11 +183,11 @@ final class ReceiptPrint
             }
         }
         if (empty($settings['receipt_show_company_name'])) $settings['company'] = '';
-        return PrintDocument::document($settings, $title, $sections, [
+        return array_replace(PrintDocument::document($settings, $title, $sections, [
             'subtitle'=>(string) $data['sale_id'], 'period'=>(string) $data['transaction_time'],
             'scopeLabel'=>$isReturn ? '' : ($credit ? lang(bccomp($financial['paid'], '0', 4) > 0 ? 'CustomerActivity.mixed' : 'SalesCheckout.full_credit') : ''),
-            'currency'=>$currency, 'paper'=>$compact ? 'thermal-58' : 'thermal-80',
-        ]) + ['receiptStyle' => true];
+            'currency'=>$currency, 'paper'=>self::paper($settings),
+        ]), ['logo'=>'', 'receiptStyle'=>true, 'receiptMeta'=>true, 'receiptFontSize'=>max(8, min(13, (float) ($settings['receipt_font_size'] ?? 12) * .75))]);
     }
 
     public static function collection(array $receipt, array $settings): array

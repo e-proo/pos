@@ -14,3 +14,21 @@
     }
 }
 @media print { .pos-native-receipt { display: none !important; } }
+
+@media screen {
+    #control_buttons.pos-receipt-actions {
+        display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px;
+    }
+    .pos-receipt-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+    #control_buttons.pos-receipt-actions :is(.pos-native-receipt-controls > a,.pos-native-receipt-controls > button,.pos-receipt-navigation > .btn,.pos-receipt-navigation > a > .btn) {
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px;
+        padding: 9px 12px; line-height: 1.25; white-space: normal; margin: 0; text-align: center;
+    }
+    #control_buttons.pos-receipt-actions .pos-native-receipt { align-self: flex-start; }
+    #control_buttons.pos-receipt-actions .pos-native-receipt-status { text-align: start; }
+    @media (max-width: 620px) {
+        #control_buttons.pos-receipt-actions .pos-native-receipt, .pos-receipt-navigation { width: 100%; }
+        #control_buttons.pos-receipt-actions .pos-native-receipt-controls > a, .pos-receipt-navigation > a { flex: 1 1 125px; }
+        .pos-receipt-navigation > a > .btn { width: 100%; }
+    }
+}

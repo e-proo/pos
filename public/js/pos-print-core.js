@@ -7,6 +7,9 @@
     const measuredContent = new WeakMap();
 
     function layout(doc, data, fonts, bidiFactory) {
+        const receipt = Boolean(data.receiptStyle);
+        const black = [0,0,0], white = [255,255,255];
+        const palette = receipt ? {dark:black,brand:black,ink:black,muted:black,line:black,pale:white} : {dark,brand,ink,muted,line,pale};
         const bidi = bidiFactory();
         for (const [style, content] of Object.entries(fonts)) {
             const file = 'POS-Print-' + style + '.ttf';
@@ -18,11 +21,11 @@
         doc.setProperties({title: data.title, subject: data.scopeLabel || data.title, author: data.storeName});
         const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
         const narrow = w < 100;
-        const margin = narrow ? 4 : 13, content = w - margin * 2;
-        const bottom = narrow ? 10 : 18, end = h - bottom, top = narrow ? 17 : 27;
+        const margin = narrow ? (receipt ? 3 : 4) : 13, content = w - margin * 2;
+        const bottom = narrow ? (receipt ? 6 : 10) : 18, end = h - bottom, top = narrow ? 17 : 27;
         const startX = data.rtl ? w - margin : margin;
         const align = data.rtl ? 'right' : 'left';
-        let y = 10;
+        let y = 10, requiredHeight = 0;
         const embeddedLogo = typeof data.logo === 'string' &&
             /^data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/i.test(data.logo) &&
             data.logo.length <= 1400000 ? data.logo : '';
@@ -38,9 +41,13 @@
             return lines.length * size * 0.438;
         }
         function rule(at) {
-            doc.setDrawColor(...line).setLineWidth(0.35).line(margin, at, w - margin, at);
+            doc.setDrawColor(...palette.line).setLineWidth(receipt ? .19 : .35);
+            if (receipt) doc.setLineDashPattern([.8,.65],0);
+            doc.line(margin, at, w - margin, at);
+            if (receipt) doc.setLineDashPattern([],0);
         }
         function ensure(space) {
+            if (receipt) requiredHeight = Math.max(requiredHeight, y + space + bottom + 2);
             if (y + space > end) {
                 doc.addPage();
                 y = top;
@@ -160,25 +167,25 @@
         function finish() {
             // Report-owned pagination only; never the browser's URL/date or application chrome.
             const pages = doc.getNumberOfPages();
-            measuredContent.set(doc, {pages, height: y + bottom + 2});
-            if (narrow && data.receiptStyle && pages === 1) return doc;
+            measuredContent.set(doc, {pages, height: Math.max(y + bottom + 2, requiredHeight)});
+            if (receipt && pages === 1) return doc;
             for (let page = 1; page <= pages; page++) {
                 doc.setPage(page);
                 if (page > 1 && narrow) {
-                    block(wrap(data.title, content, 9, true)[0], startX, 8, content, 9, true, dark);
+                    block(wrap(data.title, content, 9, true)[0], startX, 8, content, 9, true, palette.dark);
                     rule(13);
                 } else if (page > 1) {
-                    doc.setFillColor(...dark).rect(0, 0, w, 3, 'F');
+                    if (!receipt) doc.setFillColor(...dark).rect(0, 0, w, 3, 'F');
                     const singleLine = (value, size, bold) => {
                         const lines = wrap(value, content - 5, size, bold);
                         return lines.length > 1 ? lines[0] + '…' : lines[0];
                     };
-                    block(singleLine(data.storeName + ' · ' + data.title, 10, true), startX, 10, content, 10, true, dark);
-                    block(singleLine(data.subtitle ?? data.customerName ?? '', 9, false), startX, 17, content, 9, false, muted);
+                    block(singleLine(data.storeName + ' · ' + data.title, 10, true), startX, 10, content, 10, true, palette.dark);
+                    block(singleLine(data.subtitle ?? data.customerName ?? '', 9, false), startX, 17, content, 9, false, palette.muted);
                     rule(21);
                 }
                 rule(h - (narrow ? 8 : 13));
-                doc.setFont('POSPrint', 'normal').setFontSize(8).setTextColor(...muted);
+                doc.setFont('POSPrint', 'normal').setFontSize(8).setTextColor(...palette.muted);
                 doc.text((data.page || 'Page') + ' ' + page + ' / ' + pages, w / 2, h - (narrow ? 3 : 7), {align: 'center'});
             }
             doc.setPage(1);
@@ -186,7 +193,7 @@
         }
         return {
             doc, w, h, margin, content, startX, align, narrow, end, top,
-            colors: {dark, brand, ink, muted, line, pale},
+            colors: palette,
             get y() { return y; },
             set y(value) { y = value; },
             wrap, block, rule, ensure, heading, addTable, cards, cardHeight, cover, finish,
@@ -200,7 +207,7 @@
         if (!['a4', 'thermal-58', 'thermal-80'].includes(paper)) throw new Error('Unsupported print paper');
         if (paper === 'a4') return {format: 'a4', orientation: data.orientation === 'landscape' ? 'landscape' : 'portrait'};
         const height = data.paperHeight ?? 300;
-        if (!Number.isFinite(height) || height < 100 || height > 300) throw new Error('Invalid thermal paper height');
+        if (!Number.isFinite(height) || height < (data.receiptStyle ? 50 : 100) || height > 300) throw new Error('Invalid thermal paper height');
         return {format: [paper === 'thermal-58' ? 58 : 80, height], orientation: 'portrait'};
     }
 
@@ -342,9 +349,130 @@
         l.y+=2;
     }
 
+    // Customer receipts use the same plain row hierarchy as the HTML receipt.
+    // Keep the product, quantity, unit price and total on the same logical row.
+    // Only wrap the name/detail or numeric token where its own column requires it.
+    function classicReceipt(l, data) {
+        const black = [0,0,0];
+        const base = Math.max(8, Math.min(13, Number(data.receiptFontSize) || 9));
+        const center = l.w / 2;
+        const rtl = data.rtl;
+        l.y = l.narrow ? 3 : 8;
+        function textLine(value, size, bold, centerText = true) {
+            if (!value) return;
+            const height=l.wrap(value,l.content,size,bold).length*size*.438;
+            l.ensure(height+2);
+            l.y += l.block(value,centerText?center:l.startX,l.y+size*.34,l.content,size,bold,black,centerText?'center':l.align)+.4;
+        }
+        textLine(data.title,base+2,true);
+        textLine(data.storeName,base+2,true);
+        textLine(data.address,base,false);
+        textLine(data.phone,base,true);
+        textLine(data.scopeLabel,base,true);
+        textLine(data.currency,base-1,false);
+        if (!data.receiptMeta) {
+            textLine(data.subtitle,base,true);
+            textLine(data.period,base-1,false);
+        }
+        l.y+=1.5;
+        function fit(value,width,size,bold,whole=false) {
+            l.doc.setFont('POSPrint',bold?'bold':'normal').setFontSize(size);
+            const tokens = whole ? [String(value??'')] : String(value??'').split(/\s+/);
+            const token = Math.max(1,...tokens.map(word=>l.doc.getTextWidth(word)));
+            return Math.max(5.5,Math.min(size,size*(width-.3)/token));
+        }
+        function single(value,x,y,size,bold,alignment) {
+            l.doc.setFont('POSPrint',bold?'bold':'normal').setFontSize(size).setTextColor(...black);
+            l.doc.text(String(value??''),x,y,{align:alignment});
+        }
+        function pairRows(section, meta=false) {
+            const labelWidth=l.content*(meta ? .46 : .61), valueWidth=l.content-labelWidth;
+            const labelX=l.startX, valueX=rtl?l.margin:l.w-l.margin;
+            for (const [i,[label,value]] of section.values.entries()) {
+                const bold=Boolean(section.emphasizeLast && i===section.values.length-1);
+                const size=bold?base+1:base;
+                const numeric=/^[+\-−]?[\d.,\u0660-\u0669\u06f0-\u06f9\u066b\u066c]+$/u.test(String(value??''));
+                const oneLine=numeric || (meta && /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(String(value??'')));
+                const valueSize=fit(value,valueWidth-1,size,bold,oneLine);
+                const labelSize=fit(label,labelWidth-1,size,bold,true);
+                const labelSingle=labelSize>=7.2;
+                const height=Math.max(labelSingle?labelSize*.438:l.wrap(label,labelWidth-1,size,bold).length*size*.438,
+                    (oneLine?1:l.wrap(value,valueWidth-1,valueSize,bold).length)*valueSize*.438)+.6;
+                l.ensure(height+1);
+                if(labelSingle) single(label,labelX,l.y+size*.34,labelSize,bold,l.align);
+                else l.block(label,labelX,l.y+size*.34,labelWidth-1,size,bold,black);
+                if(oneLine) single(value,valueX,l.y+size*.34,valueSize,bold,rtl?'left':'right');
+                else l.block(value,valueX,l.y+size*.34,valueWidth-1,valueSize,bold,black,rtl?'left':'right');
+                l.y+=height;
+            }
+            l.y+=1.2;
+        }
+        function itemTable(section) {
+            const n=section.columns.length;
+            const weights=n===4?[3.8,1.7,2.25,2.25]:n===3?[4.8,2,3.2]:Array(n).fill(1);
+            const sum=weights.reduce((a,b)=>a+b,0), widths=weights.map(v=>l.content*v/sum);
+            const slot=(i)=>rtl?l.w-l.margin-widths.slice(0,i).reduce((a,b)=>a+b,0):l.margin+widths.slice(0,i).reduce((a,b)=>a+b,0);
+            const x=(i)=>i===0?slot(i):i===1?slot(i)+(rtl?-1:1)*widths[i]/2:slot(i)+(rtl?-1:1)*widths[i];
+            const align=(i)=>i===0?l.align:i===1?'center':rtl?'left':'right';
+            const padding=.7;
+            function header() {
+                const sizes=section.columns.map((v,i)=>fit(v,widths[i]-padding,base-.25,true,true));
+                const height=Math.max(...sizes.map(size=>size*.438))+.9;
+                l.ensure(height+4);l.rule(l.y);l.y+=1;
+                section.columns.forEach((v,i)=>single(v,i===0?x(i):slot(i)+(rtl?-1:1)*widths[i]/2,l.y+base*.34,sizes[i],true,i===0?align(i):'center'));
+                l.y+=height;l.rule(l.y);l.y+=1;
+            }
+            header();
+            for (const row of section.rows) {
+                const weightSize=row.map((v,i)=>i===0?base:fit(v,widths[i]-padding,base,false,true));
+                const lines=row.map((v,i)=>i===0?l.wrap(v,widths[i]-padding,weightSize[i],true):[String(v??'')]);
+                const heights=lines.map((v,i)=>v.length*weightSize[i]*.438);
+                const height=Math.max(...heights)+1;
+                if(l.y+height>l.end && height<l.end-l.top-12){l.doc.addPage();l.y=l.top;header();}
+                // Extremely long names may span pages, but amounts are rendered
+                // exactly once, aligned to the first line of the same item.
+                const firstY=l.y;
+                if(height<l.end-l.top-12 || l.y+height<=l.end) {
+                    l.block(row[0],x(0),firstY+base*.34,widths[0]-padding,base,true,black,align(0));
+                    row.slice(1).forEach((v,j)=>single(v,x(j+1),firstY+base*.34,weightSize[j+1],false,align(j+1)));
+                    l.y+=height;
+                } else {
+                    let index=0;
+                    for(const line of lines[0]){
+                        if(l.y+base*.438+1>l.end){l.doc.addPage();l.y=l.top;header();}
+                        l.block(line,x(0),l.y+base*.34,widths[0]-padding,base,true,black,align(0));
+                        if(index++===0) row.slice(1).forEach((v,j)=>single(v,x(j+1),l.y+base*.34,weightSize[j+1],false,align(j+1)));
+                        l.y+=base*.438;
+                    }
+                    l.y+=1;
+                }
+            }
+            l.y+=1;
+        }
+        data.sections.forEach((section,index)=>{
+            if(section.type==='table') itemTable(section);
+            else if(section.type==='summary'){
+                if(index>0){l.ensure(5);l.rule(l.y);l.y+=1;}
+                pairRows(section,index===0);
+            } else if(section.type==='text'){
+                l.ensure(5);l.rule(l.y);l.y+=1;
+                for(const line of l.wrap(section.text,l.content,base-1)){
+                    l.ensure(base*.438+2);textLine(line,base-1,false);
+                }
+            } else if(section.type==='barcode'){
+                l.ensure(20);
+                const width=Math.min(l.content-6,55);
+                try{l.doc.addImage(section.image,'PNG',(l.w-width)/2,l.y+1,width,10);l.y+=12;}catch(_){}
+                textLine(section.text,base-1,false);
+            }
+        });
+        return l.finish();
+    }
+
     function build(doc, data, fonts, bidiFactory) {
         validate(data);
         const l = layout(doc, data, fonts, bidiFactory);
+        if (data.receiptStyle) return classicReceipt(l, data);
         l.cover();
         for (const section of data.sections) {
             if (section.title) l.heading(section.title, l.narrow ? 18 : 25);
@@ -399,7 +527,16 @@
         if (data.paper?.startsWith('thermal-') && data.paperHeight == null) {
             const measurement = measuredContent.get(doc);
             if (measurement?.pages === 1 && measurement.height < 290) {
-                return render({...data, paperHeight: Math.max(100, Math.ceil(measurement.height))});
+                const height = Math.max(data.receiptStyle ? 50 : 100, Math.ceil(measurement.height));
+                const compact = render({...data, paperHeight:height});
+                if (!data.receiptStyle || compact.getNumberOfPages() === 1) return compact;
+                // Rounding and widow protection can need a few more mm for a
+                // barcode/last row. Never introduce a new page just to trim a roll.
+                for (let extra=3; height+extra<=300; extra+=3) {
+                    const retry=render({...data,paperHeight:height+extra});
+                    if(retry.getNumberOfPages()===1) return retry;
+                }
+                return doc;
             }
         }
         return doc;

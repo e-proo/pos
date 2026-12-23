@@ -50,9 +50,6 @@ $detail = static function (string $label, $value, string $class = '', string $id
      style="--thermal-font-size: <?= $fontSize ?>px;">
     <div class="thermal-heading">
         <div class="thermal-title"><?= esc((!empty($receipt_is_return) ? ReceiptPrint::label('return_receipt') : lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt'))) ?></div>
-        <?php if (!empty($config['company_logo'])): ?>
-            <img src="<?= esc(base_url('uploads/' . rawurlencode($config['company_logo'])), 'attr') ?>" alt="" class="thermal-logo">
-        <?php endif ?>
         <?php if (!empty($config['receipt_show_company_name'])): ?>
             <div class="thermal-shop"><?= esc($config['company']) ?></div>
         <?php endif ?>
@@ -157,7 +154,7 @@ $detail = static function (string $label, $value, string $class = '', string $id
         <?php endif ?>
     </dl>
 
-    <?php if (!empty($config['return_policy'])): ?>
-        <div class="thermal-footnote"><?= nl2br(esc($config['return_policy'])) ?></div>
+    <?php if (ReceiptPrint::returnPolicy($config['return_policy'] ?? '') !== ''): ?>
+        <div class="thermal-footnote"><?= nl2br(esc(ReceiptPrint::returnPolicy($config['return_policy'] ?? ''))) ?></div>
     <?php endif ?>
 </div>
