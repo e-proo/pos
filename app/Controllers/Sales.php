@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\RegisterCheckout;
+use App\Libraries\ReceiptPrint;
 use App\Libraries\SaleTenderPolicy;
 
 use App\Libraries\Barcode_lib;
@@ -875,7 +876,7 @@ class Sales extends Secure_Controller
                     }
                     return $saved['invoice_number']
                         ? view('sales/' . $saved['invoice_view'], $saved)
-                        : view('sales/receipt', $saved);
+                        : $this->receiptView($saved);
                 }
             } elseif (!hash_equals($this->inventoryRequestKey(), $requestKey)) {
                 return $this->reload(['error' => lang('InventoryPolicy.request_invalid')]);
@@ -1326,7 +1327,7 @@ class Sales extends Secure_Controller
                 }
 
                 $this->sale_lib->clear_all();
-                return $checkout !== null ? $this->registerReceipt($data) : view('sales/receipt', $data);
+                return $checkout !== null ? $this->registerReceipt($data) : $this->receiptView($data);
             }
         }
     }
@@ -1364,10 +1365,46 @@ class Sales extends Secure_Controller
     private function registerReceipt(array $data): string
     {
         $data['compact_checkout'] = true;
-        // The receipt shows the original balance created by this sale, not today's account balance.
-        $receivable = model(Customer_receivable::class)->dueDateDetails((int) $data['sale_id_num']);
-        $data['checkout_original_due'] = $receivable['original_due'] ?? '0';
         $data['receipt_template_view'] = 'receipt_58mm';
+        return $this->receiptView($data);
+    }
+
+    /** Prepare the document from committed data, not from the receipt's HTML or a new sale request. */
+    private function receiptView(array $data): string
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $data['nativeReceipt'] = null;
+        $data['checkout_original_due'] = '0';
+        if ((int) ($data['sale_status'] ?? -1) !== COMPLETED) {
+            $data['receiptPrintError'] = ReceiptPrint::label('not_posted');
+            return view('sales/receipt', $data);
+        }
+        try {
+            $id = (int) $data['sale_id_num'];
+            $data['receipt_is_return'] = (int) $this->sale->get_sale_type($id) === SALE_TYPE_RETURN;
+            $settlement = $data['receipt_is_return'] ? $this->sale->getReceiptReturn($id) : null;
+            $receivable = $data['receipt_is_return'] ? null : model(Customer_receivable::class)->dueDateDetails($id);
+            $data['checkout_original_due'] = $receivable['original_due'] ?? '0';
+            $tenders = $this->sale->getReceiptTenders($id);
+            $data['nativeReceipt'] = ReceiptPrint::sale($data, $this->config, $tenders, $receivable, $settlement);
+            $data['receipt_return_settlement'] = $settlement;
+            if (!$data['receipt_is_return']) {
+                // Keep the on-screen preview identical to the committed PDF on reprint.
+                $financial = ReceiptPrint::saleSettlement($tenders, $receivable);
+                $data['receipt_financial'] = $financial;
+                $data['payments'] = $tenders;
+                $data['amount_change'] = $financial['change'];
+                $data['checkout_original_due'] = $financial['due'];
+                if ($financial['documented']) {
+                    $data['total'] = $financial['total'];
+                }
+            }
+        } catch (\Throwable $error) {
+            // A PDF presentation problem must never turn a committed sale into an apparent failed checkout.
+            log_message('error', 'Native receipt preparation failed for sale {id}: {error}', [
+                'id' => $data['sale_id_num'] ?? 0, 'error' => $error->getMessage(),
+            ]);
+        }
         return view('sales/receipt', $data);
     }
 
@@ -1870,7 +1907,7 @@ class Sales extends Secure_Controller
 
         return $this->request->getGet('compact') === '1' && $data['original_sale_id'] === 0
             && (int) $data['sale_status'] === COMPLETED
-            ? $this->registerReceipt($data) : view('sales/receipt', $data);
+            ? $this->registerReceipt($data) : $this->receiptView($data);
     }
 
     /**

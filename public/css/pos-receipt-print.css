@@ -1,0 +1,16 @@
+@media screen {
+    .pos-native-receipt { display: grid; gap: 6px; max-width: 100%; text-align: start; }
+    .pos-native-receipt-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pos-native-receipt-controls :is(a,button,select) { min-height: 44px; }
+    .pos-native-receipt-controls a { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+    .pos-native-receipt-controls a[aria-disabled="true"] { opacity: .52; pointer-events: none; }
+    .pos-receipt-paper { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 13px; }
+    .pos-receipt-paper select { width: auto; }
+    .pos-native-receipt-status { margin: 0; font-size: 12px; color: #456056; overflow-wrap: anywhere; }
+    .pos-native-receipt [hidden] { display: none !important; }
+    @media (max-width: 480px) {
+        .pos-native-receipt { flex-basis: 100%; }
+        .pos-native-receipt-controls > a { flex: 1 1 120px; }
+    }
+}
+@media print { .pos-native-receipt { display: none !important; } }

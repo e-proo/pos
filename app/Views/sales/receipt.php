@@ -7,6 +7,7 @@
  */
 
 use App\Models\Employee;
+use App\Libraries\ReceiptPrint;
 
 $template = $receipt_template_view ?? 'receipt_default';
 
@@ -49,13 +50,16 @@ if (isset($error_message)) {
     </script>
 <?php endif; ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
+
 
 <div class="print_hide pos-receipt-actions" id="control_buttons" style="text-align: right;">
     <?= pluginContent('sales_receipt_buttons', ['saleId' => $sale_id_num]) ?>
-    <a href="javascript:printdoc();">
-        <div class="btn btn-info btn-sm" id="show_print_button"><?= '<span class="glyphicon glyphicon-print">&nbsp;</span>' . lang('Common.print') ?></div>
-    </a>
+    <?= view('partial/pos_receipt_print', [
+        'nativeReceipt' => $nativeReceipt ?? null,
+        'autoPrint' => $print_after_sale ?? false,
+        'errorText' => $receiptPrintError ?? ReceiptPrint::label('error'),
+        'filename' => 'sale-receipt-' . (int) $sale_id_num . '.pdf',
+    ]) ?>
     <?php if (!empty($customer_email)): ?>
         <a href="javascript:void(0);">
             <div class="btn btn-info btn-sm" id="show_email_button"><?= '<span class="glyphicon glyphicon-envelope">&nbsp;</span>' . lang('Sales.send_receipt') ?></div>

@@ -55,7 +55,10 @@
         </table>
     <?php endif ?>
     <div class="pos-credit-actions hidden-print">
-    <button class="btn btn-primary" type="button" onclick="window.print()"><?= lang('Collections.print') ?></button>
+    <?= view('partial/pos_receipt_print', [
+        'nativeReceipt' => $nativeReceipt ?? null,
+        'filename' => 'collection-receipt-' . (int) $receipt['receipt_id'] . '.pdf',
+    ]) ?>
     <?php if (($canOpenCustomer ?? true) && !empty($receipt['customer_id'])): ?>
         <?= view('customers/flow_back', ['customerId' => (int) $receipt['customer_id']]) ?>
     <?php endif ?>

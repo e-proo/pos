@@ -1215,6 +1215,22 @@ class Sale extends Model
      * Only unposted drafts can be canceled; posted sales require linked returns.
      * @throws ReflectionException
      */
+    /** Stored settlement, never infer a cash refund from a negative cart total. */
+    public function getReceiptReturn(int $saleId): ?array
+    {
+        return $this->db->table('pos_linked_returns')->select('original_sale_id, kind, amount')
+            ->where('return_sale_id', $saleId)->get()->getRowArray();
+    }
+
+    /** Original tenders only: later debt collection is a separate receipt. */
+    public function getReceiptTenders(int $saleId): array
+    {
+        return $this->db->table('sales_payments AS p')->select('p.*')
+            ->join('customer_collection_receipts AS c', 'c.payment_id = p.payment_id', 'left')
+            ->where('p.sale_id', $saleId)->where('c.receipt_id', null)
+            ->orderBy('p.payment_id')->get()->getResultArray();
+    }
+
     public function getReturnOriginalId(int $saleId): int
     {
         return (int)($this->db->table('pos_linked_returns')->select('original_sale_id')

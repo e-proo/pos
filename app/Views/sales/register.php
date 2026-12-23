@@ -40,6 +40,7 @@
  * @var array $config
  */
 
+use App\Libraries\ReceiptPrint;
 use App\Models\Employee;
 
 ?>
@@ -621,7 +622,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             <div class="col-xs-6">
                                 <label for="sales_print_after_sale" class="control-label checkbox">
                                     <?= form_checkbox(['name' => 'sales_print_after_sale', 'id' => 'sales_print_after_sale', 'value' => 1, 'checked' => $print_after_sale]) ?>
-                                    <?= lang(ucfirst($controller_name) . '.print_after_sale') ?>
+                                    <?= ReceiptPrint::label('auto_download') ?>
                                 </label>
                             </div>
                             <?php if (!empty($customer_email)) { ?>

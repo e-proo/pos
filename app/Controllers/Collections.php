@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\SaleTenderPolicy;
+use App\Libraries\ReceiptPrint;
 use App\Models\Customer;
 use App\Models\Customer_collection;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -145,6 +146,15 @@ class Collections extends Secure_Controller
         }
         $receipt = model(Customer_collection::class)->receipt($receiptId);
         $canOpenCustomer = $this->employee->has_grant('customers', $this->session->get('person_id'));
-        return $receipt === null ? $this->response->setStatusCode(404) : view('sales/collection_receipt', compact('receipt', 'canOpenCustomer'));
+        if ($receipt === null) {
+            return $this->response->setStatusCode(404);
+        }
+        $nativeReceipt = null;
+        try {
+            $nativeReceipt = ReceiptPrint::collection($receipt, config(OSPOS::class)->settings);
+        } catch (Throwable $error) {
+            log_message('error', 'Native collection receipt preparation failed for receipt {id}.', ['id' => $receiptId]);
+        }
+        return view('sales/collection_receipt', compact('receipt', 'canOpenCustomer', 'nativeReceipt'));
     }
 }

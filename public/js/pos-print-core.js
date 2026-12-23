@@ -105,24 +105,28 @@
         function cover() {
             if (narrow) {
                 doc.setFillColor(...dark).rect(0, 0, w, 2, 'F');
-                y = 5;
+                const compactReceipt = Boolean(data.receiptStyle);
+                y = compactReceipt ? 4 : 5;
                 if (embeddedLogo) {
                     try {
                         const image = doc.getImageProperties(embeddedLogo);
-                        const scale = Math.min(14 / image.width, 14 / image.height);
+                        const logoSize = compactReceipt ? 11 : 14;
+                        const scale = Math.min(logoSize / image.width, logoSize / image.height);
                         const iw = image.width * scale, ih = image.height * scale;
-                        doc.addImage(embeddedLogo, image.fileType, (w - iw) / 2, y + (14 - ih) / 2, iw, ih);
-                        y += 16;
+                        doc.addImage(embeddedLogo, image.fileType, (w - iw) / 2, y + (logoSize - ih) / 2, iw, ih);
+                        y += logoSize + 2;
                     } catch (_) { /* A damaged logo cannot prevent printing. */ }
                 }
                 for (const [value, size, bold, color] of [
                     [data.storeName, 12, true, dark], [data.address, 8, false, muted],
                     [data.phone, 8, false, muted], [data.title, 11, true, dark],
                     [data.subtitle ?? data.customerName, 9, true, ink],
-                    [data.scopeLabel, 8, false, muted], [data.period, 8, false, muted], [data.currency, 8, false, muted],
+                    [data.scopeLabel, 8, false, muted],
+                    [compactReceipt ? [data.period,data.currency].filter(Boolean).join(' · ') : data.period, 8, false, muted],
+                    [compactReceipt ? '' : data.currency, 8, false, muted],
                 ]) {
                     if (!value) continue;
-                    y += block(value, w / 2, y + 3, content, size, bold, color, 'center') + 2;
+                    y += block(value, w / 2, y + 3, content, size, bold, color, 'center') + (compactReceipt ? 1 : 2);
                 }
                 rule(y); y += 3;
                 return;
@@ -157,6 +161,7 @@
             // Report-owned pagination only; never the browser's URL/date or application chrome.
             const pages = doc.getNumberOfPages();
             measuredContent.set(doc, {pages, height: y + bottom + 2});
+            if (narrow && data.receiptStyle && pages === 1) return doc;
             for (let page = 1; page <= pages; page++) {
                 doc.setPage(page);
                 if (page > 1 && narrow) {
@@ -209,7 +214,7 @@
         const pairs = values => Array.isArray(values) && values.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(plain));
         let rowCount = 0;
         for (const section of data.sections) {
-            if (!section || !['table','summary','text'].includes(section.type)) throw new Error('Invalid print section');
+            if (!section || !['table','summary','text','barcode'].includes(section.type)) throw new Error('Invalid print section');
             if (section.type === 'table') {
                 if (!Array.isArray(section.columns) || !section.columns.length || section.columns.length > 20 ||
                     !section.columns.every(plain) || !Array.isArray(section.rows) ||
@@ -228,6 +233,9 @@
                 }
             } else if (section.type === 'summary' && !pairs(section.values)) throw new Error('Invalid print summary');
             else if (section.type === 'text' && !plain(section.text)) throw new Error('Invalid print text');
+            else if (section.type === 'barcode' && (typeof section.image !== 'string' ||
+                !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(section.image) ||
+                section.image.length > 300000 || !plain(section.text))) throw new Error('Invalid print barcode');
         }
     }
 
@@ -255,6 +263,62 @@
             width - deficit * (width - min[i]) / surplus);
     }
 
+    // Thermal receipt lines: product name gets the full roll width, then the
+    // numeric fields share a second compact line. This avoids splitting amounts.
+    function stackedTable(l, section, rtl) {
+        const count = section.columns.length - 1;
+        if (count < 1) return;
+        const widths = count === 3 ? [1,1,1] : (section.weights?.slice(1) || Array(count).fill(1));
+        const sum = widths.reduce((a,b) => a+b,0);
+        const widthsMm = widths.map(w => l.content*w/sum);
+        const slot = i => rtl ? l.w-l.margin-widthsMm.slice(0,i).reduce((a,b)=>a+b,0)-widthsMm[i]/2 :
+            l.margin+widthsMm.slice(0,i).reduce((a,b)=>a+b,0)+widthsMm[i]/2;
+        const headerHeight = Math.max(...section.columns.slice(1).map((label,i) => l.wrap(label,widthsMm[i]-2,8,true).length*3.5))+3;
+        function header() {
+            l.ensure(headerHeight + 10);
+            section.columns.slice(1).forEach((label,i) => l.block(label,slot(i),l.y+3,widthsMm[i]-2,8,true,l.colors.dark,'center'));
+            l.y += headerHeight;
+            l.rule(l.y); l.y += 2;
+        }
+        header();
+        for (const row of section.rows) {
+            const lines = l.wrap(row[0],l.content-1,9,true);
+            const numericHeight = Math.max(...row.slice(1).map((value,i)=>l.wrap(value,widthsMm[i]-2,9).length*3.95))+3;
+            const height = lines.length*3.95+numericHeight+4;
+            if (l.y+height > l.end && height < l.end-l.top-headerHeight-3) {
+                l.doc.addPage(); l.y=l.top; header();
+            }
+            for (let i=0;i<lines.length;i++) {
+                if (l.y+6>l.end) { l.doc.addPage(); l.y=l.top; header(); }
+                l.y += l.block(lines[i],l.startX,l.y+3,l.content-1,9,true) + 0.2;
+            }
+            if (l.y+numericHeight+2>l.end) { l.doc.addPage(); l.y=l.top; header(); }
+            row.slice(1).forEach((value,i)=>l.block(value,slot(i),l.y+3,widthsMm[i]-2,9,false,l.colors.ink,'center'));
+            l.y+=numericHeight;
+            l.rule(l.y); l.y+=2;
+        }
+        l.y+=2;
+    }
+
+    function compactPairs(l, section, rtl) {
+        const valueWidth = l.content * .42, labelWidth = l.content - valueWidth;
+        const labelX = l.startX + (rtl ? -1 : 1);
+        const valueX = l.narrow ? (rtl ? l.margin+1 : l.w-l.margin-1) : (rtl ? l.margin+valueWidth-2 : l.margin+labelWidth+2);
+        for (const [index, pair] of section.values.entries()) {
+            const bold = section.emphasizeLast && index === section.values.length - 1;
+            const size = bold ? 10 : 9;
+            const height = Math.max(l.wrap(pair[0],labelWidth-3,size,bold).length,l.wrap(pair[1],valueWidth-3,size,bold).length)*size*.438+2.6;
+            l.ensure(height+2);
+            if (bold) {
+                l.doc.setFillColor(...l.colors.pale).roundedRect(l.margin,l.y,l.content,height,1,1,'F');
+            }
+            l.block(pair[0],labelX,l.y+3.5,labelWidth-3,size,bold,l.colors.ink);
+            l.block(pair[1],valueX,l.y+3.5,valueWidth-3,size,bold,l.colors.dark,l.narrow ? (rtl?'left':'right') : (rtl?'right':'left'));
+            l.y+=height;
+        }
+        l.y+=2;
+    }
+
     function build(doc, data, fonts, bidiFactory) {
         validate(data);
         const l = layout(doc, data, fonts, bidiFactory);
@@ -271,13 +335,26 @@
                     if (section.empty) l.y += l.block(section.empty, l.startX, l.y + 3, l.content, 9, false, l.colors.muted) + 5;
                     continue;
                 }
+                if (section.stackedFirst && l.narrow && section.columns.length >= 2) {
+                    stackedTable(l, section, data.rtl);
+                    continue;
+                }
                 const size = l.narrow ? 8 : 9, padding = l.narrow ? 0.8 : 1.3;
                 l.addTable(section.columns, section.rows, tableWidths(l, section, size, padding),
                     true, size, padding, section.numeric || []);
             } else if (section.type === 'summary') {
-                if (l.narrow && section.values.length) {
+                if (section.compact || (section.compactOnThermal && l.narrow)) compactPairs(l, section, data.rtl);
+                else if (l.narrow && section.values.length) {
                     l.addTable([], section.values, [l.content * .58, l.content * .42], false, 9, 0.9, [1]);
                 } else l.cards(section.values, Boolean(section.emphasizeLast));
+            } else if (section.type === 'barcode') {
+                const width = Math.min(l.content-8, 55);
+                l.ensure(22);
+                try {
+                    l.doc.addImage(section.image, 'PNG', (l.w-width)/2, l.y+2, width, 10);
+                    l.y+=13;
+                } catch (_) { /* The text reference remains available. */ }
+                l.y+=l.block(section.text, l.w/2, l.y+3, l.content, 9, false, l.colors.ink, 'center')+4;
             } else {
                 // Long text spans pages one logical line at a time.
                 const size = l.narrow ? 8 : 10;

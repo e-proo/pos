@@ -1,4 +1,6 @@
 <?php
+use App\Libraries\ReceiptPrint;
+
 /**
  * @var string $transaction_time
  * @var int $sale_id
@@ -31,7 +33,7 @@
 
         <div id="company_address"><?= nl2br(esc($config['address'])) ?></div>
         <div id="company_phone"><?= esc($config['phone']) ?></div>
-        <div id="sale_receipt"><?= lang('Sales.receipt') ?></div>
+        <div id="sale_receipt"><?= !empty($receipt_is_return) ? esc(ReceiptPrint::label('return_receipt')) : lang('Sales.receipt') ?></div>
         <div id="sale_time"><?= ($transaction_time) ?></div>
     </div>
 
@@ -138,6 +140,24 @@
             <td colspan="4">&nbsp;</td>
         </tr>
 
+        <?php if (!empty($receipt_is_return)): ?>
+            <tr><td colspan="3"><?= esc(!empty($receipt_return_settlement) ? lang($receipt_return_settlement['kind'] === 'debt_credit' ? 'CustomerActivity.debt_credit' : 'CustomerActivity.cash_refunded') : ReceiptPrint::label('settlement')) ?></td>
+                <td class="total-value"><?= esc(!empty($receipt_return_settlement) ? to_currency($receipt_return_settlement['amount']) : lang('CustomerActivity.unknown')) ?></td></tr>
+        <?php elseif (isset($receipt_financial)): ?>
+            <?php foreach ($receipt_financial['methods'] as $method => $amount): ?>
+            <tr><td colspan="3"><?= esc($method) ?></td><td class="total-value"><?= esc(to_currency($amount)) ?></td></tr>
+            <?php endforeach ?>
+            <tr><td colspan="3"><?= esc(lang('SalesCheckout.paid')) ?></td><td class="total-value"><?= esc(to_currency($receipt_financial['paid'])) ?></td></tr>
+            <?php if (bccomp($receipt_financial['due'], '0', 4) > 0): ?>
+            <tr><td colspan="3"><?= esc(lang('SalesCheckout.unpaid')) ?></td><td class="total-value"><?= esc(to_currency($receipt_financial['due'])) ?></td></tr>
+            <?php endif ?>
+            <?php if (bccomp($receipt_financial['change'], '0', 4) > 0): ?>
+            <tr><td colspan="3"><?= esc(lang('SalesCheckout.change')) ?></td><td class="total-value"><?= esc(to_currency($receipt_financial['change'])) ?></td></tr>
+            <?php endif ?>
+            <?php if (isset($cur_giftcard_value) && array_key_exists(lang('Sales.giftcard'), $receipt_financial['methods'])): ?>
+            <tr><td colspan="3"><?= esc(lang('Sales.giftcard_balance')) ?></td><td class="total-value"><?= esc(to_currency($cur_giftcard_value)) ?></td></tr>
+            <?php endif ?>
+        <?php else: ?>
         <?php
         $only_sale_check = false;
         $show_giftcard_remainder = false;
@@ -166,6 +186,7 @@
             <td colspan="3" style="text-align: right;"> <?= lang($amount_change >= 0 ? ($only_sale_check ? 'Sales.check_balance' : 'Sales.change_due') : 'Sales.amount_due') ?> </td>
             <td class="total-value"><?= to_currency($amount_change) ?></td>
         </tr>
+        <?php endif ?>
     </table>
 
     <div id="sale_return_policy">
