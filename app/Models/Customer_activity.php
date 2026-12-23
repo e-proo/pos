@@ -207,17 +207,17 @@ class Customer_activity extends Model
 
     private function lineSubtotal(int $decimals): string
     {
-        return 'CASE WHEN l.discount_type = ' . PERCENT
+        return 'COALESCE(l.historical_return_net, CASE WHEN l.discount_type = ' . PERCENT
             . " THEN l.quantity_purchased * l.item_unit_price - ROUND(l.quantity_purchased * l.item_unit_price * l.discount / 100, $decimals) "
-            . 'ELSE l.quantity_purchased * (l.item_unit_price - l.discount) END';
+            . 'ELSE l.quantity_purchased * (l.item_unit_price - l.discount) END)';
     }
 
     /** Original line prices, discounts, stored external taxes and sale rounding; never later collections. */
     private function invoiceTotals(int $customerId): string
     {
         $decimals = (int) totals_decimals();
-        $taxes = $this->db->table('sales_items_taxes')
-            ->select('sale_id, SUM(item_tax_amount) AS tax', false)
+        $taxes = $this->db->table('sales_taxes')
+            ->select('sale_id, SUM(sale_tax_amount) AS tax', false)
             ->where('tax_type', 1)->groupBy('sale_id')->getCompiledSelect();
         $rounding = $this->db->table('sales_payments')
             ->select('sale_id, SUM(payment_amount) AS adjustment', false)

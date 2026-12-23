@@ -42,17 +42,15 @@ class Summary_taxes extends Summary_report
         $decimals = totals_decimals();
         $db_prefix = $this->db->getPrefix();
 
-        $sale_amount = '(CASE WHEN ' . $db_prefix . 'sales_items.discount_type = ' . PERCENT
+        $sale_amount = '(COALESCE(' . $db_prefix . 'sales_items.historical_return_net, CASE WHEN ' . $db_prefix . 'sales_items.discount_type = ' . PERCENT
             . " THEN " . $db_prefix . "sales_items.quantity_purchased * " . $db_prefix . "sales_items.item_unit_price - ROUND(" . $db_prefix . "sales_items.quantity_purchased * " . $db_prefix . "sales_items.item_unit_price * " . $db_prefix . "sales_items.discount / 100, $decimals)"
-            . ' ELSE ' . $db_prefix . 'sales_items.quantity_purchased * (' . $db_prefix . "sales_items.item_unit_price - " . $db_prefix . "sales_items.discount) END)";
+            . ' ELSE ' . $db_prefix . 'sales_items.quantity_purchased * (' . $db_prefix . "sales_items.item_unit_price - " . $db_prefix . "sales_items.discount) END))";
 
         $sale_tax = "IFNULL(" . $db_prefix . "sales_items_taxes.item_tax_amount, 0)";
 
-        if ($this->config['tax_included']) {
-            $sale_subtotal = "ROUND($sale_amount - $sale_tax, $decimals)";
-        } else {
-            $sale_subtotal = "ROUND($sale_amount, $decimals)";
-        }
+        // Tax inclusivity is a property of the transaction, not today's store setting.
+        $type = $db_prefix . 'sales_items_taxes.tax_type';
+        $sale_subtotal = "ROUND($sale_amount - CASE WHEN $type = 0 THEN $sale_tax ELSE 0 END, $decimals)";
         $sale_tax_rounded = "ROUND($sale_tax, $decimals)";
         $sale_total = "($sale_subtotal + $sale_tax_rounded)";
 

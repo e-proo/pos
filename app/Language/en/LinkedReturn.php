@@ -17,6 +17,6 @@ return [
     'reference' => 'Transfer reference',
     'refund' => 'Refund to customer',
     'remaining' => 'Invoice balance after return',
-    'return_help' => 'Enter the quantity returned, or remove items that are not being returned.',
-    'unsupported' => 'Review the original items and quantities. Returns with tax, discounts, unsupported payment types or unavailable quantities cannot be completed here.',
+    'return_help' => 'Enter the quantity returned, or remove items that are not being returned. Discounts and tax follow the original receipt.',
+    'unsupported' => 'Review the original receipt and quantities. The return cannot be posted if original financial data cannot be reconciled, a payment type is unsupported, or quantities are unavailable.',
 ];

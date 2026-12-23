@@ -48,13 +48,11 @@ class Sale extends Model
         $decimals = totals_decimals();
         $sales_tax = 'IFNULL(SUM(sales_items_taxes.sales_tax), 0)';
         $cash_adjustment = 'IFNULL(MAX(payments.sale_cash_adjustment), 0)';
-        $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
+        $sale_price = 'COALESCE(sales_items.historical_return_net, CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
-            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
+            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END)';
 
-        $sale_total = $config['tax_included']
-            ? "ROUND(SUM($sale_price), $decimals) + $cash_adjustment"
-            : "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         $sql = 'sales.sale_id AS sale_id,
                 MAX(DATE(sales.sale_time)) AS sale_date,
@@ -134,9 +132,9 @@ class Sale extends Model
 
         $this->create_temp_table_sales_payments_data($where);
 
-        $sale_price = 'CASE WHEN `sales_items`.`discount_type` = ' . PERCENT
+        $sale_price = 'COALESCE(`sales_items`.`historical_return_net`, CASE WHEN `sales_items`.`discount_type` = ' . PERCENT
             . " THEN `sales_items`.`quantity_purchased` * `sales_items`.`item_unit_price` - ROUND(`sales_items`.`quantity_purchased` * `sales_items`.`item_unit_price` * `sales_items`.`discount` / 100, $decimals) "
-            . 'ELSE `sales_items`.`quantity_purchased` * (`sales_items`.`item_unit_price` - `sales_items`.`discount`) END';
+            . 'ELSE `sales_items`.`quantity_purchased` * (`sales_items`.`item_unit_price` - `sales_items`.`discount`) END)';
 
         $sale_cost = 'SUM(`sales_items`.`item_cost_price` * `sales_items`.`quantity_purchased`)';
 
@@ -145,8 +143,8 @@ class Sale extends Model
         $internal_tax = 'IFNULL(SUM(`sales_items_taxes`.`internal_tax`), 0)';
         $cash_adjustment = 'IFNULL(MAX(`payments`.`sale_cash_adjustment`), 0)';
 
-        $sale_subtotal = "ROUND(SUM($sale_price), $decimals) - $internal_tax";
-        $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
+        $sale_subtotal = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) - $internal_tax";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         $this->create_temp_table_sales_items_taxes_data($where);
 
@@ -672,8 +670,7 @@ class Sale extends Model
                 if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
                     || $returnTotal === null || $returnRequestKey === null
                     || !preg_match('/\A[0-9a-f]{32}\z/D', $returnRequestKey)
-                    || !model(Employee::class)->has_grant('sales_delete', $employeeId)
-                    || !empty($salesTaxes[0]) || !empty($salesTaxes[1])) {
+                    || !model(Employee::class)->has_grant('sales_delete', $employeeId)) {
                     $this->db->transRollback();
                     return NEW_ENTRY;
                 }
@@ -712,8 +709,11 @@ class Sale extends Model
                     'cash_refund' => $channel === 'cash' ? $refund : '0.00',
                     'cash_adjustment' => 0, 'reference_code' => $linkedReturn['refund_reference'],
                 ]] : [];
+                $salesTaxes = $linkedReturn['historical']['taxDetails'];
                 foreach ($items as &$returnItem) {
-                    $returnItem['cost_price'] = $linkedReturn['lines'][$returnItem['return_original_line']]['cost'];
+                    $allocation = $linkedReturn['lines'][$returnItem['return_original_line']];
+                    $returnItem['cost_price'] = $allocation['cost'];
+                    $returnItem['historical_return_net'] = bcsub('0',$allocation['net'],4);
                 }
                 unset($returnItem);
             } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
@@ -898,6 +898,7 @@ class Sale extends Model
                     'print_option'       => $itemData['print_option']
                 ];
 
+                if ($linkedReturn !== null) $salesItemsData['historical_return_net'] = $itemData['historical_return_net'];
                 $builder = $this->db->table('sales_items');
                 if (!$builder->insert($salesItemsData)) {
                     $this->db->transRollback();
@@ -957,7 +958,7 @@ class Sale extends Model
                 $attribute->copy_attribute_links($itemData['item_id'], 'sale_id', $saleId);
             }
 
-            if ($customerId == NEW_ENTRY || $customer->taxable) {
+            if ($linkedReturn !== null || $customerId == NEW_ENTRY || $customer->taxable) {
                 $this->save_sales_tax($saleId, $salesTaxes[0]);
                 $this->save_sales_items_taxes($saleId, $salesTaxes[1]);
             }
@@ -973,7 +974,7 @@ class Sale extends Model
 
             if ($linkedReturn !== null) {
                 $header = array_intersect_key($linkedReturn, array_flip([
-                    'original_sale_id', 'original_line', 'returned_quantity', 'amount', 'kind', 'refund_channel', 'refund_reference',
+                    'original_sale_id', 'original_line', 'returned_quantity', 'amount', 'kind', 'refund_channel', 'refund_reference', 'historical_scale',
                 ])) + ['return_sale_id' => $saleId, 'request_key' => $returnRequestKey, 'review_hash' => $linkedReturn['review']];
                 if (!$this->db->table('pos_linked_returns')->insert($header)
                     || (bccomp($linkedReturn['debt_amount'], '0', 2) > 0 && !$this->db->table('customer_return_credits')->insert([
@@ -983,7 +984,7 @@ class Sale extends Model
                     return NEW_ENTRY;
                 }
                 foreach ($linkedReturn['lines'] as $returnLine) {
-                    unset($returnLine['cost']);
+                    $returnLine = array_intersect_key($returnLine,array_flip(['original_line','returned_quantity']));
                     if (!$this->db->table('pos_linked_return_lines')->insert($returnLine + ['return_sale_id' => $saleId])) {
                         $this->db->transRollback();
                         return NEW_ENTRY;
@@ -1378,6 +1379,7 @@ class Sale extends Model
             quantity_purchased,
             item_cost_price,
             item_unit_price,
+            historical_return_net,
             fx_catalog_exempt,
             fx_catalog_price,
             fx_catalog_revision,
@@ -1559,9 +1561,9 @@ class Sale extends Model
 
         $decimals = totals_decimals();
 
-        $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
+        $sale_price = 'COALESCE(sales_items.historical_return_net, CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
-            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
+            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END)';
 
         $sale_cost = 'SUM(sales_items.item_cost_price * sales_items.quantity_purchased)';
 
@@ -1570,13 +1572,8 @@ class Sale extends Model
         $internal_tax = 'IFNULL(SUM(sales_items_taxes.internal_tax), 0)';
         $cash_adjustment = 'IFNULL(SUM(payments.sale_cash_adjustment), 0)';
 
-        if ($config['tax_included']) {
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $cash_adjustment";
-            $sale_subtotal = "$sale_total - $internal_tax";
-        } else {
-            $sale_subtotal = "ROUND(SUM($sale_price), $decimals) - $internal_tax + $cash_adjustment";
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
-        }
+        $sale_subtotal = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) - $internal_tax + $cash_adjustment";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         // Create a temporary table to contain all the sum of taxes per sale item
         $sql = 'CREATE TEMPORARY TABLE IF NOT EXISTS ' . $this->db->prefixTable('sales_items_taxes_temp') .
@@ -1585,9 +1582,9 @@ class Sale extends Model
                 SELECT sales_items_taxes.sale_id AS sale_id,
                     sales_items_taxes.item_id AS item_id,
                     sales_items_taxes.line AS line,
-                    SUM(ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ')) AS tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 0 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS internal_tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 1 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS sales_tax
+                    SUM(CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END) AS tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 0 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS internal_tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 1 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS sales_tax
                 FROM ' . $this->db->prefixTable('sales_items_taxes') . ' AS sales_items_taxes
                 INNER JOIN ' . $this->db->prefixTable('sales') . ' AS sales
                     ON sales.sale_id = sales_items_taxes.sale_id

@@ -122,7 +122,7 @@ final class ReceiptPrint
         $meta[] = [lang('Employees.employee'), self::plain((string) ($data['employee'] ?? ''))];
         $rows = [];
         $qty = '0';
-        $showDiscount = !empty($settings['receipt_show_total_discount']);
+        $showDiscount = !$isReturn && !empty($settings['receipt_show_total_discount']);
         foreach ($data['cart'] as $item) {
             if (!$compact && !$short && (int) ($item['print_option'] ?? PRINT_YES) !== PRINT_YES) continue;
             $name = self::plain(trim($item['name'] . ' ' . ($item['attribute_values'] ?? '')));
@@ -150,7 +150,7 @@ final class ReceiptPrint
             $summary[] = [lang('Sales.sub_total'), $money($data['prediscount_subtotal'])];
             $summary[] = [lang('Sales.discount'), $money(bcsub('0', (string) $data['discount'], 4))];
         }
-        if (!empty($settings['receipt_show_taxes'])) {
+        if (!empty($settings['receipt_show_taxes']) || ($isReturn && !empty($data['taxes']))) {
             $summary[] = [lang('Sales.sub_total'), $money($data['subtotal'])];
             foreach ($data['taxes'] as $tax) {
                 $summary[] = [(float) $tax['tax_rate'] . '% ' . self::plain($tax['tax_group']), to_currency_tax((string) $tax['sale_tax_amount'])];

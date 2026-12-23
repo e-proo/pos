@@ -28,11 +28,11 @@ final class Linked_sale_return
         return $result;
     }
 
-    public static function authorize(BaseConnection $db, int $originalId, int $customerId, array $items, string $total, bool $lock = true): ?array
+    public static function authorize(BaseConnection $db, int $originalId, int $customerId, array $items, ?string $total = null, bool $lock = true): ?array
     {
         if ($originalId <= 0 || count($items) === 0
-            || !preg_match('/\A[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', $total)
-            || bccomp($total, '0', 2) <= 0) {
+            || ($total !== null && (!preg_match('/\A[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', $total)
+            || bccomp($total, '0', 2) <= 0))) {
             return null;
         }
         // Same lock order as customer-level collection/correction: customer,
@@ -49,19 +49,9 @@ final class Linked_sale_return
             return null;
         }
         $lines = array_column(self::rows($db, 'sales_items', 'sale_id', $originalId, $lock), null, 'line');
-        if (!$lines || self::rows($db, 'sales_taxes', 'sale_id', $originalId, $lock)) {
-            // Existing conservative policy: tax/discount adjustments require
-            // a separate historical tax allocation algorithm, not current catalog tax.
-            return null;
-        }
-        $gross = '0.00000';
-        foreach ($lines as $line) {
-            if (bccomp($line['discount'], '0', 8) !== 0
-                || bccomp($line['quantity_purchased'], '0', 3) <= 0
-                || bccomp($line['item_unit_price'], '0', 8) < 0) return null;
-            $gross = bcadd($gross, bcmul($line['quantity_purchased'], $line['item_unit_price'], 8), 8);
-        }
-        if (bccomp($gross, bcadd($gross, '0', 2), 8) !== 0) return null;
+        if (!$lines) return null;
+        $salesTaxes = self::rows($db, 'sales_taxes', 'sale_id', $originalId, $lock);
+        $itemTaxes = self::rows($db, 'sales_items_taxes', 'sale_id', $originalId, $lock);
         // Lock affected catalogue rows in numeric order before checking them,
         // matching the parent sale transaction's catalogue/quantity lock order.
         $ids = array_unique(array_map('intval', array_column($items, 'item_id')));
@@ -72,7 +62,6 @@ final class Linked_sale_return
         $sourceItems = array_column($db->query($itemQuery . ($lock ? ' LOCK IN SHARE MODE' : ''))->getResultArray(), null, 'item_id');
         $priorQuantities = self::alreadyReturned($db, $originalId, $lock);
         $settledLines = [];
-        $exact = '0.00000';
         $quantityTotal = '0.000';
         foreach ($items as $item) {
             $source = (int)($item['return_original_line'] ?? -1);
@@ -81,27 +70,29 @@ final class Linked_sale_return
             $price = (string)($item['price'] ?? '');
             if (!$line || isset($settledLines[$source])
                 || !preg_match('/\A-[0-9]{1,9}(?:\.[0-9]{1,3}0*|\.0+)?\z/D', $qty)
-                || !preg_match('/\A[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', $price)
+                || !preg_match('/\A[0-9]{1,13}(?:\.[0-9]{1,8}0*|\.0+)?\z/D', $price)
                 || bccomp($qty, '0', 3) >= 0
                 || (int)$line['item_id'] !== (int)($item['item_id'] ?? 0)
                 || (int)$line['item_location'] !== (int)($item['item_location'] ?? -1)
                 || (string)$line['serialnumber'] !== (string)($item['serialnumber'] ?? '')
                 || bccomp((string)$line['item_unit_price'], $price, 8) !== 0
-                || bccomp((string)($item['discount'] ?? '0'), '0', 8) !== 0) return null;
+                || (int)$line['discount_type'] !== (int)($item['discount_type'] ?? -1)
+                || bccomp((string)($item['discount'] ?? '0'), (string)$line['discount'], 8) !== 0) return null;
             $sourceItem = $sourceItems[(int)$line['item_id']] ?? null;
             if (!$sourceItem || (int)$sourceItem['stock_type'] !== HAS_STOCK || !empty($sourceItem['deleted'])) return null;
             $returnedQty = bcsub('0', $qty, 3);
             if (bccomp(bcadd($returnedQty, $priorQuantities[$source] ?? '0', 3), $line['quantity_purchased'], 3) > 0) return null;
             $quantityTotal = bcadd($quantityTotal, $returnedQty, 3);
-            $exact = bcadd($exact, bcmul($returnedQty, $price, 8), 8);
-            $settledLines[$source] = ['original_line' => $source, 'returned_quantity' => $returnedQty, 'cost' => $line['item_cost_price']];
+            $settledLines[$source] = ['original_line' => $source, 'returned_quantity' => $returnedQty, 'cost' => $line['item_cost_price'], 'return_line'=>(int)$item['line']];
         }
-        if (bccomp($exact, $total, 8) !== 0) return null;
         $priorAmount = '0.00';
+        $previousScale = null;
         foreach (self::rows($db, 'pos_linked_returns', 'original_sale_id', $originalId, $lock) as $prior) {
             $priorAmount = bcadd($priorAmount, $prior['amount'], 2);
+            $scale = isset($prior['historical_scale']) ? (int)$prior['historical_scale'] : 2;
+            if ($previousScale !== null && $previousScale !== $scale) return null;
+            $previousScale = $scale;
         }
-        if (bccomp(bcadd($total, $priorAmount, 2), $gross, 2) > 0) return null;
 
         $credits = '0.00';
         foreach (self::rows($db, 'customer_return_credits', 'original_sale_id', $originalId, $lock) as $credit) $credits = bcadd($credits, $credit['amount'], 2);
@@ -126,7 +117,23 @@ final class Linked_sale_return
             $originalPaid = bcadd($originalPaid, $net, 2);
         }
         $originalDue = (string)($receivable['original_due'] ?? '0.00');
-        if (bccomp(bcadd($originalPaid, $originalDue, 2), $gross, 2) !== 0) return null;
+        $gross = bcadd($originalPaid, $originalDue, 2);
+        if ($priorQuantities !== []) {
+            $priorSelections = [];
+            foreach ($priorQuantities as $number=>$quantity) {
+                if (!isset($lines[$number])) return null;
+                $priorSelections[$number]=['original_line'=>$number,'returned_quantity'=>$quantity,'return_line'=>$number];
+            }
+            $previous = HistoricalReturnAmounts::calculate($lines,$salesTaxes,$itemTaxes,$priorSelections,[],$gross,$previousScale);
+            if ($previous === null || bccomp($previous['amount'],$priorAmount,2)!==0) return null;
+        }
+        $historical = HistoricalReturnAmounts::calculate($lines, $salesTaxes, $itemTaxes,
+            $settledLines, $priorQuantities, $gross, $previousScale);
+        if ($historical === null || bccomp($historical['amount'],'0',2)<=0
+            || ($total !== null && bccomp($historical['amount'],$total,2)!==0)
+            || bccomp(bcadd($historical['amount'],$priorAmount,2),$gross,2)>0) return null;
+        $total = $historical['amount'];
+        $settledLines = $historical['lines'];
         $remaining = bcsub(bcsub($originalDue, $collected, 2), $credits, 2);
         $refundable = bcsub(bcadd($originalPaid, $collected, 2), bcsub($priorAmount, $credits, 2), 2);
         if (bccomp($remaining, '0', 2) < 0 || bccomp($refundable, '0', 2) < 0 || bccomp($collected, '0', 2) < 0) return null;
@@ -144,6 +151,8 @@ final class Linked_sale_return
             'remaining' => $remaining,
             'remaining_after' => bcsub($remaining, $debt, 2),
             'lines' => $settledLines,
+            'historical_scale' => $historical['scale'],
+            'historical' => $historical,
         ];
         $result['review'] = hash('sha256', serialize($result));
         return $result;

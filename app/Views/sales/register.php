@@ -256,7 +256,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
                             <td role="cell" class="pos-sale-discount" data-pos-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
                                 <?php if ($mode === 'return'): ?>
-                                    <?= esc(to_currency_no_money($item['discount'])) ?>
+                                    <?= esc((int)$item['discount_type'] === PERCENT ? to_decimals($item['discount']).'%' : to_currency($item['discount'])) ?>
                                     <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => $item['discount']]) ?>
                                 <?php else: ?>
                                 <div class="input-group">

@@ -591,7 +591,7 @@ class Sale_lib
             $total_discount = bcadd($total_discount, $discount_amount);
 
             $extended_amount = $this->get_extended_amount($item['quantity'], $item['price']);
-            $extended_discounted_amount = $this->get_extended_amount($item['quantity'], $item['price'], $discount_amount);
+            $extended_discounted_amount = $item['historical_return_net'] ?? $this->get_extended_amount($item['quantity'], $item['price'], $discount_amount);
             $prediscount_subtotal = bcadd($prediscount_subtotal, $extended_amount);
             $total = bcadd($total, $extended_discounted_amount);
 
@@ -1145,8 +1145,17 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option,
-                catalogSnapshot: ['skip' => (bool)$row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price]);
+            $added = $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option,
+                catalogSnapshot: ['skip' => (bool)$row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price], separateLine: true);
+            if ($added) {
+                $cart=$this->get_cart(); $line=array_key_last($cart);
+                $cart[$line]['stored_sale_line']=(int)$row->line;
+                if (isset($row->historical_return_net)) {
+                    $cart[$line]['historical_return_net']=$row->historical_return_net;
+                    $cart[$line]['discounted_total']=$row->historical_return_net;
+                }
+                $this->set_cart($cart);
+            }
         }
 
         $this->session->set('cash_mode', CASH_MODE_FALSE);

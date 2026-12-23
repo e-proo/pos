@@ -742,6 +742,29 @@ class Sales extends Secure_Controller
     {
         $data = [];
 
+        // A linked return is allowed to change quantity only. Historical price,
+        // discounts and serial number stay in the server cart even if the display
+        // currency precision or a posted hidden input changes.
+        if ($this->sale_lib->is_return_mode()) {
+            $item=$this->sale_lib->get_cart()[$line]??null;
+            if (!$item || !isset($item['return_original_line'])
+                || !$this->employee->has_grant('sales_delete',$this->session->get('person_id'))
+                || !$this->validate(['quantity'=>'trim|required|decimal_locale'])) {
+                return $this->reload(['error'=>lang('LinkedReturn.invalid_review')]);
+            }
+            $quantity=parse_decimals($this->request->getPost('quantity'),3);
+            if ($quantity === false || !is_numeric($quantity) || !is_finite((float)$quantity)
+                || abs((float)$quantity)<0.001 || abs((float)$quantity)>999999999.999
+                || abs((float)$quantity-round((float)$quantity,3))>0.00000001) {
+                return $this->reload(['error'=>lang('LinkedReturn.invalid_review')]);
+            }
+            $quantity=number_format(-abs((float)$quantity),3,'.','');
+            $this->sale_lib->edit_item($line,(string)$item['description'],(string)$item['serialnumber'],
+                $quantity,(string)$item['discount'],(string)$item['discount_type'],(string)$item['price'],null);
+            $this->sale_lib->empty_payments();
+            return $this->reload();
+        }
+
         $rules = [
             'price'    => 'trim|required|decimal_locale|nonNegativeDecimal',
             'quantity' => 'trim|required|decimal_locale',
@@ -1026,7 +1049,14 @@ class Sales extends Secure_Controller
             $data["customer_comments"] = $customerInfo->comments;
             $data['tax_id'] = $customerInfo->tax_id;
         }
-        $taxDetails = $this->tax_lib->get_taxes($data['cart']);
+        $returnPreview = null;
+        if ($this->sale_lib->is_return_mode()) {
+            $returnPreview = $this->historicalReturnReview($data['cart']);
+            if ($returnPreview === null) return $this->reload(['error'=>lang('LinkedReturn.invalid_review')]);
+            $taxDetails = $returnPreview['historical']['taxDetails'];
+        } else {
+            $taxDetails = $this->tax_lib->get_taxes($data['cart']);
+        }
         $data['taxes'] = $taxDetails[0];
         $data['discount'] = $this->sale_lib->get_discount();
         $data['payments'] = $this->sale_lib->getPayments();
@@ -1043,6 +1073,7 @@ class Sales extends Secure_Controller
 
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($taxDetails[0]);
+        if ($returnPreview !== null) $this->applyHistoricalReturn($data, $totals, $returnPreview);
         if ($checkout !== null) {
             $terms = $this->registerCheckoutTerms($totals, $data['payments']);
             $checkoutTotal = $checkoutMethod === 'cash' ? $terms['cash_total'] : $terms['total'];
@@ -1441,6 +1472,37 @@ class Sales extends Secure_Controller
         }
     }
 
+    /** Server-only preview. Lock and recompute again in Sale::save_value. */
+    private function historicalReturnReview(array $cart): ?array
+    {
+        if (!$this->employee->has_grant('sales_delete', $this->session->get('person_id'))) return null;
+        foreach ($cart as $line) {
+            if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) return null;
+        }
+        return Linked_sale_return::authorize(db_connect(), $this->sale_lib->getReturnOriginalSaleId(),
+            $this->sale_lib->get_customer(), $cart, null, false);
+    }
+
+    private function applyHistoricalReturn(array &$data, array &$totals, array $review): void
+    {
+        $historical=$review['historical'];
+        foreach ($data['cart'] as &$item) {
+            $line=$review['lines'][$item['return_original_line']];
+            $item['discounted_total']=bcsub('0',$line['net'],4);
+            $item['total']=bcsub('0',$line['gross'],4);
+            $item['taxed_flag']=bccomp(bcadd($line['included'],$line['excluded'],4),'0',4)>0
+                ? lang('Sales.taxed_ind') : lang('Sales.nontaxed_ind');
+        }
+        unset($item);
+        $totals['prediscount_subtotal']=bcsub('0',$historical['gross'],4);
+        $totals['subtotal']=bcsub($historical['included'],$historical['net'],4);
+        $totals['total']=bcsub('0',$historical['amount'],2);
+        $totals['cash_total']=$totals['total'];
+        $totals['amount_due']=$totals['cash_amount_due']=$totals['total'];
+        $totals['tax_total']=bcsub('0',$historical['excluded'],4);
+        $data['discount']=bcsub($historical['net'],$historical['gross'],4);
+    }
+
     private function registerCheckoutTerms(array $totals, array $payments): array
     {
         $onlyCash = true;
@@ -1728,8 +1790,18 @@ class Sales extends Secure_Controller
         $data['payments'] = $this->sale_lib->getPayments();
         $data['selected_payment_type'] = $this->sale_lib->get_payment_type();
 
-        $tax_details = $this->tax_lib->get_taxes($data['cart'], $saleId);
         $data['taxes'] = $this->sale->get_sales_taxes($saleId);
+        foreach ($data['taxes'] as &$historicalTax) $historicalTax['tax_type'] = (string)$historicalTax['tax_type'];
+        unset($historicalTax);
+        $tax_details = [$data['taxes'], []];
+        $taxedLines = db_connect()->table('sales_items_taxes')->select('line')
+            ->where('sale_id', $saleId)->where('item_tax_amount !=',0)->get()->getResultArray();
+        $taxedLines = array_column($taxedLines,'line');
+        foreach ($data['cart'] as &$item) {
+            $item['taxed_flag']=in_array((int)($item['stored_sale_line']??-1),array_map('intval',$taxedLines),true)
+                ? lang('Sales.taxed_ind') : lang('Sales.nontaxed_ind');
+        }
+        unset($item);
         $data['discount'] = $this->sale_lib->get_discount();
         $data['transaction_time'] = to_datetime(strtotime($sale_info['sale_time']));
         $data['transaction_date'] = to_date(strtotime($sale_info['sale_time']));
@@ -1931,13 +2003,18 @@ class Sales extends Secure_Controller
         $data['stock_locations'] = $this->stock_location->get_allowed_locations('sales');
         $data['stock_location'] = $this->sale_lib->get_sale_location();
         $data['tax_exclusive_subtotal'] = $this->sale_lib->get_subtotal(true, true);
-        $tax_details = $this->tax_lib->get_taxes($data['cart']);
+        $returnPreview = $data['mode'] === 'return' && $data['cart'] !== []
+            ? $this->historicalReturnReview($data['cart']) : null;
+        $tax_details = $data['mode'] === 'return'
+            ? ($returnPreview['historical']['taxDetails'] ?? [[],[]])
+            : $this->tax_lib->get_taxes($data['cart']);
         $data['taxes'] = $tax_details[0];
         $data['discount'] = $this->sale_lib->get_discount();
         $data['payments'] = $this->sale_lib->getPayments();
 
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($tax_details[0]);
+        if ($returnPreview !== null) $this->applyHistoricalReturn($data, $totals, $returnPreview);
 
         if ($data['mode'] === 'sale' && $data['cart'] !== []) {
             $data['checkout_terms'] = $this->registerCheckoutTerms($totals, $data['payments']);
@@ -1945,17 +2022,7 @@ class Sales extends Secure_Controller
         if ($data['mode'] === 'return' && $data['cart'] !== []) {
             $data['return_original_id'] = $this->sale_lib->getReturnOriginalSaleId();
             $data['return_request_key'] = $this->sale_lib->getReturnRequestKey();
-            $data['return_review'] = null;
-            if ($this->employee->has_grant('sales_delete', $this->session->get('person_id'))
-                && empty($tax_details[0]) && empty($tax_details[1]) && $data['payments'] === []
-                && preg_match('/\A-[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', (string)$totals['total'])) {
-                $allowed = true;
-                foreach ($data['cart'] as $line) {
-                    if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) $allowed = false;
-                }
-                if ($allowed) $data['return_review'] = Linked_sale_return::authorize(db_connect(), $data['return_original_id'],
-                    $this->sale_lib->get_customer(), $data['cart'], bcsub('0', (string)$totals['total'], 2), false);
-            }
+            $data['return_review'] = $data['payments'] === [] ? $returnPreview : null;
         }
         $data['item_count'] = $totals['item_count'];
         $data['total_units'] = $totals['total_units'];
