@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import { PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import { patchBootstrap3 } from './tools/security/bootstrap3-backports.mjs';
 
 const execAsync = promisify(exec);
 
@@ -238,12 +239,54 @@ gulp.task('prod-css', function() {
     );
 });
 
+// Only the backported Bootstrap 3 script may enter either runtime bundle.
+// The npm package is still needed for Bootstrap 3 CSS; never change node_modules.
+const BOOTSTRAP3_PATCH_DIR = 'public/resources/bootstrap3-patched';
+const BOOTSTRAP3_PATCHED = BOOTSTRAP3_PATCH_DIR + '/bootstrap.js';
+const BOOTSTRAP3_PATCHED_MIN = BOOTSTRAP3_PATCH_DIR + '/min/bootstrap.js';
+
+async function prepareBootstrap3Security() {
+    const manifest = JSON.parse(await fs.readFile('node_modules/bootstrap/package.json', 'utf8'));
+    const upstream = await fs.readFile('node_modules/bootstrap/dist/js/bootstrap.js', 'utf8');
+    const source = patchBootstrap3(upstream, manifest.version);
+    await fs.mkdir(BOOTSTRAP3_PATCH_DIR, { recursive: true });
+    await fs.writeFile(BOOTSTRAP3_PATCHED, source, 'utf8');
+    await pipeline(
+        gulp.src(BOOTSTRAP3_PATCHED),
+        uglify({ output: { comments: /^!/ } }),
+        gulp.dest(BOOTSTRAP3_PATCH_DIR + '/min')
+    );
+}
+
+// Fail closed if a packaging/build path still refers to the unpatched library.
+async function verifyBootstrap3Runtime() {
+    const header = await fs.readFile('app/Views/partial/header.php', 'utf8');
+    const debug = [...header.matchAll(/src="(resources\/js\/bootstrap-[a-f0-9]+\.js)"/g)];
+    const prod = [...header.matchAll(/src="(resources\/opensourcepos-[a-f0-9]+\.min\.js)"/g)];
+    if (debug.length !== 1 || prod.length !== 1) {
+        throw new Error('Build must reference one security-patched Bootstrap debug script and production bundle.');
+    }
+    const manifest = JSON.parse(await fs.readFile('node_modules/bootstrap/package.json', 'utf8'));
+    const upstream = await fs.readFile('node_modules/bootstrap/dist/js/bootstrap.js', 'utf8');
+    const expected = patchBootstrap3(upstream, manifest.version);
+    const debugScript = await fs.readFile('public/' + debug[0][1], 'utf8');
+    const patchedMin = await fs.readFile(BOOTSTRAP3_PATCHED_MIN, 'utf8');
+    const bundle = await fs.readFile('public/' + prod[0][1], 'utf8');
+    if (debugScript !== expected || !patchedMin.includes('POS Bootstrap 3.4.1 security backports') ||
+        !bundle.includes(patchedMin.trim())) {
+        throw new Error('Bootstrap security backport is missing from a runtime asset. Rebuild before packaging.');
+    }
+}
+
+gulp.task('verify-bootstrap3-security', verifyBootstrap3Runtime);
+
 // Development mode: Revisions and injects individual core and deferred scripts into app/Views/partial/header.php
-gulp.task('debug-js', function() {
+gulp.task('debug-js', async function() {
+    await prepareBootstrap3Security();
     const debugCoreJs = gulp.src([
         './node_modules/jquery/dist/jquery.js',
         './node_modules/jquery-ui-dist/jquery-ui.js',
-        './node_modules/bootstrap/dist/js/bootstrap.js',
+        BOOTSTRAP3_PATCHED,
         './node_modules/bootstrap-table/dist/bootstrap-table.js',
         './node_modules/bootstrap-table/dist/extensions/mobile/bootstrap-table-mobile.js',
         './node_modules/bootstrap-table/dist/extensions/sticky-header/bootstrap-table-sticky-header.js',
@@ -286,14 +329,15 @@ gulp.task('debug-js', function() {
 });
 
 // Production mode: Bundles core scripts into opensourcepos.min.js and deferred libraries into opensourcepos-deferred.min.js for app/Views/partial/header.php
-gulp.task('prod-js', function() {
+gulp.task('prod-js', async function() {
+    await prepareBootstrap3Security();
     const jqueryStream = gulp.src('./node_modules/jquery/dist/jquery.min.js')
         .pipe(rev())
         .pipe(gulp.dest('public/resources'));
 
     const preminifiedVendorJs = gulp.src([
         './node_modules/jquery-ui-dist/jquery-ui.min.js',
-        './node_modules/bootstrap/dist/js/bootstrap.min.js',
+        BOOTSTRAP3_PATCHED_MIN,
         './node_modules/bootstrap-table/dist/bootstrap-table.min.js',
         './node_modules/bootstrap-table/dist/extensions/mobile/bootstrap-table-mobile.min.js',
         './node_modules/bootstrap-table/dist/extensions/sticky-header/bootstrap-table-sticky-header.min.js',
@@ -511,11 +555,13 @@ gulp.task('default',
                     gulp.series('debug-login-js', 'prod-login-js')
                 )
             )
-        )
+        ),
+        'verify-bootstrap3-security'
     ));
 
 // Archive project sources and assets into distributable tar and zip packages in dist/
 gulp.task('compress', async function() {
+    await verifyBootstrap3Runtime();
     const sources = [
         'app/**/*',
         'public/**/*',
