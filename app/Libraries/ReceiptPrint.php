@@ -109,7 +109,8 @@ final class ReceiptPrint
         foreach ($data['cart'] as $item) {
             if (!$compact && !$short && (int) ($item['print_option'] ?? PRINT_YES) !== PRINT_YES) continue;
             $name = self::plain(trim($item['name'] . ' ' . ($item['attribute_values'] ?? '')));
-            if (!empty($settings['receipt_show_description']) && !empty($item['description'])) $name .= "\n" . self::plain($item['description']);
+            // A customer's receipt shows the product name and selected attributes,
+            // not internal item/catalog descriptions (including demo notes).
             if (!empty($settings['receipt_show_serialnumber']) && !empty($item['serialnumber'])) $name .= "\n" . self::plain($item['serialnumber']);
             if (!empty($settings['receipt_show_tax_ind']) && !empty($item['taxed_flag'])) $name .= ' ' . $item['taxed_flag'];
             if (bccomp((string) ($item['discount'] ?? '0'), '0', 4) > 0) {
@@ -167,7 +168,7 @@ final class ReceiptPrint
             }
         }
         $sections = [self::pairs($meta), ['type'=>'table','columns'=>$columns,'rows'=>$rows,
-            'weights'=>$short ? [4,1.7,2.3] : [3.8,1.7,2.25,2.25],
+            'weights'=>$short ? [6,1.5,2.5] : [5.5,1.3,1.6,1.6],
             'numeric'=>$short ? [1,2] : [1,2,3]], self::pairs($summary, true), self::pairs($settlement, true)];
         $policy = self::returnPolicy($settings['return_policy'] ?? '');
         if ($policy !== '') $sections[] = ['type'=>'text','text'=>$policy];

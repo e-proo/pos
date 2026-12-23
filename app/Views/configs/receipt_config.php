@@ -193,6 +193,7 @@ use App\Libraries\ReceiptPrint;
                         'id'      => 'receipt_show_description',
                         'checked' => $config['receipt_show_description'] == 1
                     ]) ?>
+                    <p class="help-block"><?= esc(ReceiptPrint::label('description_help')) ?></p>
                 </div>
             </div>
 

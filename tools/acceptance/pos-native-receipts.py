@@ -42,7 +42,15 @@ check(debt_return['title']=='إيصال مرتجع' and amount(debt_return,'تخ
 check(pairs(debt_return)['الإيصال الأصلي']==f'POS {full}','return preserves original reference')
 # Begin a new isolated shift. Test cash overpayment and linked cash refund.
 act('open',{'drawer_id':drawer,'opening_cash':'10000'})
+# The isolated fixture has an internal description like the user's screenshot.
+# It must stay in the catalog and never become part of the customer-facing receipt.
+h.db("UPDATE T_items SET name='تجربة - حليب مستورد',description='بيانات تجربة فقط' WHERE item_number='2000000000015'")
+receipt_options=h.fdata(h.request('config'),'receipt_config_form')
+h.json_ok(h.post('config/saveReceipt/',dict(receipt_options,receipt_show_description='receipt_show_description'),h.request('config')),'enable legacy description option')
 cash_id,immediate,_=checkout_cash()
+check(immediate['sections'][1]['rows'][0][0]=='تجربة - حليب مستورد' and
+      h.db("SELECT description FROM T_items WHERE item_number='2000000000015'")==[['بيانات تجربة فقط']],
+      'customer receipt excludes catalog description, catalog remains unchanged')
 check(amount(immediate,'المدفوع')==200 and amount(immediate,'الباقي للعميل')==50,'cash completion PDF shows net payment and change')
 check(pairs(immediate)==pairs(sale(cash_id)),'cash reprint matches committed completion receipt')
 return_one(cash_id)
@@ -122,7 +130,14 @@ with sync_playwright() as p:
         response=page.goto(h.base+'/'+path);assert response.ok,(path,response.status)
         text,info=download(name)
         check('إيصال' in text or 'سند قبض' in text, name+' native Arabic PDF, no browser URL')
+        if name in ('cash','credit','mixed','debt-return','cash-return'):
+            expect(page.locator('[data-receipt-preview]')).to_have_attribute('data-pdf-ready','true')
+            # The PDF preview is a raster of the exact downloaded Blob, not an independent HTML layout.
+            preview=page.locator('[data-receipt-pdf-preview] canvas')
+            pages=int(re.search(r'^Pages:\s+(\d+)',info,re.M)[1])
+            check(preview.count()==pages and preview.first.evaluate('(c)=>c.width>0 && c.height>0'),name+' exact PDF page preview')
         if name=='cash':
+            check('بيانات تجربة فقط' not in text and re.search(r'تجربة\s*-\s*حليب',text) is not None and 'مستورد' in text,'wide item name without internal description')
             check('200' in text and '50' in text and '164.409' in info and 'الكمية' in text,'cash 58mm PDF preserves paid, change and unsplit quantity heading')
             check(page.locator('[data-receipt-paper]').count()==0 and page.locator('[data-receipt-preview] img').count()==0,'sale has no paper selector and no logo in preview')
             check(page.locator('.thermal-items thead th').all_text_contents()==json.loads(page.locator('[data-receipt-model]').text_content())['sections'][1]['columns'],'preview and PDF use identical four column headings')
@@ -146,7 +161,8 @@ with sync_playwright() as p:
         page.route(route,(lambda body:lambda r:r.fulfill(body=body,content_type='text/html'))(paper_html[size]))
         page.goto(route)
         text,info=download('office-'+size)
-        check(needle in info and '200' in text and page.locator('[data-receipt-paper]').count()==0,'actual sale PDF uses Office '+size)
+        expect(page.locator('[data-receipt-preview]')).to_have_attribute('data-pdf-ready','true')
+        check(needle in info and '200' in text and page.locator('[data-receipt-paper]').count()==0,'actual sale PDF and exact preview use Office '+size)
     # Replay only the already committed, authorized HTML in the same local
     # browser origin; the automatic PDF action must never re-submit the sale.
     page.route(h.base+'/native-auto-fixture',lambda route:route.fulfill(body=auto_html,content_type='text/html'))
@@ -162,6 +178,7 @@ with sync_playwright() as p:
         page.set_viewport_size({'width':width,'height':820})
         page.goto(h.base+'/'+routes['cash'])
         expect(page.locator('#show_print_button')).to_have_attribute('href',re.compile(r'^blob:'))
+        expect(page.locator('[data-receipt-preview]')).to_have_attribute('data-pdf-ready','true')
         assert page.locator('#show_print_button').bounding_box()['height']>=44
         assert page.locator('[data-pos-native-receipt]').bounding_box()['width']<=width+1
         assert page.locator('#show_sales_button').bounding_box()['height']==page.locator('#show_print_button').bounding_box()['height']
@@ -170,6 +187,12 @@ with sync_playwright() as p:
         page.screenshot(path=str(out/f'preview-{width}.png'),full_page=True)
         check(True,f'{width}px receipt download and touch-sized controls')
     assert not errors,errors
+    fallback=page
+    fallback.route('**/js/vendor/pdfjs/pdf.min.js',lambda r:r.abort())
+    fallback.goto(h.base+'/'+routes['cash'])
+    expect(fallback.locator('[data-receipt-download]')).to_have_attribute('href',re.compile(r'^blob:'))
+    expect(fallback.locator('[data-receipt-status]')).to_contain_text('المعاينة النصية')
+    check(fallback.locator('[data-receipt-text-preview]').is_visible(),'if preview fails, readable fallback and original PDF remain available')
     browser.close()
 # Existing authorization boundary remains: cashier gets the completed sale
 # response, but no unrestricted history or collection data.

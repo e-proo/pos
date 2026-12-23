@@ -10,6 +10,7 @@ $autoDownload = in_array($autoPrint ?? false, [true, 1, '1', 'true'], true);
      data-preparing="<?= esc(ReceiptPrint::label('preparing'), 'attr') ?>"
      data-ready="<?= esc(ReceiptPrint::label('ready'), 'attr') ?>"
      data-auto-ready="<?= esc(ReceiptPrint::label('auto_ready'), 'attr') ?>"
+     data-preview-error="<?= esc(ReceiptPrint::label('preview_error'), 'attr') ?>"
      data-error="<?= esc($errorText ?? ReceiptPrint::label('error'), 'attr') ?>">
     <script type="application/json" data-receipt-model><?= json_encode($nativeReceipt ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
     <div class="pos-native-receipt-controls">

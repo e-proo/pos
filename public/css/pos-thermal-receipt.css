@@ -184,3 +184,19 @@
 }
 .pos-classic-receipt .thermal-number { display: inline-block; white-space: nowrap; }
 .pos-classic-receipt .thermal-details .thermal-line { grid-template-columns: minmax(0,46fr) minmax(0,54fr); }
+
+/* The primary preview is rendered from the exact PDF; the semantic HTML
+   receipt remains available as an accessible fallback, not a competing layout. */
+#receipt_wrapper_58.pos-classic-receipt[data-pdf-ready="true"] {
+    padding: 0; overflow: visible;
+}
+.pos-receipt-pdf-preview { width: 100%; background: #fff; }
+.pos-receipt-pdf-preview canvas { display: block; width: 100%; height: auto; background: #fff; }
+.pos-receipt-pdf-preview canvas + canvas { border-top: 1px solid #d5e1db; margin-top: 2px; }
+.pos-receipt-pdf-preview[hidden] { display: none !important; }
+.pos-classic-receipt .thermal-col-item { width: 55%; }
+.pos-classic-receipt .thermal-col-qty { width: 13%; }
+.pos-classic-receipt .thermal-col-money { width: 16%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-item { width: 60%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-qty { width: 15%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-money { width: 25%; }

@@ -5,8 +5,13 @@ $fontSize = max(8, min(13, (float) ($document['receiptFontSize'] ?? 9)));
 $width = match ($paper) { 'thermal-80'=>80, 'a4'=>210, default=>58 };
 ?>
 <div id="receipt_wrapper_58" class="receipt_wrapper_58 thermal-receipt pos-classic-receipt"
-     data-receipt-preview data-paper="<?= esc($paper,'attr') ?>" dir="<?= $document['rtl'] ? 'rtl' : 'ltr' ?>"
+     data-receipt-preview
+     data-pdf-module="<?= esc(base_url('js/vendor/pdfjs/pdf.min.js'),'attr') ?>"
+     data-pdf-worker="<?= esc(base_url('js/vendor/pdfjs/pdf.worker.min.js'),'attr') ?>"
+     data-pdf-ready="false" data-paper="<?= esc($paper,'attr') ?>" dir="<?= $document['rtl'] ? 'rtl' : 'ltr' ?>"
      style="--thermal-paper-width:<?= $width ?>mm;--thermal-font-size:<?= $fontSize ?>pt;">
+    <div class="pos-receipt-pdf-preview" data-receipt-pdf-preview hidden aria-hidden="true"></div>
+    <div data-receipt-text-preview>
     <header class="thermal-heading">
         <div class="thermal-title"><?= esc($document['title']) ?></div>
         <?php if ($document['storeName'] !== ''): ?><div class="thermal-shop"><?= esc($document['storeName']) ?></div><?php endif ?>
@@ -44,4 +49,5 @@ $width = match ($paper) { 'thermal-80'=>80, 'a4'=>210, default=>58 };
             <div class="thermal-barcode"><img src="<?= esc($section['image'],'attr') ?>" alt=""><bdi><?= esc($section['text']) ?></bdi></div>
         <?php endif ?>
     <?php endforeach ?>
+    </div>
 </div>

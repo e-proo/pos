@@ -408,13 +408,41 @@
             l.y+=1.2;
         }
         function itemTable(section) {
-            const n=section.columns.length;
-            const weights=n===4?[3.8,1.7,2.25,2.25]:n===3?[4.8,2,3.2]:Array(n).fill(1);
-            const sum=weights.reduce((a,b)=>a+b,0), widths=weights.map(v=>l.content*v/sum);
+            const n=section.columns.length, padding=.7;
+            // Reserve just enough space for each number/heading. The product
+            // receives the remainder, rather than sharing an arbitrary fixed grid.
+            // Use shaped font measurements and allow additional numeric space
+            // for large amounts, preserving at least a useful product column.
+            const measure=(value,size,bold)=>{
+                l.doc.setFont('POSPrint',bold?'bold':'normal').setFontSize(size);
+                return l.doc.getTextWidth(String(value??''));
+            };
+            const needed=section.columns.slice(1).map((label,i)=>{
+                const header=measure(label,Math.max(7,base-.75),true);
+                let number=0;
+                for(const row of section.rows) number=Math.max(number,measure(row[i+1],base,false));
+                return Math.max(6.4,header,number)+1.3;
+            });
+            let widths;
+            if(l.narrow){
+                const sum=needed.reduce((a,b)=>a+b,0);
+                const minimumNumbers=section.columns.slice(1).reduce((total,label,i)=>{
+                    let number=0;
+                    for(const row of section.rows) number=Math.max(number,measure(row[i+1],Math.max(7,base*.82),false));
+                    return total+Math.max(5.7,number)+1;
+                },0);
+                // Normal shelf prices (e.g. 300) leave at least 56% of the
+                // roll to the name; unusually large totals get additional room.
+                const budget=Math.min(sum,Math.max(l.content*.44,Math.min(l.content*.62,minimumNumbers)));
+                widths=[l.content-budget,...needed.map(v=>v*budget/sum)];
+            } else {
+                const weights=section.weights || (n===4?[5.5,1.3,1.6,1.6]:[6,1.5,2.5]);
+                const total=weights.reduce((a,b)=>a+b,0);
+                widths=weights.map(w=>l.content*w/total);
+            }
             const slot=(i)=>rtl?l.w-l.margin-widths.slice(0,i).reduce((a,b)=>a+b,0):l.margin+widths.slice(0,i).reduce((a,b)=>a+b,0);
             const x=(i)=>i===0?slot(i):i===1?slot(i)+(rtl?-1:1)*widths[i]/2:slot(i)+(rtl?-1:1)*widths[i];
             const align=(i)=>i===0?l.align:i===1?'center':rtl?'left':'right';
-            const padding=.7;
             function header() {
                 const sizes=section.columns.map((v,i)=>fit(v,widths[i]-padding,base-.25,true,true));
                 const height=Math.max(...sizes.map(size=>size*.438))+.9;
