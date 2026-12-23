@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\FinancialPrint;
+
 use App\Models\Expense;
 use App\Models\Expense_category;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -43,7 +45,9 @@ class Expenses extends Secure_Controller
 
     public function getSearch(): ResponseInterface
     {
-        $search   = $this->request->getGet('search');
+        $pdf = $this->request->getGet('format') === 'pdf-data';
+        if ($pdf) $this->response->setHeader('Cache-Control', 'private, no-store');
+        $search   = (string) ($this->request->getGet('search') ?? '');
         $limit    = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset   = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort     = $this->sanitizeSortColumn(expense_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'expense_id');
@@ -60,10 +64,28 @@ class Expenses extends Secure_Controller
         ];
 
         // Check if any filter is set in the multiselect dropdown
-        $request_filters = array_fill_keys($this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [], true);
+        $rawFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
+        if ($pdf) {
+            if (!is_array($rawFilters) || array_filter($rawFilters, static fn($value) => !is_string($value) ||
+                !array_key_exists($value, $filters) || !is_bool($filters[$value]))) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+            foreach (['start_date','end_date'] as $key) {
+                if (!is_string($filters[$key]) || !preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/D', rawurldecode($filters[$key]))) {
+                    return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+                }
+            }
+            if (rawurldecode($filters['start_date']) > rawurldecode($filters['end_date'])) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            $limit = FinancialPrint::LIMIT + 1;
+            $offset = 0;
+        }
+        $request_filters = array_fill_keys($rawFilters, true);
         $filters = array_merge($filters, $request_filters);
         $expenses = $this->expense->search($search, $filters, $limit, $offset, $sort, $order);
         $total_rows = $this->expense->get_found_rows($search, $filters);
+        if ($pdf && ($total_rows > FinancialPrint::LIMIT || $expenses->getNumRows() > FinancialPrint::LIMIT)) {
+            return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+        }
         $payments = $this->expense->get_payments_summary($search, $filters);
         $payment_summary = get_expenses_manage_payments_summary($payments, $expenses);
         $data_rows = [];
@@ -72,6 +94,23 @@ class Expenses extends Secure_Controller
             $data_rows[] = get_expenses_data_row($expense);
         }
 
+        if ($pdf) {
+            $amount=$tax='0';
+            foreach ($expenses->getResult() as $expense) {
+                $amount=bcadd($amount,(string)$expense->amount,4);
+                $tax=bcadd($tax,(string)$expense->tax_amount,4);
+            }
+            $summary=[[lang('Expenses.amount'),to_currency($amount)],[lang('Expenses.tax_amount'),to_currency($tax)]];
+            $paymentPairs=[];
+            foreach ($payments as $payment) $paymentPairs[]=[FinancialPrint::plain($payment['payment_type']),to_currency($payment['amount'])];
+            try {
+                return $this->response->setJSON(FinancialPrint::grid(config(OSPOS::class)->settings,lang('Module.expenses'),expense_headers(),$data_rows,$summary,$paymentPairs,$filters,$search,
+                    ['only_cash'=>lang('Expenses.cash_filter'),'only_due'=>lang('Expenses.due_filter'),'only_check'=>lang('Expenses.check_filter'),'only_credit'=>lang('Expenses.credit_filter'),'only_debit'=>lang('Expenses.debit_filter'),'is_deleted'=>lang('Expenses.is_deleted')],
+                    ['amount','tax_amount'],$this->request->getGet('columns')));
+            } catch (\InvalidArgumentException|\OverflowException) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+        }
         if ($total_rows > 0) {
             $data_rows[] = get_expenses_data_last_row($expenses);
         }

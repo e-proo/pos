@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\FinancialPrint;
+
 use App\Models\FxRetail;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
@@ -27,7 +29,15 @@ final class Fx_retail extends Secure_Controller
             return $this->response->setStatusCode(403);
         }
         try {
-            return $this->page(batch: model(FxRetail::class)->batch($id));
+            $batch = model(FxRetail::class)->batch($id);
+            if ($this->request->getGet('format') === 'pdf-data') {
+                try {
+                    return $this->response->setHeader('Cache-Control','private, no-store')->setJSON(FinancialPrint::fxBatch(config('OSPOS')->settings,$batch));
+                } catch (\OverflowException) {
+                    return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+                }
+            }
+            return $this->page(batch: $batch);
         } catch (DomainException) {
             return $this->response->setStatusCode(404);
         }

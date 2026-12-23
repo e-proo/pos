@@ -375,37 +375,43 @@ class Expense extends Model
         $config = config(OSPOS::class)->settings;
 
         // get payment summary
-        $builder = $this->db->table('expenses');
-        $builder->select('payment_type, COUNT(amount) AS count, SUM(amount) AS amount');
-        $builder->where('deleted', $filters['is_deleted']);
+        $builder = $this->db->table('expenses AS expenses');
+        $builder->select('expenses.payment_type, COUNT(expenses.amount) AS count, SUM(expenses.amount) AS amount');
+        $builder->join('people AS employees', 'employees.person_id = expenses.employee_id', 'LEFT');
+        $builder->join('expense_categories AS expense_categories', 'expense_categories.expense_category_id = expenses.expense_category_id', 'LEFT');
+        $builder->groupStart()->like('employees.first_name', $search)->orLike('expenses.date', $search)
+            ->orLike('employees.last_name', $search)->orLike('expenses.payment_type', $search)
+            ->orLike('expenses.amount', $search)->orLike('expense_categories.category_name', $search)
+            ->orLike('CONCAT(employees.first_name, " ", employees.last_name)', $search)->groupEnd();
+        $builder->where('expenses.deleted', $filters['is_deleted']);
 
         if (empty($config['date_or_time_format'])) {
-            $builder->where('DATE_FORMAT(date, "%Y-%m-%d") BETWEEN ' . $this->db->escape($filters['start_date']) . ' AND ' . $this->db->escape($filters['end_date']));
+            $builder->where('DATE_FORMAT(expenses.date, "%Y-%m-%d") BETWEEN ' . $this->db->escape($filters['start_date']) . ' AND ' . $this->db->escape($filters['end_date']));
         } else {
-            $builder->where('date BETWEEN ' . $this->db->escape(rawurldecode($filters['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($filters['end_date'])));
+            $builder->where('expenses.date BETWEEN ' . $this->db->escape(rawurldecode($filters['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($filters['end_date'])));
         }
 
         if ($filters['only_cash']) {
-            $builder->groupStart()->whereIn('payment_type', self::paymentLabels('cash'))->orWhere('payment_type IS NULL')->groupEnd();
+            $builder->groupStart()->whereIn('expenses.payment_type', self::paymentLabels('cash'))->orWhere('expenses.payment_type IS NULL')->groupEnd();
         }
 
         if ($filters['only_due']) {
-            $builder->like('payment_type', lang('Expenses.due'));
+            $builder->like('expenses.payment_type', lang('Expenses.due'));
         }
 
         if ($filters['only_check']) {
-            $builder->like('payment_type', lang('Expenses.check'));
+            $builder->like('expenses.payment_type', lang('Expenses.check'));
         }
 
         if ($filters['only_credit']) {
-            $builder->like('payment_type', lang('Expenses.credit'));
+            $builder->like('expenses.payment_type', lang('Expenses.credit'));
         }
 
         if ($filters['only_debit']) {
-            $builder->like('payment_type', lang('Expenses.debit'));
+            $builder->like('expenses.payment_type', lang('Expenses.debit'));
         }
 
-        $builder->groupBy('payment_type');
+        $builder->groupBy('expenses.payment_type');
 
         return $builder->get()->getResultArray();
     }

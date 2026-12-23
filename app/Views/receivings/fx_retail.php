@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\FinancialPrint;
 $t = static fn(string $name): string => esc(lang('FxRetail.' . $name));
 $money = static fn(string $value): string => '<bdi>' . esc(\App\Libraries\FxRetailMath::visible($value)) . ' YER</bdi>';
 $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int)$row['item_id'] . ' ' . esc($row['sku'] ?? $row['item_number'] ?? '') . '</bdi> ' . esc($row['unit'] ?? $row['pack_name'] ?? '');
@@ -33,7 +34,9 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
         'item' => $unit($line), 'old' => $amount($line['old_price']), 'new' => $amount($line['new_price']),
     ], $batch['lines']),
 ], ['saveData' => false]) ?>
-<button type="button" id="fx-print" class="btn btn-default pw-btn pw-secondary print_hide"><?= $t('print') ?></button>
+<?= view('partial/financial_print_dialog', [
+    'pdfDataUrl'=>site_url('fx-retail/batch/'.(int)$batch['batch_id']).'?format=pdf-data','filename'=>'fx-price-batch-'.(int)$batch['batch_id'].'.pdf',
+], ['saveData'=>false]) ?>
 <?php if ($batch['reversed']): ?><p class="print_hide"><?= $t('reversed') ?></p>
 <?php elseif ($batch['reverses_batch_id'] === null): ?>
 <details class="pw-disclosure pw-danger print_hide">
@@ -47,7 +50,6 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 </details>
 <?php endif ?>
 </section>
-<script>document.getElementById('fx-print').addEventListener('click', () => window.print());</script>
 <?php endif ?>
 <div class="print_hide">
 <?php if ($showQueue): ?>

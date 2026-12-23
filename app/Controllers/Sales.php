@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\FinancialPrint;
+
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\RegisterCheckout;
 use App\Libraries\ReceiptPrint;
@@ -155,6 +157,8 @@ class Sales extends Secure_Controller
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Sales.not_authorized')]);
         }
 
+        $pdf = $this->request->getGet('format') === 'pdf-data';
+        if ($pdf) $this->response->setHeader('Cache-Control', 'private, no-store');
         $search = $this->request->getGet('search', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
@@ -179,7 +183,22 @@ class Sales extends Secure_Controller
         ];
 
         // Check if any filter is set in the multiselect dropdown
-        $requestFilters = array_fill_keys($this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [], true);
+        $rawFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
+        if ($pdf) {
+            if (!is_array($rawFilters) || array_filter($rawFilters, static fn($value) => !is_string($value) ||
+                $value === 'is_valid_receipt' || !array_key_exists($value, $filters) || !is_bool($filters[$value]))) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+            foreach (['start_date','end_date'] as $key) {
+                if (!is_string($filters[$key]) || !preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/D', rawurldecode($filters[$key]))) {
+                    return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+                }
+            }
+            if (rawurldecode($filters['start_date']) > rawurldecode($filters['end_date'])) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            $limit = FinancialPrint::LIMIT + 1;
+            $offset = 0;
+        }
+        $requestFilters = array_fill_keys($rawFilters, true);
         $filters = array_merge($filters, $requestFilters);
 
         $sales = $this->sale->search($search, $filters, $limit, $offset, $sort, $order);
@@ -188,10 +207,33 @@ class Sales extends Secure_Controller
         $paymentSummary = getSalesManagePaymentsSummary($payments);
 
         $salesRows = $sales->getResult();
+        if ($pdf && ($totalRows > FinancialPrint::LIMIT || count($salesRows) > FinancialPrint::LIMIT)) {
+            return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+        }
         $settlements = $this->dailySettlements($salesRows);
         $dataRows = [];
         foreach ($salesRows as $sale) {
             $dataRows[] = getSaleDataRow($sale, $settlements[$sale->sale_id]);
+        }
+
+        if ($pdf) {
+            $headings = salesHeaders();
+            if ($this->config['invoice_enable']) $headings[] = ['invoice_number'=>lang('Sales.invoice_number')];
+            $total = getSaleDataLastRow($salesRows,$settlements);
+            $summary = [[lang('DailySales.sale_total'),$total['amount_due']],[lang('DailySales.paid'),$total['paid_amount']],[lang('DailySales.remaining'),$total['remaining_amount']]];
+            $paymentPairs=[];$net='0';
+            foreach ($payments as $payment) {
+                $paymentPairs[]=[FinancialPrint::plain($payment['payment_type']),to_currency($payment['payment_amount'])];
+                $net=bcadd($net,(string)$payment['payment_amount'],4);
+            }
+            $paymentPairs[]=[lang('DailySales.period_payments'),to_currency($net)];
+            try {
+                return $this->response->setJSON(FinancialPrint::grid($this->config,lang('Sales.takings'),$headings,$dataRows,$summary,$paymentPairs,$filters,(string)$search,
+                    ['only_cash'=>lang('Sales.cash_filter'),'only_due'=>lang('Sales.due_filter'),'only_check'=>lang('Sales.check_filter'),'only_creditcard'=>lang('Sales.credit_filter'),'only_debit'=>lang('Sales.debit'),'only_bank_transfer'=>lang('Sales.bank_transfer'),'only_wallet'=>lang('Sales.wallet'),'only_invoices'=>lang('Sales.invoice_filter'),'selected_customer'=>lang('Sales.selected_customer')],
+                    ['amount_due','paid_amount','remaining_amount'],$this->request->getGet('columns'),lang('DailySales.balance_note')));
+            } catch (\InvalidArgumentException|\OverflowException) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
         }
 
         return $this->response->setJSON([

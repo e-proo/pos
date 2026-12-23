@@ -416,6 +416,10 @@
             if (typeof data.error === 'string') error.publicMessage = data.error;
             throw error;
         }
+        return createLocal(data, signal, renderer);
+    }
+
+    async function createLocal(data, signal, renderer = build) {
         if (!root.jspdf?.jsPDF || typeof root.posGetPrintFont !== 'function' || typeof root.bidi_js !== 'function') {
             throw new Error('Local print dependencies unavailable');
         }
@@ -426,7 +430,7 @@
     }
 
     const boundDialogs = new WeakSet();
-    function bindDialog({dialog, launch, form, status, generate, result, open, download, close, scopes, renderer = build}) {
+    function bindDialog({dialog, launch, form, status, generate, result, open, download, close, scopes, renderer = build, provider = null}) {
         if (![dialog, launch, form, status, generate, result, open, download, close].every(Boolean)) return;
         if (boundDialogs.has(dialog)) return;
         boundDialogs.add(dialog);
@@ -461,7 +465,7 @@
             try {
                 const url = new URL(dialog.dataset.url, root.location.href);
                 if (scopes) url.searchParams.set('scope', scope);
-                const doc = await fetchPdf(url, abort.signal, renderer);
+                const doc = provider ? await createLocal(await provider(scope), abort.signal, renderer) : await fetchPdf(url, abort.signal, renderer);
                 if (abort.signal.aborted || !dialog.open) return;
                 activeUrl = root.URL.createObjectURL(doc.output('blob'));
                 open.href = activeUrl;
@@ -480,7 +484,7 @@
         root.addEventListener('pagehide', () => { request?.abort(); clearResult(); });
     }
 
-    function mountDialog(dialog, renderer = build) {
+    function mountDialog(dialog, renderer = build, provider = null) {
         if (!dialog) return;
         const get = part => dialog.querySelector('[data-print-part="' + part + '"]');
         const scopes = Array.from(dialog.querySelectorAll('input[name="scope"]'), input => input.value);
@@ -488,7 +492,7 @@
             dialog, launch: document.getElementById(dialog.dataset.launch), form: dialog.querySelector('form'),
             status: get('status'), generate: get('generate'), result: get('result'),
             open: get('open'), download: get('download'), close: get('close'),
-            scopes: scopes.length ? scopes : null, renderer,
+            scopes: scopes.length ? scopes : null, renderer, provider,
         });
     }
 

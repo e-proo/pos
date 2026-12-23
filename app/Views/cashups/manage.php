@@ -52,15 +52,16 @@
 </script>
 <?= view('partial/table_filter_persistence') ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => false, 'selected_printer' => 'takings_printer']) ?>
 
 <?php if (!empty($legacy_read_only)): ?>
     <p class="alert alert-info"><?= esc(lang('CashDrawers.error_legacy_read_only')) ?></p>
 <?php endif ?>
 <div id="title_bar" class="print_hide btn-toolbar">
-    <button onclick="printdoc()" class="btn btn-info btn-sm pull-right">
-        <span class="glyphicon glyphicon-print">&nbsp;</span><?= lang('Common.print') ?>
-    </button>
+    <?= view('partial/financial_print_dialog', [
+        'printMode'=>'grid','pdfDataUrl'=>site_url('cashups/search') . '?format=pdf-data',
+        'allowedColumns'=>array_keys(\App\Libraries\FinancialPrint::headers(cashup_headers())),
+        'filename'=>'cashups-report.pdf',
+    ], ['saveData'=>false]) ?>
     <?php if (empty($legacy_read_only)): ?><button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new") ?>">
         <span class="glyphicon glyphicon-tags">&nbsp;</span><?= lang(esc(ucfirst($controller_name)) . '.new') ?>
     </button><?php endif ?>

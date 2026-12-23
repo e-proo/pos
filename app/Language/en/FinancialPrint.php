@@ -1,0 +1,26 @@
+<?php
+
+return [
+    'all' => 'All',
+    'all_movements' => 'Summary and all movements',
+    'all_sections' => 'All authorized sections',
+    'details' => 'Details',
+    'empty' => 'No matching records',
+    'filter' => 'Applied filters',
+    'full_totals' => 'Totals for all matching records',
+    'invalid' => 'Could not prepare PDF. Check options and retry.',
+    'legacy_cash' => 'Historical cash drawer records',
+    'limit' => 'Too many rows. Narrow the period or select a smaller scope.',
+    'local_filter_note' => 'Period totals are for the original report period, not its local text search.',
+    'payment_breakdown' => 'Payments by method',
+    'period_totals' => 'Original period totals',
+    'reconciliation' => 'Reconciliation by channel',
+    'rewards_heading' => 'Customer rewards',
+    'scope' => 'Choose document content',
+    'search' => 'Search',
+    'shift' => 'Cash drawer shift report',
+    'state' => 'Status',
+    'summary' => 'Summary only',
+    'summary_details' => 'Summary and details',
+    'summary_heading' => 'Summary',
+];

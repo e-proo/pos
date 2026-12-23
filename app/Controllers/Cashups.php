@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\FinancialPrint;
+
 use App\TransferObjects\Cashups\CashupAmounts;
 use App\Models\Cashup;
 use App\Models\CashDrawer;
@@ -50,7 +52,9 @@ class Cashups extends Secure_Controller
 
     public function getSearch(): ResponseInterface
     {
-        $search = $this->request->getGet('search');
+        $pdf = $this->request->getGet('format') === 'pdf-data';
+        if ($pdf) $this->response->setHeader('Cache-Control', 'private, no-store');
+        $search = (string) ($this->request->getGet('search') ?? '');
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort = $this->sanitizeSortColumn(cashup_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'cashup_id');
@@ -62,10 +66,28 @@ class Cashups extends Secure_Controller
         ];
 
         // Check if any filter is set in the multiselect dropdown
-        $requestFilters = array_fill_keys($this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [], true);
+        $rawFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
+        if ($pdf) {
+            if (!is_array($rawFilters) || array_filter($rawFilters, static fn($value) => !is_string($value) ||
+                !array_key_exists($value, $filters) || !is_bool($filters[$value]))) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+            foreach (['start_date','end_date'] as $key) {
+                if (!is_string($filters[$key]) || !preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/D', rawurldecode($filters[$key]))) {
+                    return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+                }
+            }
+            if (rawurldecode($filters['start_date']) > rawurldecode($filters['end_date'])) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            $limit = FinancialPrint::LIMIT + 1;
+            $offset = 0;
+        }
+        $requestFilters = array_fill_keys($rawFilters, true);
         $filters = array_merge($filters, $requestFilters);
         $cashUps = $this->cashup->search($search, $filters, $limit, $offset, $sort, $order);
         $totalRows = $this->cashup->get_found_rows($search, $filters);
+        if ($pdf && ($totalRows > FinancialPrint::LIMIT || $cashUps->getNumRows() > FinancialPrint::LIMIT)) {
+            return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+        }
         $dataRows = [];
         $readOnly = (new CashDrawer(db_connect()))->enabled();
         foreach ($cashUps->getResult() as $cashUp) {
@@ -74,6 +96,17 @@ class Cashups extends Secure_Controller
                 $row['edit'] = '';
             }
             $dataRows[] = $row;
+        }
+
+        if ($pdf) {
+            // The legacy screen shows only whether a note exists; do not expose its text here.
+            foreach ($cashUps->getResult() as $index=>$record) $dataRows[$index]['note']=$record->note?lang('Common.yes'):lang('Common.no');
+            try {
+                return $this->response->setJSON(FinancialPrint::grid(config(OSPOS::class)->settings,FinancialPrint::label('legacy_cash'),cashup_headers(),$dataRows,[],[],$filters,$search,
+                    ['is_deleted'=>lang('Cashups.is_deleted')],['open_amount_cash','transfer_amount_cash','closed_amount_cash','closed_amount_due','closed_amount_card','closed_amount_check','closed_amount_total'],$this->request->getGet('columns')));
+            } catch (\InvalidArgumentException|\OverflowException) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
         }
 
         return $this->response->setJSON(['total' => $totalRows, 'rows' => $dataRows]);

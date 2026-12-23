@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\CashDrawer;
+use App\Libraries\FinancialPrint;
+use Config\OSPOS;
 use App\Models\Employee;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
@@ -35,6 +37,21 @@ final class Cash_drawers extends Secure_Controller
         $detail = $id ? $this->ledger->detail($id, $this->actor, $this->manager) : null;
         if ($id && !$detail) {
             return $this->response->setStatusCode(404)->setBody(esc(lang('CashDrawers.error_not_found')));
+        }
+        if ($this->request->getGet('format') === 'pdf-data') {
+            $scope = $this->request->getGet('scope') ?? 'all';
+            if (!in_array($scope,['all','summary'],true)) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            $settings = config(OSPOS::class)->settings;
+            if ($detail) {
+                $rows = $scope === 'all' ? $this->ledger->movements($id,0,FinancialPrint::LIMIT+1) : [];
+                if (count($rows) > FinancialPrint::LIMIT - 3) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+                $totals = $scope === 'all' ? CashDrawer::totalsFromMovements($detail,$rows) : $this->ledger->totals($detail);
+                return $this->response->setJSON(FinancialPrint::shift($settings,$detail,$totals,$rows,$scope));
+            }
+            if ($this->request->getGet('tab') !== 'history') return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            $history = $this->ledger->history($this->actor,$this->manager,0,FinancialPrint::LIMIT+1);
+            if (count($history) > FinancialPrint::LIMIT) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+            return $this->response->setJSON(FinancialPrint::drawerHistory($settings,$history));
         }
         $person = $this->employee->get_logged_in_employee_info();
         $employees = [$this->actor => trim($person->first_name . ' ' . $person->last_name)];

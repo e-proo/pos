@@ -1,0 +1,26 @@
+<?php
+
+return [
+    'all' => '',
+    'all_movements' => '',
+    'all_sections' => '',
+    'details' => '',
+    'empty' => '',
+    'filter' => '',
+    'full_totals' => '',
+    'invalid' => '',
+    'legacy_cash' => '',
+    'limit' => '',
+    'local_filter_note' => '',
+    'payment_breakdown' => '',
+    'period_totals' => '',
+    'reconciliation' => '',
+    'rewards_heading' => '',
+    'scope' => '',
+    'search' => '',
+    'shift' => '',
+    'state' => '',
+    'summary' => '',
+    'summary_details' => '',
+    'summary_heading' => '',
+];

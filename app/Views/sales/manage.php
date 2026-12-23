@@ -71,12 +71,13 @@
 
 <?= view('partial/table_filter_persistence') ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => false, 'selected_printer' => 'takings_printer']) ?>
 
 <div id="title_bar" class="print_hide btn-toolbar">
-    <button onclick="printdoc()" class="btn btn-info btn-sm pull-right">
-        <span class="glyphicon glyphicon-print">&nbsp;</span><?= lang('Common.print') ?>
-    </button>
+    <?= view('partial/financial_print_dialog', [
+        'printMode'=>'grid','pdfDataUrl'=>site_url('sales/search') . '?format=pdf-data',
+        'allowedColumns'=>array_merge(array_keys(\App\Libraries\FinancialPrint::headers(salesHeaders())), !empty($config['invoice_enable']) ? ['invoice_number'] : []),
+        'filename'=>'sales-report.pdf',
+    ], ['saveData'=>false]) ?>
     <?= anchor("sales", '<span class="glyphicon glyphicon-shopping-cart">&nbsp;</span>' . lang('Sales.register'), ['class' => 'btn btn-info btn-sm pull-right', 'id' => 'show_sales_button']) ?>
 </div>
 

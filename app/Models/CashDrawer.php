@@ -250,7 +250,7 @@ final class CashDrawer
         ], $builder->get()->getResultArray());
     }
 
-    public function history(int $actor, bool $manager, int $before = 0): array
+    public function history(int $actor, bool $manager, int $before = 0, int $limit = 51): array
     {
         $builder = $this->db->table('pos_cash_shifts')->orderBy('id', 'DESC');
         if (!$manager) {
@@ -259,7 +259,7 @@ final class CashDrawer
         if ($before > 0) {
             $builder->where('id <', $before);
         }
-        return $builder->get(51)->getResultArray();
+        return $builder->get(max(1, min(5001, $limit)))->getResultArray();
     }
 
     public function detail(int $id, int $actor, bool $manager): ?array
@@ -273,15 +273,22 @@ final class CashDrawer
 
     public function totals(array $shift, bool $locking = false): array
     {
-        $values = ['cash' => $shift['opening_cash'], 'bank' => '0', 'check' => '0', 'debt' => '0',
-            'cash_sales' => '0', 'cash_collections' => '0', 'deposits' => '0', 'withdrawals' => '0',
-            'cash_expenses' => '0', 'bank_expenses' => '0', 'check_expenses' => '0', 'other_expenses' => '0',
-            'supplier_cash' => '0', 'debt_returns' => '0', 'other' => '0', 'debt_collections' => '0'];
         $builder = $this->db->table('pos_cash_movements')->select('kind, channel')->where('shift_id', $shift['id']);
         // The shift lock serializes posting and close. Use a current read rather than any earlier consistent snapshot.
         $rows = $locking
             ? $this->db->query($builder->select('amount')->getCompiledSelect() . ' FOR UPDATE')->getResultArray()
             : $builder->selectSum('amount')->groupBy(['kind', 'channel'])->get()->getResultArray();
+        return self::totalsFromMovements($shift, $rows);
+    }
+
+    /** Aggregate the exact rows used by a full document, so an active shift's
+     * movements and printed totals cannot disagree across successive reads. */
+    public static function totalsFromMovements(array $shift, array $rows): array
+    {
+        $values = ['cash' => $shift['opening_cash'], 'bank' => '0', 'check' => '0', 'debt' => '0',
+            'cash_sales' => '0', 'cash_collections' => '0', 'deposits' => '0', 'withdrawals' => '0',
+            'cash_expenses' => '0', 'bank_expenses' => '0', 'check_expenses' => '0', 'other_expenses' => '0',
+            'supplier_cash' => '0', 'debt_returns' => '0', 'other' => '0', 'debt_collections' => '0'];
         foreach ($rows as $row) {
             $channel = $row['channel'];
             if ($row['kind'] === 'collection') {
@@ -310,13 +317,13 @@ final class CashDrawer
         return $values;
     }
 
-    public function movements(int $id, int $before = 0): array
+    public function movements(int $id, int $before = 0, int $limit = 101): array
     {
         $builder = $this->db->table('pos_cash_movements')->where('shift_id', $id)->orderBy('id', 'DESC');
         if ($before > 0) {
             $builder->where('id <', $before);
         }
-        return $builder->get(101)->getResultArray();
+        return $builder->get(max(1, min(5001, $limit)))->getResultArray();
     }
 
     private function lockShift(int $id, int $actor, bool $manager, bool $open = true): array

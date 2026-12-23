@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\FinancialPrint;
 /** @var bool $manager */
 /** @var array $drawers */
 /** @var array $employees */
@@ -113,6 +114,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                 </div>
                 <span class="cd-state <?= $isActive ? 'is-live' : '' ?>"><?= esc($t($isActive ? 'active' : 'closed')) ?></span>
             </div>
+            <?= view('partial/financial_print_dialog', [
+                'pdfDataUrl'=>$path('?shift='.(int)$detail['id'].'&format=pdf-data'),
+                'choices'=>['summary'=>FinancialPrint::label('summary'),'all'=>FinancialPrint::label('all_movements')],
+                'selectedScope'=>'summary','filename'=>'cash-shift-'.(int)$detail['id'].'.pdf',
+            ], ['saveData'=>false]) ?>
             <div class="cd-balance">
                 <div><span><?= esc($t('expected_cash')) ?></span><strong><bdi><?= esc($amount($cash)) ?></bdi></strong></div>
                 <?php if (!$isActive && isset($detail['counted_cash'], $cash)): ?>
@@ -264,6 +270,9 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                     <input type="search" data-filter hidden placeholder="<?= esc($t('search_page'), 'attr') ?>" aria-label="<?= esc($t('search_page'), 'attr') ?>">
                 <?php endif; ?>
             </div>
+            <?= view('partial/financial_print_dialog', [
+                'pdfDataUrl'=>$path('?tab=history&format=pdf-data'),'filename'=>'cash-shift-history.pdf',
+            ], ['saveData'=>false]) ?>
             <?php if (empty($history)): ?><p><?= esc($t('no_history')) ?></p><?php endif; ?>
             <ul class="cd-list">
                 <?php foreach ($history as $row): $active = empty($row['closed_at']); ?>

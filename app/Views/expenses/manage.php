@@ -58,12 +58,13 @@
 </script>
 <?= view('partial/table_filter_persistence') ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => false, 'selected_printer' => 'takings_printer']) ?>
 
 <div id="title_bar" class="print_hide btn-toolbar">
-    <button onclick="printdoc()" class="btn btn-info btn-sm pull-right">
-        <span class="glyphicon glyphicon-print">&nbsp;</span><?= lang('Common.print') ?>
-    </button>
+    <?= view('partial/financial_print_dialog', [
+        'printMode'=>'grid','pdfDataUrl'=>site_url('expenses/search') . '?format=pdf-data',
+        'allowedColumns'=>array_keys(\App\Libraries\FinancialPrint::headers(expense_headers())),
+        'filename'=>'expenses-report.pdf',
+    ], ['saveData'=>false]) ?>
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new') ?>">
         <span class="glyphicon glyphicon-tags">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new') ?>
     </button>

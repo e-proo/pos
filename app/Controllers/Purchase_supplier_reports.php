@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\PurchaseSupplierReport;
+use App\Libraries\FinancialPrint;
+use Config\OSPOS;
+use InvalidArgumentException;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -67,10 +70,32 @@ final class Purchase_supplier_reports extends Secure_Controller
         if ($mode === 'export') {
             return $this->csv($result, $query);
         }
+        $nativeReport = null;
+        if ($mode === 'print') {
+            $scope = $this->request->getGet('scope') ?? 'all';
+            if ($scope === 'drawer' && !$cashAccess) return $this->response->setStatusCode(403);
+            if (!is_string($scope) || ($scope !== 'all' && !in_array($scope,$sections,true))) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+            $search = $this->request->getGet('local_search') ?? '';
+            $sort = $this->request->getGet('local_sort') ?? '';
+            $order = $this->request->getGet('local_order') ?? 'asc';
+            if (!is_string($search) || mb_strlen($search)>200 || !is_string($sort) || !in_array($order,['asc','desc'],true)) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+            }
+            try {
+                $nativeReport = FinancialPrint::supplier(config(OSPOS::class)->settings,$result,$query,$sections,$scope,
+                    $this->request->getGet('columns'),$search,$sort,$order);
+            } catch (InvalidArgumentException|OverflowException $error) {
+                return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label($error instanceof OverflowException?'limit':'invalid')]);
+            }
+            if ($this->request->getGet('format') === 'pdf-data') return $this->response->setJSON($nativeReport);
+            if ($scope !== 'all') $activeSection=$scope;
+        }
         $suppliers = db_connect()->table('suppliers')->select('person_id,company_name')->orderBy('company_name')->get(2000)->getResultArray();
 
         return $this->response->setBody(view('receivings/purchase_supplier_reports', $result + [
-            'filters' => $query, 'print' => $mode === 'print', 'can_drawer' => $cashAccess,
+            'filters' => $query, 'print' => $mode === 'print', 'can_drawer' => $cashAccess, 'nativeReport'=>$nativeReport, 'printScope'=>$scope ?? 'all',
             'suppliers' => $suppliers, 'sections' => $sections, 'activeSection' => $activeSection, 'query' => http_build_query($query, '', '&', PHP_QUERY_RFC3986),
         ]));
     }
