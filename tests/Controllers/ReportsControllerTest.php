@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Controllers;
 
 use Tests\Support\EmployeeSessionFixture;
+use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -135,8 +136,8 @@ class ReportsControllerTest extends CIUnitTestCase
 
     /**
      * Regression test for the double-URL-encoding bypass itself: replacing
-     * the underscore with %255F must not change the outcome versus the
-     * plain request in testNonAdminWithoutReportGrantIsDeniedSummaryCustomers().
+     * the underscore with %255F is rejected by the patched router before
+     * controller dispatch. The canonical route still checks its report grant.
      */
     public function testDoubleEncodedUnderscoreCannotBypassSummaryCustomersGrantCheck(): void
     {
@@ -150,10 +151,8 @@ class ReportsControllerTest extends CIUnitTestCase
         ]);
         $this->loginAs($nonAdminId);
 
-        $response = $this->get('/reports/summary%255Fcustomers');
-
-        $response->assertRedirect();
-        $this->assertStringContainsString('no_access/index/reports/reports', $response->getRedirectUrl());
+        $this->expectException(PageNotFoundException::class);
+        $this->get('/reports/summary%255Fcustomers');
     }
 
     /**
@@ -172,10 +171,8 @@ class ReportsControllerTest extends CIUnitTestCase
         ]);
         $this->loginAs($nonAdminId);
 
-        $response = $this->get('/reports/detailed%255Fsales');
-
-        $response->assertRedirect();
-        $this->assertStringContainsString('no_access/index/reports/reports', $response->getRedirectUrl());
+        $this->expectException(PageNotFoundException::class);
+        $this->get('/reports/detailed%255Fsales');
     }
 
     /**

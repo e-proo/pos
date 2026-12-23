@@ -66,6 +66,12 @@ $routes->post('collections/correction/(:num)', 'Collections::postCorrection/$1')
 
 $routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
 $routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
+// CI 4.7.7 correctly excludes explicitly mapped controllers from improved auto-routing.
+// Preserve the existing permission-denied redirects as read-only routes.
+$routes->get('no_access', 'No_access::getIndex');
+$routes->get('no_access/index', 'No_access::getIndex');
+$routes->get('no_access/(:segment)', 'No_access::getIndex/$1');
+$routes->get('no_access/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
 
 // Improved auto-routing excludes controllers that already have defined routes.
 $routes->get('reports', 'Reports::getIndex');
