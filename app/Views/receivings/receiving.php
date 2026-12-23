@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\PurchasePrint;
 /**
  * @var string $controller_name
  * @var array $modes
@@ -34,7 +35,7 @@ $draftValue = static function (string $name, string $default = '', ?int $line = 
 
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<script src="<?= esc(base_url('js/pos-register-update.js'), 'attr') ?>"></script>
+<script src="<?= esc(base_url('js/pos-register-update.js?v=csrf1'), 'attr') ?>"></script>
 <script src="<?= esc(base_url('js/pos-purchase-preview.js'), 'attr') ?>"></script>
 <section class="pos-stock-page pos-stock-register recv-workspace pos-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
@@ -162,7 +163,7 @@ if (isset($success)) {
                     <tr role="row" class="pos-stock-register-line" data-pos-purchase-row="<?= (int) $line ?>"
                         data-pos-invoice-line="<?= $invoiceLine ?>:<?= (int) $item['item_id'] ?>:<?= (int) $item['item_location'] ?>"
                         data-purchase-factor="<?= esc($factor, 'attr') ?>">
-                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= anchor("$controller_name/deleteItem/$line", '<span class="glyphicon glyphicon-trash" aria-hidden="true"></span>', ['data-pos-register-update' => '1', 'aria-label' => lang('Common.delete')]) ?></td>
+                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= form_open("$controller_name/deleteItem/$line", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?><button type="submit" class="btn btn-link btn-sm" aria-label="<?= esc(lang('Common.delete'), 'attr') ?>"><span class="glyphicon glyphicon-trash" aria-hidden="true"></span></button><?= form_close() ?></td>
                         <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
@@ -332,16 +333,9 @@ if (isset($success)) {
                 <?php } ?>
             </table>
 
-            <?= anchor(
-                "$controller_name/removeSupplier",
-                '<span class="glyphicon glyphicon-remove">&nbsp;</span>' . lang('Common.remove') . ' ' . lang('Suppliers.supplier'),
-                [
-                    'class' => 'btn btn-danger btn-sm',
-                    'id'    => 'remove_supplier_button',
-                    'data-pos-register-update' => '1',
-                    'title' => lang('Common.remove') . ' ' . lang('Suppliers.supplier')
-                ]
-            ) ?>
+            <?= form_open("$controller_name/removeSupplier", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?>
+                <button class="btn btn-danger btn-sm" id="remove_supplier_button" type="submit"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= esc(lang('Common.remove') . ' ' . lang('Suppliers.supplier')) ?></button>
+            <?= form_close() ?>
 
         <?php } else { ?>
 
@@ -463,7 +457,7 @@ if (isset($success)) {
                         <div id="payment_details">
                             <table class="sales_table_100">
                                 <tr>
-                                    <td><label for="recv_print_after_sale"><?= esc(lang(ucfirst($controller_name) . '.print_after_sale')) ?></label></td>
+                                    <td><label for="recv_print_after_sale"><?= esc(PurchasePrint::label('auto_download')) ?></label></td>
                                     <td>
                                         <?= form_checkbox([
                                             'name'    => 'recv_print_after_sale',

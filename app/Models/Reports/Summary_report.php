@@ -23,22 +23,20 @@ abstract class Summary_report extends Report
 
         $decimals = totals_decimals();
 
-        $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
+        $sale_price = 'COALESCE(sales_items.historical_return_net, CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
-            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
+            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END)';
 
         $sale_cost = 'SUM(sales_items.item_cost_price * sales_items.quantity_purchased)';
         $sales_tax = "IFNULL(SUM(sales_items_taxes.tax), 0)";
 
         $cash_adjustment = 'IFNULL(SUM(payments.sale_cash_adjustment), 0)';
 
-        if ($config['tax_included']) {
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $cash_adjustment";
-            $sale_subtotal = "$sale_total - $sales_tax";
-        } else {
-            $sale_subtotal = "ROUND(SUM($sale_price), $decimals) + $cash_adjustment";
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
-        }
+        $net = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0))";
+        $internalTax = 'IFNULL(SUM(sales_items_taxes.internal_tax), 0)';
+        $externalTax = 'IFNULL(SUM(sales_items_taxes.sales_tax), 0)';
+        $sale_subtotal = "$net - $internalTax + $cash_adjustment";
+        $sale_total = "$net + $externalTax + $cash_adjustment";
 
         // Create a temporary table to contain all the sum of taxes per sale item
         $this->db->query(
@@ -48,9 +46,9 @@ abstract class Summary_report extends Report
                 SELECT sales_items_taxes.sale_id AS sale_id,
                     sales_items_taxes.item_id AS item_id,
                     sales_items_taxes.line AS line,
-                    SUM(ROUND(sales_items_taxes.item_tax_amount,' . $decimals . ')) AS tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 0 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS internal_tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 1 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS sales_tax
+                    SUM(CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount,' . $decimals . ') END) AS tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 0 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS internal_tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 1 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS sales_tax
                 FROM ' . $this->db->prefixTable('sales_items_taxes') . ' AS sales_items_taxes
                 INNER JOIN ' . $this->db->prefixTable('sales') . ' AS sales
                     ON sales.sale_id = sales_items_taxes.sale_id
@@ -99,18 +97,31 @@ abstract class Summary_report extends Report
         $builder->join('sales_report_payments_temp AS payments', 'sales.sale_id = payments.sale_id', 'LEFT OUTER');
     }
 
-    private function __common_where(array $inputs, &$builder): void
+    private function __common_where(array $inputs, BaseBuilder &$builder): void
     {
-        $config = config(OSPOS::class)->settings;
+        $this->wherePeriod($inputs, $builder, 'sales.sale_time');
+        $this->whereSaleScope($inputs, $builder);
+    }
 
-        if (empty($config['date_or_time_format'])) {
-            $builder->where('DATE(sales.sale_time) BETWEEN ' . $this->db->escape($inputs['start_date']) . ' AND ' . $this->db->escape($inputs['end_date']));
-        } else {
-            $builder->where('sales.sale_time BETWEEN ' . $this->db->escape(rawurldecode($inputs['start_date'])) . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date'])));
-        }
+    /** The timestamp expression is fixed by the caller, never supplied by the request. */
+    protected function wherePeriod(array $inputs, BaseBuilder $builder, string $timestamp): void
+    {
+        $time = !empty(config(OSPOS::class)->settings['date_or_time_format']);
+        $start = $time ? rawurldecode($inputs['start_date']) : $inputs['start_date'];
+        $end = $time ? rawurldecode($inputs['end_date']) : $inputs['end_date'];
+        $field = $time ? $timestamp : "DATE($timestamp)";
+        $builder->where("$field BETWEEN " . $this->db->escape($start) . ' AND ' . $this->db->escape($end));
+    }
 
+    protected function whereSaleScope(array $inputs, BaseBuilder $builder, bool $hasItemJoin = true): void
+    {
         if ($inputs['location_id'] != 'all') {
-            $builder->where('sales_items.item_location', $inputs['location_id']);
+            if ($hasItemJoin) {
+                $builder->where('sales_items.item_location', $inputs['location_id']);
+            } else {
+                $builder->whereIn('sales.sale_id', $this->db->table('sales_items')->select('sale_id')
+                    ->where('item_location', $inputs['location_id']));
+            }
         }
 
         if ($inputs['sale_type'] == 'complete') {

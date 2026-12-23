@@ -48,13 +48,11 @@ class Sale extends Model
         $decimals = totals_decimals();
         $sales_tax = 'IFNULL(SUM(sales_items_taxes.sales_tax), 0)';
         $cash_adjustment = 'IFNULL(MAX(payments.sale_cash_adjustment), 0)';
-        $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
+        $sale_price = 'COALESCE(sales_items.historical_return_net, CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
-            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
+            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END)';
 
-        $sale_total = $config['tax_included']
-            ? "ROUND(SUM($sale_price), $decimals) + $cash_adjustment"
-            : "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         $sql = 'sales.sale_id AS sale_id,
                 MAX(DATE(sales.sale_time)) AS sale_date,
@@ -134,9 +132,9 @@ class Sale extends Model
 
         $this->create_temp_table_sales_payments_data($where);
 
-        $sale_price = 'CASE WHEN `sales_items`.`discount_type` = ' . PERCENT
+        $sale_price = 'COALESCE(`sales_items`.`historical_return_net`, CASE WHEN `sales_items`.`discount_type` = ' . PERCENT
             . " THEN `sales_items`.`quantity_purchased` * `sales_items`.`item_unit_price` - ROUND(`sales_items`.`quantity_purchased` * `sales_items`.`item_unit_price` * `sales_items`.`discount` / 100, $decimals) "
-            . 'ELSE `sales_items`.`quantity_purchased` * (`sales_items`.`item_unit_price` - `sales_items`.`discount`) END';
+            . 'ELSE `sales_items`.`quantity_purchased` * (`sales_items`.`item_unit_price` - `sales_items`.`discount`) END)';
 
         $sale_cost = 'SUM(`sales_items`.`item_cost_price` * `sales_items`.`quantity_purchased`)';
 
@@ -145,8 +143,8 @@ class Sale extends Model
         $internal_tax = 'IFNULL(SUM(`sales_items_taxes`.`internal_tax`), 0)';
         $cash_adjustment = 'IFNULL(MAX(`payments`.`sale_cash_adjustment`), 0)';
 
-        $sale_subtotal = "ROUND(SUM($sale_price), $decimals) - $internal_tax";
-        $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
+        $sale_subtotal = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) - $internal_tax";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         $this->create_temp_table_sales_items_taxes_data($where);
 
@@ -250,7 +248,14 @@ class Sale extends Model
 
         // Get payment summary
         $builder = $this->db->table('sales AS sales');
-        $builder->select('payment_type, COUNT(payment_amount) AS count, SUM(payment_amount - cash_refund) AS payment_amount');
+        // Several invoice allocations can share one receipt within the same payment channel.
+        $paymentTable = $this->db->protectIdentifiers('sales_payments', true);
+        $count = $this->db->tableExists('customer_collection_receipts')
+            && $this->db->fieldExists('parent_receipt_id', 'customer_collection_receipts')
+            ? "COUNT(DISTINCT CASE WHEN receipt.receipt_id IS NULL THEN CONCAT('p', $paymentTable.payment_id)
+                ELSE CONCAT('r', COALESCE(receipt.parent_receipt_id, receipt.receipt_id)) END)"
+            : 'COUNT(payment_amount)';
+        $builder->select("payment_type, $count AS count, SUM(payment_amount - cash_refund) AS payment_amount", false);
         $builder->join('sales_payments', 'sales_payments.sale_id = sales.sale_id');
         $builder->join('people AS customer_p', 'sales.customer_id = customer_p.person_id', 'LEFT');
         $builder->join('customers AS customer', 'sales.customer_id = customer.person_id', 'LEFT');
@@ -262,7 +267,7 @@ class Sale extends Model
         }
 
         // Native sale tenders retain their sale-date attribution. A linked
-        // collection is a cash receipt on the actual collection date.
+        // collection is a receipt on the actual collection date.
         $paymentDate = 'sales.sale_time';
         if ($this->db->tableExists('customer_collection_receipts')) {
             $builder->join('customer_collection_receipts AS receipt', 'receipt.payment_id = sales_payments.payment_id', 'LEFT');
@@ -292,11 +297,11 @@ class Sale extends Model
         }
 
         if ($filters['sale_type'] == 'sales') {
-            $builder->where('sales.sale_status = ' . COMPLETED . ' AND payment_amount > 0');
+            $builder->where('sales.sale_status', COMPLETED)->whereIn('sales.sale_type', [SALE_TYPE_POS, SALE_TYPE_INVOICE]);
         } elseif ($filters['sale_type'] == 'quotes') {
             $builder->where('sales.sale_status = ' . SUSPENDED . ' AND sales.quote_number IS NOT NULL');
         } elseif ($filters['sale_type'] == 'returns') {
-            $builder->where('sales.sale_status = ' . COMPLETED . ' AND payment_amount < 0');
+            $builder->where('sales.sale_status', COMPLETED)->where('sales.sale_type', SALE_TYPE_RETURN);
         } elseif ($filters['sale_type'] == 'all') {
             $builder->where('sales.sale_status = ' . COMPLETED);
         }
@@ -358,15 +363,24 @@ class Sale extends Model
         if (in_array($filters['sale_type'], ['all', 'sales'], true)
             && !$filters['is_valid_receipt'] && !$filters['only_invoices'] && !$filters['only_due']
             && !$filters['only_check'] && !$filters['only_creditcard'] && !$filters['only_debit']
-            && !$filters['only_bank_transfer'] && !$filters['only_wallet']
+            && !$filters['only_wallet']
             && is_string($filters['start_date']) && is_string($filters['end_date'])
             && $this->db->fieldExists('opening_id', 'customer_collection_receipts')) {
-            $openingCash = model(Customer_collection::class)->openingCash($filters['start_date'], $filters['end_date'], $search);
-            if ((int)$openingCash['count'] > 0) {
+            $customerId = $filters['selected_customer'] ? (int)(new Sale_lib())->get_customer() : null;
+            $openingPayments = model(Customer_collection::class)->openingPayments(
+                $filters['start_date'], $filters['end_date'], $search, customerId: $customerId
+            );
+            foreach ($openingPayments as $payment) {
+                $isBank = $payment['channel'] === 'bank';
+                if (($filters['only_cash'] && $isBank) || ($filters['only_bank_transfer'] && !$isBank)) {
+                    continue;
+                }
                 $payments[] = [
-                    'payment_type' => lang('OpeningBalances.cash'),
-                    'count' => $openingCash['count'],
-                    'payment_amount' => $openingCash['amount'],
+                    'payment_type' => ($payment['scope'] ?? '') === 'historical'
+                        ? lang($payment['channel'] === 'bank' ? 'CollectionCorrections.historical_opening_bank' : 'CollectionCorrections.historical_opening_cash')
+                        : lang($isBank ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
+                    'count' => $payment['count'],
+                    'payment_amount' => $payment['amount'],
                 ];
             }
         }
@@ -598,7 +612,8 @@ class Sale extends Model
         ?string $inventoryRequestKey = null,
         ?string $inventoryRequestSignature = null,
         ?array  &$stockShortfall = null,
-        ?string $stockExceptionReason = null
+        ?string $stockExceptionReason = null,
+        ?array $returnSettlement = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -631,6 +646,16 @@ class Sale extends Model
         }
 
         try {
+            if ($receivableAmount !== null) {
+                $customers = $this->db->protectIdentifiers($this->db->prefixTable('customers'));
+                $row = $this->db->query("SELECT deleted FROM $customers WHERE person_id = ? FOR UPDATE",
+                    [$customerId])->getRowArray();
+                if (!$row || (int) $row['deleted'] !== 0) {
+                    $this->db->transRollback();
+                    return NEW_ENTRY;
+                }
+            }
+
             $cashDrawer = new CashDrawer($this->db);
             $cashShift = null;
 
@@ -645,8 +670,7 @@ class Sale extends Model
                 if ($saleId !== NEW_ENTRY || (int)$saleStatus !== COMPLETED || $receivableAmount !== null
                     || $returnTotal === null || $returnRequestKey === null
                     || !preg_match('/\A[0-9a-f]{32}\z/D', $returnRequestKey)
-                    || !model(Employee::class)->has_grant('sales_delete', $employeeId)
-                    || !empty($salesTaxes[0]) || !empty($salesTaxes[1])) {
+                    || !model(Employee::class)->has_grant('sales_delete', $employeeId)) {
                     $this->db->transRollback();
                     return NEW_ENTRY;
                 }
@@ -654,14 +678,44 @@ class Sale extends Model
                     $returnOriginalSaleId, $customerId, $items, $returnTotal);
                 if (!$linkedReturn || $this->db->table('pos_linked_returns')->where('request_key',$returnRequestKey)->countAllResults() > 0) {
                     $this->db->transRollback();
-                    return NEW_ENTRY;
+                    return LINKED_RETURN_REVIEW_REQUIRED;
                 }
-                // Ignore/register-reject cashier-provided refunds: native payment rows
-                // are derived only from the validated original cash payment.
-                $payments = $linkedReturn['kind'] === 'cash_refund' ? [[
-                    'payment_type'=>lang('Sales.cash'), 'payment_amount'=>'0.00',
-                    'cash_refund'=>$linkedReturn['amount'], 'cash_adjustment'=>0,
+                // Nothing from the posted amount, tender, or stale preview is trusted.
+                // Locking authorize computed the exact debt reduction and cash/bank outflow.
+                $channel = $returnSettlement['channel'] ?? '';
+                $reference = $returnSettlement['reference'] ?? '';
+                $review = $returnSettlement['review'] ?? '';
+                $refund = $linkedReturn['refund_amount'];
+                $debt = $linkedReturn['debt_amount'];
+                $requiresRefund = bccomp($refund, '0', 2) > 0;
+                if (!is_string($review) || !hash_equals($linkedReturn['review'], $review)
+                    || !is_string($channel) || !is_string($reference)
+                    || ($requiresRefund && ((!in_array($channel, ['cash', 'bank'], true))
+                        || !\App\Libraries\SaleTenderPolicy::enabled($config, $channel)
+                        || ($returnSettlement['confirmed'] ?? false) !== true
+                        || ($channel === 'cash' && $reference !== '')
+                        || ($channel === 'bank' && !preg_match('/\A[^\p{C}]{1,40}\z/u', $reference))))
+                    || (!$requiresRefund && ($channel !== '' || $reference !== ''))) {
+                    $this->db->transRollback();
+                    return LINKED_RETURN_REVIEW_REQUIRED;
+                }
+                $linkedReturn['kind'] = $requiresRefund ? (bccomp($debt, '0', 2) > 0 ? 'mixed' : $channel . '_refund') : 'debt_credit';
+                $linkedReturn['refund_channel'] = $requiresRefund ? $channel : null;
+                $linkedReturn['refund_reference'] = $requiresRefund && $channel === 'bank' ? $reference : null;
+                // Bank is a negative bank tender, not the legacy cash-change column.
+                $payments = $requiresRefund ? [[
+                    'payment_type' => lang($channel === 'bank' ? 'Sales.bank_transfer' : 'Sales.cash'),
+                    'payment_amount' => $channel === 'bank' ? bcsub('0', $refund, 2) : '0.00',
+                    'cash_refund' => $channel === 'cash' ? $refund : '0.00',
+                    'cash_adjustment' => 0, 'reference_code' => $linkedReturn['refund_reference'],
                 ]] : [];
+                $salesTaxes = $linkedReturn['historical']['taxDetails'];
+                foreach ($items as &$returnItem) {
+                    $allocation = $linkedReturn['lines'][$returnItem['return_original_line']];
+                    $returnItem['cost_price'] = $allocation['cost'];
+                    $returnItem['historical_return_net'] = bcsub('0',$allocation['net'],4);
+                }
+                unset($returnItem);
             } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
                 $this->db->transRollback();
                 return NEW_ENTRY;
@@ -674,6 +728,12 @@ class Sale extends Model
                     $this->db->transRollback();
                     return CASH_DRAWER_SHIFT_REQUIRED;
                 }
+            }
+
+            if ($linkedReturn !== null && $cashShift !== null && $linkedReturn['refund_channel'] === 'cash'
+                && bccomp($cashDrawer->totals($cashShift, true)['cash'], $linkedReturn['refund_amount'], 4) < 0) {
+                $this->db->transRollback();
+                return LINKED_RETURN_CASH_INSUFFICIENT;
             }
 
             if ($saleId != NEW_ENTRY) {
@@ -838,6 +898,7 @@ class Sale extends Model
                     'print_option'       => $itemData['print_option']
                 ];
 
+                if ($linkedReturn !== null) $salesItemsData['historical_return_net'] = $itemData['historical_return_net'];
                 $builder = $this->db->table('sales_items');
                 if (!$builder->insert($salesItemsData)) {
                     $this->db->transRollback();
@@ -897,7 +958,7 @@ class Sale extends Model
                 $attribute->copy_attribute_links($itemData['item_id'], 'sale_id', $saleId);
             }
 
-            if ($customerId == NEW_ENTRY || $customer->taxable) {
+            if ($linkedReturn !== null || $customerId == NEW_ENTRY || $customer->taxable) {
                 $this->save_sales_tax($saleId, $salesTaxes[0]);
                 $this->save_sales_items_taxes($saleId, $salesTaxes[1]);
             }
@@ -912,22 +973,30 @@ class Sale extends Model
             }
 
             if ($linkedReturn !== null) {
-                $linkedReturn['return_sale_id'] = $saleId;
-                $linkedReturn['request_key'] = $returnRequestKey;
-                if (!$this->db->table('pos_linked_returns')->insert($linkedReturn)
-                    || ($linkedReturn['kind'] === 'debt_credit' && !$this->db->table('customer_return_credits')->insert([
-                        'return_sale_id'=>$saleId, 'original_sale_id'=>$returnOriginalSaleId, 'amount'=>$linkedReturn['amount'],
+                $header = array_intersect_key($linkedReturn, array_flip([
+                    'original_sale_id', 'original_line', 'returned_quantity', 'amount', 'kind', 'refund_channel', 'refund_reference', 'historical_scale',
+                ])) + ['return_sale_id' => $saleId, 'request_key' => $returnRequestKey, 'review_hash' => $linkedReturn['review']];
+                if (!$this->db->table('pos_linked_returns')->insert($header)
+                    || (bccomp($linkedReturn['debt_amount'], '0', 2) > 0 && !$this->db->table('customer_return_credits')->insert([
+                        'return_sale_id' => $saleId, 'original_sale_id' => $returnOriginalSaleId, 'amount' => $linkedReturn['debt_amount'],
                     ]))) {
                     $this->db->transRollback();
                     return NEW_ENTRY;
+                }
+                foreach ($linkedReturn['lines'] as $returnLine) {
+                    $returnLine = array_intersect_key($returnLine,array_flip(['original_line','returned_quantity']));
+                    if (!$this->db->table('pos_linked_return_lines')->insert($returnLine + ['return_sale_id' => $saleId])) {
+                        $this->db->transRollback();
+                        return NEW_ENTRY;
+                    }
                 }
             }
             if ($cashShift !== null) {
                 $cashDrawer->recordSale($cashShift, $employeeId, (int) $saleId, $payments ?? [], $receivableAmount,
                     $saleType === SALE_TYPE_RETURN);
-                if (($linkedReturn['kind'] ?? null) === 'debt_credit') {
+                if ($linkedReturn !== null && bccomp($linkedReturn['debt_amount'], '0', 2) > 0) {
                     $cashDrawer->record($cashShift, $employeeId, 'return', 'debt',
-                        bcsub('0', $linkedReturn['amount'], 4), (int) $saleId);
+                        bcsub('0', $linkedReturn['debt_amount'], 4), (int) $saleId);
                 }
             }
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
@@ -1191,6 +1260,33 @@ class Sale extends Model
      * Only unposted drafts can be canceled; posted sales require linked returns.
      * @throws ReflectionException
      */
+    /** Stored settlement, never infer a cash refund from a negative cart total. */
+    public function getReceiptReturn(int $saleId): ?array
+    {
+        return $this->db->table('pos_linked_returns AS r')
+            ->select('r.original_sale_id, r.kind, r.amount, r.refund_channel, r.refund_reference, COALESCE(c.amount, 0.00) AS debt_amount, r.amount - COALESCE(c.amount, 0.00) AS refund_amount', false)
+            ->join('customer_return_credits AS c', 'c.return_sale_id = r.return_sale_id', 'left')
+            ->where('r.return_sale_id', $saleId)->get()->getRowArray();
+    }
+
+    public function getLinkedReturnReplay(string $key, int $employeeId): ?array
+    {
+        if (!preg_match('/\A[0-9a-f]{32}\z/D', $key)) return null;
+        return $this->db->table('pos_linked_returns AS r')->select('r.*')
+            ->join('sales AS s', 's.sale_id = r.return_sale_id')
+            ->where('r.request_key', $key)->where('s.employee_id', $employeeId)
+            ->where('s.sale_type', SALE_TYPE_RETURN)->where('s.sale_status', COMPLETED)->get()->getRowArray();
+    }
+
+    /** Original tenders only: later debt collection is a separate receipt. */
+    public function getReceiptTenders(int $saleId): array
+    {
+        return $this->db->table('sales_payments AS p')->select('p.*')
+            ->join('customer_collection_receipts AS c', 'c.payment_id = p.payment_id', 'left')
+            ->where('p.sale_id', $saleId)->where('c.receipt_id', null)
+            ->orderBy('p.payment_id')->get()->getResultArray();
+    }
+
     public function getReturnOriginalId(int $saleId): int
     {
         return (int)($this->db->table('pos_linked_returns')->select('original_sale_id')
@@ -1283,6 +1379,7 @@ class Sale extends Model
             quantity_purchased,
             item_cost_price,
             item_unit_price,
+            historical_return_net,
             fx_catalog_exempt,
             fx_catalog_price,
             fx_catalog_revision,
@@ -1464,9 +1561,9 @@ class Sale extends Model
 
         $decimals = totals_decimals();
 
-        $sale_price = 'CASE WHEN sales_items.discount_type = ' . PERCENT
+        $sale_price = 'COALESCE(sales_items.historical_return_net, CASE WHEN sales_items.discount_type = ' . PERCENT
             . " THEN sales_items.quantity_purchased * sales_items.item_unit_price - ROUND(sales_items.quantity_purchased * sales_items.item_unit_price * sales_items.discount / 100, $decimals) "
-            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END';
+            . 'ELSE sales_items.quantity_purchased * (sales_items.item_unit_price - sales_items.discount) END)';
 
         $sale_cost = 'SUM(sales_items.item_cost_price * sales_items.quantity_purchased)';
 
@@ -1475,13 +1572,8 @@ class Sale extends Model
         $internal_tax = 'IFNULL(SUM(sales_items_taxes.internal_tax), 0)';
         $cash_adjustment = 'IFNULL(SUM(payments.sale_cash_adjustment), 0)';
 
-        if ($config['tax_included']) {
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $cash_adjustment";
-            $sale_subtotal = "$sale_total - $internal_tax";
-        } else {
-            $sale_subtotal = "ROUND(SUM($sale_price), $decimals) - $internal_tax + $cash_adjustment";
-            $sale_total = "ROUND(SUM($sale_price), $decimals) + $sales_tax + $cash_adjustment";
-        }
+        $sale_subtotal = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) - $internal_tax + $cash_adjustment";
+        $sale_total = "(ROUND(SUM(CASE WHEN sales_items.historical_return_net IS NULL THEN $sale_price ELSE 0 END), $decimals) + COALESCE(SUM(sales_items.historical_return_net),0)) + $sales_tax + $cash_adjustment";
 
         // Create a temporary table to contain all the sum of taxes per sale item
         $sql = 'CREATE TEMPORARY TABLE IF NOT EXISTS ' . $this->db->prefixTable('sales_items_taxes_temp') .
@@ -1490,9 +1582,9 @@ class Sale extends Model
                 SELECT sales_items_taxes.sale_id AS sale_id,
                     sales_items_taxes.item_id AS item_id,
                     sales_items_taxes.line AS line,
-                    SUM(ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ')) AS tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 0 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS internal_tax,
-                    SUM(ROUND(CASE WHEN sales_items_taxes.tax_type = 1 THEN sales_items_taxes.item_tax_amount ELSE 0 END, ' . $decimals . ')) AS sales_tax
+                    SUM(CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END) AS tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 0 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS internal_tax,
+                    SUM(CASE WHEN sales_items_taxes.tax_type = 1 THEN CASE WHEN sales_items.historical_return_net IS NOT NULL THEN sales_items_taxes.item_tax_amount ELSE ROUND(sales_items_taxes.item_tax_amount, ' . $decimals . ') END ELSE 0 END) AS sales_tax
                 FROM ' . $this->db->prefixTable('sales_items_taxes') . ' AS sales_items_taxes
                 INNER JOIN ' . $this->db->prefixTable('sales') . ' AS sales
                     ON sales.sale_id = sales_items_taxes.sale_id

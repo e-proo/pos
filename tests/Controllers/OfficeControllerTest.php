@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Models\Employee;
 use CodeIgniter\Config\Services;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -57,10 +58,10 @@ class OfficeControllerTest extends CIUnitTestCase
         $sessionSpy->setLogger(Services::logger());
         Services::injectMock('session', $sessionSpy);
 
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => 1,
             'menu_group' => 'office',
-        ]);
+        ]));
 
         $response = $this->post('/office/logout');
 
@@ -72,10 +73,10 @@ class OfficeControllerTest extends CIUnitTestCase
 
     public function testPostLogout_RejectsGetRequest(): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => 1,
             'menu_group' => 'office',
-        ]);
+        ]));
 
         $this->expectException(PageNotFoundException::class);
         $this->get('/office/logout');

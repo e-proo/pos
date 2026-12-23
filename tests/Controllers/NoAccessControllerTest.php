@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Controllers\No_access;
 use App\Models\Module;
 use CodeIgniter\Config\Factories;
@@ -58,7 +59,7 @@ class NoAccessControllerTest extends CIUnitTestCase
         $this->assertStringNotContainsString('<img src=x', $rendered);
         $this->assertStringNotContainsString('<script>alert("perm")</script>', $rendered);
 
-        $this->withSession(['person_id' => 1, 'menu_group' => 'home']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1, 'menu_group' => 'home']));
         $response = $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
             ->get('/no_access/sales/sales_delete');
 

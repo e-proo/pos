@@ -271,4 +271,45 @@ class EmployeeTest extends CIUnitTestCase
 
         $this->assertTrue((bool) $result);
     }
+
+    public function testIsLoggedIn_RejectsLegacySessionWithoutCredentialProof(): void
+    {
+        session()->set('person_id', 1);
+        session()->remove(Employee::SESSION_PROOF);
+        $this->assertFalse(model(Employee::class)->is_logged_in());
+    }
+
+    public function testIsLoggedIn_RejectsOldProofAfterPasswordChange(): void
+    {
+        $employeeId = $this->createEmployee();
+        $employee = model(Employee::class);
+        $username = $employee->getInfo($employeeId)->username;
+        $this->assertTrue($employee->login($username, 'password123'));
+        $this->assertTrue($employee->is_logged_in());
+        $this->assertTrue($employee->change_password([
+            'password' => password_hash('newpassword123', PASSWORD_DEFAULT),
+            'hash_version' => 2,
+        ], $employeeId));
+        $this->assertFalse($employee->is_logged_in());
+        $employee->clearInvalidSession();
+        $this->assertNull(session('person_id'));
+        $this->assertNull(session(Employee::SESSION_PROOF));
+        $this->assertFalse($employee->login($username, 'password123'));
+        $this->assertTrue($employee->login($username, 'newpassword123'));
+        $this->assertTrue($employee->is_logged_in());
+    }
+
+    public function testIsLoggedIn_RejectsDisabledAccountEvenWithExistingProof(): void
+    {
+        $employeeId = $this->createEmployee();
+        $employee = model(Employee::class);
+        $username = $employee->getInfo($employeeId)->username;
+        $this->assertTrue($employee->login($username, 'password123'));
+        $this->assertTrue($employee->is_logged_in());
+        $this->db->table('employees')->where('person_id', $employeeId)->update(['deleted' => 1]);
+        $this->assertFalse($employee->is_logged_in());
+        $this->assertFalse($employee->login($username, 'password123'));
+        $employee->clearInvalidSession();
+        $this->assertNull(session('person_id'));
+    }
 }

@@ -1,0 +1,33 @@
+/* The store preference applies only to document printing, not the application UI. */
+html { --pos-print-family: "POSPrint-tajawal", Tahoma, Arial, sans-serif; }
+html[data-pos-print-font="ibm-plex"] { --pos-print-family: "POSPrint-ibm-plex", Tahoma, Arial, sans-serif; }
+html[data-pos-print-font="noto-sans"] { --pos-print-family: "POSPrint-noto-sans", Tahoma, Arial, sans-serif; }
+html[data-pos-print-font="cairo"] { --pos-print-family: "POSPrint-cairo", Tahoma, Arial, sans-serif; }
+#receipt_wrapper_58.thermal-receipt { font-family: var(--pos-print-family) !important; }
+@media print {
+    html[data-pos-print-font] body,
+    html[data-pos-print-font] :is(h1,h2,h3,h4,h5,h6,p,table,th,td,li,label,dt,dd,div,bdi,strong,small),
+    html[data-pos-print-font] span:not(.glyphicon):not([class^="fa"]):not([class*=" icon"]) {
+        font-family: var(--pos-print-family) !important;
+    }
+}
+@media screen {
+    .print-font-settings fieldset { margin: 0; padding: 0; border: 0; }
+    .print-font-settings legend { font-size: 17px; font-weight: 700; color: var(--pos-ink); margin: 0 0 12px; }
+    .print-font-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+    .print-font-option { display: grid; gap: 10px; border: 1px solid var(--pos-line,#d5e1db); border-radius: 12px; padding: 12px; margin: 0; cursor: pointer; min-width: 0; background: #fff; }
+    .print-font-option:has(input:checked) { border-color: var(--pos-brand,#12664c); box-shadow: 0 0 0 1px var(--pos-brand,#12664c); background: #f4faf6; }
+    .print-font-option-label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-height: 44px; color: var(--pos-ink); }
+    .print-font-option-label input { width: 20px; height: 20px; margin: 0; accent-color: #12664c; flex: none; }
+    .print-font-option-label small { color: #12664c; padding: 2px 7px; background: #e3f2ea; border-radius: 6px; }
+    .print-font-example { display: grid; gap: 4px; background: #fff; border: 1px solid #d5e1db; padding: 12px; border-radius: 8px; color: #142f27; min-width: 0; }
+    .print-font-example strong { font-size: 22px; font-weight: 700; }
+    .print-font-example > span { font-size: 15px; font-weight: 400; }
+    .print-font-balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 8px; background: #e3f2ea; color: #12664c; border-radius: 6px; }
+    .print-font-balance bdi { font-weight: 700; }
+    [data-font-example="tajawal"] { font-family: "POSPrint-tajawal", sans-serif; }
+    [data-font-example="ibm-plex"] { font-family: "POSPrint-ibm-plex", sans-serif; }
+    [data-font-example="noto-sans"] { font-family: "POSPrint-noto-sans", sans-serif; }
+    [data-font-example="cairo"] { font-family: "POSPrint-cairo", sans-serif; }
+    @media (max-width: 650px) { .print-font-options { grid-template-columns: minmax(0,1fr); } .print-font-settings .pw-actions > button { width: 100%; } }
+}

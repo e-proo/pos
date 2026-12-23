@@ -18,6 +18,7 @@
 <div id="page_subtitle"><?= esc($subtitle) ?></div>
 
 <div id="toolbar">
+    <?= view('partial/financial_tabular_print',['title'=>$title,'subtitle'=>$subtitle,'config'=>$config,'headers'=>$headers,'summary_data'=>$summary_data,'overall_summary_data'=>$overall_summary_data,'details_data'=>$details_data,'details_data_rewards'=>$details_data_rewards ?? []], ['saveData'=>false]) ?>
     <div class="pull-left form-inline" role="toolbar">
         <!-- Toggle Button -->
         <button id="toggleCostProfitButton" class="btn btn-default btn-sm print_hide">

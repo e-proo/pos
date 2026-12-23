@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Libraries\Barcode_lib;
 use App\Libraries\Receiving_lib;
 use App\Libraries\Sale_lib;
+use App\Libraries\ReceiptPrint;
 use App\Libraries\Tax_lib;
 use App\Models\Appconfig;
 use App\Models\Attribute;
@@ -386,7 +387,7 @@ class Config extends Secure_Controller
             'email'         => strtolower($this->request->getPost('email', FILTER_SANITIZE_EMAIL)),
             'fax'           => $this->request->getPost('fax'),
             'website'       => $this->request->getPost('website', FILTER_SANITIZE_URL),
-            'return_policy' => $this->request->getPost('return_policy')
+            'return_policy' => ReceiptPrint::returnPolicy($this->request->getPost('return_policy'))
         ];
 
         if (!empty($upload_data['orig_name']) && $upload_data['raw_name']) {
@@ -1043,7 +1044,12 @@ class Config extends Secure_Controller
      */
     public function postSaveReceipt(): ResponseInterface
     {
+        $paper = $this->request->getPost(ReceiptPrint::PAPER_KEY) ?? ReceiptPrint::paper($this->config);
+        if (!in_array($paper, ReceiptPrint::PAPERS, true)) {
+            return $this->response->setStatusCode(422)->setJSON(['success'=>false, 'message'=>lang('Config.saved_unsuccessfully')]);
+        }
         $batchSaveData = [
+            ReceiptPrint::PAPER_KEY         => $paper,
             'receipt_template'              => Sale_lib::isValidReceiptTemplate($this->request->getPost('receipt_template'))
                 ? $this->request->getPost('receipt_template')
                 : 'receipt_default',

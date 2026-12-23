@@ -20,13 +20,21 @@ class Customer_receivable extends Model
         return $this->db->protectIdentifiers($this->db->prefixTable($name));
     }
 
-    private function balancesSql(): string
+    private function balancesSql(?array $customerIds = null): string
     {
         $r = $this->tableName('customer_receivables');
         $c = $this->tableName('customer_collection_receipts');
         $k = $this->tableName('customer_return_credits');
 
         $opening = $this->tableName('customer_opening_balances');
+
+        $invoiceFilter = '';
+        $openingFilter = '';
+        if ($customerIds !== null) {
+            $ids = implode(',', array_map('intval', $customerIds));
+            $invoiceFilter = "WHERE r.customer_id IN ($ids)";
+            $openingFilter = "WHERE o.customer_id IN ($ids)";
+        }
 
         // Aggregate each child table before joining to prevent receipt/credit fan-out.
         return "SELECT r.sale_id, NULL AS opening_id, r.customer_id, r.original_due, r.opened_at, r.due_date, COALESCE(c.total, 0.00) AS collected,
@@ -36,12 +44,45 @@ class Customer_receivable extends Model
                 LEFT JOIN (SELECT sale_id, SUM(amount) total FROM $c GROUP BY sale_id) c ON c.sale_id = r.sale_id
                 LEFT JOIN (SELECT original_sale_id, SUM(amount) total FROM $k GROUP BY original_sale_id) k
                   ON k.original_sale_id = r.sale_id
+                $invoiceFilter
                 UNION ALL
                 SELECT NULL, o.opening_id, o.customer_id, o.original_due, o.opened_at, o.due_date,
                        COALESCE(c.total, 0.00), 0.00, o.original_due - COALESCE(c.total, 0.00)
                 FROM $opening o
                 LEFT JOIN (SELECT opening_id, SUM(amount) total FROM $c WHERE opening_id IS NOT NULL GROUP BY opening_id) c
-                  ON c.opening_id = o.opening_id";
+                  ON c.opening_id = o.opening_id
+                $openingFilter";
+    }
+
+    /**
+     * Current ledger balances for the visible customer page, using the same entries as the statement.
+     *
+     * @param list<int|string> $customerIds
+     * @return array<int, string>
+     */
+    public function outstandingForCustomers(array $customerIds): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $balances = $this->balancesSql($customerIds);
+        $rows = $this->db->query(
+            "SELECT customer_id, SUM(remaining) AS outstanding FROM ($balances) balances GROUP BY customer_id"
+        )->getResultArray();
+
+        return array_column($rows, 'outstanding', 'customer_id');
+    }
+
+    public function hasOutstandingForCustomers(array $customerIds): bool
+    {
+        if ($customerIds === []) {
+            return false;
+        }
+
+        $balances = $this->balancesSql($customerIds);
+        return $this->db->query("SELECT 1 FROM ($balances) balances WHERE remaining > 0 LIMIT 1")
+            ->getRowArray() !== null;
     }
 
     public function balancesForSales(array $saleIds): array
@@ -67,7 +108,7 @@ class Customer_receivable extends Model
         return array_column($rows, null, 'sale_id');
     }
 
-    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page): array
+    public function agingOverview(string $today, string $search, string $filter, string $sort, int $page, ?int $exportLimit = null, ?int $customerId = null): array
     {
         $balances = $this->balancesSql();
         $p = $this->tableName('people');
@@ -88,8 +129,8 @@ class Customer_receivable extends Model
             default => 'overdue DESC, outstanding DESC, customer_id'
         };
         $like = '%' . $this->db->escapeLikeString($search) . '%';
-        $offset = (max(1, min(100000, $page)) - 1) * self::PAGE_SIZE;
-        $limit = self::PAGE_SIZE;
+        $offset = $exportLimit === null ? (max(1, min(100000, $page)) - 1) * self::PAGE_SIZE : 0;
+        $limit = $exportLimit === null ? self::PAGE_SIZE : max(1, min(5000, $exportLimit));
         $rows = $this->db->query(
             "WITH balances AS ($balances),
              classified AS (
@@ -103,7 +144,7 @@ class Customer_receivable extends Model
                     ELSE 'days_91_plus' END AS bucket,
                     CASE WHEN b.due_date < clock.today THEN b.remaining ELSE 0.00 END AS overdue_amount
                 FROM balances b CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
-                WHERE b.remaining > 0
+                WHERE b.remaining > 0 AND (? IS NULL OR b.customer_id = ?)
              ), totals AS (
                 SELECT customer_id, COUNT(sale_id) AS open_invoices, COUNT(opening_id) AS open_opening_balances,
                        SUM(remaining) AS outstanding,
@@ -120,7 +161,7 @@ class Customer_receivable extends Model
                     OR c.company_name LIKE ? ESCAPE '!' OR c.account_number LIKE ? ESCAPE '!'
                     OR p.phone_number LIKE ? ESCAPE '!')
              ORDER BY $orderSql LIMIT $limit OFFSET $offset",
-            [$today, $search, $like, $like, $like, $like]
+            [$today, $customerId, $customerId, $search, $like, $like, $like, $like]
         )->getResultArray();
 
         return [
@@ -131,21 +172,24 @@ class Customer_receivable extends Model
         ];
     }
 
-    public function collectionQueue(string $today, string $filter, int $page): array
+    public function collectionQueue(string $today, string $filter, int $page, string $search = '', string $outcome = '', ?int $exportLimit = null): array
     {
         $balances = $this->balancesSql();
         $followups = $this->tableName('customer_collection_followups');
         $people = $this->tableName('people');
         $customers = $this->tableName('customers');
-        $limit = Customer_collection_followup::PAGE_SIZE + 1;
-        $offset = (max(1, min(100000, $page)) - 1) * Customer_collection_followup::PAGE_SIZE;
+        $limit = $exportLimit === null ? Customer_collection_followup::PAGE_SIZE + 1 : min(5001,max(1,$exportLimit));
+        $offset = $exportLimit === null ? (max(1, min(100000, $page)) - 1) * Customer_collection_followup::PAGE_SIZE : 0;
         $condition = match ($filter) {
             'overdue' => 'f.next_on < clock.today',
             'upcoming' => 'f.next_on > clock.today',
+            'today' => 'f.next_on = clock.today',
+            'unscheduled' => 'f.next_on IS NULL',
             'open' => '1 = 1',
             default => 'f.next_on <= clock.today',
         };
 
+        $like = '%' . $this->db->escapeLikeString($search) . '%';
         return $this->db->query(
             "WITH debt AS (
                 SELECT customer_id, SUM(remaining) AS outstanding
@@ -158,9 +202,12 @@ class Customer_receivable extends Model
              JOIN {$customers} c ON c.person_id = f.customer_id
              JOIN {$people} p ON p.person_id = f.customer_id
              CROSS JOIN (SELECT CAST(? AS DATE) AS today) clock
-             WHERE f.closed = 0 AND {$condition}
+             WHERE f.closed = 0 AND {$condition} AND (? = '' OR f.outcome = ?)
+               AND (? = '' OR CONCAT_WS(' ', p.first_name, p.last_name) LIKE ? ESCAPE '!'
+                    OR p.phone_number LIKE ? ESCAPE '!'
+                    OR c.account_number LIKE ? ESCAPE '!' OR c.company_name LIKE ? ESCAPE '!')
              ORDER BY f.next_on IS NULL, f.next_on, f.customer_id LIMIT {$limit} OFFSET {$offset}",
-            [$today]
+            [$today, $outcome, $outcome, $search, $like, $like, $like, $like]
         )->getResultArray();
     }
 
@@ -215,7 +262,7 @@ class Customer_receivable extends Model
         return $this->db->table('customer_receivables')->whereIn('sale_id', $saleIds)->countAllResults() > 0;
     }
 
-    public function periodStatement(int $customerId, string $from, string $to): array
+    public function periodStatement(int $customerId, string $from, string $to, int $movementLimit = 5000): ?array
     {
         $r = $this->tableName('customer_receivables');
         $c = $this->tableName('customer_collection_receipts');
@@ -236,30 +283,36 @@ class Customer_receivable extends Model
                 WHERE customer_id = ? AND opened_at <= ?
              ), entries AS (
                 SELECT 1 AS kind, sale_id AS entry_id, sale_id, invoice_number,
-                       opened_at AS occurred_at, original_due AS amount
+                       opened_at AS occurred_at, original_due AS amount, NULL AS opening_id, NULL AS correction_scope
                 FROM invoices
                 UNION ALL
-                SELECT 2, c.receipt_id, i.sale_id, i.invoice_number, c.received_at, -c.amount
-                FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.received_at <= ?
+                SELECT 2, c.receipt_id, IF(c.account_amount IS NULL, i.sale_id, NULL), i.invoice_number,
+                       c.received_at, -COALESCE(c.account_amount, c.amount), NULL, c.correction_scope
+                FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
                 UNION ALL
-                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount
+                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount, NULL, NULL
                 FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
                 JOIN $s s ON s.sale_id = k.return_sale_id WHERE s.sale_time <= ?
                 UNION ALL
-                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due FROM old_balances
+                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due, opening_id, NULL FROM old_balances
                 UNION ALL
-                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -c.amount
-                FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.received_at <= ?
+                SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -COALESCE(c.account_amount, c.amount),
+                       IF(c.account_amount IS NULL, o.opening_id, NULL), c.correction_scope
+                FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
              )
              SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
-                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount
+                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount, NULL AS opening_id, NULL AS correction_scope
              FROM entries WHERE occurred_at < ?
              UNION ALL
-             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount
+             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount, opening_id, correction_scope
              FROM entries WHERE occurred_at >= ?
-             ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id",
-            [$customerId, $end, $customerId, $end, $end, $end, $end, $start, $start]
+             ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id
+             LIMIT ?",
+            [$customerId, $end, $customerId, $end, $end, $end, $end, $start, $start, $movementLimit + 2]
         )->getResultArray();
+        if (count($rows) > $movementLimit + 1) {
+            return null; // Never expose partial financial totals.
+        }
         $opening = array_shift($rows)['amount'];
         $closing = $opening;
         $totals = ['invoice' => '0.00', 'collection' => '0.00', 'return' => '0.00', 'opening_entry' => '0.00'];
@@ -284,7 +337,7 @@ class Customer_receivable extends Model
 
     public function statement(int $customerId): array
     {
-        $balances = $this->balancesSql();
+        $balances = $this->balancesSql([$customerId]);
         $s = $this->tableName('sales');
         $opening = $this->tableName('customer_opening_balances');
         $rows = $this->db->query(

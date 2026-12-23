@@ -4,6 +4,9 @@ namespace App\Controllers;
 
 use App\Libraries\PurchaseFx;
 use App\Libraries\PurchaseInvoiceInput;
+use App\Libraries\PurchasePrint;
+use App\Models\SupplierPayable;
+use Config\OSPOS;
 use App\Models\Item;
 use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
@@ -32,7 +35,15 @@ class Quick_receipts extends Secure_Controller
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $locations = $this->locations->get_allowed_locations('receivings');
-        $receipts = $this->receipts->recent(array_keys($locations));
+        $native=\App\Libraries\GridDocument::requested();
+        $receipts = $this->receipts->recent(array_keys($locations),$native?\App\Libraries\GridDocument::LIMIT+1:100);
+        if($native){
+            $arabic=str_starts_with(current_language_code(),'ar');
+            $labels=$arabic?['مرجع سطر التوريد','الحالة']:['Delivery-line reference','State'];
+            $labelsByState=$arabic?['draft'=>'مسودة','received'=>'مستلم','reversed'=>'معكوس']:['draft'=>'Draft','received'=>'Received','reversed'=>'Reversed'];
+            return \App\Libraries\GridDocument::respond($this->response,$arabic?'الاستلامات':'Receipts',$labels,
+                array_map(static fn($row)=>['#'.$row['quick_receipt_id'].' · '.$row['receiving_reference'],$labelsByState[$row['state']]??$row['state']],$receipts));
+        }
         if ($this->json()) {
             return $this->response->setJSON(['receipts' => $receipts]);
         }
@@ -303,16 +314,24 @@ class Quick_receipts extends Secure_Controller
     private function page(array $data): string
     {
         $supplierName = $itemName = '';
+        $nativeReceipt = null;
         if (isset($data['receipt'])) {
             $supplier = model(Supplier::class)->getInfo((int) $data['receipt']['supplier_id']);
             $item = model(Item::class)->getInfo((int) $data['receipt']['item_id']);
             $supplierName = (string) ($supplier->company_name ?? '');
             $itemName = (string) ($item->name ?? '');
+            try {
+                $location = $this->locations->get_allowed_locations('receivings')[(int) $data['receipt']['location_id']] ?? '';
+                $nativeReceipt = PurchasePrint::quick($data['receipt'], $data['invoiceLines'] ?? [], $supplierName, $itemName, $location, config(OSPOS::class)->settings);
+            } catch (Throwable $error) {
+                log_message('error', 'Quick receipt PDF preparation failed.');
+            }
         }
 
         return view('receivings/quick', $data + [
             'canManage' => $this->canManage(), 'canPurchaseInvoice' => $this->canPurchaseInvoice(),
-            'supplierName' => $supplierName, 'itemName' => $itemName,
+            'supplierName' => $supplierName, 'itemName' => $itemName, 'nativeReceipt'=>$nativeReceipt,
+            'canPrintInvoice'=>$this->canPurchaseInvoice() || $this->employee->has_grant(SupplierPayable::PERMISSION, $this->employeeId()),
         ]);
     }
 }

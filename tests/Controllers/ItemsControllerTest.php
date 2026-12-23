@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\Config;
 use CodeIgniter\Events\Events;
@@ -86,10 +87,10 @@ class ItemsControllerTest extends CIUnitTestCase
 
     protected function loginAsItemsEmployee(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     protected function baseItemPostData(): array
@@ -2255,7 +2256,7 @@ class ItemsControllerTest extends CIUnitTestCase
     {
         $employeeId = $this->createItemsEmployee();
         $this->loginAsItemsEmployee($employeeId);
-        session()->set('person_id', $employeeId);
+        session()->set(EmployeeSessionFixture::data(['person_id' => $employeeId]));
         $existingId = $this->createTestItem();
 
         $allowedLocations  = $this->stock_location->get_allowed_locations();

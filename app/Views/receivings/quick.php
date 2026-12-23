@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\PurchasePrint;
 $ar = str_starts_with(current_language_code(), 'ar');
 $t = static fn (string $english, string $arabic): string => esc($ar ? $arabic : $english);
 $base = 'quick_receipts/';
@@ -60,7 +61,7 @@ $errors = [
             <h2 id="quick-recent" tabindex="-1"><?= $t('Recent receipts', 'آخر الاستلامات') ?></h2>
             <?php if ($receipts === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_recent')) ?></p><?php else: ?>
             <?= view('partial/pos_data_table', [
-                'id' => 'quick-receipts', 'labelledBy' => 'quick-recent',
+                'id' => 'quick-receipts', 'labelledBy' => 'quick-recent', 'mode'=>'page', 'exportUrl'=>site_url('quick_receipts').'?format=pdf-data',
                 'headers' => ['reference' => $t('Delivery-line reference', 'مرجع سطر التوريد'), 'state' => $t('State', 'الحالة')],
                 'rows' => array_map(static fn(array $row): array => [
                     'reference' => [
@@ -101,6 +102,11 @@ $errors = [
                 <dt><?= $t('Reversal', 'العكس') ?></dt><dd><?= esc($receipt['reversed_at']) ?> : <?= esc($receipt['reversal_reason']) ?></dd>
             <?php endif ?>
         </dl>
+        <?= view('partial/pos_receipt_print', [
+            'nativeReceipt'=>$nativeReceipt ?? null,
+            'errorText'=>PurchasePrint::label('error'),
+            'filename'=>'quick-receipt-' . $id . '.pdf',
+        ]) ?>
         </section>
 
         <?php if ($receipt['state'] === 'draft' && $canManage): ?>
@@ -137,6 +143,9 @@ $errors = [
                     <?php endif ?>
                     </td>
                     <td class="pos-table-row-actions">
+                    <?php if (!empty($line['currency_invoice_id']) && $canPrintInvoice): ?>
+                        <?= anchor('purchase-invoices/' . (int) $line['currency_invoice_id'] . '/document?quick=' . $id, esc(PurchasePrint::label('open_invoice')), ['class'=>'btn btn-default pw-btn pw-secondary']) ?>
+                    <?php endif ?>
                     <?php if ($line['reversed_at'] !== null): ?>
                         <p><?= $t('Cancelled with supplier credit', 'ملغى مقابل مرجع إشعار دائن') ?>: <?= esc($line['credit_reference']) ?> · <?= esc($line['reason']) ?></p>
                     <?php elseif ($canManage && $receipt['state'] === 'received' && ($line['currency_code'] === null || $canPurchaseInvoice)): ?>

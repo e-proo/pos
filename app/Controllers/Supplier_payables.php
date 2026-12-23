@@ -5,6 +5,13 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\SupplierPayable;
+use App\Models\PurchaseCurrencyInvoice;
+use App\Models\PurchaseFxRate;
+use App\Models\Stock_location;
+use App\Libraries\PurchasePrint;
+use App\Libraries\GridDocument;
+use Config\OSPOS;
+use Throwable;
 use App\Models\CashDrawer;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
@@ -28,7 +35,14 @@ class Supplier_payables extends Secure_Controller
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $page = max(1, min(10000, (int) $this->request->getGet('page')));
         $supplier = max(0, (int) $this->request->getGet('supplier'));
-        $rows = $this->ledger->invoices($page, $supplier);
+        $native=GridDocument::requested();
+        $rows = $this->ledger->invoices($page,$supplier,$native?GridDocument::LIMIT+1:null);
+        if($native){
+            $t=static fn($key)=>lang('SupplierPayables.'.$key);
+            $payload=array_map(static fn($r)=>[$r['company_name'],$r['invoice_reference'],$r['invoice_date'],$r['currency_code'],$r['invoice_total'],$t($r['terms_id']!==null?'opened':'unopened')],$rows);
+            return GridDocument::respond($this->response,$t('title'),[$t('supplier'),$t('invoice_ref'),$t('invoice_date'),lang('FxRetail.currency'),$t('invoice_total'),lang('PurchaseFx.invoice_state')],
+                $payload,[4],$supplier>0?lang('Suppliers.supplier').' #'.$supplier:'');
+        }
 
         return view('receivings/supplier_payables', ['rows' => array_slice($rows, 0, 30), 'page' => $page, 'supplier' => $supplier, 'more' => count($rows) > 30]);
     }
@@ -50,14 +64,60 @@ class Supplier_payables extends Secure_Controller
         $invoice = $this->ledger->invoice($id);
         if ($invoice !== null) {
             $this->response->setHeader('Cache-Control', 'private, no-store');
-            foreach ($this->ledger->paymentHistory($id) as $row) {
+            $history = $this->ledger->paymentHistory($id);
+            foreach ($history as $row) {
                 if ((int) $row['payment_id'] === $payment) {
-                    return view('receivings/supplier_payment_voucher', ['invoice' => $invoice, 'payment' => $row]);
+                    $nativeReceipt = null;
+                    try {
+                        $nativeReceipt = PurchasePrint::voucher($invoice, $row, $history, config(OSPOS::class)->settings);
+                    } catch (Throwable $error) {
+                        log_message('error', 'Supplier voucher PDF preparation failed for {id}.', ['id'=>$payment]);
+                    }
+                    return view('receivings/supplier_payment_voucher', ['invoice' => $invoice, 'payment' => $row, 'nativeReceipt'=>$nativeReceipt]);
                 }
             }
         }
 
         return $this->response->setStatusCode(404);
+    }
+
+    /** Full historical invoice, including quick-receiving allocations across permitted locations. */
+    public function getPurchaseDocument(int $id): ResponseInterface|string
+    {
+        $employee = (int) $this->session->get('person_id');
+        if (!$this->authorized() && !$this->employee->has_grant(PurchaseFxRate::PERMISSION, $employee)) {
+            return $this->response->setStatusCode(403);
+        }
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $invoice = $this->ledger->invoice($id);
+        if ($invoice === null) return $this->response->setStatusCode(404);
+        $lines = model(PurchaseCurrencyInvoice::class)->printLines($id);
+        $locations = model(Stock_location::class);
+        foreach ($lines as $line) {
+            if (!$locations->is_allowed_location((int) $line['location_id'], 'receivings')) {
+                return $this->response->setStatusCode(403);
+            }
+        }
+        $nativeReceipt = null;
+        try {
+            $nativeReceipt = PurchasePrint::invoice($invoice, $lines, config(OSPOS::class)->settings);
+        } catch (Throwable $error) {
+            log_message('error', 'Purchase invoice PDF preparation failed for {id}.', ['id'=>$id]);
+        }
+        $quick = $this->request->getGet('quick');
+        $backQuickId = null;
+        if (is_string($quick) && ctype_digit($quick)) {
+            foreach ($lines as $line) {
+                if ((int) ($line['quick_receipt_id'] ?? 0) === (int) $quick && (int) $quick > 0) {
+                    $backQuickId = (int) $quick;
+                    break;
+                }
+            }
+        }
+        return view('receivings/purchase_invoice_document', [
+            'invoice'=>$invoice, 'nativeReceipt'=>$nativeReceipt, 'canOpenPayables'=>$this->authorized(),
+            'backQuickId'=>$backQuickId,
+        ]);
     }
 
     public function postOpen(int $id): ResponseInterface|string

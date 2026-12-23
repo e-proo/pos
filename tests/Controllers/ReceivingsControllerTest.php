@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -38,10 +39,10 @@ class ReceivingsControllerTest extends CIUnitTestCase
 
     protected function loginAsReceivingsEmployee(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     public function testPostChangeMode_RejectsUnauthorizedDestination(): void

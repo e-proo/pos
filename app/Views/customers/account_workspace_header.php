@@ -1,0 +1,19 @@
+<?php
+use App\Libraries\CustomerStatementExport;
+$label = static fn (string $key): string => esc(CustomerStatementExport::label($key));
+?>
+<header class="print-header pw-head customer-statement-heading">
+    <div>
+        <?php if (!empty($storeName)): ?><p class="statement-store"><?= esc($storeName) ?></p><?php endif ?>
+        <h1 id="statement-heading"><?= esc(lang('Receivables.statement')) ?></h1>
+        <p class="statement-name"><bdi><?= esc($customerName) ?></bdi></p>
+    </div>
+    <?php if ($canExport): ?>
+        <div class="pw-actions statement-export-actions print_hide">
+            <button class="pw-btn" type="button" id="print-statement" aria-haspopup="dialog"><?= $label('print') ?></button>
+            <?php if ($xlsxEnabled): ?><a class="pw-btn pw-secondary statement-export-excel" href="<?= $exportUrl('xlsx') ?>"><?= esc(lang('CustomerActivity.xlsx')) ?></a><?php endif ?>
+            <?php if ($csvEnabled): ?><a class="pw-btn pw-secondary" href="<?= $exportUrl('csv') ?>"><?= esc(lang('CustomerActivity.csv')) ?></a><?php endif ?>
+        </div>
+    <?php endif ?>
+</header>
+<?= view('customers/workspace_nav', ['section' => 'account_statement', 'customerId' => $customerId]) ?>

@@ -123,7 +123,7 @@ class PurchaseFxRate extends Model
             ->select('rate_id,currency_code,yer_per_unit,effective_at,recorded_at,source_reference,recorded_by')
             ->orderBy('recorded_at', 'DESC')
             ->orderBy('rate_id', 'DESC')
-            ->get(min(50, max(1, $limit)))->getResultArray();
+            ->get(min(5001, max(1, $limit)))->getResultArray();
 
         foreach ($rows as &$row) {
             $row['rate_id'] = (int) $row['rate_id'];

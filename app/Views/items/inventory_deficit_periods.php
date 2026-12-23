@@ -39,7 +39,7 @@ if ($manager) {
         <p class="alert alert-info"><?= esc(lang('InventoryDeficit.empty')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table data-pos-grid="page" role="table" class="table table-striped pos-stock-card-table">
+            <table data-pos-grid="page" data-export-url="<?= esc($url.'?'.http_build_query(['location'=>$location,'scope'=>$scope,'format'=>'pdf-data']),'attr') ?>" role="table" class="table table-striped pos-stock-card-table">
                 <thead role="rowgroup"><tr role="row">
                     <th role="columnheader" scope="col"><?= esc(lang('Items.name')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('Items.item_number')) ?></th>

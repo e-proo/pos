@@ -89,12 +89,12 @@
     .recv-cart #register td { padding: 7px 4px; }
     .recv-cart #register :is(.recv-total-heading,.is-total) { text-align: end; white-space: nowrap; }
     .recv-cart #register :is(input,select) { max-width: 100%; }
-    .recv-cart #register :is(.is-update button,.is-delete a) { min-height: 44px; min-width: 44px; padding: 8px; }
-    .recv-cart #register .is-delete a, .recv-cart #register .is-update button {
+    .recv-cart #register :is(.is-update button,.is-delete button) { min-height: 44px; min-width: 44px; padding: 8px; }
+    .recv-cart #register .is-delete button, .recv-cart #register .is-update button {
         display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--soft); color: var(--brand);
     }
-    .recv-cart #register .is-delete a { color: #9a351f; background: #fdf1ee; }
-    .recv-cart #register .is-delete a:hover { background: #fbe3de; }
+    .recv-cart #register .is-delete button { color: #9a351f; background: #fdf1ee; }
+    .recv-cart #register .is-delete button:hover { background: #fbe3de; }
     .recv-cart #register .is-update button:hover { background: #d9ece2; }
     .recv-price-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block: 12px; }
     .recv-price-count output { display: inline; padding: 0; color: var(--brand); font-weight: 700; }
@@ -214,8 +214,8 @@
     .recv-cart #register .pos-stock-register-line td { padding-block: 3px; }
     .recv-cart #register .is-sku .pos-stock-cell-label[hidden] { display: inline !important; margin-inline-end: 8px; }
     .recv-cart #register .pos-stock-register-line :is(.is-delete, .is-update) .pos-stock-cell-label[hidden] { display: none !important; }
-    .recv-cart #register :is(.is-delete a,.is-update button) { width: 100%; gap: 7px; }
-    .recv-cart #register :is(.is-delete a,.is-update button)::after { content: attr(aria-label); font-size: 14px; }
+    .recv-cart #register :is(.is-delete button,.is-update button) { width: 100%; gap: 7px; }
+    .recv-cart #register :is(.is-delete button,.is-update button)::after { content: attr(aria-label); font-size: 14px; }
     .recv-cart #register .input-group { width: 100%; }
     .recv-cart #register .input-group .form-control { min-width: 0; padding-inline: 4px; }
 

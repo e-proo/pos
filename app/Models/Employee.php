@@ -14,6 +14,8 @@ use stdClass;
  */
 class Employee extends Person
 {
+    public const SESSION_PROOF = 'employee_auth_proof';
+
     public Session $session;
     protected $table = 'Employees';
     protected $primaryKey = 'person_id';
@@ -380,15 +382,16 @@ class Employee extends Person
 
             // Compare passwords depending on the hash version
             if ($row->hash_version === '1' && $row->password === md5($password)) {
-                $builder->where('person_id', $row->person_id);
+                $builder->where(['person_id' => $row->person_id, 'password' => $row->password, 'deleted' => 0]);
                 $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-                $updated = $builder->update(['hash_version' => 2, 'password' => $passwordHash]);
+                $updated = $builder->update(['hash_version' => 2, 'password' => $passwordHash])
+                    && $this->db->affectedRows() === 1;
 
                 if ($updated) {
                     if (session_status() === PHP_SESSION_ACTIVE) {
                         $this->session->regenerate(true);
                     }
-                    $this->session->set('person_id', $row->person_id);
+                    $this->setAuthenticatedIdentity((int) $row->person_id, $passwordHash);
                 }
 
                 return $updated;
@@ -396,7 +399,7 @@ class Employee extends Person
                 if (session_status() === PHP_SESSION_ACTIVE) {
                     $this->session->regenerate(true);
                 }
-                $this->session->set('person_id', $row->person_id);
+                $this->setAuthenticatedIdentity((int) $row->person_id, $row->password);
 
                 return true;
             }
@@ -413,12 +416,52 @@ class Employee extends Person
         session()->destroy();
     }
 
+    // A one-way fingerprint of the current stored credential, not the password/hash itself.
+    public static function sessionProof(int $personId, string $passwordHash): string
+    {
+        return hash('sha256', $personId . ':' . $passwordHash);
+    }
+
+    private function setAuthenticatedIdentity(int $personId, string $passwordHash): void
+    {
+        $this->session->set([
+            'person_id' => $personId,
+            self::SESSION_PROOF => self::sessionProof($personId, $passwordHash)
+        ]);
+    }
+
     /**
-     * Determines if an employee is logged in
+     * Verify the active account and credential proof on each request.
      */
     public function is_logged_in(): bool
     {
-        return ($this->session->get('person_id') != false);
+        $personId = $this->session->get('person_id');
+        $proof = $this->session->get(self::SESSION_PROOF);
+        if ((!is_int($personId) && !is_string($personId)) || !ctype_digit((string) $personId)
+            || (int) $personId <= 0 || !is_string($proof) || strlen($proof) !== 64) {
+            return false;
+        }
+
+        $employee = $this->db->table('employees')->select('password')
+            ->where(['person_id' => (int) $personId, 'deleted' => 0])->get()->getRow();
+
+        return $employee !== null && is_string($employee->password)
+            && hash_equals(self::sessionProof((int) $personId, $employee->password), $proof);
+    }
+
+    // Keep a new anonymous form usable (including login CSRF), but discard all
+    // authenticated state and the former session ID. Called at the HTTP boundary.
+    public function clearInvalidSession(): void
+    {
+        if (!$this->session->has('person_id') && !$this->session->has(self::SESSION_PROOF)) {
+            return;
+        }
+
+        $tokenName = config('Security')->tokenName;
+        $this->session->remove(array_values(array_diff(array_keys($this->session->get()), [$tokenName])));
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $this->session->regenerate(true);
+        }
     }
 
     /**

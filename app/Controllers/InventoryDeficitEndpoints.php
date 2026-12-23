@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Models\Inventory_deficit;
+use App\Libraries\GridDocument;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /** Read-only inventory history and manager follow-up actions for the Items controller. */
@@ -29,12 +30,25 @@ trait InventoryDeficitEndpoints
             $location = null;
         }
         $page = $this->negativeStockPage();
+        $native=GridDocument::requested();
         $rows = model(Inventory_deficit::class)->listPeriods(
             $location === null ? array_keys($allowed) : [$location],
             $scope,
-            ($page - 1) * 50,
-            51
+            $native?0:($page-1)*50,
+            $native?GridDocument::LIMIT+1:51
         );
+        if($native){
+            $headings=array_map('lang',['Items.name','Items.item_number','Items.stock_location','InventoryDeficit.started','InventoryDeficit.age_minutes','InventoryDeficit.ended','Items.current_quantity']);
+            if($manager)$headings[]=lang('InventoryDeficit.alerts');
+            $payload=array_map(static function(array $row)use($manager){
+                $line=[$row['name'],$row['item_number'],$row['location_name'],$row['started_at']??lang('InventoryDeficit.unknown_start'),
+                    $row['age_minutes']??'—',$row['closed_at']??'—',($row['quantity']??'—').' '.($row['pack_name']?:lang('Items.default_pack_name'))];
+                if($manager)$line[]=(int)$row['pending_stage']>0?lang((int)$row['pending_stage']===2?'InventoryDeficit.escalated':'InventoryDeficit.due'):'—';
+                return $line;
+            },$rows);
+            return GridDocument::respond($this->response,lang('InventoryDeficit.periods'),$headings,$payload,[4],
+                lang('InventoryDeficit.'.$scope).' · '.($location===null?lang('NegativeStock.all_locations'):(string)$allowed[$location]));
+        }
 
         return $this->response->setHeader('Cache-Control', 'no-store')->setBody(view('items/inventory_deficit_periods', [
             'locations' => $allowed, 'location' => $location, 'page' => $page,

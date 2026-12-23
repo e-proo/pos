@@ -6,6 +6,7 @@ use App\Libraries\Receiving_lib;
 use App\Libraries\PurchaseFx;
 use App\Libraries\FxRetailMath;
 use App\Libraries\PurchaseInvoiceInput;
+use App\Libraries\PurchasePrint;
 use App\Libraries\Token_lib;
 use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
@@ -149,7 +150,7 @@ class Receivings extends Secure_Controller
      */
     public function postSetPrintAfterSale(): ResponseInterface
     {
-        $this->receiving_lib->set_print_after_sale($this->request->getPost('recv_print_after_sale') != null);
+        $this->receiving_lib->set_print_after_sale(in_array($this->request->getPost('recv_print_after_sale'), ['true', '1', 1, true], true));
         return $this->response->setJSON(['success' => true]);
     }
 
@@ -277,7 +278,7 @@ class Receivings extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getDeleteItem($item_number): string
+    public function postDeleteItem($item_number): string
     {
         $this->receiving_lib->delete_item($item_number);
 
@@ -366,7 +367,7 @@ class Receivings extends Secure_Controller
      *
      * @noinspection PhpUnused
      */
-    public function getRemoveSupplier(): string
+    public function postRemoveSupplier(): string
     {
         $this->receiving_lib->clear_reference();
         $this->receiving_lib->remove_supplier();
@@ -762,7 +763,7 @@ class Receivings extends Secure_Controller
         triggerPluginEvent('receiving_completed', $receivingId, $data['mode'], $pluginData);
         $data['print_after_sale'] = $this->receiving_lib->is_print_after_sale();
 
-        $view = view('receivings/receipt', $data);
+        $view = $this->receiptView($data);
         $this->receiving_lib->clear_all();
 
         return $view;
@@ -852,7 +853,13 @@ class Receivings extends Secure_Controller
                 return $this->response->setStatusCode(403);
             }
         }
-        return $this->renderReceivingReceipt((int) $receiving_id);
+        $registerSession = $this->session->get();
+        try {
+            return $this->renderReceivingReceipt((int) $receiving_id);
+        } finally {
+            $this->session->remove(array_keys(array_diff_key($this->session->get(), $registerSession)));
+            $this->session->set($registerSession);
+        }
     }
 
     private function renderReceivingReceipt(int $receiving_id): string
@@ -864,7 +871,7 @@ class Receivings extends Secure_Controller
         $this->receiving_lib->copy_entire_receiving($receiving_id);
         $data['cart'] = $this->receiving_lib->get_cart();
         $data['total'] = $this->receiving_lib->get_total();
-        $data['mode'] = $this->receiving_lib->get_mode();
+        $data['mode'] = 'receive';
         $data['transaction_time'] = to_datetime(strtotime($receiving_info['receiving_time']));
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
         $data['payment_type'] = $receiving_info['payment_type'];
@@ -898,11 +905,32 @@ class Receivings extends Secure_Controller
 
         $data['print_after_sale'] = false;
 
-        $view = view("receivings/receipt", $data);
+        $view = $this->receiptView($data);
 
         $this->receiving_lib->clear_all();
 
         return $view;
+    }
+
+    private function receiptView(array $data): string
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $data['nativeReceipt'] = null;
+        try {
+            if (!empty($data['purchaseInvoice'])) {
+                $lines = model(PurchaseCurrencyInvoice::class)->printLines((int) $data['purchaseInvoice']['invoice_id']);
+                foreach ($lines as $line) {
+                    if (!$this->stock_location->is_allowed_location((int) $line['location_id'], 'receivings')) {
+                        throw new DomainException('forbidden');
+                    }
+                }
+                $data['purchaseInvoicePrintLines'] = $lines;
+            }
+            $data['nativeReceipt'] = PurchasePrint::receiving($data, $this->config);
+        } catch (Throwable $e) {
+            log_message('error', 'Receiving PDF preparation failed: {reason}', ['reason' => $e->getMessage()]);
+        }
+        return view('receivings/receipt', $data);
     }
 
     private function purchaseReceiptData(int $id): array

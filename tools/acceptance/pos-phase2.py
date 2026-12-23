@@ -50,7 +50,7 @@ def go():
     check('TEST-P1-A' in receipt and 'TEST-P1-B' in receipt, 'POS-3 real invoice response')
     result=statement()
     html=request(f'customers/statement/{cust}')
-    check(result['outstanding']=='600.00' and len(result['invoices'])==1 and result['invoices'][0]['remaining']=='600.00' and 'كشف حساب العميل' in html,
+    check(result['outstanding']=='600.00' and len(result['invoices'])==1 and result['invoices'][0]['remaining']=='600.00' and 'الأرصدة المستحقة' in html and '81201' in html,
           'POS-3 actual statement contains invoice once, balance 600',result['invoices'])
     post('sales/complete',{},request('sales'))
     check(sales_count()==1 and statement()['outstanding']=='600.00', 'POS-3 replay on cleared register did not create second invoice')
@@ -109,11 +109,16 @@ def go():
     def return_one(sale_id, qty='-1'):
         p=post('sales/changeMode',{'mode':'return'},request('sales'))
         p=post('sales/add',{'item':f'POS {sale_id}'},p)
-        line=re.search(r'id="cart_(\d+)"',p).group(1)
+        match=re.search(r'id="cart_(\d+)"',p)
+        if not match: return p
+        line=match.group(1)
         fields=fdata(p,f'cart_{line}')
         fields.update(quantity=qty,discount_type=0,discounted_total='')
         p=post(f'sales/editItem/{line}',fields,p)
-        return post('sales/complete',{},p)
+        return_fields=fdata(p,'buttons_form')
+        if 'return_channel' in return_fields or 'id="return-channel"' in p:
+            return_fields.update(return_channel='cash',return_confirmed='1',return_reference='')
+        return post('sales/complete',return_fields,p)
 
     sale('sale_invoice',3,'81202')
     debt_id=int(sale_rows()[-1][0])

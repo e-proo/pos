@@ -123,7 +123,7 @@ with sync_playwright() as playwright:
         rice_fields = page.locator('[data-pos-invoice-line]').filter(has_text="أرز يمني")
         expect(rice_fields.locator('[name^="purchase_unit_price"]')).to_have_value("")
         rice_row = page.locator(".pos-stock-register-line").filter(has_text="أرز يمني")
-        rice_row.locator(".is-delete a").click()
+        rice_row.locator(".is-delete button").click()
         expect(rice_fields).to_have_count(0)
         expect(price).to_have_value("٠٫٧٠")
         stays_on_document(page)

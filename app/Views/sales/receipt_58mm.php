@@ -1,4 +1,6 @@
 <?php
+use App\Libraries\ReceiptPrint;
+
 /**
  * Compact thermal printout. The cart, taxes and payment amounts are the same as in the sale.
  */
@@ -47,10 +49,7 @@ $detail = static function (string $label, $value, string $class = '', string $id
 <div id="receipt_wrapper_58" class="receipt_wrapper_58 thermal-receipt"
      style="--thermal-font-size: <?= $fontSize ?>px;">
     <div class="thermal-heading">
-        <div class="thermal-title"><?= esc(lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt')) ?></div>
-        <?php if (!empty($config['company_logo'])): ?>
-            <img src="<?= esc(base_url('uploads/' . rawurlencode($config['company_logo'])), 'attr') ?>" alt="" class="thermal-logo">
-        <?php endif ?>
+        <div class="thermal-title"><?= esc((!empty($receipt_is_return) ? ReceiptPrint::label('return_receipt') : lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt'))) ?></div>
         <?php if (!empty($config['receipt_show_company_name'])): ?>
             <div class="thermal-shop"><?= esc($config['company']) ?></div>
         <?php endif ?>
@@ -65,6 +64,7 @@ $detail = static function (string $label, $value, string $class = '', string $id
     <dl id="receipt_general_info" class="thermal-details">
         <?php if (!empty($customer)) { $detail(lang('Customers.customer'), $customer, '', 'customer'); } ?>
         <?php $detail(lang('Sales.id'), $sale_id, '', 'sale_id'); ?>
+        <?php if (!empty($receipt_return_settlement['original_sale_id'])) { $detail(lang('Receivables.original_receipt'), 'POS ' . $receipt_return_settlement['original_sale_id']); } ?>
         <?php if (!empty($invoice_number)) { $detail(lang('Sales.invoice_number'), $invoice_number, '', 'invoice_number'); } ?>
         <?php $detail(lang('Sales.date'), $transaction_time); ?>
         <?php $detail(lang('Employees.employee'), $employee, '', 'employee'); ?>
@@ -122,7 +122,20 @@ $detail = static function (string $label, $value, string $class = '', string $id
     </dl>
 
     <dl class="totals_58 thermal-payment">
-        <?php if ($compact): ?>
+        <?php if (!empty($receipt_is_return)): ?>
+            <?php if (!empty($receipt_return_settlement)): ?>
+                <?php foreach (ReceiptPrint::returnSettlement($receipt_return_settlement) as [$label, $amount, $isMoney]) {
+                    $detail($label, $isMoney ? to_currency($amount) : $amount, 'thermal-balance');
+                } ?>
+            <?php else: ?>
+                <?php $detail(ReceiptPrint::label('settlement'), lang('CustomerActivity.unknown')); ?>
+            <?php endif ?>
+        <?php elseif (isset($receipt_financial)): ?>
+            <?php foreach ($receipt_financial['methods'] as $method => $amount) { $detail($method, to_currency($amount)); } ?>
+            <?php $detail(lang('SalesCheckout.paid'), to_currency($receipt_financial['paid'])); ?>
+            <?php if (bccomp($receipt_financial['due'], '0', 4) > 0) { $detail(lang('SalesCheckout.unpaid'), to_currency($receipt_financial['due']), 'thermal-balance'); } ?>
+            <?php if (bccomp($receipt_financial['change'], '0', 4) > 0) { $detail(lang('SalesCheckout.change'), to_currency($receipt_financial['change']), 'thermal-balance'); } ?>
+        <?php elseif ($compact): ?>
             <?php if ($methods !== []): ?>
                 <?php $detail(lang('SalesCheckout.thermal_payment_method'), implode(' / ', array_keys($methods))); ?>
             <?php endif ?>
@@ -143,7 +156,7 @@ $detail = static function (string $label, $value, string $class = '', string $id
         <?php endif ?>
     </dl>
 
-    <?php if (!empty($config['return_policy'])): ?>
-        <div class="thermal-footnote"><?= nl2br(esc($config['return_policy'])) ?></div>
+    <?php if (ReceiptPrint::returnPolicy($config['return_policy'] ?? '') !== ''): ?>
+        <div class="thermal-footnote"><?= nl2br(esc(ReceiptPrint::returnPolicy($config['return_policy'] ?? ''))) ?></div>
     <?php endif ?>
 </div>

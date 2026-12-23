@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -43,7 +44,7 @@ class No_accessControllerTest extends CIUnitTestCase
             ]
         );
 
-        $this->withSession(['person_id' => $personId, 'menu_group' => 'home']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => $personId, 'menu_group' => 'home']));
 
         $response = $this->get('/no_access/sales/sales');
 
@@ -60,7 +61,7 @@ class No_accessControllerTest extends CIUnitTestCase
             ]
         );
 
-        $this->withSession(['person_id' => $personId, 'menu_group' => 'home']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => $personId, 'menu_group' => 'home']));
 
         $response = $this->get('/no_access/sales/sales');
 

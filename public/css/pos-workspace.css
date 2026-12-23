@@ -118,3 +118,10 @@
         .pw-switch + .pw-tabs [aria-current] { background: var(--soft); }
     }
 }
+
+@media screen {
+    .pos-workspace.customer-section-nav { max-width: none; padding: 0; }
+}
+@media print {
+    .customer-section-nav { display: none !important; }
+}

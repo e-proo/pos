@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -22,7 +23,7 @@ use Tests\Support\SaleFixtureTrait;
  * A cashier holding only the base "sales" grant (no "reports_sales") must
  * not be able to reach the per-sale endpoints that getManage() gates
  * behind reports_sales: getSearch, getRow, getEdit, postSave, getReceipt,
- * getInvoice, getSendPdf, getSendReceipt.
+ * getInvoice, postSendPdf, postSendReceipt.
  *
  * Also covers: getSearch() (the AJAX endpoint that
  * supplies every row of the Sales Takings list) was the one sibling that
@@ -125,10 +126,10 @@ class SalesControllerTest extends CIUnitTestCase
 
     protected function loginAs(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     /**
@@ -240,7 +241,7 @@ class SalesControllerTest extends CIUnitTestCase
         $saleId = $this->createSale($cashierId);
         $this->loginAs($cashierId);
 
-        $response = $this->get('/sales/sendpdf/' . $saleId);
+        $response = $this->post('/sales/sendpdf/' . $saleId);
 
         $response->assertStatus(403);
         $result = json_decode($response->getJSON(), true);
@@ -253,7 +254,7 @@ class SalesControllerTest extends CIUnitTestCase
         $saleId = $this->createSale($cashierId);
         $this->loginAs($cashierId);
 
-        $response = $this->get('/sales/sendreceipt/' . $saleId);
+        $response = $this->post('/sales/sendreceipt/' . $saleId);
 
         $response->assertStatus(403);
         $result = json_decode($response->getJSON(), true);
@@ -722,7 +723,7 @@ class SalesControllerTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
     }
 
-    public function testPostComplete_AllowsGiftcardCreditWithinReturnTotal(): void
+    public function testPostComplete_RejectsUnlinkedGiftcardCreditWithinReturnTotal(): void
     {
         $cashierId = $this->createCashierEmployee();
         $itemId = $this->createTestItem(HAS_NO_STOCK);
@@ -756,8 +757,8 @@ class SalesControllerTest extends CIUnitTestCase
 
         $response->assertStatus(200);
         $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-        $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-        $this->assertEqualsWithDelta(200.00, $this->getGiftcardValue($giftcardNumber), 0.001);
+        $this->assertSame($salesCountBefore, $salesCountAfter);
+        $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
     }
 
     public function testPostComplete_RejectsFractionalGiftcardCreditWithZeroCurrencyDecimals(): void
@@ -875,7 +876,7 @@ class SalesControllerTest extends CIUnitTestCase
         }
     }
 
-    public function testPostComplete_AcceptsExactGiftcardCreditWithZeroCurrencyDecimals(): void
+    public function testPostComplete_RejectsUnlinkedExactGiftcardCreditWithZeroCurrencyDecimals(): void
     {
         $config = config(OSPOS::class);
         $originalDecimals = $config->settings['currency_decimals'];
@@ -914,8 +915,8 @@ class SalesControllerTest extends CIUnitTestCase
 
             $response->assertStatus(200);
             $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-            $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-            $this->assertEqualsWithDelta(200.00, $this->getGiftcardValue($giftcardNumber), 0.001);
+            $this->assertSame($salesCountBefore, $salesCountAfter);
+            $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
         } finally {
             $config->settings['currency_decimals'] = $originalDecimals;
         }
@@ -938,7 +939,7 @@ class SalesControllerTest extends CIUnitTestCase
         $response->assertDontSee(lang('Sales.amount_due_not_covered'));
     }
 
-    public function testPostCompleteAllowsZeroPaymentInvoiceCompletion(): void
+    public function testPostCompleteRejectsAnonymousZeroPaymentInvoiceCompletion(): void
     {
         $cashierId = $this->createCashierEmployee();
         $itemId = $this->createTestItem(HAS_NO_STOCK);
@@ -951,8 +952,8 @@ class SalesControllerTest extends CIUnitTestCase
         $response = $this->post('/sales/complete');
 
         $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-        $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-        $response->assertDontSee(lang('Sales.amount_due_not_covered'));
+        $this->assertSame($salesCountBefore, $salesCountAfter);
+        $response->assertStatus(200);
     }
 
     public function testRegisterEscapesMaliciousTaxName(): void

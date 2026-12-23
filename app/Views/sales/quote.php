@@ -29,7 +29,7 @@ if (isset($error_message)) {
     <script type="text/javascript">
         $(document).ready(function() {
             const send_email = function() {
-                $.get('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/quote") ?>',
+                $.post('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/quote") ?>', {},
                     function(response) {
                         $.notify({
                             message: response.message
@@ -49,27 +49,32 @@ if (isset($error_message)) {
     </script>
 <?php endif; ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => $print_after_sale, 'selected_printer' => 'invoice_printer']) ?>
 
-<div class="print_hide" id="control_buttons" style="text-align: right;">
+
+<div class="print_hide pos-receipt-actions" id="control_buttons">
     <?= pluginContent('sales_quote_buttons', ['saleId' => $sale_id_num]) ?>
-    <a href="javascript:printdoc();">
-        <div class="btn btn-info btn-sm" id="show_print_button"><?= '<span class="glyphicon glyphicon-print">&nbsp;</span>' . lang('Common.print') ?></div>
-    </a>
-    <?php
-    /* This line will allow to print and go back to sales automatically.
-     * echo anchor('sales', '<span class="glyphicon glyphicon-print">&nbsp;</span>' . lang('Common.print'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_print_button', 'onclick' => 'window.print();'));
-     */
-    ?>
+    <?= view('partial/pos_receipt_print', [
+        'nativeReceipt'=>$nativeDocument ?? null, 'autoPrint'=>$print_after_sale ?? false,
+        'filename'=>'sales-document-' . (int)$sale_id_num . '.pdf', 'fixedPaper'=>true,
+    ], ['saveData'=>false]) ?>
     <?php if (isset($customer_email) && !empty($customer_email)): ?>
         <a href="javascript:void(0);">
             <div class="btn btn-info btn-sm" id="show_email_button"><?= '<span class="glyphicon glyphicon-envelope">&nbsp;</span>' . lang('Sales.send_quote') ?></div>
         </a>
     <?php endif; ?>
     <?= anchor('sales', '<span class="glyphicon glyphicon-shopping-cart">&nbsp;</span>' . lang('Sales.register'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_sales_button']) ?>
-    <?= anchor('sales/discardsuspendedsale', '<span class="glyphicon glyphicon-remove">&nbsp;</span>' . lang('Sales.discard'), ['class' => 'btn btn-danger btn-sm', 'id' => 'discard_quote_button']) ?>
+    <?php if (empty($historicalDocument)): ?>
+    <?= form_open('sales/discardsuspendedsale', ['class' => 'pos-inline-action', 'style' => 'display:inline-block']) ?>
+        <button type="submit" class="btn btn-danger btn-sm" id="discard_quote_button"><span class="glyphicon glyphicon-remove">&nbsp;</span><?= esc(lang('Sales.discard')) ?></button>
+    <?= form_close() ?>
+    <?php endif; ?>
 </div>
 
+<div class="pos-a4-document-preview" data-receipt-preview data-pdf-ready="false" data-orientation="<?= esc($nativeDocument['orientation'] ?? 'portrait', 'attr') ?>"
+     data-pdf-module="<?= esc(base_url('js/vendor/pdfjs/pdf.min.js'),'attr') ?>"
+     data-pdf-worker="<?= esc(base_url('js/vendor/pdfjs/pdf.worker.min.js'),'attr') ?>">
+    <div class="pos-receipt-pdf-preview" data-receipt-pdf-preview hidden aria-hidden="true"></div>
+    <div data-receipt-text-preview>
 <div id="page-wrap">
     <div id="header"><?= lang('Sales.quote') ?></div>
     <div id="block1">
@@ -202,25 +207,8 @@ if (isset($error_message)) {
     </div>
 </div>
 
-<script type="text/javascript">
-    $(window).on("load", function() {
-        // Install firefox addon in order to use this plugin
-        if (window.jsPrintSetup) {
-            <?php if (!$config['print_header']) { ?>
-                // Set page header
-                jsPrintSetup.setOption('headerStrLeft', '');
-                jsPrintSetup.setOption('headerStrCenter', '');
-                jsPrintSetup.setOption('headerStrRight', '');
-            <?php } ?>
 
-            <?php if (!$config['print_footer']) { ?>
-                // Set empty page footer
-                jsPrintSetup.setOption('footerStrLeft', '');
-                jsPrintSetup.setOption('footerStrCenter', '');
-                jsPrintSetup.setOption('footerStrRight', '');
-            <?php } ?>
-        }
-    });
-</script>
 
+    </div>
+</div>
 <?= view('partial/footer') ?>

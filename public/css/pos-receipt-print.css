@@ -1,0 +1,44 @@
+@media screen {
+    .pos-native-receipt { display: grid; gap: 6px; max-width: 100%; text-align: start; }
+    .pos-native-receipt-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pos-native-receipt-controls :is(a,button,select) { min-height: 44px; }
+    .pos-native-receipt-controls a { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+    .pos-native-receipt-controls a[aria-disabled="true"] { opacity: .52; pointer-events: none; }
+    .pos-receipt-paper { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 13px; }
+    .pos-receipt-paper select { width: auto; }
+    .pos-native-receipt-status { margin: 0; font-size: 12px; color: #456056; overflow-wrap: anywhere; }
+    .pos-native-receipt [hidden] { display: none !important; }
+    @media (max-width: 480px) {
+        .pos-native-receipt { flex-basis: 100%; }
+        .pos-native-receipt-controls > a { flex: 1 1 120px; }
+    }
+}
+@media print { .pos-native-receipt { display: none !important; } }
+
+@media screen {
+    #control_buttons.pos-receipt-actions {
+        display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px;
+    }
+    .pos-receipt-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+    #control_buttons.pos-receipt-actions :is(.pos-native-receipt-controls > a,.pos-native-receipt-controls > button,.pos-receipt-navigation > .btn,.pos-receipt-navigation > a > .btn) {
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px;
+        padding: 9px 12px; line-height: 1.25; white-space: normal; margin: 0; text-align: center;
+    }
+    #control_buttons.pos-receipt-actions .pos-native-receipt { align-self: flex-start; }
+    #control_buttons.pos-receipt-actions .pos-native-receipt-status { text-align: start; }
+    @media (max-width: 620px) {
+        #control_buttons.pos-receipt-actions .pos-native-receipt, .pos-receipt-navigation { width: 100%; }
+        #control_buttons.pos-receipt-actions .pos-native-receipt-controls > a, .pos-receipt-navigation > a { flex: 1 1 125px; }
+        .pos-receipt-navigation > a > .btn { width: 100%; }
+    }
+}
+
+/* The sales A4 preview displays the exact native PDF bytes; old HTML is only
+   an accessible fallback when the local PDF.js worker cannot render. */
+@media screen {
+    .pos-a4-document-preview { width: min(100%, 210mm); margin: 1rem auto; }
+    .pos-a4-document-preview[data-orientation="landscape"] { width: min(100%, 297mm); }
+    .pos-a4-document-preview .pos-receipt-pdf-preview canvas { display: block; width: 100%; height: auto; background: #fff; border: 1px solid #d5e1db; }
+    .pos-a4-document-preview .pos-receipt-pdf-preview canvas + canvas { margin-top: 8px; }
+    .pos-a4-document-preview .pos-receipt-pdf-preview[hidden] { display: none !important; }
+}

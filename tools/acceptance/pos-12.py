@@ -72,9 +72,9 @@ with sync_playwright() as p:
     anon.close()
     context, page = login(browser, {"viewport": {"width": 1366, "height": 900}})
     page.goto(base + "/customers")
-    page.get_by_role("link", name="المدينون والمتأخرات").click()
-    page.locator("#receivables-table tbody a").click()
-    page.get_by_role("link", name="سجل متابعة التحصيل", exact=True).click()
+    page.locator('#customer-destinations a[href$="/customers/receivables"]').click()
+    page.locator(f'#receivables-table tbody a[href$="/customers/statement/{customer}"]').click()
+    page.locator(f'#customer-destinations a[href$="{path}"]').click()
     expect(page).to_have_url(base + path)
     card = context.request.get(base + f"/customers/view/{customer}")
     check(card.ok and path in unescape(card.text()), "POS-12 customer card and statement expose the internal history link")
@@ -86,7 +86,7 @@ with sync_playwright() as p:
     form.locator("[name=next_on]").fill(today)
     form.locator("[name=promise_on]").fill(tomorrow)
     form.locator("[name=promise_amount]").fill("250.25")
-    form.locator("button").click()
+    form.locator("button[type=submit]").click()
     expect(page.locator('article[data-revision="1"]')).to_be_visible()
     check("/collectionFollowup/" in page.url and db("SELECT revision,contact_employee_id,promise_amount FROM T_customer_collection_followups")
           == [["1", "1", "250.25"]], "POS-12 real browser records contact and exact optional promise")
@@ -97,6 +97,15 @@ with sync_playwright() as p:
 
     show_filter(page, "due")
     check(listed(page), "POS-12 today's open follow-up is due")
+    for query, expected, label in [
+        ("filter=today&q=TEST-P1&outcome=promised", True, "today, customer and promise filters intersect"),
+        ("filter=unscheduled&q=TEST-P1", False, "dated follow-up excluded by unscheduled filter"),
+        ("filter=today&q=TEST-P1&outcome=disputed", False, "different outcome excluded"),
+        ("filter=today&q=POS43-UNKNOWN", False, "different customer excluded"),
+    ]:
+        check(page.goto(base + queue + "?" + query).ok and listed(page) == expected
+              and "POS12-CANARY" not in page.content(), "POS-43 " + label + "; notes remain private")
+
     show_filter(page, "overdue")
     check(not listed(page), "POS-12 today's date is not overdue")
 

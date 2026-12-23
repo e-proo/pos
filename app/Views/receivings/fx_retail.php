@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\FinancialPrint;
 $t = static fn(string $name): string => esc(lang('FxRetail.' . $name));
 $money = static fn(string $value): string => '<bdi>' . esc(\App\Libraries\FxRetailMath::visible($value)) . ' YER</bdi>';
 $unit = static fn(array $row): string => esc($row['name']) . ' · <bdi>#' . (int)$row['item_id'] . ' ' . esc($row['sku'] ?? $row['item_number'] ?? '') . '</bdi> ' . esc($row['unit'] ?? $row['pack_name'] ?? '');
@@ -33,7 +34,9 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
         'item' => $unit($line), 'old' => $amount($line['old_price']), 'new' => $amount($line['new_price']),
     ], $batch['lines']),
 ], ['saveData' => false]) ?>
-<button type="button" id="fx-print" class="btn btn-default pw-btn pw-secondary print_hide"><?= $t('print') ?></button>
+<?= view('partial/financial_print_dialog', [
+    'pdfDataUrl'=>site_url('fx-retail/batch/'.(int)$batch['batch_id']).'?format=pdf-data','filename'=>'fx-price-batch-'.(int)$batch['batch_id'].'.pdf',
+], ['saveData'=>false]) ?>
 <?php if ($batch['reversed']): ?><p class="print_hide"><?= $t('reversed') ?></p>
 <?php elseif ($batch['reverses_batch_id'] === null): ?>
 <details class="pw-disclosure pw-danger print_hide">
@@ -47,7 +50,6 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 </details>
 <?php endif ?>
 </section>
-<script>document.getElementById('fx-print').addEventListener('click', () => window.print());</script>
 <?php endif ?>
 <div class="print_hide">
 <?php if ($showQueue): ?>
@@ -332,7 +334,7 @@ echo view('partial/pos_data_table', [
     <p><?= $t('tracking_review_help') ?></p>
     <?php if (!$attention): ?><p class="recv-empty"><?= $t('no_attention') ?></p><?php else: ?>
     <?= view('partial/pos_data_table', [
-        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'style',
+        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl'=>site_url('fx-retail').'?tab=attention&format=pdf-data',
         'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('reason'), 'actions' => $actionsLabel],
         'rows' => array_map(static fn (array $row): array => [
             'item' => esc($row['name']),
@@ -369,7 +371,7 @@ $candidateRows = array_map(static function (array $row) use ($amount, $t): array
     ];
 }, $sources);
 echo view('partial/pos_data_table', [
-    'id' => 'fx-candidate-table', 'labelledBy' => 'fx-candidates', 'mode' => 'page', 'essential' => ['item'],
+    'id' => 'fx-candidate-table', 'labelledBy' => 'fx-candidates', 'mode' => 'page', 'essential' => ['item'], 'exportUrl'=>site_url('fx-retail').'?tab=sources&format=pdf-data',
     'headers' => ['actions' => $t('select'), 'item' => $itemLabel, 'barcode' => esc(lang('Items.item_number')),
         'currency' => $label('currency'), 'price' => $t('price')],
     'rows' => $candidateRows,
@@ -395,7 +397,7 @@ echo view('partial/pos_data_table', [
 <h2><?= $t('history') ?></h2>
 <?php if ($recent === []): ?><p class="recv-empty"><?= $label('no_batches') ?></p><?php else: ?>
 <?= view('partial/pos_data_table', [
-    'id' => 'fx-batch-history',
+    'id' => 'fx-batch-history', 'mode'=>'page', 'exportUrl'=>site_url('fx-retail').'?tab=history&format=pdf-data',
     'headers' => ['batch' => $t('batch'), 'date' => esc(lang('Common.date'))],
     'rows' => array_map(static fn(array $row): array => [
         'batch' => ['sort' => $row['batch_id'], 'html' => anchor('fx-retail/batch/' . (int)$row['batch_id'], $t('batch') . ' #' . (int)$row['batch_id'])],

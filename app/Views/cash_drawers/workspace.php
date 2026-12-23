@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\FinancialPrint;
 /** @var bool $manager */
 /** @var array $drawers */
 /** @var array $employees */
@@ -113,6 +114,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                 </div>
                 <span class="cd-state <?= $isActive ? 'is-live' : '' ?>"><?= esc($t($isActive ? 'active' : 'closed')) ?></span>
             </div>
+            <?= view('partial/financial_print_dialog', [
+                'pdfDataUrl'=>$path('?shift='.(int)$detail['id'].'&format=pdf-data'),
+                'choices'=>['summary'=>FinancialPrint::label('summary'),'all'=>FinancialPrint::label('all_movements')],
+                'selectedScope'=>'summary','filename'=>'cash-shift-'.(int)$detail['id'].'.pdf',
+            ], ['saveData'=>false]) ?>
             <div class="cd-balance">
                 <div><span><?= esc($t('expected_cash')) ?></span><strong><bdi><?= esc($amount($cash)) ?></bdi></strong></div>
                 <?php if (!$isActive && isset($detail['counted_cash'], $cash)): ?>
@@ -189,6 +195,20 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
         <?php if (!$isActive && !empty($detail['note'])): ?>
             <p class="cd-warn"><strong><?= esc($t('note')) ?></strong> · <?= esc($detail['note']) ?></p>
         <?php endif; ?>
+        <?php if (!empty($historicalCorrections)): ?>
+            <section class="cd-panel pw-panel">
+                <h2><?= esc(lang('CollectionCorrections.audit')) ?></h2>
+                <p><?= esc(lang('CollectionCorrections.historical')) ?></p>
+                <?php foreach ($historicalCorrections as $entry): ?>
+                    <div class="cd-lines">
+                        <p><a class="cd-link" href="<?= esc(site_url('collections/receipt/'.$entry['original_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.original')) ?> #<?= (int)$entry['original_receipt_id'] ?></a>
+                            · <a class="cd-link" href="<?= esc(site_url('collections/receipt/'.$entry['reversal_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.reversal')) ?> #<?= (int)$entry['reversal_receipt_id'] ?></a></p>
+                        <p><bdi><?= esc($amount($entry['old_amount'])) ?></bdi> → <bdi><?= esc($amount($entry['new_amount'])) ?></bdi>
+                            · <bdi><?= esc($date($entry['recorded_at'])) ?></bdi></p>
+                    </div>
+                <?php endforeach ?>
+            </section>
+        <?php endif ?>
         <div class="cd-summaries">
             <section class="cd-panel pw-panel">
                 <h2><?= esc($t('cash_breakdown')) ?></h2>
@@ -264,6 +284,9 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
                     <input type="search" data-filter hidden placeholder="<?= esc($t('search_page'), 'attr') ?>" aria-label="<?= esc($t('search_page'), 'attr') ?>">
                 <?php endif; ?>
             </div>
+            <?= view('partial/financial_print_dialog', [
+                'pdfDataUrl'=>$path('?tab=history&format=pdf-data'),'filename'=>'cash-shift-history.pdf',
+            ], ['saveData'=>false]) ?>
             <?php if (empty($history)): ?><p><?= esc($t('no_history')) ?></p><?php endif; ?>
             <ul class="cd-list">
                 <?php foreach ($history as $row): $active = empty($row['closed_at']); ?>

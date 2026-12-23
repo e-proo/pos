@@ -341,14 +341,17 @@ class SaleTest extends CIUnitTestCase
         $this->assertSame(1, $paymentsBeforeFailure);
 
         $connection = $this->getMockBuilder($db::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['query'])
+            ->setConstructorArgs([config('Database')->{$this->DBGroup}])
+            ->onlyMethods(['query', 'table', 'tableExists'])
             ->getMock();
         $connection->connID = $db->connID;
         $connection->setPrefix($db->getPrefix());
+        // Real builders retain their driver class and the shared database connection.
+        $connection->method('table')->willReturnCallback(fn ($table) => $db->table($table));
+        $connection->method('tableExists')->willReturnCallback(fn ($table) => $db->tableExists($table));
         $connection->method('query')->willReturnCallback(
             static function (string $sql, mixed $binds = null, bool $setEscapeFlags = true, string $queryClass = '') use ($db, $connection): mixed {
-                if (str_contains($sql, 'FOR UPDATE')) {
+                if (str_starts_with($sql, 'SELECT sale_status FROM ') && str_contains($sql, 'FOR UPDATE')) {
                     self::assertSame(1, $connection->transDepth);
                     (new ReflectionProperty(BaseConnection::class, 'transStatus'))->setValue($connection, false);
 

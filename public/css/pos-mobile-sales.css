@@ -88,3 +88,17 @@
  .pos-modern .pos-checkout-desktop{display:none}
  .pos-modern .pos-sale-workspace.pos-sale-keyboard .pos-checkout-desktop{display:block}
 }
+
+/* Compact, touch-friendly linked-return review, shared on desktop and mobile. */
+.pos-linked-return-sums {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, auto);
+    gap: .5rem .75rem;
+    padding: .75rem;
+    background: #f2f6f4;
+    border-radius: 12px;
+}
+.pos-linked-return-sums dt, .pos-linked-return-sums dd { margin: 0; }
+.pos-linked-return-sums dd { text-align: end; font-variant-numeric: tabular-nums; }
+#return-channel, #return-reference, #finish_sale_button { min-height: 44px; }
+.pos-linked-return-confirm { display: block; min-height: 44px; margin-bottom: .5rem; }

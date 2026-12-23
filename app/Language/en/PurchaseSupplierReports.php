@@ -1,11 +1,6 @@
 <?php
 
 return [
-    'tab_balances' => 'Balances',
-    'tab_activity' => 'Account activity',
-    'tab_aging_totals' => 'Aging summary',
-    'tab_aging' => 'Open invoices',
-    'tab_drawer' => 'Drawer activity',
     'activity' => 'Statement movements and realized exchange differences',
     'aging' => 'Open invoices by due date and estimated exchange differences',
     'aging_totals' => 'Aging totals by supplier and currency',
@@ -64,6 +59,11 @@ return [
     'returned' => 'Reversals returned YER',
     'supplier' => 'Supplier',
     'supplier_id' => 'Supplier number',
+    'tab_activity' => 'Account activity',
+    'tab_aging' => 'Open invoices',
+    'tab_aging_totals' => 'Aging summary',
+    'tab_balances' => 'Balances',
+    'tab_drawer' => 'Drawer activity',
     'through' => 'Through',
     'title' => 'Supplier statements and exchange differences',
     'undated' => 'No due date',

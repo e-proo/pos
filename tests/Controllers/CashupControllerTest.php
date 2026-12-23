@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Models\Cashup;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -69,10 +70,10 @@ class CashupControllerTest extends CIUnitTestCase
 
     protected function loginAs(int $personId): void
     {
-        $this->withSession([
+        $this->withSession(EmployeeSessionFixture::data([
             'person_id'  => $personId,
             'menu_group' => 'home',
-        ]);
+        ]));
     }
 
     public function testPostSave_RecomputesTamperedTotalServerSide(): void
@@ -163,7 +164,7 @@ class CashupControllerTest extends CIUnitTestCase
         $cashierId = $this->createCashupEmployee();
         $this->loginAs($cashierId);
 
-        $response = $this->get('/cashups/view/-1');
+        $response = $this->get('/cashups/view');
 
         $response->assertStatus(200);
         $response->assertSee(date('Y-m-d'));

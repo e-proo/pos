@@ -99,11 +99,6 @@ window.PosRegister = (() => {
                 if (!pending && resyncRequired) void settle(root);
             }
         });
-        $root.on('click.posRegister', 'a[data-pos-register-update]', function(event) {
-            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            request(root, this.href, 'GET', '', this.id);
-        });
     }
 
     function replace(root, next) {

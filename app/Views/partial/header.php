@@ -12,18 +12,19 @@ $request = Services::request();
 $modern = env('POS_MODERN_UI', 'on') !== 'off';
 $locale = current_language_code();
 $rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$printFont = \App\Libraries\PrintFontPolicy::selected($config);
 $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
 ?>
 
 <!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
+<html data-pos-print-font="<?= esc($printFont, 'attr') ?>" lang="<?= esc($locale, 'attr') ?>"<?= $rtl ? ' dir="rtl"' : '' ?>>
 
 <head>
     <meta charset="utf-8">
     <base href="<?= base_url() ?>">
-    <title><?= esc($config['company']) ?></title>
+    <title><?= esc(isset($pageTitle) ? $pageTitle . ' | ' . $config['company'] : $config['company']) ?></title>
     <meta name="robots" content="noindex, nofollow">
-    <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico">
+    <?= view('partial/app_icon') ?>
     <?php $theme = (empty($config['theme']) ? 'flatly' : esc($config['theme'])); ?>
     <link rel="stylesheet" href="resources/bootswatch/<?= "$theme" ?>/bootstrap.min.css">
 
@@ -43,6 +44,9 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <!-- endinject -->
     <?php endif; ?>
 
+    <?php if (!$modern && !empty($responsivePage)): ?>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?php endif ?>
     <?php if ($modern): ?>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="theme-color" content="#103d31">
@@ -58,6 +62,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
 
+    <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
     <?= view('partial/header_js') ?>
     <?= view('partial/lang_lines') ?>
 

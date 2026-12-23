@@ -166,7 +166,7 @@
         <?php if (!empty($sale_info['email'])): ?>
             $('#send_invoice').click(function(event) {
                 if (confirm("<?= lang('Sales.invoice_confirm') . ' ' . $sale_info['email'] ?>")) {
-                    $.get("<?= esc("$controller_name/sendPdf/" . $sale_info['sale_id']) ?>",
+                    $.post("<?= esc("$controller_name/sendPdf/" . $sale_info['sale_id']) ?>", {},
                         function(response) {
                             BootstrapDialog.closeAll();
                             $.notify({

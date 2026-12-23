@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\PurchasePrint;
 $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key));
 $id = (int) $invoice['invoice_id'];
 $path = "supplier-payables/invoice/$id";
@@ -25,6 +26,9 @@ $drawerChoices = static function (array $drawers, string $id, callable $t): void
         <?php $label = $error === 'shift_required' ? 'CashDrawers.error_shift_required' : 'SupplierPayables.error_' . $error; ?>
         <p class="alert alert-danger" role="alert"><?= lang($label) === $label ? $t('error_invalid_payment') : esc(lang($label)) ?></p>
     <?php endif ?>
+    <div class="pw-actions print_hide">
+        <?= anchor('purchase-invoices/' . $id . '/document', '<span class="glyphicon glyphicon-print" aria-hidden="true"></span> ' . esc(PurchasePrint::label('open_invoice')), ['class'=>'btn btn-primary pw-btn']) ?>
+    </div>
     <div class="recv-columns recv-payment">
     <section class="pos-stock-module pw-panel">
         <h2><?= $t('summary') ?></h2>

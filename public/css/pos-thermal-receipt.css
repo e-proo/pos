@@ -148,3 +148,55 @@
         break-inside: avoid;
     }
 }
+
+/* Native model preview: same column order, roll width and plain ink as PDF. */
+.pos-receipt-document.pos-thermal-document:has(.pos-classic-receipt) {
+    width: fit-content; max-width: 100%; padding: 0; background: #fff; border-radius: 0;
+}
+#receipt_wrapper_58.pos-classic-receipt {
+    width: var(--thermal-paper-width,58mm); max-width: 100%; padding: 3mm 3mm 4mm;
+    font-size: var(--thermal-font-size,9pt); font-family: var(--pos-print-family) !important;
+    line-height: 1.25; color: #000; background: #fff;
+}
+#receipt_wrapper_58.pos-classic-receipt[data-paper="a4"] { padding: 8mm 13mm; }
+.pos-classic-receipt .thermal-title, .pos-classic-receipt .thermal-shop { font-weight: 700; font-size: 1.2em; }
+.pos-classic-receipt .thermal-heading { margin-bottom: 1.5mm; }
+.pos-classic-receipt .thermal-heading small { font-size: .85em; }
+.pos-classic-receipt .thermal-col-item { width: 38%; }
+.pos-classic-receipt .thermal-col-qty { width: 17%; }
+.pos-classic-receipt .thermal-col-money { width: 22.5%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-item { width: 48%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-qty { width: 20%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-money { width: 32%; }
+.pos-classic-receipt .thermal-items :is(th,td) { padding: .35mm .14mm; font-size: .98em; color: #000; background: none; }
+.pos-classic-receipt .thermal-items :is(th,td):nth-child(2) { text-align: center; }
+.pos-classic-receipt .thermal-items th { white-space: nowrap; font-size: .92em; }
+.pos-classic-receipt .thermal-items th:not(:first-child) { text-align: center; }
+.pos-classic-receipt .thermal-product-name { white-space: pre-line; overflow-wrap: anywhere; }
+.pos-classic-receipt .thermal-number { font-variant-numeric: tabular-nums; }
+.pos-classic-receipt .thermal-line { grid-template-columns: minmax(0,61fr) minmax(0,39fr); color: #000; }
+.pos-classic-receipt .thermal-line dd { max-width: none; overflow-wrap: anywhere; }
+.pos-classic-receipt .thermal-barcode { display: grid; justify-items: center; margin: 2mm auto 0; }
+.pos-classic-receipt .thermal-barcode img { width: min(85%,55mm); height: 10mm; object-fit: contain; }
+@media print {
+    .pos-receipt-document.pos-thermal-document:has(.pos-classic-receipt) { width: 100% !important; max-width: 100% !important; }
+    #receipt_wrapper_58.pos-classic-receipt { width: 100%; padding: 0; }
+}
+.pos-classic-receipt .thermal-number { display: inline-block; white-space: nowrap; }
+.pos-classic-receipt .thermal-details .thermal-line { grid-template-columns: minmax(0,46fr) minmax(0,54fr); }
+
+/* The primary preview is rendered from the exact PDF; the semantic HTML
+   receipt remains available as an accessible fallback, not a competing layout. */
+#receipt_wrapper_58.pos-classic-receipt[data-pdf-ready="true"] {
+    padding: 0; overflow: visible;
+}
+.pos-receipt-pdf-preview { width: 100%; background: #fff; }
+.pos-receipt-pdf-preview canvas { display: block; width: 100%; height: auto; background: #fff; }
+.pos-receipt-pdf-preview canvas + canvas { border-top: 1px solid #d5e1db; margin-top: 2px; }
+.pos-receipt-pdf-preview[hidden] { display: none !important; }
+.pos-classic-receipt .thermal-col-item { width: 55%; }
+.pos-classic-receipt .thermal-col-qty { width: 13%; }
+.pos-classic-receipt .thermal-col-money { width: 16%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-item { width: 60%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-qty { width: 15%; }
+.pos-classic-receipt [data-columns="3"] .thermal-col-money { width: 25%; }

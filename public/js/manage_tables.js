@@ -240,7 +240,7 @@
             .addClass("table-bordered")
             .bootstrapTable($.extend(options, {
             columns: options.headers,
-            stickyHeader: true,
+            stickyHeader: options.stickyHeader ?? true,
             url: options.resource + '/search',
             sidePagination: 'server',
             selectItemName: 'btSelectItem',

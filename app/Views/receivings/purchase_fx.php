@@ -33,7 +33,7 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
         }
         ?>
         <?= view('partial/pos_data_table', [
-            'id' => 'purchase-fx-current', 'labelledBy' => 'fx-current', 'mode' => 'style',
+            'id' => 'purchase-fx-current', 'labelledBy' => 'fx-current', 'mode' => 'local',
             'headers' => ['currency' => $t('currency'), 'rate' => $t('rate'), 'date' => esc(lang('ReceivingUi.effective'))],
             'rows' => $currentRows,
         ], ['saveData' => false]) ?>
@@ -62,7 +62,7 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
         <h2 id="fx-recent-title"><?= $t('history') ?></h2>
         <?php if ($recent === []): ?><p><?= $t('no_history') ?></p><?php else: ?>
             <?= view('partial/pos_data_table', [
-                'id' => 'purchase-fx-history', 'labelledBy' => 'fx-recent-title',
+                'id' => 'purchase-fx-history', 'labelledBy' => 'fx-recent-title', 'mode'=>'page', 'exportUrl'=>site_url('purchase-fx').'?format=pdf-data',
                 'headers' => ['id' => esc(lang('Common.id')), 'currency' => $t('currency'), 'rate' => $t('rate'),
                     'date' => esc(lang('ReceivingUi.effective')), 'source' => $t('source')],
                 'rows' => array_map(static fn (array $row): array => [

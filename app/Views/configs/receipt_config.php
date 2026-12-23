@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\ReceiptPrint;
 /**
  * @var array $config
  */
@@ -19,11 +20,23 @@
                         [
                             'receipt_default' => lang('Config.receipt_default'),
                             'receipt_short'   => lang('Config.receipt_short'),
-                            'receipt_58mm'    => lang('Config.receipt_58mm')
+                            'receipt_58mm'    => ReceiptPrint::label('compact_template')
                         ],
                         $config['receipt_template'],
                         'class="form-control input-sm"'
                     ) ?>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
+                <?= form_label(ReceiptPrint::label('paper'), ReceiptPrint::PAPER_KEY, ['class'=>'control-label col-xs-3 col-sm-2']) ?>
+                <div class="col-xs-9 col-sm-6 col-md-4">
+                    <?= form_dropdown(ReceiptPrint::PAPER_KEY, [
+                        'thermal-58'=>ReceiptPrint::label('thermal_58'),
+                        'thermal-80'=>ReceiptPrint::label('thermal_80'),
+                        'a4'=>'A4',
+                    ], ReceiptPrint::paper($config), ['id'=>ReceiptPrint::PAPER_KEY,'class'=>'form-control input-sm']) ?>
+                    <p class="help-block"><?= esc(ReceiptPrint::label('paper_help')) ?></p>
                 </div>
             </div>
 
@@ -180,6 +193,7 @@
                         'id'      => 'receipt_show_description',
                         'checked' => $config['receipt_show_description'] == 1
                     ]) ?>
+                    <p class="help-block"><?= esc(ReceiptPrint::label('description_help')) ?></p>
                 </div>
             </div>
 
@@ -361,14 +375,9 @@
             });
         }
 
-        const dialog_confirmed = window.jsPrintSetup;
-
         $('#receipt_config_form').validate($.extend(form_support.handler, {
             submitHandler: function(form) {
                 $(form).ajaxSubmit({
-                    beforeSerialize: function(arr, $form, options) {
-                        return (dialog_confirmed || confirm('<?= lang('Config.jsprintsetup_required') ?>'));
-                    },
                     success: function(response) {
                         $.notify({
                             message: response.message

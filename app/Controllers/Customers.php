@@ -3,8 +3,15 @@
 namespace App\Controllers;
 
 use App\Libraries\CollectionFollowupInput;
+use App\Libraries\CustomerActivityReport;
+use App\Libraries\CustomerStatementExport;
+use App\Libraries\CustomerStatementPrint;
+use App\Libraries\CustomerStatementFlat;
 use App\Libraries\ReceivableDueDate;
+use App\Libraries\TableExportPolicy;
+use App\Libraries\GridDocument;
 use App\Models\Customer;
+use App\Models\Customer_activity;
 use App\Models\Customer_collection_followup;
 use App\Models\Customer_receivable;
 use App\Models\Customer_receivable_due_change;
@@ -17,7 +24,6 @@ use Config\OSPOS;
 use Config\Services;
 use DomainException;
 use InvalidArgumentException;
-use stdClass;
 
 class Customers extends Persons
 {
@@ -38,14 +44,156 @@ class Customers extends Persons
 
     public function getIndex(): string
     {
-        $data['table_headers'] = get_customer_manage_table_headers();
         $data['show_receivables'] = $this->canReadReceivables();
+        $data['table_headers'] = get_customer_manage_table_headers($data['show_receivables']);
+        if ($data['show_receivables'] && env('POS_MODERN_UI', 'on') !== 'off') {
+            $this->response->setHeader('Cache-Control', 'private, no-store');
+            $summary = model(Customer_receivable::class)->agingOverview(date('Y-m-d'), '', 'all', 'overdue', 1);
+            $data['people_debt_summary'] = array_intersect_key($summary, array_flip(['count', 'outstanding', 'overdue']));
+        }
 
         return view('people/manage', $data);
     }
 
+    public function getActivity(int $customerId): string|ResponseInterface
+    {
+        return $this->customerActivity($customerId);
+    }
+
+    /** Preserve old URLs and exports; all interactive activity now lives in the statement workspace. */
+    private function customerActivity(int $customerId, ?string $workspaceKind = null): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->canReadReceivables()) return $this->response->setStatusCode(403);
+        if (!$this->customer->exists($customerId)) return $this->response->setStatusCode(404);
+        $kind = $workspaceKind ?? $this->request->getGet('kind') ?? 'sales';
+        $type = $this->request->getGet('type') ?? 'all';
+        $channel = $this->request->getGet('channel') ?? 'all';
+        $format = $this->request->getGet('format') ?? 'html';
+        $search = $this->request->getGet('search') ?? '';
+        $page = $this->request->getGet('page') ?? '1';
+        $today = date('Y-m-d');
+        try {
+            $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? '';
+            $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? '';
+            $range = $this->request->getGet('range') ?? 'period';
+            if ($workspaceKind !== null) {
+                if ($range === 'all') {
+                    $from = '';
+                    $to = $today;
+                } else {
+                    $from = $from ?: date('Y-m-01');
+                    $to = $to ?: $today;
+                }
+            }
+            if (!in_array($range, ['period', 'all'], true)
+                || ($workspaceKind !== null && $to > $today)
+                || !in_array($type, ['all', 'paid', 'credit', 'mixed'], true)
+                || !in_array($channel, ['all', 'cash', 'bank'], true)
+                || !in_array($kind, ['sales', 'collections', 'returns', 'aging'], true)
+                || !in_array($format, ['html', 'print', 'xlsx', 'csv', 'pdf-data'], true)
+                || ($format === 'pdf-data' && ($workspaceKind === null || $this->request->getGet('scope') !== 'report'))
+                || !is_string($page) || !ctype_digit($page) || (int) $page < 1 || (int) $page > 10000
+                || !is_string($search) || mb_strlen($search) > 100 || ($from !== '' && $to !== '' && $from > $to)) {
+                throw new InvalidArgumentException();
+            }
+        } catch (InvalidArgumentException) {
+            return $this->response->setStatusCode(400)->setBody(CustomerActivityReport::label('invalid_filter'));
+        }
+
+        $page = (int) $page;
+        $search = trim($search);
+        $type = $kind === 'sales' ? $type : 'all';
+        $channel = $kind === 'collections' ? $channel : 'all';
+        $accountTab = match ($kind) {
+            'collections' => 'collections',
+            'aging' => 'aging',
+            default => 'purchases',
+        };
+        $activityOptions = ['tab' => $accountTab];
+        if ($accountTab === 'purchases') $activityOptions += ['view' => 'documents', 'kind' => $kind];
+        $all = $workspaceKind !== null ? $range === 'all' : $from === '' && $to === '';
+        $periodOptions = $all ? ['range' => 'all'] : ['from' => $from ?: '1000-01-01', 'to' => $to ?: $today];
+        if ($workspaceKind === null && $format === 'html') {
+            return redirect()->to(site_url('customers/statementPrint/' . $customerId) . '?' . http_build_query(
+                $periodOptions + $activityOptions + compact('type', 'channel', 'search', 'page')
+            ))->setHeader('Cache-Control','private, no-store');
+        }
+        $customer = $this->customer->getInfo($customerId);
+        $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
+        $xlsxEnabled = class_exists(\ZipArchive::class);
+        $csvEnabled = TableExportPolicy::showsExtraFormats();
+        $print = $format === 'print';
+        if ($format === 'csv' && !$csvEnabled) {
+            return $this->response->setStatusCode(404);
+        }
+        if ($format === 'xlsx' && !$xlsxEnabled) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
+        }
+
+        $limit = match ($format) {
+            'html' => null,
+            'print' => 500,
+            default => CustomerStatementExport::MAX_MOVEMENTS,
+        };
+        $history = $kind === 'aging'
+            ? model(Customer_receivable::class)->agingOverview($today, '', 'all', 'balance', 1, null, $customerId)
+            : model(Customer_activity::class)->history($customerId, $kind, $from, $to, $search, $page, $type, $channel, $limit);
+        if (!empty($history['over_limit'])) {
+            return $this->response->setStatusCode(422)->setBody(CustomerActivityReport::label('report_limit'));
+        }
+
+        $currency = $this->config['currency_code'] ?? '';
+        if ($format === 'xlsx' || $format === 'csv') {
+            $rows = CustomerActivityReport::rows($kind, trim($customer->first_name . ' ' . $customer->last_name),
+                $customerId, $currency, compact('from', 'to', 'search', 'channel', 'type', 'today'), $history);
+            $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+                : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+            return $this->sendCustomerExport('customer-report-' . $customerId . '-' . $kind, $format, $bytes);
+        }
+        $data = compact('customerId', 'customer', 'kind', 'from', 'to', 'search', 'page', 'canDocument',
+            'history', 'type', 'channel', 'today', 'currency', 'print', 'xlsxEnabled', 'csvEnabled',
+            'accountTab', 'activityOptions', 'periodOptions', 'all');
+        if ($format === 'pdf-data') {
+            return $this->response->setJSON(CustomerStatementPrint::activityPayload($data, $this->config));
+        }
+        return view($print ? 'customers/activity' : 'customers/activity_workspace', $data);
+    }
+
+    public function getProfile(int $customerId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->customer->exists($customerId)) {
+            return $this->response->setStatusCode(404);
+        }
+        $customer = $this->customer->getInfo($customerId);
+        $canRead = $this->canReadReceivables();
+        $summary = null;
+        if ($canRead) {
+            $statement = model(Customer_receivable::class)->statement($customerId);
+            $summary = ['outstanding' => $statement['outstanding'], 'open_count' => 0, 'overdue' => '0.00'];
+            $today = date('Y-m-d');
+            foreach ($statement['invoices'] as $entry) {
+                if (bccomp($entry['remaining'], '0', 2) > 0) {
+                    ++$summary['open_count'];
+                    if ($entry['due_date'] !== null && $entry['due_date'] < $today) {
+                        $summary['overdue'] = bcadd($summary['overdue'], $entry['remaining'], 2);
+                    }
+                }
+            }
+        }
+
+        return view('customers/profile', [
+            'customer' => $customer,
+            'canRead' => $canRead,
+            'canCollect' => $canRead && $this->employee->has_grant('sales', $this->session->get('person_id')),
+            'summary' => $summary,
+        ]);
+    }
+
     public function getStatement(int $customerId): string|ResponseInterface
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if (!$this->canReadReceivables()) {
             return $this->response->setStatusCode(403);
         }
@@ -58,11 +206,12 @@ class Customers extends Persons
         $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
         $data['can_open_balances'] = $this->employee->isAdmin((int)$this->session->get('person_id'));
         $data['can_edit_due_date'] = $this->canEditDueDate();
+        $data['can_collect'] = $this->employee->has_grant('sales', $this->session->get('person_id'));
         if ($this->request->getGet('format') === 'json') {
             return $this->response->setJSON($data);
         }
 
-        return view('customers/statement', $data + ['customer_id' => $customerId]);
+        return view('customers/statement', $data + ['customer_id' => $customerId, 'collect_mode' => $this->request->getGet('collect') === '1']);
     }
 
     public function getStatementPrint(int $customerId): string|ResponseInterface
@@ -76,24 +225,112 @@ class Customers extends Persons
         }
 
         $today = date('Y-m-d');
-        $invalidPeriod = false;
+        $from = date('Y-m-01');
+        $to = $today;
+        $range = $this->request->getGet('range') ?? 'period';
+        $format = $this->request->getGet('format') ?? 'html';
+        $all = $range === 'all';
+        $scope = $this->request->getGet('scope');
+        $pdfData = $format === 'pdf-data';
+        $requestedTab = $this->request->getGet('tab');
+        if ($requestedTab !== null && !in_array($requestedTab, ['summary', 'purchases', 'collections', 'aging'], true)) {
+            return $this->response->setStatusCode(400);
+        }
+        $accountTab = $requestedTab ?? ($this->request->getGet('items') === '1' ? 'purchases' : 'summary');
+        $requestedView = $this->request->getGet('view');
+        if ($requestedView !== null && ($accountTab !== 'purchases' || $requestedView !== 'documents')) {
+            return $this->response->setStatusCode(400);
+        }
+        $documents = $accountTab === 'purchases' && $requestedView === 'documents';
+        if (($accountTab === 'collections' || $accountTab === 'aging' || $documents) && (!$pdfData || $scope === 'report')) {
+            $reportKind = $documents ? ($this->request->getGet('kind') ?? 'sales') : $accountTab;
+            if ($documents && !in_array($reportKind, ['sales', 'returns'], true)) return $this->response->setStatusCode(400);
+            return $this->customerActivity($customerId, $reportKind);
+        }
+        $itemized = $pdfData ? $scope !== 'ledger' : $accountTab === 'purchases';
+        $layout = $this->queryString('layout') === 'table' || ($requestedTab === 'purchases' && $this->queryString('layout') !== 'invoices') ? 'table' : 'invoices';
+        $splitWorkspace = $requestedTab !== null || ($format === 'html' && $this->request->getGet('items') === null);
+        $purchaseSummary = null;
+        $summaryMode = $splitWorkspace && $accountTab === 'summary' && !$itemized;
+        $flatMode = $itemized && ($pdfData || $layout === 'table');
+        $flat = null;
+        $columnInput = $this->request->getGet('columns');
+        $columnSelection = is_array($columnInput) ? implode(',', array_filter($columnInput, 'is_string')) : $this->queryString('columns');
+        $columns = CustomerStatementFlat::columns($columnSelection);
+        $search = mb_substr(trim($this->queryString('q')), 0, 100);
+        $sort = $this->queryString('sort') ?: 'date';
+        if (!in_array($sort, CustomerStatementFlat::FIELDS, true)) $sort = 'date';
+        $direction = $this->queryString('direction') === 'desc' ? 'desc' : 'asc';
+        $page = max(1, (int) $this->queryString('page'));
+        $receiptPage = max(1, (int) $this->queryString('receipt_page'));
+        $ledgerPage = max(1, (int) $this->queryString('ledger_page'));
+        $purchases = [];
+        $state = null;
+        $period = null;
         try {
-            $from = ReceivableDueDate::parse($this->request->getGet('from')) ?? date('Y-m-01');
-            $to = ReceivableDueDate::parse($this->request->getGet('to')) ?? $today;
+            if (!in_array($range, ['period', 'all'], true) || !in_array($format, ['html', 'csv', 'xlsx', 'pdf-data'], true)
+                || ($pdfData && !in_array($scope, CustomerStatementPrint::SCOPES, true))) {
+                throw new InvalidArgumentException();
+            }
+            $from = $all ? '1000-01-01' : (ReceivableDueDate::parse($this->request->getGet('from')) ?? $from);
+            $to = $all ? $today : (ReceivableDueDate::parse($this->request->getGet('to')) ?? $to);
             if ($from > $to || $to > $today) {
                 throw new InvalidArgumentException();
             }
+            $db = db_connect();
+            $snapshot = $itemized || $summaryMode;
+            if ($snapshot && !$db->transBegin()) {
+                return $this->response->setStatusCode(503);
+            }
+            try {
+                $period = model(Customer_receivable::class)->periodStatement($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
+                if ($period === null) {
+                    $state = 'limit';
+                    $this->response->setStatusCode(422);
+                } elseif ($summaryMode) {
+                    $activity = model(Customer_activity::class);
+                    $sales = $activity->history($customerId, 'sales', $from, $to, '', 1);
+                    $returns = $activity->history($customerId, 'returns', $from, $to, '', 1);
+                    $purchaseSummary = [
+                        'invoice_total' => $sales['summary']['invoice_total'] ?? '0',
+                        'paid_at_sale' => $sales['summary']['paid_at_sale'] ?? '0',
+                        'cash_refunded' => !empty($returns['summary']['unknown_returns']) ? null : ($returns['summary']['cash_refunded'] ?? '0'),
+                    ];
+                } elseif ($itemized) {
+                    $purchases = model(Customer_activity::class)->purchases($customerId, $from, $to, CustomerStatementExport::MAX_MOVEMENTS);
+                    if ($purchases === null) {
+                        $period = null;
+                        $state = 'item_limit';
+                        $this->response->setStatusCode(422);
+                    } elseif ($flatMode) {
+                        $receipts = model(Customer_activity::class)->history($customerId, 'collections', $from, $to, '', 1, 'all', 'all', CustomerStatementExport::MAX_MOVEMENTS);
+                        if (!empty($receipts['over_limit'])) {
+                            $period = null;
+                            $state = 'limit';
+                            $this->response->setStatusCode(422);
+                        } else {
+                            $flat = CustomerStatementFlat::matrix($purchases, $receipts['rows'], $period, $columns, $search, $sort, $direction);
+                            $page = min($page, max(1, (int) ceil(count($flat['rows']) / CustomerStatementFlat::PAGE_SIZE)));
+                            $receiptPage = min($receiptPage, max(1, (int) ceil(count($flat['collections']) / CustomerStatementFlat::PAGE_SIZE)));
+                        }
+                    }
+                }
+            } finally {
+                if ($snapshot) {
+                    $db->transRollback(); // Release the read snapshot without persisting any changes.
+                }
+            }
         } catch (InvalidArgumentException) {
-            $invalidPeriod = true;
-            $from = date('Y-m-01');
-            $to = $today;
+            $state = 'invalid_period';
             $this->response->setStatusCode(400);
         }
 
+        if ($period !== null && $splitWorkspace) {
+            $ledgerPage = min($ledgerPage, max(1, (int) ceil(count($period['entries']) / CustomerStatementFlat::PAGE_SIZE)));
+            if ($itemized && !$flatMode) $page = min($page, max(1, (int) ceil(count($purchases) / CustomerStatementFlat::PAGE_SIZE)));
+        }
         $customer = $this->customer->getInfo($customerId);
-        $period = $invalidPeriod ? null : model(Customer_receivable::class)->periodStatement($customerId, $from, $to);
-
-        return view('customers/statement_print', [
+        $data = [
             'customerId' => $customerId,
             'customerName' => trim($customer->first_name . ' ' . $customer->last_name),
             'storeName' => $this->config['company'] ?? '',
@@ -102,7 +339,80 @@ class Customers extends Persons
             'to' => $to,
             'today' => $today,
             'period' => $period,
-        ]);
+            'itemized' => $itemized,
+            'purchases' => $purchases,
+            'flat' => $flat, 'layout' => $layout, 'columns' => $columns, 'search' => $search,
+            'accountTab' => $accountTab, 'splitWorkspace' => $splitWorkspace, 'purchaseSummary' => $purchaseSummary,
+            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
+            'all' => $all,
+            'state' => $state,
+            'xlsxEnabled' => class_exists(\ZipArchive::class),
+        ];
+        if ($pdfData) {
+            if ($state !== null) {
+                return $this->response->setJSON(['error' => $state === 'item_limit'
+                    ? lang('AccountPayment.limit') : CustomerStatementExport::label($state)]);
+            }
+            return $this->response->setJSON(CustomerStatementPrint::payload($data, $this->config, $scope));
+        }
+        if ($state !== null || $format === 'html') {
+            return view('customers/statement_print', $data);
+        }
+        if ($format === 'xlsx' && !$data['xlsxEnabled']) {
+            $this->response->setStatusCode(503);
+            return view('customers/statement_print', array_replace($data, ['state' => 'xlsx_unavailable', 'period' => null]));
+        }
+
+        $bytes = $format === 'csv' ? CustomerStatementExport::csv($data)
+            : CustomerStatementExport::xlsx($data, $this->usesRtlSheet());
+
+        return $this->sendCustomerExport('customer-statement-' . $customerId, $format, $bytes);
+    }
+
+    public function getContactExport(): ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->employee->has_grant('customers', $this->session->get('person_id'))) {
+            return $this->response->setStatusCode(403);
+        }
+        $search = $this->request->getGet('search') ?? '';
+        $format = $this->request->getGet('format') ?? 'csv';
+        if (!is_string($search) || strlen($search) > 200 || !in_array($format, ['csv', 'xlsx'], true)) {
+            return $this->response->setStatusCode(400);
+        }
+        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
+        }
+        $contacts = $this->customer->search($search, CustomerStatementExport::MAX_MOVEMENTS + 1, 0, 'people.person_id', 'asc')->getResult();
+        if (count($contacts) > CustomerStatementExport::MAX_MOVEMENTS) {
+            return $this->response->setStatusCode(422)->setBody(CustomerStatementExport::label('contact_limit'));
+        }
+        $rows = (static function () use ($contacts): iterable {
+            yield [[lang('Common.first_name'), lang('Common.last_name'), lang('Common.phone_number'),
+                lang('Common.email'), lang('Customers.company_name'), lang('Customers.account_number')], []];
+            foreach ($contacts as $person) {
+                yield [[$person->first_name, $person->last_name, $person->phone_number, $person->email,
+                    $person->company_name, $person->account_number], []];
+            }
+        })();
+        $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+            : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+
+        return $this->sendCustomerExport('customer-contacts', $format, $bytes);
+    }
+
+    private function usesRtlSheet(): bool
+    {
+        return in_array(strtolower(explode('-', current_language_code())[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
+    }
+
+    private function sendCustomerExport(string $name, string $format, string $bytes): ResponseInterface
+    {
+        $contentType = $format === 'csv' ? 'text/csv; charset=UTF-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        return $this->response->setHeader('Content-Type', $contentType)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $name . '.' . $format . '"')
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setBody($bytes);
     }
 
     private function canReadReceivables(): bool
@@ -133,18 +443,62 @@ class Customers extends Persons
         $sort = $this->queryString('sort');
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
-        $data = model(Customer_receivable::class)->agingOverview($today, $search, $filter, $sort, $page);
-        $data += ['today' => $today, 'page' => $page, 'page_size' => Customer_receivable::PAGE_SIZE];
-        if ($this->queryString('format') === 'json') {
-            return $this->response->setHeader('Cache-Control', 'no-store')->setJSON($data);
+        $format = $this->queryString('format');
+        $native = $format === 'pdf-data';
+        $export = in_array($format, ['csv', 'xlsx'], true);
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+            return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
         }
-        $this->response->setHeader('Cache-Control', 'no-store');
+        $data = model(Customer_receivable::class)->agingOverview(
+            $today, $search, $filter, $sort, $page, ($export || $native) ? CustomerStatementExport::MAX_MOVEMENTS : null
+        );
+        if ($native) {
+            if ($data['count'] > GridDocument::LIMIT) return GridDocument::tooMany($this->response);
+            $label=static fn(string $key)=>lang('ReceivableAging.'.$key);
+            $headings=[$label('name'),lang('OpeningBalances.open_entries'),...array_map($label,['balance','overdue','earliest',...Customer_receivable::BUCKETS])];
+            $rows=array_map(static fn(array $row):array=>[
+                html_entity_decode(trim($row['first_name'].' '.$row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                (int)$row['open_invoices']+(int)$row['open_opening_balances'],to_currency($row['outstanding']),to_currency($row['overdue']),
+                $row['earliest_due']??lang('ReceivableAging.undated'),...array_map(static fn($key)=>to_currency($row[$key]),Customer_receivable::BUCKETS)
+            ],$data['rows']);
+            return GridDocument::respond($this->response,$label('title'),$headings,$rows,[1,2,3,5,6,7,8,9,10,11],
+                lang('ReceivableAging.as_of',['date'=>$today]).' · '.$search.' · '.$label(in_array($filter,array_merge(['all','overdue'],Customer_receivable::BUCKETS),true)?$filter:'all'),
+                [[$label('balance'),to_currency($data['outstanding'])],[$label('overdue'),to_currency($data['overdue'])]]);
+        }
+        if ($export) {
+            if ($data['count'] > CustomerStatementExport::MAX_MOVEMENTS) {
+                return $this->response->setStatusCode(422)->setBody(CustomerStatementExport::label('contact_limit'));
+            }
+            $rows = (static function () use ($data, $today): iterable {
+                $label = static fn (string $key, array $args = []) => lang('ReceivableAging.' . $key, $args);
+                yield [[$label('as_of', ['date' => $today]), $today], []];
+                yield [[$label('balance'), $data['outstanding'], $label('overdue'), $data['overdue']], [1, 3]];
+                yield [[$label('name'), lang('OpeningBalances.open_entries'),
+                    ...array_map($label, ['balance', 'overdue', 'earliest', ...Customer_receivable::BUCKETS])], []];
+                foreach ($data['rows'] as $row) {
+                    yield [[html_entity_decode(trim($row['first_name'] . ' ' . $row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                        (int) $row['open_invoices'] + (int) $row['open_opening_balances'],
+                        $row['outstanding'], $row['overdue'], $row['earliest_due'] ?? '',
+                        ...array_map(static fn ($key) => $row[$key], Customer_receivable::BUCKETS)],
+                        [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]];
+                }
+            })();
+            $bytes = $format === 'csv' ? CustomerStatementExport::csvRows($rows)
+                : CustomerStatementExport::xlsxRows($rows, $this->usesRtlSheet());
+            return $this->sendCustomerExport('customer-receivables-' . $today, $format, $bytes);
+        }
+        $data += ['today' => $today, 'page' => $page, 'page_size' => Customer_receivable::PAGE_SIZE];
+        if ($format === 'json') {
+            return $this->response->setJSON($data);
+        }
 
         return view('customers/receivables', $data + [
             'search' => $search,
             'filter' => $filter,
             'sort' => $sort,
             'buckets' => Customer_receivable::BUCKETS,
+            'can_collect' => $this->employee->has_grant('sales', $this->session->get('person_id')),
             'can_open_balances' => $this->employee->isAdmin((int)$this->session->get('person_id')),
         ]);
     }
@@ -157,16 +511,32 @@ class Customers extends Persons
         }
 
         $filter = $this->queryString('filter');
-        $filter = in_array($filter, ['due', 'overdue', 'upcoming', 'open'], true) ? $filter : 'due';
+        $filter = in_array($filter, ['due', 'today', 'overdue', 'upcoming', 'unscheduled', 'open'], true) ? $filter : 'due';
+        $search = mb_substr(trim($this->queryString('q')), 0, 100);
+        $outcome = $this->queryString('outcome');
+        $outcome = in_array($outcome, CollectionFollowupInput::OUTCOMES, true) ? $outcome : '';
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
-        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page);
+        $native=GridDocument::requested();
+        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page, $search, $outcome,$native?GridDocument::LIMIT+1:null);
+        if($native){
+            $label=static fn(string $key)=>lang('CollectionFollowup.'.$key);
+            $payload=array_map(static fn(array $row):array=>[
+                html_entity_decode(trim($row['first_name'].' '.$row['last_name']),ENT_QUOTES | ENT_HTML5,'UTF-8'),to_currency($row['outstanding']),
+                $row['contact_at'],$label('outcome_'.$row['outcome']),$row['next_on']??'—'
+            ],$rows);
+            return GridDocument::respond($this->response,$label('queue'),[lang('ReceivableAging.name'),lang('ReceivableAging.balance'),$label('last_contact'),$label('outcome'),$label('next_on')],
+                $payload,[1],$today.' · '.$search.' · '.($filter==='unscheduled'?lang('CustomerFollowupWorkspace.unscheduled'):$label($filter)).($outcome?' · '.$label('outcome_'.$outcome):''));
+        }
 
         return view('customers/collection_queue', [
             'rows' => array_slice($rows, 0, Customer_collection_followup::PAGE_SIZE),
             'hasNext' => count($rows) > Customer_collection_followup::PAGE_SIZE,
             'filter' => $filter,
             'page' => $page,
+            'search' => $search,
+            'outcome' => $outcome,
+            'outcomes' => CollectionFollowupInput::OUTCOMES,
             'today' => $today,
         ]);
     }
@@ -280,15 +650,15 @@ class Customers extends Persons
                 $reason
             );
         } catch (InvalidArgumentException) {
-            return $this->renderDueDate($saleId, 422, 'ReceivableAging.invalid_change');
+            return $this->renderDueDate($saleId, 422, 'ReceivableAging.invalid_change', is_string($date) ? $date : '', $reason);
         } catch (DomainException) {
-            return $this->renderDueDate($saleId, 409, 'ReceivableAging.changed');
+            return $this->renderDueDate($saleId, 409, 'ReceivableAging.changed', $date, $reason);
         }
 
         return redirect()->to(site_url('customers/receivableDueDate/' . $saleId), 303);
     }
 
-    private function renderDueDate(int $saleId, int $status = 200, string $error = ''): string|ResponseInterface
+    private function renderDueDate(int $saleId, int $status = 200, string $error = '', ?string $draftDate = null, string $draftReason = ''): string|ResponseInterface
     {
         $row = model(Customer_receivable::class)->dueDateDetails($saleId);
         if ($row === null) {
@@ -301,6 +671,8 @@ class Customers extends Persons
             'history' => model(Customer_receivable_due_change::class)->historyForSale($saleId),
             'can_edit' => $this->canEditDueDate(),
             'error' => $error,
+            'draftDate' => $draftDate,
+            'draftReason' => $draftReason,
         ]);
     }
 
@@ -310,61 +682,39 @@ class Customers extends Persons
     public function getRow(int $row_id): ResponseInterface
     {
         $person = $this->customer->getInfo($row_id);
-
-        // Retrieve the total amount the customer spent so far together with min, max and average values
-        $stats = $this->customer->get_stats($person->person_id);
-
-        if (empty($stats)) {
-            // Create object with empty properties.
-            $stats = new stdClass();
-            $stats->total = 0;
-            $stats->min = 0;
-            $stats->max = 0;
-            $stats->average = 0;
-            $stats->avg_discount = 0;
-            $stats->quantity = 0;
+        if (empty($person->person_id)) {
+            return $this->response->setStatusCode(404);
         }
+        $canRead = $this->canReadReceivables();
+        $outstanding = $canRead ? (model(Customer_receivable::class)->outstandingForCustomers([$row_id])[$row_id] ?? '0') : null;
 
-        $data_row = get_customer_data_row($person, $stats);
-
-        return $this->response->setJSON($data_row);
+        return $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setJSON(get_customer_data_row($person, $outstanding));
     }
-
 
     /**
      * Returns customer table data rows. This will be called with AJAX.
      */
     public function getSearch(): ResponseInterface
     {
-        $search = $this->request->getGet('search');
+        $search = $this->queryString('search');
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort = $this->sanitizeSortColumn(customer_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'people.person_id');
         $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
-        $customers = $this->customer->search($search, $limit, $offset, $sort, $order);
-        $total_rows = $this->customer->get_found_rows($search);
+        $people = $this->customer->search($search, $limit, $offset, $sort, $order)->getResult();
+        $totalRows = $this->customer->get_found_rows($search);
+        $canRead = $this->canReadReceivables();
+        $balances = $canRead ? model(Customer_receivable::class)->outstandingForCustomers(array_column($people, 'person_id')) : [];
 
-        $data_rows = [];
-
-        foreach ($customers->getResult() as $person) {
-            // Retrieve the total amount the customer spent so far together with min, max and average values
-            $stats = $this->customer->get_stats($person->person_id);
-            if (empty($stats)) {
-                // Create object with empty properties.
-                $stats = new stdClass();
-                $stats->total = 0;
-                $stats->min = 0;
-                $stats->max = 0;
-                $stats->average = 0;
-                $stats->avg_discount = 0;
-                $stats->quantity = 0;
-            }
-
-            $data_rows[] = get_customer_data_row($person, $stats);
+        $rows = [];
+        foreach ($people as $person) {
+            $rows[] = get_customer_data_row($person, $canRead ? ($balances[$person->person_id] ?? '0') : null);
         }
 
-        return $this->response->setJSON(['total' => $total_rows, 'rows' => $data_rows]);
+        return $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setJSON(['total' => $totalRows, 'rows' => $rows]);
     }
 
     /**
@@ -391,6 +741,7 @@ class Customers extends Persons
      */
     public function getView(int $customerId = NEW_ENTRY): string
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($customerId == null) {
             $customerId = NEW_ENTRY;
         }
@@ -428,7 +779,7 @@ class Customers extends Persons
         $data['use_destination_based_tax'] = $this->config['use_destination_based_tax'];
 
         // Retrieve the total amount the customer spent so far together with min, max and average values
-        $stats = $this->customer->get_stats($customerId);
+        $stats = $data['can_read_followup'] && $customerId > 0 ? $this->customer->get_stats($customerId) : null;
         if (!empty($stats)) {
             foreach (get_object_vars($stats) as $property => $value) {
                 $info->$property = $value;
@@ -446,6 +797,21 @@ class Customers extends Persons
      */
     public function postSave(int $customerId = NEW_ENTRY): ResponseInterface
     {
+        $date = $this->request->getPost('date');
+        $format = $this->config['dateformat'] . ' ' . $this->config['timeformat'];
+        $dateFormatter = is_string($date) && !str_contains($date, "\0")
+            ? date_create_from_format($format, $date) : false;
+        $dateErrors = $dateFormatter === false ? false : date_get_last_errors();
+        if ($dateFormatter === false || $dateErrors !== false) {
+            // Keep the existing AJAX contract so the form can keep the operator's input.
+            return $this->response->setJSON([
+                'success' => false,
+                'field' => 'date',
+                'message' => lang('Sales.date_required'),
+                'id' => $customerId,
+            ]);
+        }
+
         $firstName = $this->request->getPost('first_name');
         $lastName = $this->request->getPost('last_name');
         $email = strtolower($this->request->getPost('email', FILTER_SANITIZE_EMAIL));
@@ -468,8 +834,6 @@ class Customers extends Persons
             'country'      => $this->request->getPost('country'),
             'comments'     => $this->request->getPost('comments')
         ];
-
-        $dateFormatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $this->request->getPost('date'));
 
         $customerData = [
             'consent'           => $this->request->getPost('consent') != null,
@@ -544,26 +908,41 @@ class Customers extends Persons
      */
     public function postDelete(): ResponseInterface
     {
-        $customersToDelete = $this->request->getPost('ids');
-        $customers = $this->customer->get_multiple_info($customersToDelete);
-
-        $count = 0;
-        foreach ($customers->getResult() as $customer) {
-            if ($this->customer->delete($customer->person_id)) {
-                $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-                triggerPluginEvent('customer_deleted', (int)$customer->person_id, (string)$customer->email, $pluginData);
-                $count++;
-            }
+        $selection = $this->request->getPost('ids');
+        if (!is_array($selection) || $selection === [] || count($selection) > 1000) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Customers.none_selected')]);
         }
-
-        if ($count === count($customersToDelete)) {
-            return $this->response->setJSON([
-                'success' => true,
-                'message' => lang('Customers.successful_deleted') . ' ' . $count . ' ' . lang('Customers.one_or_multiple')
-            ]);
-        } else {
+        $ids = [];
+        foreach ($selection as $id) {
+            $validated = (is_string($id) || is_int($id))
+                ? filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
+            if ($validated === false) {
+                return $this->response->setJSON(['success' => false, 'message' => lang('Customers.cannot_be_deleted')]);
+            }
+            $ids[] = $validated;
+        }
+        $ids = array_values(array_unique($ids));
+        $customers = $this->customer->get_multiple_info($ids)->getResult();
+        if (count($customers) !== count($ids)) {
             return $this->response->setJSON(['success' => false, 'message' => lang('Customers.cannot_be_deleted')]);
         }
+
+        $outcome = $this->customer->deleteAccounts($ids);
+        if ($outcome !== 'deleted') {
+            $message = $outcome === 'outstanding' && $this->canReadReceivables()
+                ? 'CustomerCollectionWorkspace.cannot_delete_outstanding' : 'Customers.cannot_be_deleted';
+            return $this->response->setJSON(['success' => false, 'message' => lang($message)]);
+        }
+
+        $pluginData = decodePluginData($this->request->getPost('plugin_data'));
+        foreach ($customers as $customer) {
+            triggerPluginEvent('customer_deleted', (int) $customer->person_id, (string) $customer->email, $pluginData);
+        }
+
+        return $this->response->setJSON([
+            'success' => true,
+            'message' => lang('Customers.successful_deleted') . ' ' . count($ids) . ' ' . lang('Customers.one_or_multiple')
+        ]);
     }
 
     /**
@@ -596,26 +975,38 @@ class Customers extends Persons
      */
     public function postImportCsvFile(): ResponseInterface
     {
-        if ($_FILES['file_path']['error'] != UPLOAD_ERR_OK) {
+        if (($_FILES['file_path']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || !is_string($_FILES['file_path']['tmp_name'] ?? null)) {
             return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_failed')]);
         } else {
             if (($handle = fopen($_FILES['file_path']['tmp_name'], 'r')) !== false) {
                 // Skip the first row as it's the table description
-                fgetcsv($handle);
-                $rowNumber = 1;
+                if (($header = fgetcsv($handle, 0, ',', '"', '')) === false || count($header) !== 18) {
+                    fclose($handle);
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_nodata_wrongformat')]);
+                }
+                $rowNumber = 2;
 
                 $failCodes = [];
                 $customerIds = [];
 
-                while (($data = fgetcsv($handle)) !== false) {
+                while (($data = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                    if ($data === [null]) {
+                        ++$rowNumber;
+                        continue;
+                    }
+                    if (count($data) !== 18) {
+                        $failCodes[] = $rowNumber++;
+                        continue;
+                    }
                     $consent = $data[3] == '' ? 0 : 1;
 
-                    if (sizeof($data) >= 16 && $consent) {
+                    if ($consent) {
                         $email = filter_var(strtolower($data[4]), FILTER_SANITIZE_EMAIL);
 
                         // Empty email is allowed, but if provided it must be valid
                         if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                            $failCodes[] = 'Row ' . $rowNumber . ': Invalid email format';
+                            $failCodes[] = lang('CustomerExperience.invalid_email', [$rowNumber]);
                             ++$rowNumber;
                             continue;
                         }
@@ -651,7 +1042,7 @@ class Customers extends Persons
 
                         if ($accountNumber != '') {
                             $customerData['account_number'] = $accountNumber;
-                            $invalidated &= $this->customer->check_account_number_exists($accountNumber);
+                            $invalidated = $invalidated || $this->customer->check_account_number_exists($accountNumber);
                         }
                     } else {
                         $invalidated = true;
@@ -669,10 +1060,14 @@ class Customers extends Persons
                     ++$rowNumber;
                 }
 
+                fclose($handle);
+                if ($failCodes === [] && $customerIds === []) {
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_nodata_wrongformat')]);
+                }
                 if (count($failCodes) > 0) {
                     $message = lang('Customers.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
 
-                    return $this->response->setJSON(['success' => false, 'message' => $message]);
+                    return $this->response->setJSON(['success' => false, 'message' => $message, 'imported_count' => count($customerIds)]);
                 } else {
                     $pluginData = decodePluginData($this->request->getPost('plugin_data'));
                     triggerPluginEvent('customer_saved', $customerIds, $pluginData);

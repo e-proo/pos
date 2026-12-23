@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Config;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Config\Services;
 use CodeIgniter\Filters\Filters as FilterService;
@@ -59,28 +60,32 @@ class FiltersTest extends CIUnitTestCase
         $before = $defaultProperties['globals']['before'];
 
         $this->assertSame(['login', 'migrate', 'plugins/*/webhook'], $before['isLoggedIn']['except']);
-        $this->assertSame(['login', 'migrate', 'plugins/*/webhook'], $before['csrf']['except']);
+        $this->assertSame(['plugins/*/webhook'], $before['csrf']['except']);
     }
 
-    public function testBeforeFilters_AllowsLoginAndMigrateWithoutAuthOrCsrfToken(): void
+    public function testBeforeFilters_RequiresCsrfForAnonymousLoginPost(): void
     {
         $this->enableCsrfFilter();
         Services::session()->destroy();
 
-        $loginGetResponse = $this->get('/login');
-        $loginGetResponse->assertStatus(200);
+        $this->get('/login')->assertStatus(200);
+        $this->expectException(SecurityException::class);
+        $this->post('/login', ['username' => '', 'password' => '']);
+    }
 
-        $loginPostResponse = $this->post('/login', [
-            'username' => '',
-            'password' => '',
-        ]);
-        $this->assertNotSame(403, $loginPostResponse->response()->getStatusCode());
+    public function testBeforeFilters_RequiresCsrfForAnonymousMigrationPost(): void
+    {
+        $this->enableCsrfFilter();
+        Services::session()->destroy();
 
-        $migratePostResponse = $this->post('/migrate', [
-            'username' => '',
-            'password' => '',
-        ]);
-        $migratePostResponse->assertStatus(401);
+        $this->expectException(SecurityException::class);
+        $this->post('/migrate', ['username' => '', 'password' => '']);
+    }
+
+    public function testBeforeFilters_RejectsLegacyIdentityWithoutProof(): void
+    {
+        $this->withSession(['person_id' => 1]);
+        $this->get('/home')->assertRedirectTo('login');
     }
 
     public function testBeforeFilters_RequiresAuthenticationOnProtectedRoute(): void
@@ -96,7 +101,7 @@ class FiltersTest extends CIUnitTestCase
     public function testBeforeFilters_RejectsTokenlessPostOnProtectedRouteWhenCsrfEnabled(): void
     {
         $this->enableCsrfFilter();
-        $this->withSession(['person_id' => 1, 'menu_group' => 'home']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1, 'menu_group' => 'home']));
 
         $this->expectException(SecurityException::class);
         $this->post('/home/save', [

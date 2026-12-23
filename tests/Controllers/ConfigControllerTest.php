@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Models\Stock_location;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -47,7 +48,7 @@ class ConfigControllerTest extends CIUnitTestCase
             ['permission_id' => 'config', 'menu_group' => 'office'],
         ]);
 
-        $this->withSession(['person_id' => $personId, 'menu_group' => 'office']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => $personId, 'menu_group' => 'office']));
     }
 
     private function createLocation(string $name): int

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Plugins\MailchimpPlugin\Tests;
 
+use Tests\Support\EmployeeSessionFixture;
 use App\Plugins\MailchimpPlugin\Controllers\MailchimpController;
 use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -54,7 +55,7 @@ class MailchimpControllerTest extends PluginTestCase
         $personId = $this->createEmployee(grants: $grants);
 
         $session = Services::session();
-        $session->set('person_id', $personId);
+        $session->set(EmployeeSessionFixture::data(['person_id' => $personId]));
         $session->set('menu_group', 'home');
     }
 

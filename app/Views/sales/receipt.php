@@ -7,14 +7,16 @@
  */
 
 use App\Models\Employee;
+use App\Libraries\ReceiptPrint;
 
 $template = $receipt_template_view ?? 'receipt_default';
+$classicReceipt = !empty($nativeReceipt['receiptStyle']);
 
 ?>
 
 <?= view('partial/header') ?>
 
-<?php if ($template === 'receipt_58mm'): ?>
+<?php if ($classicReceipt || $template === 'receipt_58mm'): ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-thermal-receipt.css'), 'attr') ?>">
 <?php endif ?>
 
@@ -29,7 +31,7 @@ if (isset($error_message)) {
     <script type="text/javascript">
         $(document).ready(function() {
             const send_email = function() {
-                $.get('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/receipt") ?>',
+                $.post('<?= site_url() . esc("/sales/sendPdf/$sale_id_num/receipt") ?>', {},
                     function(response) {
                         $.notify({
                             message: response.message
@@ -49,13 +51,17 @@ if (isset($error_message)) {
     </script>
 <?php endif; ?>
 
-<?= view('partial/print_receipt', ['print_after_sale' => $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
 
-<div class="print_hide pos-receipt-actions" id="control_buttons" style="text-align: right;">
+
+<div class="print_hide pos-receipt-actions" id="control_buttons">
     <?= pluginContent('sales_receipt_buttons', ['saleId' => $sale_id_num]) ?>
-    <a href="javascript:printdoc();">
-        <div class="btn btn-info btn-sm" id="show_print_button"><?= '<span class="glyphicon glyphicon-print">&nbsp;</span>' . lang('Common.print') ?></div>
-    </a>
+    <?= view('partial/pos_receipt_print', [
+        'nativeReceipt' => $nativeReceipt ?? null,
+        'autoPrint' => $print_after_sale ?? false,
+        'errorText' => $receiptPrintError ?? ReceiptPrint::label('error'),
+        'filename' => 'sale-receipt-' . (int) $sale_id_num . '.pdf',
+    ]) ?>
+    <nav class="pos-receipt-navigation">
     <?php if (!empty($customer_email)): ?>
         <a href="javascript:void(0);">
             <div class="btn btn-info btn-sm" id="show_email_button"><?= '<span class="glyphicon glyphicon-envelope">&nbsp;</span>' . lang('Sales.send_receipt') ?></div>
@@ -73,10 +79,11 @@ if (isset($error_message)) {
         <?php endif ?>
         <?= anchor('sales/manage', '<span class="glyphicon glyphicon-list-alt">&nbsp;</span>' . lang('Sales.takings'), ['class' => 'btn btn-info btn-sm', 'id' => 'show_takings_button']) ?>
     <?php endif; ?>
+    </nav>
 </div>
 
-<div class="pos-receipt-document<?= $template === 'receipt_58mm' ? ' pos-thermal-document' : '' ?>">
-    <?= view('sales/' . $template) ?>
+<div class="pos-receipt-document<?= $classicReceipt || $template === 'receipt_58mm' ? ' pos-thermal-document' : '' ?>">
+    <?= $classicReceipt ? view('sales/receipt_native_preview', ['document'=>$nativeReceipt], ['saveData'=>false]) : view('sales/' . $template) ?>
 </div>
 
 <?= view('partial/footer') ?>

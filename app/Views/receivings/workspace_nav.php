@@ -20,20 +20,20 @@ $sections = [
     'pricing' => ['fx-retail', $isAdmin],
     'controls' => ['receivings/stockControl', $isAdmin],
 ];
-?>
-<nav class="recv-section-nav print_hide" aria-label="<?= esc(lang('ReceivingUi.workspace'), 'attr') ?>">
-    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-    <button type="button" class="pw-switch" aria-controls="receiving-destinations" aria-expanded="false">
-        <span><?= esc(lang('ReceivingUi.sections')) ?></span>
-        <?= esc(lang('ReceivingUi.nav_' . $sectionKey)) ?>
-    </button>
-    <?php endif ?>
-    <ul id="receiving-destinations" class="pw-tabs">
-        <?php foreach ($sections as $key => [$path, $visible]): ?>
-            <?php if (!$visible) { continue; } ?>
-            <li><a href="<?= esc(site_url($path), 'attr') ?>" data-receiving-section="<?= esc($key, 'attr') ?>"<?= $key === $sectionKey ? ' aria-current="location"' : '' ?>>
-                <?= esc(lang('ReceivingUi.nav_' . $key)) ?>
-            </a></li>
-        <?php endforeach ?>
-    </ul>
-</nav>
+
+$links = [];
+foreach ($sections as $key => [$path, $visible]) {
+    if ($visible) {
+        $links[$key] = ['href' => site_url($path), 'label' => lang('ReceivingUi.nav_' . $key)];
+    }
+}
+echo view('partial/pos_workspace_nav', [
+    'active' => $sectionKey,
+    'links' => $links,
+    'listId' => 'receiving-destinations',
+    'navClass' => 'recv-section-nav',
+    'navLabel' => lang('ReceivingUi.workspace'),
+    'switchLabel' => lang('ReceivingUi.sections'),
+    'sectionAttribute' => 'data-receiving-section',
+    'currentType' => 'location',
+]);

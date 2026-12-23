@@ -19,30 +19,12 @@
             pdf.onDocCreated = function (doc) {
                 existing?.call(this, doc);
                 Object.entries(posExportFonts).forEach(([style, content]) => {
-                    const file = 'POS-DejaVuSans-' + style + '.ttf';
+                    const file = 'POS-PrintFont-' + style + '.ttf';
                     doc.addFileToVFS(file, content);
-                    doc.addFont(file, 'POSDejaVuSans', style);
+                    doc.addFont(file, 'POSPrintFont', style);
                 });
-                doc.setFont('POSDejaVuSans', 'normal');
-                const drawText = doc.text;
-                doc.text = function (text, x, y, settings) {
-                    const visualOrder = line => {
-                        if (!rtlText.test(line)) {
-                            return line;
-                        }
-                        const shaped = doc.processArabic(line);
-                        return bidi.getReorderedString(shaped, bidi.getEmbeddingLevels(shaped, rtl ? 'rtl' : 'auto'));
-                    };
-                    text = Array.isArray(text) ? text.map(visualOrder) : visualOrder(text);
-                    settings = {
-                        ...settings,
-                        isInputVisual: true,
-                        isInputRtl: false,
-                        isOutputVisual: true,
-                        isOutputRtl: false
-                    };
-                    return drawText.call(this, text, x, y, settings);
-                };
+                doc.setFont('POSPrintFont', 'normal');
+                window.posInstallPdfText(doc, bidi, rtl);
             };
         }
 
@@ -97,7 +79,8 @@
         const options = $.extend(true, {}, settings);
 
         if (options.type === 'pdf') {
-            configurePdf(options, rtl, rtl || Array.from(this).some(table => rtlText.test(table.textContent)));
+            // The configured Arabic/Latin font applies even to a numeric-only or English table.
+            configurePdf(options, rtl, Boolean(window.posPrintFonts) || rtl || Array.from(this).some(table => rtlText.test(table.textContent)));
         }
         if (rtl && ['excel', 'xls', 'xlsx'].includes(options.type)) {
             options.mso = {...options.mso, rtl: true};

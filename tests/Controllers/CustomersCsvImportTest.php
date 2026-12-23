@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use Tests\Support\EmployeeSessionFixture;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -50,7 +51,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
     protected function loginAsEmployee(): void
     {
-        $this->withSession(['person_id' => 1, 'menu_group' => 'office']);
+        $this->withSession(EmployeeSessionFixture::data(['person_id' => 1, 'menu_group' => 'office']));
     }
 
     protected function createCsvFile(array $rows): string
@@ -140,7 +141,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
         
         $resultBody = json_decode($result->getJSON(), true);
         $this->assertFalse($resultBody['success'], 'Import should fail for invalid email');
-        $this->assertStringContainsString('Row 1', $resultBody['message'], 'Error message should reference failing row');
+        $this->assertStringContainsString('Row 2', $resultBody['message'], 'Error message should reference failing row');
         $this->assertStringContainsString('Invalid email format', $resultBody['message'], 'Error message should mention email validation');
 
         $importedCustomer = $this->findCustomerByEmail('not-an-email');
@@ -290,5 +291,73 @@ class CustomersCsvImportTest extends CIUnitTestCase
         $this->assertEquals('', $importedCustomer['email'], 'Email should be empty string');
 
         unlink($tempFile);
+    }
+
+    public function testEitherDuplicateFieldRejectsRowWithoutBlockingOtherCustomers(): void
+    {
+        $this->loginAsEmployee();
+        $row = static fn (string $email, string $account): array => [
+            'Test', 'Customer', '1', '1', $email, '', '', '', '', '', '', '', '', '', $account, '0', '0', '',
+        ];
+        $file = $this->createCsvFile([
+            array_fill(0, 18, 'Column'),
+            $row('first@example.test', 'POS44-A'),
+            $row('first@example.test', 'POS44-B'),
+            $row('second@example.test', 'POS44-A'),
+            $row('third@example.test', 'POS44-C'),
+        ]);
+        $previous = $_FILES;
+        $_FILES['file_path'] = ['tmp_name' => $file, 'error' => UPLOAD_ERR_OK];
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $body = json_decode($result->getJSON(), true);
+            $this->assertFalse($body['success']);
+            $this->assertSame(2, $body['imported_count']);
+            $this->assertStringContainsString('3, 4', $body['message']);
+            $this->assertNull($this->findCustomerByEmail('second@example.test'));
+            $this->assertNotNull($this->findCustomerByEmail('third@example.test'));
+            $this->assertFalse($this->customer->check_account_number_exists('POS44-B'));
+        } finally {
+            $_FILES = $previous;
+            unlink($file);
+        }
+    }
+
+    public function testMissingCsvUploadIsRejected(): void
+    {
+        $this->loginAsEmployee();
+        $previous = $_FILES;
+        unset($_FILES['file_path']);
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $this->assertFalse(json_decode($result->getJSON(), true)['success']);
+        } finally {
+            $_FILES = $previous;
+        }
+    }
+
+    public function testTruncatedRowsAreRejectedBeforeAnyFieldAccess(): void
+    {
+        $this->loginAsEmployee();
+        $file = $this->createCsvFile([
+            array_fill(0, 18, 'Column'),
+            ['Short'],
+            array_fill(0, 16, 'Incomplete'),
+            array_fill(0, 17, 'Incomplete'),
+        ]);
+        $previous = $_FILES;
+        $_FILES['file_path'] = ['tmp_name' => $file, 'error' => UPLOAD_ERR_OK];
+        try {
+            $result = $this->post('/customers/importCsvFile');
+            $result->assertOK();
+            $body = json_decode($result->getJSON(), true);
+            $this->assertFalse($body['success']);
+            $this->assertStringContainsString('2, 3, 4', $body['message']);
+        } finally {
+            $_FILES = $previous;
+            unlink($file);
+        }
     }
 }

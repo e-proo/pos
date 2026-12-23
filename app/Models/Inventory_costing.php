@@ -203,13 +203,13 @@ class Inventory_costing extends Model
 
     private function hasLinkedReturn(array $deficit, bool $lock = false): bool
     {
-        $where = [
-            'original_sale_id' => $deficit['sale_id'],
-            'original_line' => $deficit['line'],
-        ];
-
-        return $lock ? $this->locked('pos_linked_returns', $where) !== null
-            : $this->db->table('pos_linked_returns')->where($where)->countAllResults() > 0;
+        $builder = $this->db->table('pos_linked_return_lines AS l')
+            ->select('l.original_line')->join('pos_linked_returns AS r', 'r.return_sale_id = l.return_sale_id')
+            ->where('r.original_sale_id', $deficit['sale_id'])->where('l.original_line', $deficit['line'])->limit(1);
+        if (!$lock) return $builder->get()->getRowArray() !== null;
+        $result = $this->db->query($builder->getCompiledSelect() . ' FOR UPDATE');
+        if ($result === false) throw new RuntimeException('lock');
+        return $result->getRowArray() !== null;
     }
 
     private function locked(string $table, array $where): ?array

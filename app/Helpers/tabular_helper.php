@@ -260,16 +260,16 @@ function customer_headers(): array
         ['first_name'       => lang('Common.first_name')],
         ['email'            => lang('Common.email')],
         ['phone_number'     => lang('Common.phone_number')],
-        ['total'            => lang('Common.total_spent'), 'sortable' => false]
+        ['total'            => lang('CustomerExperience.remaining_due'), 'sortable' => false]
     ];
 }
 
 /**
  * Get the header for the customer tabular view
  */
-function get_customer_manage_table_headers(): string
+function get_customer_manage_table_headers(bool $showBalance): string
 {
-    $headers = customer_headers();
+    $headers = array_values(array_filter(customer_headers(), static fn (array $column): bool => $showBalance || !isset($column['total'])));
 
     $employee = model(Employee::class);
     $session = session();
@@ -284,9 +284,41 @@ function get_customer_manage_table_headers(): string
 /**
  * Get the html data row for the customer
  */
-function get_customer_data_row(object $person, object $stats): array
+function get_customer_data_row(object $person, ?string $outstanding): array
 {
     $controller = get_controller();
+
+    $id = (int) $person->person_id;
+    $edit = anchor(
+        "$controller/view/$id",
+        '<span class="glyphicon glyphicon-edit" aria-hidden="true"></span>',
+        [
+            'class'           => 'modal-dlg',
+            'data-btn-submit' => lang('Common.submit'),
+            'title'           => lang(ucfirst($controller) . '.update')
+        ]
+    );
+    if (env('POS_MODERN_UI', 'on') !== 'off' && $controller === 'customers') {
+        $editLabel = lang('Customers.update');
+        $label = lang('CustomerCollectionWorkspace.row_actions');
+        if ($label === 'CustomerCollectionWorkspace.row_actions') {
+            $label = lang('CustomerCollectionWorkspace.row_actions', [], 'en');
+        }
+        $name = trim(html_entity_decode($person->first_name . ' ' . $person->last_name, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $menu = 'customer-row-actions-' . $id;
+        $links = anchor('customers/profile/' . $id, esc(lang('CustomerProfile.title')), ['autofocus' => 'autofocus'])
+            . anchor("customers/view/$id", esc($editLabel), [
+                'class' => 'modal-dlg', 'data-btn-submit' => lang('Common.submit'), 'title' => $editLabel
+            ]);
+        if ($outstanding !== null) {
+            $links .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')))
+                . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')));
+        }
+        $edit = '<button type="button" class="people-row-trigger" popovertarget="' . $menu . '" aria-label="'
+            . esc($label . ': ' . ($name !== '' ? $name : '#' . $id), 'attr') . '">'
+            . '<span class="glyphicon glyphicon-option-vertical" aria-hidden="true"></span>' . esc($label) . '</button>'
+            . '<div class="people-row-menu" id="' . $menu . '" popover="auto">' . $links . '</div>';
+    }
 
     return [
         'people.person_id' => $person->person_id,
@@ -294,7 +326,6 @@ function get_customer_data_row(object $person, object $stats): array
         'first_name'       => $person->first_name,
         'email'            => empty($person->email) ? '' : mailto(esc($person->email), esc($person->email)),
         'phone_number'     => $person->phone_number,
-        'total'            => to_currency($stats->total),
         'messages'         => empty($person->phone_number)
             ? ''
             : anchor(
@@ -306,16 +337,8 @@ function get_customer_data_row(object $person, object $stats): array
                     'title'           => lang('Messages.sms_send')
                 ]
             ),
-        'edit'             => anchor(
-            "$controller/view/$person->person_id",
-            '<span class="glyphicon glyphicon-edit"></span>',
-            [
-                'class'           => 'modal-dlg',
-                'data-btn-submit' => lang('Common.submit'),
-                'title'           => lang(ucfirst($controller) . ".update")
-            ]
-        )
-    ];
+        'edit'             => $edit
+    ] + ($outstanding !== null ? ['total' => to_currency($outstanding)] : []);
 }
 
 function supplier_headers(): array

@@ -23,14 +23,13 @@ class Login extends BaseController
     {
         $this->employee = model(Employee::class);
         if (!$this->employee->is_logged_in()) {
+            $this->employee->clearInvalidSession();
             $migration = new MY_Migration(config('Migrations'));
             $config = config(OSPOS::class)->settings;
 
             $gcaptchaEnabled = array_key_exists('gcaptcha_enable', $config)
                 ? $config['gcaptcha_enable']
                 : false;
-
-            $migration->migrateToCI4();
 
             $currentVersion = MY_Migration::getCurrentVersion();
 

@@ -4,7 +4,9 @@ namespace App\Models;
 
 use CodeIgniter\Database\ResultInterface;
 use Config\OSPOS;
+use RuntimeException;
 use stdClass;
+use Throwable;
 
 /**
  * Customer class
@@ -171,6 +173,34 @@ class Customer extends Person
     }
 
     /**
+     * Read the displayed historical purchase total for a page of customers.
+     * Match get_stats(): completed sales with item lines, counting each payment
+     * (net of its cash refund) once even when the sale has multiple lines.
+     *
+     * @param list<int|string> $customerIds
+     * @return array<int, string>
+     */
+    public function purchaseTotals(array $customerIds): array
+    {
+        if ($customerIds === []) {
+            return [];
+        }
+
+        $items = $this->db->escapeIdentifiers($this->db->prefixTable('sales_items'));
+        $rows = $this->db->table('sales AS s')
+            ->select('s.customer_id')
+            ->select('SUM(p.payment_amount - p.cash_refund) AS total', false)
+            ->join('sales_payments AS p', 'p.sale_id = s.sale_id')
+            ->whereIn('s.customer_id', $customerIds)
+            ->where('s.sale_status', COMPLETED)
+            ->where("EXISTS (SELECT 1 FROM $items AS purchase_line WHERE purchase_line.sale_id = s.sale_id)", null, false)
+            ->groupBy('s.customer_id')
+            ->get()->getResultArray();
+
+        return array_column($rows, 'total', 'customer_id');
+    }
+
+    /**
      * Gets information about multiple customers
      */
     public function get_multiple_info(array $person_ids): ResultInterface
@@ -261,6 +291,61 @@ class Customer extends Person
 
     public function delete($customer_id = null, bool $purge = false): bool
     {
+        return $customer_id !== null && $this->deleteAccounts((array) $customer_id) === 'deleted';
+    }
+
+    public function delete_list(array $person_ids): bool
+    {
+        return $this->deleteAccounts($person_ids) === 'deleted';
+    }
+
+    /**
+     * Delete the entire selection or none of it. Use the same customer-row
+     * lock as invoice and opening-balance creation so identity cannot be
+     * removed while a new debt is being committed.
+     */
+    public function deleteAccounts(array $personIds): string
+    {
+        $ids = array_values(array_unique(array_map('intval', $personIds)));
+        sort($ids, SORT_NUMERIC);
+        if ($ids === [] || $ids[0] < 1 || !$this->db->transBegin()) {
+            return 'failed';
+        }
+
+        try {
+            $customers = $this->db->protectIdentifiers($this->db->prefixTable('customers'));
+            foreach ($ids as $id) {
+                $row = $this->db->query("SELECT deleted FROM $customers WHERE person_id = ? FOR UPDATE", [$id])->getRowArray();
+                if (!$row || (int) $row['deleted'] !== 0) {
+                    $this->db->transRollback();
+                    return 'failed';
+                }
+            }
+
+            // Establish the read snapshot after all debt-creation locks are held.
+            if ((new Customer_receivable($this->db))->hasOutstandingForCustomers($ids)) {
+                $this->db->transRollback();
+                return 'outstanding';
+            }
+
+            foreach ($ids as $id) {
+                if (!$this->markAccountDeleted($id)) {
+                    throw new RuntimeException('Could not delete customer account.');
+                }
+            }
+            if (!$this->db->transStatus() || !$this->db->transCommit()) {
+                throw new RuntimeException('Could not commit customer account deletion.');
+            }
+            return 'deleted';
+        } catch (Throwable $error) {
+            $this->db->transRollback();
+            log_message('error', 'Customer account deletion failed: {type}', ['type' => $error::class]);
+            return 'failed';
+        }
+    }
+
+    private function markAccountDeleted(int $customer_id): bool
+    {
         $result = true;
         $config = config(OSPOS::class)->settings;
 
@@ -306,17 +391,6 @@ class Customer extends Person
         }
 
         return $result;
-    }
-
-    /**
-     * Deletes a list of customers
-     */
-    public function delete_list(array $person_ids): bool
-    {
-        $builder = $this->db->table('customers');
-        $builder->whereIn('person_id', $person_ids);
-
-        return $builder->update(['deleted' => 1]);
     }
 
     /**

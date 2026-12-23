@@ -80,7 +80,7 @@ with sync_playwright() as p:
     for profile in ({"viewport": {"width": 1366, "height": 900}}, p.devices["Pixel 7"]):
         context, page = open_session(browser, profile)
         page.goto(base + "/customers")
-        page.get_by_role("link", name="المدينون والمتأخرات").click()
+        page.locator("#title_bar").get_by_role("link", name="المدينون والمتأخرات").click()
         page.locator("#receivables-table tbody a").click()
         page.get_by_role("link", name="كشف حسب الفترة / طباعة").click()
         expect(page.locator("html")).to_have_attribute("dir", "rtl")

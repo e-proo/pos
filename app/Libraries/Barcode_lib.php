@@ -108,6 +108,57 @@ class Barcode_lib
         }
     }
 
+    /** Authorized label data with exact integer bar geometry, not browser HTML. */
+    public function print_sheet(array $items, array $barcodeConfig): array
+    {
+        $generator = new class extends BarcodeGeneratorSVG {
+            public function geometry(string $value, string $type): array
+            {
+                $data = $this->getBarcodeData($value, $type);
+                $bars = [];
+                $offset = 0;
+                foreach ($data->getBars() as $bar) {
+                    if ($bar->isBar() && $bar->getWidth() > 0) {
+                        $bars[] = [$offset, $bar->getPositionVertical(), $bar->getWidth(), $bar->getHeight()];
+                    }
+                    $offset += $bar->getWidth();
+                }
+
+                return ['modules' => $data->getWidth(), 'height' => $data->getHeight(), 'bars' => $bars];
+            }
+        };
+        $labels = [];
+        $errors = [];
+        foreach ($items as $item) {
+            try {
+                $value = $this->get_barcode_value($item, $barcodeConfig);
+                if ($value === '') {
+                    throw new \InvalidArgumentException('Missing barcode');
+                }
+                $label = $generator->geometry($value, $barcodeConfig['barcode_type']);
+                $label['rows'] = array_map(
+                    fn ($key) => html_entity_decode($this->manageDisplayLayout($barcodeConfig[$key], $item, $barcodeConfig), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    ['barcode_first_row', 'barcode_second_row', 'barcode_third_row']
+                );
+                $labels[] = $label;
+            } catch (\Throwable $e) {
+                // Do not expose vendor exception traces or silently skip a requested label.
+                $errors[] = (string) ($item['name'] ?? $item['item_id'] ?? '');
+            }
+        }
+
+        return [
+            'widthPx' => (int) $barcodeConfig['barcode_width'],
+            'heightPx' => (int) $barcodeConfig['barcode_height'],
+            'fontPx' => (int) $barcodeConfig['barcode_font_size'],
+            'columns' => (int) $barcodeConfig['barcode_num_in_row'],
+            'pageWidth' => (int) $barcodeConfig['barcode_page_width'],
+            'gapPx' => (int) $barcodeConfig['barcode_page_cellspacing'],
+            'labels' => $labels,
+            'errors' => $errors,
+        ];
+    }
+
     public function generate_receipt_barcode($barcodeContent): string
     {
         try {

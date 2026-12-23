@@ -161,7 +161,7 @@ line=re.search(r'id="cart_(\d+)"',p).group(1)
 fields=base['fdata'](p,f'cart_{line}')
 fields.update(quantity='-1',discount_type=0,discounted_total='')
 p=post(f'sales/editItem/{line}',fields,p)
-post('sales/complete',{},p)
+post('sales/complete',dict(base['fdata'](p,'buttons_form'),return_channel='cash',return_confirmed='1',return_reference=''),p)
 check(db(f'SELECT COUNT(*) FROM T_pos_linked_returns WHERE original_sale_id={sale_returned}')==[['1']],
       'POS-22 authorised customer return is recorded through linked sale flow')
 check('Linked customer return:' in get('inventorycosting'),

@@ -178,7 +178,7 @@ with sync_playwright() as pw:
         assert line.locator('input[name="quantity"]').is_visible()
         assert page.locator("#finish_receiving_button").evaluate("e => e.tagName") == "BUTTON"
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
-        line.locator(".is-delete a").click()
+        line.locator(".is-delete button").click()
         page.locator(".recv-empty").first.wait_for()
 
         go("quick_receipts")

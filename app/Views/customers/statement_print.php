@@ -1,7 +1,9 @@
 <?php
-$locale = current_language_code();
-$rtl = in_array(strtolower(explode('-', $locale)[0]), ['ar', 'ckb', 'fa', 'he', 'ur'], true);
-$label = static fn (string $key): string => esc(lang('ReceivableStatement.' . $key));
+use App\Libraries\CustomerStatementExport;
+use App\Libraries\CustomerStatementFlat;
+use App\Libraries\TableExportPolicy;
+
+$label = static fn (string $key): string => esc(CustomerStatementExport::label($key));
 $settings = config('OSPOS')->settings;
 $formatter = new NumberFormatter($settings['number_locale'], NumberFormatter::CURRENCY);
 $precision = max(2, totals_decimals());
@@ -10,119 +12,85 @@ $formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
 $formatter->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
 $formatter->setSymbol(NumberFormatter::CURRENCY_SYMBOL, $settings['currency_symbol']);
 $money = static fn (string $amount): string => esc($formatter->format((float) $amount));
+$decimal = new NumberFormatter($settings['number_locale'], NumberFormatter::DECIMAL);
+$decimal->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, $precision);
+$decimal->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $precision);
+$decimal->setAttribute(NumberFormatter::GROUPING_USED, !empty($settings['thousands_separator']) ? 1 : 0);
+$flatMoney = static fn (string $amount): string => esc($decimal->format((float) $amount));
 $statementUrl = site_url('customers/statementPrint/' . $customerId);
+$itemized = $itemized ?? false;
+$periodOptions = $all ? ['range' => 'all'] : ['from' => $from, 'to' => $to];
+$flatOptions = ['layout' => 'table', 'columns' => implode(',', array_keys($columns)), 'q' => $search, 'sort' => $sort, 'direction' => $direction];
+$modeOptions = $layout === 'table' ? $flatOptions : ($splitWorkspace ? ['layout' => 'invoices'] : []);
+$viewOptions = ['items' => (int) $itemized] + ($splitWorkspace ? ['tab' => $accountTab] : []) + ($itemized ? $modeOptions : []);
+$filter = $periodOptions + $viewOptions;
+$exportUrl = static fn (string $format): string => esc($statementUrl . '?' . http_build_query($filter + ['format' => $format]), 'attr');
+$purchaseView = $layout === 'table' ? 'table' : 'invoices';
+$csvEnabled = TableExportPolicy::showsExtraFormats();
 ?>
-<!doctype html>
-<html lang="<?= esc($locale, 'attr') ?>" dir="<?= $rtl ? 'rtl' : 'ltr' ?>">
-<head>
-    <meta charset="utf-8">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= esc(lang('Receivables.statement')) ?></title>
-    <style>
-        :root { color: #172536; background: #eef2f5; font: 16px/1.5 system-ui, sans-serif; }
-        body { margin: 0; }
-        main { max-width: 65rem; margin: 1rem auto; padding: clamp(.8rem, 3vw, 2rem); background: white; }
-        h1 { margin: .2rem 0; font-size: 1.8rem; }
-        .meta { margin: .4rem 0; overflow-wrap: anywhere; }
-        .controls, form { display: flex; align-items: end; gap: .8rem; flex-wrap: wrap; }
-        .controls { padding-block: 1rem; border-block-end: 1px solid #9aa8b6; margin-block-end: 1rem; }
-        label { display: grid; }
-        input, button { font: inherit; padding: .35rem .55rem; }
-        button { cursor: pointer; }
-        .summary { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
-        .summary div { padding: .45rem .65rem; border: 1px solid #9aa8b6; flex: 1 1 8rem; }
-        dt { font-size: .86em; }
-        dd { margin: 0; font-weight: 700; }
-        .table-wrap { overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; font-size: .94em; }
-        th, td { border-block-end: 1px solid #aeb9c4; padding: .45rem; text-align: start; vertical-align: top; }
-        th { border-block: 2px solid #526174; }
-        .numeric { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .reference { overflow-wrap: anywhere; }
-        .notice { padding: .6rem; border: 1px solid #9aa8b6; }
-        .movement-label { display: none; }
-        @media screen {
-            *, *::before, *::after { box-sizing: border-box; }
-            main { border-radius: 16px; }
-            .controls :is(a, button, input) { min-block-size: 44px; }
-            .controls a { display: inline-flex; align-items: center; }
-            .controls :is(button, input) { border: 1px solid #657e6e; border-radius: 8px; color: inherit; background: #fff; }
-            .controls :is(a, button, input):focus-visible { outline: 3px solid #0e64c0; outline-offset: 3px; }
-        }
-        @media screen and (max-width: 560px) {
-            main { margin: 0; border-radius: 0; }
-            .controls form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-            .controls :is(label, input) { min-inline-size: 0; inline-size: 100%; }
-            .controls form button { grid-column: 1 / -1; }
-            .table-wrap { overflow: visible; }
-            table { display: block; }
-            thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-            tbody { display: grid; gap: .7rem; }
-            tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; border: 1px solid #aeb9c4; border-radius: 10px; padding: .7rem; }
-            td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
-            td.reference { grid-column: 1 / -1; }
-            td.numeric { text-align: start; white-space: normal; }
-            .movement-label { display: block; font-size: .84em; color: #465e52; }
-        }
-        @page { size: A4; margin: 13mm; }
-        @media print {
-            :root { color: black; background: white; font-size: 10pt; }
-            main { margin: 0; padding: 0; max-width: none; }
-            .controls, body > :not(main) { display: none !important; }
-            .table-wrap { overflow: visible; }
-            thead { display: table-header-group; }
-            tr, .summary div { break-inside: avoid; }
-            .print-header, .summary { break-after: avoid; }
-            th, td { padding: .32rem; }
-        }
-    </style>
-</head>
-<body>
-<main>
-    <div class="controls">
-        <a href="<?= esc(site_url('customers/statement/' . $customerId), 'attr') ?>"><?= $label('back') ?></a>
-        <form method="get" action="<?= esc($statementUrl, 'attr') ?>">
-            <label><?= $label('from') ?>
-                <input name="from" type="date" required value="<?= esc($from, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
-            </label>
-            <label><?= $label('to') ?>
-                <input name="to" type="date" required value="<?= esc($to, 'attr') ?>" max="<?= esc($today, 'attr') ?>">
-            </label>
-            <button type="submit"><?= $label('show') ?></button>
-        </form>
-        <?php if ($period !== null): ?>
-            <button type="button" id="print-statement"><?= $label('print') ?></button>
-        <?php endif ?>
-    </div>
-    <div class="print-header">
-        <?php if ($storeName !== ''): ?><p class="meta"><?= esc($storeName) ?></p><?php endif ?>
-        <h1><?= esc(lang('Receivables.statement')) ?></h1>
-        <p class="meta"><bdi><?= esc($customerName) ?></bdi> <bdi dir="ltr">#<?= esc($customerId) ?></bdi></p>
-    </div>
+<?= view('partial/header', ['pageTitle' => lang('Receivables.statement'), 'responsivePage' => true]) ?>
+<?= view('partial/pos_workspace_styles') ?>
+<link rel="stylesheet" href="<?= esc(base_url('css/pos-customer-statement.css'), 'attr') ?>">
+<main class="pos-workspace customer-statement" aria-labelledby="statement-heading">
+    <?= view('customers/account_workspace_header', compact('customerId','customerName','storeName','exportUrl','xlsxEnabled','csvEnabled') + ['canExport' => $period !== null]) ?>
+    <?= view('customers/account_workspace_tabs', compact('statementUrl','periodOptions','accountTab')) ?>
+    <?= view('customers/account_workspace_period', compact('statementUrl','periodOptions','viewOptions','all','from','to','today')) ?>
+    <?php if ($accountTab === 'purchases'): ?>
+        <?= view('customers/account_purchase_views', compact('statementUrl','periodOptions','purchaseView','flatOptions')) ?>
+    <?php endif ?>
     <?php if ($period === null): ?>
-        <p class="notice" role="alert"><?= $label('invalid_period') ?></p>
+        <p class="notice" role="alert"><?= ($state ?? '') === 'item_limit' ? esc(lang('AccountPayment.limit')) : $label($state ?? 'invalid_period') ?></p>
     <?php else: ?>
-        <p class="meta">
-            <?= $label('from') ?> <bdi><?= esc($from) ?></bdi>
-            <?= $label('to') ?> <bdi><?= esc($to) ?></bdi>
+        <div class="account-section-heading">
+        <p class="statement-period-caption">
+            <?php if (!$splitWorkspace): ?>
+                <?php if ($all): ?><?= $label('all') ?><?php else: ?><?= $label('from') ?> <bdi><?= esc($from) ?></bdi><?php endif ?>
+                <?= $label('to') ?> <bdi><?= esc($to) ?></bdi> ·
+            <?php endif ?>
+            <?= esc(lang($itemized ? 'AccountPayment.details' : 'CustomerAccountWorkspace.summary')) ?>
             <?php if ($currencyCode !== ''): ?><bdi>(<?= esc($currencyCode) ?>)</bdi><?php endif ?>
         </p>
-        <dl class="summary">
-            <div><dt><?= $label('opening') ?></dt><dd id="opening-balance"><bdi><?= $money($period['opening']) ?></bdi></dd></div>
-            <div><dt><?= $label('invoice') ?></dt><dd><bdi><?= $money($period['totals']['invoice']) ?></bdi></dd></div>
-            <?php if (bccomp($period['totals']['opening_entry'], '0', 2) > 0): ?>
-                <div><dt><?= esc(lang('OpeningBalances.record')) ?></dt><dd><bdi><?= $money($period['totals']['opening_entry']) ?></bdi></dd></div>
-            <?php endif ?>
-            <div><dt><?= esc(lang('Receivables.collected')) ?></dt><dd><bdi><?= $money($period['totals']['collection']) ?></bdi></dd></div>
-            <div><dt><?= esc(lang('Receivables.credited')) ?></dt><dd><bdi><?= $money($period['totals']['return']) ?></bdi></dd></div>
-            <div><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $money($period['closing']) ?></bdi></dd></div>
-        </dl>
-        <?php if ($period['entries'] === []): ?>
-            <p class="notice"><?= $label('empty') ?></p>
+        <?php if ($accountTab === 'summary'): ?>
+            <a class="pw-btn pw-secondary print_hide" href="<?= esc($statementUrl . '?' . http_build_query($periodOptions + ['tab'=>'aging']), 'attr') ?>"><?= esc(lang('CustomerAccountWorkspace.aging')) ?></a>
+        <?php endif ?>
+        </div>
+        <?php if ($flat !== null): ?>
+            <?= view('customers/statement_flat', compact('flat', 'money', 'flatMoney', 'currencyCode', 'statementUrl', 'periodOptions', 'flatOptions', 'columns', 'search', 'sort', 'direction', 'page', 'receiptPage', 'splitWorkspace')) ?>
         <?php else: ?>
+        <?php if ($splitWorkspace && $accountTab === 'purchases'): ?>
+            <?= view('customers/account_balance_ribbon', compact('period','statementUrl','periodOptions','flatMoney','currencyCode')) ?>
+            <?php if ($purchases): ?>
+                <?= view('customers/statement_items', ['purchases'=>array_slice($purchases,($page-1)*CustomerStatementFlat::PAGE_SIZE, CustomerStatementFlat::PAGE_SIZE),'money'=>$money]) ?>
+                <?= view('customers/account_view_pager', ['currentPage'=>$page,'count'=>count($purchases),'pageKey'=>'page','url'=>$statementUrl,'options'=>$filter]) ?>
+            <?php else: ?><p class="notice"><?= esc(lang('CustomerStatementPrint.no_purchases')) ?></p><?php endif ?>
+        <?php else: ?>
+        <dl class="summary statement-totals account-summary-kpis">
+            <?php if ($splitWorkspace): ?>
+            <div class="statement-closing"><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $flatMoney($period['closing']) ?></bdi></dd></div>
+            <?php endif ?>
+            <div><dt><?= esc(lang('AccountPayment.period_start')) ?></dt><dd id="opening-balance"><bdi><?= $flatMoney($period['opening']) ?></bdi></dd></div>
+            <?php if (!empty($purchaseSummary)): ?>
+                <div><dt><?= esc(CustomerStatementFlat::label('purchase_total')) ?></dt><dd><bdi><?= $flatMoney($purchaseSummary['invoice_total']) ?></bdi></dd></div>
+                <div><dt><?= esc(lang('CustomerActivity.paid_at_sale')) ?></dt><dd><bdi><?= $flatMoney($purchaseSummary['paid_at_sale']) ?></bdi></dd></div>
+                <div><dt><?= esc(CustomerStatementFlat::label('refund')) ?></dt><dd><bdi><?= $purchaseSummary['cash_refunded'] === null ? '—' : $flatMoney($purchaseSummary['cash_refunded']) ?></bdi></dd></div>
+            <?php endif ?>
+            <div><dt><?= esc(lang('AccountPayment.debts')) ?></dt><dd><bdi><?= $flatMoney($period['totals']['invoice']) ?></bdi></dd></div>
+            <?php if (bccomp($period['totals']['opening_entry'], '0', 2) > 0): ?>
+                <div><dt><?= esc(lang('AccountPayment.opening_entries')) ?></dt><dd><bdi><?= $flatMoney($period['totals']['opening_entry']) ?></bdi></dd></div>
+            <?php endif ?>
+            <div><dt><?= esc(lang('Receivables.collected')) ?></dt><dd><bdi><?= $flatMoney($period['totals']['collection']) ?></bdi></dd></div>
+            <div><dt><?= esc(lang('Receivables.credited')) ?></dt><dd><bdi><?= $flatMoney($period['totals']['return']) ?></bdi></dd></div>
+            <?php if (!$splitWorkspace): ?>
+            <div class="statement-closing"><dt><?= $label('closing') ?></dt><dd id="closing-balance"><bdi><?= $flatMoney($period['closing']) ?></bdi></dd></div>
+            <?php endif ?>
+        </dl>
+        <?php if ($period['entries'] === [] && empty($purchases)): ?>
+            <p class="notice"><?= $label('empty') ?></p>
+        <?php elseif ($period['entries'] !== []): ?>
+            <section class="pw-panel statement-movements" aria-labelledby="statement-movements-heading">
+            <h2 id="statement-movements-heading"><?= esc(lang('CustomerActivity.history')) ?></h2>
             <div class="table-wrap">
-                <table role="table" aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
+                <table class="table table-striped statement-table" role="table" aria-label="<?= esc(lang('Receivables.statement'), 'attr') ?>">
                     <thead role="rowgroup"><tr role="row">
                         <th role="columnheader" scope="col"><?= esc(lang('Receivables.date')) ?></th>
                         <th role="columnheader" scope="col"><?= $label('type') ?></th>
@@ -131,31 +99,43 @@ $statementUrl = site_url('customers/statementPrint/' . $customerId);
                         <th role="columnheader" scope="col" class="numeric"><?= $label('running') ?></th>
                     </tr></thead>
                     <tbody role="rowgroup">
-                    <?php foreach ($period['entries'] as $entry): ?>
-                        <?php $invoice = ($entry['invoice_number'] ?? '') !== '' ? $entry['invoice_number'] : 'POS ' . $entry['sale_id']; ?>
+                    <?php foreach ($splitWorkspace ? array_slice($period['entries'],($ledgerPage-1)*CustomerStatementFlat::PAGE_SIZE,CustomerStatementFlat::PAGE_SIZE) : $period['entries'] as $entry): ?>
+                        <?php $ref = CustomerStatementExport::reference($entry); ?>
                         <tr role="row" data-kind="<?= esc($entry['kind'], 'attr') ?>">
                             <td role="cell"><span class="movement-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
-                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= $entry['kind'] === 'opening_entry' ? esc(lang('OpeningBalances.record')) : $label($entry['kind']) ?></td>
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= esc(CustomerStatementExport::kindLabel($entry['kind'], $entry)) ?></td>
                             <td role="cell" class="reference">
                                 <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
                                 <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>
-                                    <bdi><?= $entry['kind'] === 'collection' ? '#' : 'POS ' ?><?= esc($entry['entry_id']) ?></bdi><br>
-                                    <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
+                                    <bdi><?= esc($ref['movement']) ?></bdi><br>
+                                    <?php if ($entry['sale_id'] !== null || $entry['opening_id'] !== null): ?>
+                                        <?= esc(lang($entry['sale_id'] === null ? 'OpeningBalances.record' : 'Receivables.invoice')) ?>:
+                                    <?php endif ?>
                                 <?php endif ?>
-                                <bdi><?= esc($invoice) ?></bdi>
+                                <bdi><?= esc($ref['original']) ?></bdi>
                             </td>
-                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('amount') ?></span><bdi><?= $money($entry['amount']) ?></bdi></td>
-                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('running') ?></span><bdi><?= $money($entry['balance']) ?></bdi></td>
+                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('amount') ?></span><bdi><?= $flatMoney($entry['amount']) ?></bdi></td>
+                            <td role="cell" class="numeric"><span class="movement-label" aria-hidden="true"><?= $label('running') ?></span><bdi><?= $flatMoney($entry['balance']) ?></bdi></td>
                         </tr>
                     <?php endforeach ?>
                     </tbody>
                 </table>
             </div>
+            <?php if ($splitWorkspace): ?><?= view('customers/account_view_pager', ['currentPage'=>$ledgerPage,'count'=>count($period['entries']),'pageKey'=>'ledger_page','url'=>$statementUrl,'options'=>$filter]) ?><?php endif ?>
+            </section>
+        <?php endif ?>
+        <?php if (!empty($purchases)): ?>
+            <?= view('customers/statement_items', compact('purchases', 'money')) ?>
+        <?php endif ?>
+        <?php endif ?>
         <?php endif ?>
     <?php endif ?>
 </main>
 <?php if ($period !== null): ?>
-    <script>document.getElementById('print-statement').addEventListener('click', () => window.print());</script>
+    <?= view('customers/statement_pdf_dialog', [
+        'pdfDataUrl' => $statementUrl . '?' . http_build_query($periodOptions + ['format' => 'pdf-data'] + $viewOptions),
+        'itemized' => $itemized,
+    ]) ?>
+    <script src="<?= esc(base_url('js/pos-statement-pdf.js'), 'attr') ?>" defer></script>
 <?php endif ?>
-</body>
-</html>
+<?= view('partial/footer') ?>

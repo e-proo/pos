@@ -54,7 +54,8 @@ class Form(HTMLParser):
         n = a.get("name")
         if tag == "form" and a.get("id") == self.target:
             self.active = self.found = True
-        if not self.active:
+        # Cart fields may be outside the form and associated through the form attribute.
+        if a.get('form', self.target if self.active else '') != self.target:
             return
         if tag == "select":
             self.select = n if "disabled" not in a else None
