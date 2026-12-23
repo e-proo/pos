@@ -116,8 +116,8 @@ with sync_playwright() as app:
                 rows = list(book.active.values)
                 assert sum(row[0] == 'POS42Reconciliation' for row in rows) == 3
                 assert page.pdf(prefer_css_page_size=True).startswith(b'%PDF-')
-                page.click('a.statement-mode')
+                page.locator('a[href*="tab=summary"]').first.click()
                 expect(page.locator('.statement-items')).to_have_count(0)
-                assert 'items=0' in page.url
+                assert 'tab=summary' in page.url
             print('PASS',width,url,flush=True)
     browser.close()

@@ -25,7 +25,17 @@ check(db('SELECT COUNT(*) FROM T_sales') == [['5']]
       'pristine synthetic Phase 2 fixture')
 cid, invoice_day = db('SELECT customer_id,DATE(opened_at) FROM T_customer_receivables WHERE sale_id=1')[0]
 today = db('SELECT DATE(received_at) FROM T_customer_collection_receipts WHERE receipt_id=1')[0][0]
-check(cid.isdigit() and invoice_day < today, 'fixture has separate invoice and receipt dates')
+# POS-Phase2 no longer backdates the first invoice. This isolated fixture has
+# already been guarded above; explicitly establish a distinct original sale
+# date without moving the later receipt.
+if invoice_day >= today:
+    invoice_day = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    db(f"UPDATE T_sales SET sale_time='{invoice_day} 10:00:00' WHERE sale_id=1;"
+       f"UPDATE T_customer_receivables SET opened_at='{invoice_day} 10:00:00' WHERE sale_id=1;"
+       f"UPDATE T_sales_payments SET payment_time='{invoice_day} 10:00:00' WHERE sale_id=1 "
+       "AND payment_id NOT IN(SELECT payment_id FROM T_customer_collection_receipts WHERE payment_id IS NOT NULL);")
+check(cid.isdigit() and db('SELECT DATE(opened_at) FROM T_customer_receivables WHERE sale_id=1') == [[invoice_day]]
+      and invoice_day < today, 'fixture has separate invoice and receipt dates')
 past = (date.fromisoformat(invoice_day) - timedelta(days=1)).isoformat()
 opening_ref = '=EXAMPLE(1)'
 long_name = 'اختبارطباعة' * 12
@@ -73,7 +83,7 @@ with sync_playwright() as p:
             res = anon.request.get(path + '?' + urlencode({'format':fmt}), max_redirects=0)
             check(res.status in (302,303,401,403), f'anonymous {fmt} denied')
     with b.new_context(viewport={'width':390,'height':844}, service_workers='block') as ctx:
-        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base+'/') else r.abort())
+        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith((base+'/', 'blob:', 'data:')) else r.abort())
         page = ctx.new_page()
         page.goto(base+'/login')
         page.locator('#input-username').fill(os.environ.get('POS_TEST_USERNAME','admin'))
@@ -111,15 +121,23 @@ with sync_playwright() as p:
         check(page.goto(path+'?range=all').ok and long_name in page.locator('.print-header').inner_text()
               and page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
               'long Arabic name fits the 320px mobile viewport without cropping')
-        page.emulate_media(media='print')
-        expect(page.locator('.controls')).to_be_hidden()
-        pdf = page.pdf(prefer_css_page_size=True)
+        # The implementation now prints a standalone native PDF, not the
+        # whole HTML page. Check the exact user-facing downloaded bytes.
+        page.locator('#print-statement').click()
+        page.locator('[name=scope][value=ledger]').check()
+        page.locator('#statement-pdf-generate').click()
+        link=page.locator('#statement-pdf-download')
+        expect(link).to_be_visible()
+        with page.expect_download() as download: link.click()
+        pdf=download.value.path().read_bytes()
         from subprocess import run
         pdf_text = run(['pdftotext', '-layout', '-', '-'], input=pdf,
                        capture_output=True, check=True).stdout.decode('utf-8')
-        check('450.00' in pdf_text and '600.00' in pdf_text and 'POSITEST_PRIVATE_NOTE' not in pdf_text,
-              'actual PDF contains verified closing balance and movements without notes')
-        page.emulate_media(media='screen')
+        check(pdf.startswith(b'%PDF-') and re.search(r'(?<![0-9])450(?:\.00)?(?![0-9])',pdf_text)
+              and re.search(r'(?<![0-9])600(?:\.00)?(?![0-9])',pdf_text)
+              and 'POSITEST_PRIVATE_NOTE' not in pdf_text and '127.0.0.1' not in pdf_text,
+              'actual standalone PDF contains verified closing balance and movements without notes or URL')
+        page.locator('#statement-pdf-close').click()
         page.set_viewport_size({'width':390, 'height':844})
         for fmt in ('html','csv','xlsx'):
             res = ctx.request.get(path + '?' + urlencode({'from':'2026-02-30','format':fmt}))

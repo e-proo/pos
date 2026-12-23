@@ -3,6 +3,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect, TimeoutError
 from runpy import run_path
+from urllib.parse import urlsplit,parse_qs
 import os, re
 
 if not __debug__:
@@ -39,7 +40,13 @@ with sync_playwright() as p:
             response = pg.goto(base+"/"+path)
             width, overflow, rtl = pg.evaluate("[innerWidth,document.documentElement.scrollWidth-innerWidth,getComputedStyle(document.documentElement).direction]")
             expected = "cash_drawers" if path == "cashups" else path
-            result(response.ok and pg.url.rstrip("/") == base+"/"+expected and overflow<=2 and rtl=="rtl",
+            if path == f"customers/activity/{cid}":
+                expected=f"customers/statementPrint/{cid}"
+                query=parse_qs(urlsplit(pg.url).query)
+                correct_view=query.get('tab')==['purchases'] and query.get('view')==['documents']
+            else:
+                correct_view=True
+            result(response.ok and urlsplit(pg.url).path.rstrip('/') == '/'+expected and correct_view and overflow<=2 and rtl=="rtl",
                    label+" "+path,(response.status,width,overflow,rtl))
         for mod in ("customers","suppliers"):
             pg.goto(base+"/"+mod)

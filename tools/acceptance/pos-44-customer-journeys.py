@@ -25,7 +25,7 @@ with sync_playwright() as app:
     browser = app.chromium.launch(executable_path=os.environ["POS_CHROMIUM_EXECUTABLE"],
                                   args=["--no-zygote", "--disable-dev-shm-usage"])
     ctx = browser.new_context(has_touch=True, is_mobile=True, service_workers="block")
-    ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort())
+    ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith((base + "/", "blob:", "data:")) else r.abort())
     page = ctx.new_page()
     page.set_default_timeout(30000)
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -42,6 +42,10 @@ with sync_playwright() as app:
         print("PASS", width, path, flush=True)
 
     for width in (390, 1280, 320, 768, 992):
+        page.close()
+        page = ctx.new_page()
+        page.set_default_timeout(30000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_viewport_size({"width": width, "height": 844})
         visit("customers")
         expect(page.locator(".people-row-trigger").last).to_be_visible()
@@ -72,7 +76,7 @@ with sync_playwright() as app:
         expect(search).to_have_value("Test-P1")
         expect(trigger).to_be_visible()
         visit("customers/receivables?filter=all&sort=name&q=Test-P1")
-        page.locator(f'tr[data-customer-id="{cid}"] th a').click()
+        page.locator(f'tr[data-customer-id="{cid}"] th a[href$="/customers/statement/{cid}"]').click()
         back = page.locator("#customer-destinations [data-customer-origin]")
         expect(back).to_have_attribute("href", re.compile("sort=name"))
         assert parse_qs(urlsplit(back.get_attribute("href")).query)["q"] == ["Test-P1"]
@@ -83,21 +87,35 @@ with sync_playwright() as app:
         page.fill("#collection-amount", "25.25")
         expect(page.locator("#collection-projected-amount")).to_have_text("374.75")
         visit(f"collections/receipt/{receipt}")
-        page.emulate_media(media="print")
-        expect(page.locator(".pos-credit-receipt button")).to_be_hidden()
-        assert page.pdf().startswith(b"%PDF-")
-        page.emulate_media(media="screen")
+        receipt_pdf = page.locator('[data-receipt-download]')
+        expect(receipt_pdf).to_have_attribute('href', re.compile(r'^blob:'))
+        with page.expect_download() as download:
+            receipt_pdf.click()
+        assert download.value.path().read_bytes().startswith(b'%PDF-')
         visit(f"customers/receivableDueDate/{sale}")
         visit(f"customers/statementPrint/{cid}?range=all")
         page.locator('.controls a[href*="from="]').first.click()
+        page.wait_for_load_state("load")
         with page.expect_download() as download:
             page.click('.statement-export-excel')
         assert download.value.path().read_bytes().startswith(b"PK")
-        assert page.pdf(prefer_css_page_size=True).startswith(b"%PDF-")
+        assert not errors, errors
+        page.locator('#print-statement').click()
+        expect(page.locator('#statement-pdf-dialog')).to_be_visible()
+        page.locator('#statement-pdf-dialog [name=scope][value=ledger]').check()
+        page.locator('#statement-pdf-generate').click()
+        statement_pdf=page.locator('#statement-pdf-download')
+        expect(statement_pdf).to_be_visible()
+        with page.expect_download() as download:
+            statement_pdf.click()
+        assert download.value.path().read_bytes().startswith(b'%PDF-')
+        page.locator('#statement-pdf-close').click()
         for kind in ("sales", "collections", "returns", "aging"):
             visit(f"customers/activity/{cid}?kind={kind}")
+            assert urlsplit(page.url).path == f"/customers/statementPrint/{cid}"
+            assert parse_qs(urlsplit(page.url).query)["tab"] == [kind if kind in ("collections","aging") else "purchases"]
             if kind == "sales":
-                page.locator(".activity-period a").first.click()
+                page.locator(".activity-period a[href*='from=']").first.click()
                 page.select_option("select[name=type]", "mixed")
                 page.click(".people-activity-filter button")
                 assert "type=mixed" in page.url and "from=" in page.url

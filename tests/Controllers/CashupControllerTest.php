@@ -164,7 +164,7 @@ class CashupControllerTest extends CIUnitTestCase
         $cashierId = $this->createCashupEmployee();
         $this->loginAs($cashierId);
 
-        $response = $this->get('/cashups/view/-1');
+        $response = $this->get('/cashups/view');
 
         $response->assertStatus(200);
         $response->assertSee(date('Y-m-d'));

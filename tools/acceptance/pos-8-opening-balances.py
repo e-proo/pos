@@ -84,6 +84,14 @@ row = next(row for row in overview['rows'] if int(row['customer_id'])==cust)
 check(row['overdue']=='50000.00' and row['days_31_60']=='50000.00', 'original opening due date appears in correct aging bucket')
 row = next(row for row in overview['rows'] if int(row['customer_id'])==other)
 check(row['undated']=='580.00' and row['overdue']=='0.00', 'undated legacy balances are not marked late')
+# The drawer workspace now tracks actual open shifts rather than the legacy
+# cashup edit form. Open a dedicated shift before recording the collection.
+drawer_action = lambda action, fields: post('cash_drawers/'+action,fields,request('cash_drawers'))
+drawer_action('configure',{'name':'POS8 synthetic drawer','sale_default':'1','withdraw_default':'1'})
+drawer = int(db("SELECT id FROM T_pos_cash_drawers WHERE name='POS8 synthetic drawer'")[0][0])
+drawer_action('open',{'drawer_id':drawer,'opening_cash':'100'})
+shift = int(db(f'SELECT id FROM T_pos_cash_shifts WHERE open_drawer_id={drawer}')[0][0])
+check(db(f"SELECT COUNT(*) FROM T_pos_cash_movements WHERE shift_id={shift}")==[['0']], 'new drawer has no fabricated historical receipt')
 paypath = f'collections/opening/{oid}'
 pp = request(paypath)
 kr = hidden('request_key',pp)
@@ -100,19 +108,13 @@ check('تحصيل ديون الافتتاح' in summary and '10,000' in summary 
 payments = request(f'reports/summary_payments/{today}/{today}/0/all/0')
 payment_text = re.sub(r'\\u([0-9a-f]{4})', lambda m: chr(int(m[1], 16)), payments, flags=re.I)
 check('تحصيل ديون الافتتاح' in payment_text and '10,000' in payment_text, 'payment summary includes opening cash')
-# Simulate one opened drawer. Existing sales payments must be identical in both reads.
-cash_time = dt.datetime.now(ZoneInfo('Asia/Aden'))
-cashup = {'open_date': (cash_time-dt.timedelta(minutes=2)).strftime('%Y-%m-%d %H:%M:%S'),
-          'close_date': cash_time.strftime('%Y-%m-%d %H:%M:%S'),
-          'open_amount_cash':'100','transfer_amount_cash':'0','closed_amount_cash':'0','closed_amount_due':'0',
-          'closed_amount_card':'0','closed_amount_check':'0','description':'POS8 synthetic shift'}
-json_ok(post('cashups/save',cashup,request('cashups/view')),'opened synthetic drawer through the application')
-drawer = int(db("SELECT MAX(cashup_id) FROM T_cash_up")[0][0])
-closing = lambda: Decimal(re.search(r'name="closed_amount_cash"[^>]*value="([^"]+)"',request(f'cashups/view/{drawer}')).group(1).replace(',',''))
-included = closing()
-db("UPDATE T_cash_up SET open_date = (SELECT MAX(received_at) + INTERVAL 2 MINUTE FROM T_customer_collection_receipts WHERE opening_id IS NOT NULL) WHERE description = 'POS8 synthetic shift'")
-excluded = closing()
-check(included - excluded == Decimal('10000'),'opening cash is included exactly once in the correct drawer window',(included,excluded))
+# Exactly one real cash movement in the collection's current shift.
+check(db(f"SELECT kind,channel,amount FROM T_pos_cash_movements WHERE shift_id={shift}")==[['collection','cash','10000.0000']],
+      'opening cash is included exactly once in the correct drawer')
+version=db(f'SELECT version FROM T_pos_cash_shifts WHERE id={shift}')[0][0]
+drawer_action('close',{'shift_id':shift,'version':version,'counted_cash':'10100','counted_bank':'0','counted_check':'0'})
+check([Decimal(v) for v in db(f'SELECT expected_cash,counted_cash FROM T_pos_cash_shifts WHERE id={shift}')[0]]==[10100,10100],
+      'opening balance receipt reconciles the shift without fabricating a new sale')
 printable = request(f'customers/statementPrint/{cust}?from={opening}&to={today}')
 check('data-kind="opening_entry"' in printable and 'data-kind="collection"' in printable and 'BOOK-1' in printable, 'printable statement distinguishes opening balance and receipt')
 check((counts(),stock()) == snapshot[:2], 'collection does not fabricate a sale, sale payment or stock movement')

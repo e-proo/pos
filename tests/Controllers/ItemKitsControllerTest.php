@@ -108,8 +108,7 @@ class ItemKitsControllerTest extends CIUnitTestCase
         // <svg onload=alert(document.domain)> URL-encoded three times.
         // The framework's router decodes this twice before routing; the controller used to apply
         // a third urldecode(), turning the remaining %3C.../%3E into a live <svg onload=...> tag.
-        // With that urldecode() removed, the value must stay percent-encoded text and never
-        // become a raw '<' in the response.
+        // The native label renderer validates numeric IDs and rejects the entire malformed ID.
         $payload = $itemKitId . '%25253Csvg%252520onload%25253Dalert%252528document.domain%252529%25253E';
 
         $response = $this->get('/item_kits/generateBarcodes/' . $payload);
@@ -117,7 +116,11 @@ class ItemKitsControllerTest extends CIUnitTestCase
 
         $body = $response->getBody();
         $this->assertStringNotContainsString('<svg onload', $body);
-        $this->assertStringContainsString('%3Csvg', $body);
+        $this->assertStringNotContainsString('%3Csvg', $body);
+        $this->assertSame(1, preg_match('/<script type="application\/json" id="barcode-model">(.*?)<\/script>/s', $body, $matches));
+        $model = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($model['incompleteSelection']);
+        $this->assertSame([], $model['sheet']['labels']);
     }
 
     public function testGenerateBarcodesWorksForPlainItemKitId(): void

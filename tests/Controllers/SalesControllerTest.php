@@ -723,7 +723,7 @@ class SalesControllerTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
     }
 
-    public function testPostComplete_AllowsGiftcardCreditWithinReturnTotal(): void
+    public function testPostComplete_RejectsUnlinkedGiftcardCreditWithinReturnTotal(): void
     {
         $cashierId = $this->createCashierEmployee();
         $itemId = $this->createTestItem(HAS_NO_STOCK);
@@ -757,8 +757,8 @@ class SalesControllerTest extends CIUnitTestCase
 
         $response->assertStatus(200);
         $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-        $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-        $this->assertEqualsWithDelta(200.00, $this->getGiftcardValue($giftcardNumber), 0.001);
+        $this->assertSame($salesCountBefore, $salesCountAfter);
+        $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
     }
 
     public function testPostComplete_RejectsFractionalGiftcardCreditWithZeroCurrencyDecimals(): void
@@ -876,7 +876,7 @@ class SalesControllerTest extends CIUnitTestCase
         }
     }
 
-    public function testPostComplete_AcceptsExactGiftcardCreditWithZeroCurrencyDecimals(): void
+    public function testPostComplete_RejectsUnlinkedExactGiftcardCreditWithZeroCurrencyDecimals(): void
     {
         $config = config(OSPOS::class);
         $originalDecimals = $config->settings['currency_decimals'];
@@ -915,8 +915,8 @@ class SalesControllerTest extends CIUnitTestCase
 
             $response->assertStatus(200);
             $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-            $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-            $this->assertEqualsWithDelta(200.00, $this->getGiftcardValue($giftcardNumber), 0.001);
+            $this->assertSame($salesCountBefore, $salesCountAfter);
+            $this->assertEqualsWithDelta(100.00, $this->getGiftcardValue($giftcardNumber), 0.001);
         } finally {
             $config->settings['currency_decimals'] = $originalDecimals;
         }
@@ -939,7 +939,7 @@ class SalesControllerTest extends CIUnitTestCase
         $response->assertDontSee(lang('Sales.amount_due_not_covered'));
     }
 
-    public function testPostCompleteAllowsZeroPaymentInvoiceCompletion(): void
+    public function testPostCompleteRejectsAnonymousZeroPaymentInvoiceCompletion(): void
     {
         $cashierId = $this->createCashierEmployee();
         $itemId = $this->createTestItem(HAS_NO_STOCK);
@@ -952,8 +952,8 @@ class SalesControllerTest extends CIUnitTestCase
         $response = $this->post('/sales/complete');
 
         $salesCountAfter = Database::connect()->table('sales')->countAllResults();
-        $this->assertSame($salesCountBefore + 1, $salesCountAfter);
-        $response->assertDontSee(lang('Sales.amount_due_not_covered'));
+        $this->assertSame($salesCountBefore, $salesCountAfter);
+        $response->assertStatus(200);
     }
 
     public function testRegisterEscapesMaliciousTaxName(): void
