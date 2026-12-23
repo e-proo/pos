@@ -45,6 +45,7 @@ $routes->post('fx-retail/preview', 'Fx_retail::postPreview');
 $routes->post('fx-retail/approve', 'Fx_retail::postApprove');
 $routes->post('fx-retail/reverse/(:num)', 'Fx_retail::postReverse/$1');
 $routes->get('supplier-payables', 'Supplier_payables::getIndex');
+$routes->get('purchase-invoices/(:num)/document', 'Supplier_payables::getPurchaseDocument/$1');
 $routes->get('supplier-payables/invoice/(:num)', 'Supplier_payables::getInvoice/$1');
 $routes->get('supplier-payables/invoice/(:num)/voucher/(:num)', 'Supplier_payables::getVoucher/$1/$2');
 $routes->post('supplier-payables/invoice/(:num)/open', 'Supplier_payables::postOpen/$1');

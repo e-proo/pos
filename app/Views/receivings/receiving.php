@@ -1,4 +1,5 @@
 <?php
+use App\Libraries\PurchasePrint;
 /**
  * @var string $controller_name
  * @var array $modes
@@ -456,7 +457,7 @@ if (isset($success)) {
                         <div id="payment_details">
                             <table class="sales_table_100">
                                 <tr>
-                                    <td><label for="recv_print_after_sale"><?= esc(lang(ucfirst($controller_name) . '.print_after_sale')) ?></label></td>
+                                    <td><label for="recv_print_after_sale"><?= esc(PurchasePrint::label('auto_download')) ?></label></td>
                                     <td>
                                         <?= form_checkbox([
                                             'name'    => 'recv_print_after_sale',

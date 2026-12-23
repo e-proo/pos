@@ -1,4 +1,6 @@
 <?php
+use App\Libraries\PurchasePrint;
+
 /**
  * @var bool $print_after_sale
  * @var string $transaction_time
@@ -35,10 +37,15 @@ if (isset($error_message)) {
     exit;
 }
 
-echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
+?>
 
 <div class="print_hide pw-actions" id="control_buttons">
-    <button type="button" class="btn btn-primary pw-btn btn-sm" id="show_print_button" onclick="printdoc()"><span class="glyphicon glyphicon-print" aria-hidden="true"></span> <?= esc(lang('Common.print')) ?></button>
+    <?= view('partial/pos_receipt_print', [
+        'nativeReceipt'=>$nativeReceipt ?? null,
+        'autoPrint'=>$print_after_sale ?? false,
+        'errorText'=>PurchasePrint::label('error'),
+        'filename'=>'purchase-receipt-' . (int) str_replace('RECV ', '', $receiving_id) . '.pdf',
+    ]) ?>
     <?= anchor("receivings", '<span class="glyphicon glyphicon-save">&nbsp;</span>' . lang('Receivings.register'), ['class' => 'btn btn-default pw-btn pw-secondary btn-sm', 'id' => 'show_sales_button']) ?>
 </div>
 

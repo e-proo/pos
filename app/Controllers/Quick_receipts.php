@@ -4,6 +4,9 @@ namespace App\Controllers;
 
 use App\Libraries\PurchaseFx;
 use App\Libraries\PurchaseInvoiceInput;
+use App\Libraries\PurchasePrint;
+use App\Models\SupplierPayable;
+use Config\OSPOS;
 use App\Models\Item;
 use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
@@ -303,16 +306,24 @@ class Quick_receipts extends Secure_Controller
     private function page(array $data): string
     {
         $supplierName = $itemName = '';
+        $nativeReceipt = null;
         if (isset($data['receipt'])) {
             $supplier = model(Supplier::class)->getInfo((int) $data['receipt']['supplier_id']);
             $item = model(Item::class)->getInfo((int) $data['receipt']['item_id']);
             $supplierName = (string) ($supplier->company_name ?? '');
             $itemName = (string) ($item->name ?? '');
+            try {
+                $location = $this->locations->get_allowed_locations('receivings')[(int) $data['receipt']['location_id']] ?? '';
+                $nativeReceipt = PurchasePrint::quick($data['receipt'], $data['invoiceLines'] ?? [], $supplierName, $itemName, $location, config(OSPOS::class)->settings);
+            } catch (Throwable $error) {
+                log_message('error', 'Quick receipt PDF preparation failed.');
+            }
         }
 
         return view('receivings/quick', $data + [
             'canManage' => $this->canManage(), 'canPurchaseInvoice' => $this->canPurchaseInvoice(),
-            'supplierName' => $supplierName, 'itemName' => $itemName,
+            'supplierName' => $supplierName, 'itemName' => $itemName, 'nativeReceipt'=>$nativeReceipt,
+            'canPrintInvoice'=>$this->canPurchaseInvoice() || $this->employee->has_grant(SupplierPayable::PERMISSION, $this->employeeId()),
         ]);
     }
 }

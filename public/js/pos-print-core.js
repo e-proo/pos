@@ -227,6 +227,10 @@
                     section.weights.length !== section.columns.length || !section.weights.every(x => Number.isFinite(x) && x > 0 && x <= 1000))) {
                     throw new Error('Invalid column weights');
                 }
+                if (section.thermalColumns !== undefined && (!Array.isArray(section.thermalColumns) ||
+                    section.thermalColumns.length !== section.columns.length || !section.thermalColumns.every(plain))) {
+                    throw new Error('Invalid thermal column labels');
+                }
                 if (section.numeric !== undefined && (!Array.isArray(section.numeric) ||
                     !section.numeric.every(i => Number.isInteger(i) && i >= 0 && i < section.columns.length))) {
                     throw new Error('Invalid numeric columns');
@@ -273,17 +277,25 @@
         const widthsMm = widths.map(w => l.content*w/sum);
         const slot = i => rtl ? l.w-l.margin-widthsMm.slice(0,i).reduce((a,b)=>a+b,0)-widthsMm[i]/2 :
             l.margin+widthsMm.slice(0,i).reduce((a,b)=>a+b,0)+widthsMm[i]/2;
-        const headerHeight = Math.max(...section.columns.slice(1).map((label,i) => l.wrap(label,widthsMm[i]-2,8,true).length*3.5))+3;
+        const labels = (section.thermalColumns || section.columns).slice(1);
+        const headerHeight = Math.max(...labels.map((label,i) => l.wrap(label,widthsMm[i]-2,8,true).length*3.5))+3;
         function header() {
             l.ensure(headerHeight + 10);
-            section.columns.slice(1).forEach((label,i) => l.block(label,slot(i),l.y+3,widthsMm[i]-2,8,true,l.colors.dark,'center'));
+            labels.forEach((label,i) => l.block(label,slot(i),l.y+3,widthsMm[i]-2,8,true,l.colors.dark,'center'));
             l.y += headerHeight;
             l.rule(l.y); l.y += 2;
         }
         header();
         for (const row of section.rows) {
             const lines = l.wrap(row[0],l.content-1,9,true);
-            const numericHeight = Math.max(...row.slice(1).map((value,i)=>l.wrap(value,widthsMm[i]-2,9).length*3.95))+3;
+            // Preserve contiguous decimal tokens on narrow paper rather than
+            // splitting an eight-place purchase unit price across two lines.
+            const sizes = row.slice(1).map((value,i) => {
+                l.doc.setFont('POSPrint','normal').setFontSize(9);
+                const maxWord = Math.max(1,...String(value ?? '').split(/\s+/).map(word=>l.doc.getTextWidth(word)));
+                return Math.max(6.8, Math.min(9, 9*(widthsMm[i]-3)/maxWord));
+            });
+            const numericHeight = Math.max(...row.slice(1).map((value,i)=>l.wrap(value,widthsMm[i]-2,sizes[i]).length*sizes[i]*.438))+3;
             const height = lines.length*3.95+numericHeight+4;
             if (l.y+height > l.end && height < l.end-l.top-headerHeight-3) {
                 l.doc.addPage(); l.y=l.top; header();
@@ -293,7 +305,7 @@
                 l.y += l.block(lines[i],l.startX,l.y+3,l.content-1,9,true) + 0.2;
             }
             if (l.y+numericHeight+2>l.end) { l.doc.addPage(); l.y=l.top; header(); }
-            row.slice(1).forEach((value,i)=>l.block(value,slot(i),l.y+3,widthsMm[i]-2,9,false,l.colors.ink,'center'));
+            row.slice(1).forEach((value,i)=>l.block(value,slot(i),l.y+3,widthsMm[i]-2,sizes[i],false,l.colors.ink,'center'));
             l.y+=numericHeight;
             l.rule(l.y); l.y+=2;
         }
@@ -307,13 +319,24 @@
         for (const [index, pair] of section.values.entries()) {
             const bold = section.emphasizeLast && index === section.values.length - 1;
             const size = bold ? 10 : 9;
-            const height = Math.max(l.wrap(pair[0],labelWidth-3,size,bold).length,l.wrap(pair[1],valueWidth-3,size,bold).length)*size*.438+2.6;
+            // A roll's amount column must keep a decimal token together even
+            // when a supplier price/rate has 8 decimal places. Keep the
+            // configured typography for names or other prose.
+            let valueSize = size;
+            if (l.narrow) {
+                l.doc.setFont('POSPrint',bold?'bold':'normal').setFontSize(size);
+                const tokens = String(pair[1] ?? '').split(/\s+/).filter(token=>/^[+\-−]?[\d.,\u0660-\u0669\u06f0-\u06f9\u066b\u066c]+$/u.test(token));
+                const maxWord = Math.max(1,...tokens.map(token=>l.doc.getTextWidth(token)));
+                valueSize = Math.max(6.8, Math.min(size, size*(valueWidth-4.3)/maxWord));
+            }
+            const height = Math.max(l.wrap(pair[0],labelWidth-3,size,bold).length*size*.438,
+                l.wrap(pair[1],valueWidth-3,valueSize,bold).length*valueSize*.438)+2.6;
             l.ensure(height+2);
             if (bold) {
                 l.doc.setFillColor(...l.colors.pale).roundedRect(l.margin,l.y,l.content,height,1,1,'F');
             }
             l.block(pair[0],labelX,l.y+3.5,labelWidth-3,size,bold,l.colors.ink);
-            l.block(pair[1],valueX,l.y+3.5,valueWidth-3,size,bold,l.colors.dark,l.narrow ? (rtl?'left':'right') : (rtl?'right':'left'));
+            l.block(pair[1],valueX,l.y+3.5,valueWidth-3,valueSize,bold,l.colors.dark,l.narrow ? (rtl?'left':'right') : (rtl?'right':'left'));
             l.y+=height;
         }
         l.y+=2;

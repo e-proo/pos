@@ -27,6 +27,21 @@ class PurchaseCurrencyInvoice extends Model
             ->orderBy('line_id')->get()->getResultArray();
     }
 
+    /** Immutable amounts with display names and allocation provenance.
+     * Callers must authorize every returned location before exposing the document. */
+    public function printLines(int $invoiceId): array
+    {
+        return $this->db->table('purchase_currency_invoice_lines AS l')
+            ->select('l.*, item.name AS item_name, location.location_name, r.quantity_purchased, r.receiving_quantity, q.quick_receipt_id, rev.reversed_at AS allocation_reversed_at, rev.credit_reference AS allocation_credit_reference')
+            ->join('purchase_currency_invoices AS i', 'i.invoice_id = l.invoice_id')
+            ->join('items AS item', 'item.item_id = l.item_id', 'left')
+            ->join('stock_locations AS location', 'location.location_id = l.location_id', 'left')
+            ->join('receivings_items AS r', 'r.receiving_id = i.receiving_id AND r.line = l.receipt_line AND r.item_id = l.item_id', 'left')
+            ->join('quick_receipt_invoice_lines AS q', 'q.invoice_line_id = l.quick_invoice_line_id', 'left')
+            ->join('quick_invoice_line_reversals AS rev', 'rev.invoice_line_id = q.invoice_line_id', 'left')
+            ->where('l.invoice_id', $invoiceId)->orderBy('l.line_id')->get()->getResultArray();
+    }
+
     /** Last posted ordinary invoice for the same supplier, SKU, currency and purchase pack. */
     public function lastUnitPrices(int $supplierId, array $items): array
     {

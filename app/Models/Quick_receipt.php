@@ -32,7 +32,7 @@ class Quick_receipt extends Model
     public function invoiceLines(int $id): array
     {
         return $this->db->table('quick_receipt_invoice_lines')
-            ->select('quick_receipt_invoice_lines.*, quick_receipt_invoices.invoice_reference, quick_receipt_invoices.effective_at, quick_invoice_line_reversals.reversed_at, quick_invoice_line_reversals.credit_reference, quick_invoice_line_reversals.reason, fx.currency_code, fx.status AS invoice_status, xl.original_unit_price, xl.original_line_total, xl.historical_yer_total')
+            ->select('quick_receipt_invoice_lines.*, quick_receipt_invoices.invoice_reference, quick_receipt_invoices.effective_at, quick_invoice_line_reversals.reversed_at, quick_invoice_line_reversals.credit_reference, quick_invoice_line_reversals.reason, fx.currency_code, fx.status AS invoice_status, xl.invoice_id AS currency_invoice_id, xl.original_unit_price, xl.original_line_total, xl.historical_yer_total')
             ->join('purchase_currency_invoice_lines AS xl', 'xl.quick_invoice_line_id = quick_receipt_invoice_lines.invoice_line_id', 'left')
             ->join('purchase_currency_invoices AS fx', 'fx.invoice_id = xl.invoice_id', 'left')
             ->join('quick_receipt_invoices', 'quick_receipt_invoices.invoice_id = quick_receipt_invoice_lines.invoice_id')

@@ -1,4 +1,5 @@
-<?php $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
+<?php use App\Libraries\PurchasePrint;
+$t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace pos-workspace">
@@ -21,9 +22,12 @@
         </dl>
         <nav class="pos-stock-actions print_hide">
             <?= anchor('supplier-payables/invoice/' . (int) $invoice['invoice_id'], $t('details'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
-            <button type="button" class="btn btn-primary pw-btn" data-print-voucher><?= $t('print') ?></button>
+            <?= view('partial/pos_receipt_print', [
+                'nativeReceipt'=>$nativeReceipt ?? null,
+                'errorText'=>PurchasePrint::label('error'),
+                'filename'=>'supplier-voucher-' . (int) $payment['payment_id'] . '.pdf',
+            ]) ?>
         </nav>
     </article>
 </section>
-<script>document.querySelector('[data-print-voucher]').addEventListener('click', () => window.print());</script>
 <?= view('partial/footer') ?>
