@@ -198,7 +198,7 @@ final class FinancialPrint
         return $key === null ? $type : lang('CashDrawers.' . $key);
     }
 
-    public static function shift(array $settings,array $detail,array $totals,array $movements,string $scope = 'all'): array
+    public static function shift(array $settings,array $detail,array $totals,array $movements,string $scope = 'all',array $historicalCorrections = []): array
     {
         $t=static fn($k)=>lang('CashDrawers.'.$k);
         $m=static fn($v)=>self::money($v,$settings);
@@ -227,6 +227,13 @@ final class FinancialPrint
             $rows=array_map(static fn($r)=>['id'=>$r['id'],'date'=>$r['occurred_at'],'kind'=>self::drawerKind($r['kind']),
                 'channel'=>self::drawerKind($r['channel']),'actor'=>$r['actor_name'],'amount'=>$m($r['amount']),'note'=>$r['note']??''],$movements);
             $sections[]=self::table(['id'=>lang('Common.id'),'date'=>lang('Common.date'),'kind'=>$t('move'),'channel'=>lang('Sales.payment_type'),'actor'=>lang('Employees.employee'),'amount'=>$t('amount'),'note'=>$t('note')],$rows,$t('moves'),['amount']);
+        }
+        if ($historicalCorrections !== []) {
+            $sections[]=['type'=>'text','text'=>lang('CollectionCorrections.historical')];
+            $corrections=array_map(static fn($r)=>['original'=>'#'.$r['original_receipt_id'],'reversal'=>'#'.$r['reversal_receipt_id'],
+                'date'=>$r['recorded_at'],'old'=>$m($r['old_amount']),'new'=>$m($r['new_amount'])],$historicalCorrections);
+            $sections[]=self::table(['original'=>lang('CollectionCorrections.original'),'reversal'=>lang('CollectionCorrections.reversal'),'date'=>lang('Common.date'),
+                'old'=>lang('CollectionCorrections.old_amount'),'new'=>lang('CollectionCorrections.new_amount')],$corrections,lang('CollectionCorrections.audit'),['old','new']);
         }
         return self::document($settings,self::label('shift'),$sections,['subtitle'=>$detail['drawer_name'].' · #'.$detail['id'],'scopeLabel'=>$t($active?'active':'closed'),
             'period'=>$detail['opened_at'].' – '.($detail['closed_at']??date('Y-m-d H:i:s')),'currency'=>(string)($settings['currency_code']??'YER')]);

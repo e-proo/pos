@@ -13,7 +13,7 @@ class Customer_activity extends Model
     {
         if ($kind === 'collections') {
             $builder = $this->db->table('customer_collection_receipts AS c')
-                ->select("c.receipt_id AS id, c.received_at AS occurred_at, COALESCE(c.account_amount, c.amount) AS amount, c.account_amount, COALESCE(NULLIF(s.invoice_number, ''), o.source_ref, CONCAT('POS ', s.sale_id)) AS reference, c.channel, c.reference_code", false)
+                ->select("c.receipt_id AS id, c.received_at AS occurred_at, COALESCE(c.account_amount, c.amount) AS amount, c.account_amount, COALESCE(NULLIF(s.invoice_number, ''), o.source_ref, CONCAT('POS ', s.sale_id)) AS reference, c.channel, c.reference_code, c.correction_scope", false)
                 ->join('customer_receivables AS r', 'r.sale_id = c.sale_id', 'left')
                 ->join('customer_opening_balances AS o', 'o.opening_id = c.opening_id', 'left')
                 ->join('sales AS s', 's.sale_id = c.sale_id', 'left')
@@ -44,11 +44,13 @@ class Customer_activity extends Model
                 ->where('s.customer_id', $customerId)->where('s.sale_status', COMPLETED);
             $builder->join("($payments) pay", 'pay.sale_id = s.sale_id', 'left', false);
             if ($kind === 'returns') {
+                // Legacy report field cash_refunded represents the total actual refund;
+                // the stored refund_channel distinguishes cash from bank.
                 $builder->select('CASE WHEN lr.return_sale_id IS NULL THEN NULL ELSE COALESCE(k.credit, 0) END AS debt_credit', false)
                     ->join("($credits) k", 'k.return_sale_id = s.sale_id', 'left', false)
                     ->join('pos_linked_returns AS lr', 'lr.return_sale_id = s.sale_id', 'left')
                     ->join('sales AS original', 'original.sale_id = lr.original_sale_id', 'left')
-                    ->select('lr.original_sale_id, original.invoice_number AS original_reference, lr.amount AS return_total, CASE WHEN lr.kind = \'cash_refund\' THEN lr.amount WHEN lr.kind = \'debt_credit\' THEN 0 ELSE NULL END AS cash_refunded', false)
+                    ->select('lr.original_sale_id, original.invoice_number AS original_reference, lr.amount AS return_total, lr.amount - COALESCE(k.credit, 0) AS cash_refunded, lr.refund_channel, lr.refund_reference', false)
                     ->where('s.sale_type', SALE_TYPE_RETURN);
             } else {
                 $due = 'COALESCE(r.original_due, pay.legacy_due, 0)';
@@ -115,6 +117,11 @@ class Customer_activity extends Model
             foreach ($rows as &$row) {
                 if (isset($row['account_amount'])) {
                     $row['reference'] = lang('AccountPayment.account');
+                }
+                if (!empty($row['correction_scope'])) {
+                    $tag = bccomp($row['amount'], '0', 2) < 0
+                        ? ($row['correction_scope'] === 'refund' ? 'returned' : 'reversal') : 'replacement';
+                    $row['reference'] = lang('CollectionCorrections.' . $tag) . ' · ' . $row['reference'];
                 }
                 unset($row['account_amount']);
             }

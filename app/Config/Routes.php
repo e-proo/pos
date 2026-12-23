@@ -61,6 +61,8 @@ $routes->post('collections/opening/(:num)', 'Collections::postOpening/$1');
 $routes->get('collections/collect/(:num)', 'Collections::getCollect/$1');
 $routes->post('collections/collect/(:num)', 'Collections::postCollect/$1');
 $routes->get('collections/receipt/(:num)', 'Collections::getReceipt/$1');
+$routes->get('collections/correction/(:num)', 'Collections::getCorrection/$1');
+$routes->post('collections/correction/(:num)', 'Collections::postCorrection/$1');
 
 $routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
 $routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');

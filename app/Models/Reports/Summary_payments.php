@@ -71,21 +71,14 @@ class Summary_payments extends Summary_report
 
         $sales = $builder->get()->getResultArray();
 
-        // At this point in time refunds are assumed to be cash refunds.
-        $totalCashRefund = 0;
-        foreach ($sales as $key => $saleSummary) {
-            if ($saleSummary['trans_refunded'] <> 0) {
-                $totalCashRefund += $saleSummary['trans_refunded'];
-            }
-        }
 
         $select = '\'' . lang('Reports.trans_payments') . '\' AS trans_group, ';
         $select .= 'sales_payments.payment_type as trans_type, ';
         $countedSale = $hasCollections ? 'CASE WHEN receipt.receipt_id IS NULL THEN sales.sale_id END' : 'sales.sale_id';
         $select .= "COUNT(DISTINCT $countedSale) AS trans_sales, ";
         $select .= 'SUM(payment_amount - cash_refund) AS trans_amount,';
-        $select .= 'SUM(payment_amount) AS trans_payments,';
-        $select .= 'SUM(cash_refund) AS trans_refunded, ';
+        $select .= 'SUM(CASE WHEN sales.sale_type = ' . SALE_TYPE_RETURN . ' AND payment_amount < 0 THEN 0 ELSE payment_amount END) AS trans_payments,';
+        $select .= 'SUM(cash_refund + CASE WHEN sales.sale_type = ' . SALE_TYPE_RETURN . ' AND payment_amount < 0 THEN -payment_amount ELSE 0 END) AS trans_refunded, ';
         $select .= '0 AS trans_due ';
 
         $builder = $this->db->table('sales AS sales');
@@ -151,7 +144,9 @@ class Summary_payments extends Summary_report
             foreach ($openingPayments as $payment) {
                 $payments[] = [
                     'trans_group' => lang('Reports.trans_payments'),
-                    'trans_type' => lang($payment['channel'] === 'bank' ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
+                    'trans_type' => ($payment['scope'] ?? '') === 'historical'
+                        ? lang($payment['channel'] === 'bank' ? 'CollectionCorrections.historical_opening_bank' : 'CollectionCorrections.historical_opening_cash')
+                        : lang($payment['channel'] === 'bank' ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
                     'trans_sales' => 0,
                     'trans_amount' => $payment['amount'],
                     'trans_payments' => $payment['amount'],
@@ -213,9 +208,9 @@ class Summary_payments extends Summary_report
                 ' (INDEX(sale_id)) ENGINE=MEMORY
             (
                 SELECT sales.sale_id, COUNT(sales.sale_id) AS number_payments,
-                SUM(CASE WHEN sales_payments.cash_adjustment = 0 THEN sales_payments.payment_amount ELSE 0 END) AS total_payments,
+                SUM(CASE WHEN sales_payments.cash_adjustment = 0 AND NOT (sales.sale_type = ' . SALE_TYPE_RETURN . ' AND sales_payments.payment_amount < 0) THEN sales_payments.payment_amount ELSE 0 END) AS total_payments,
                 SUM(CASE WHEN sales_payments.cash_adjustment = 1 THEN sales_payments.payment_amount ELSE 0 END) AS total_cash_adjustment,
-                SUM(sales_payments.cash_refund) AS total_cash_refund
+                SUM(sales_payments.cash_refund + CASE WHEN sales.sale_type = ' . SALE_TYPE_RETURN . ' AND sales_payments.payment_amount < 0 THEN -sales_payments.payment_amount ELSE 0 END) AS total_cash_refund
                 FROM ' . $this->db->prefixTable('sales') . ' AS sales
                 LEFT OUTER JOIN ' . $this->db->prefixTable('sales_payments') . ' AS sales_payments
                     ON sales.sale_id = sales_payments.sale_id' . $withoutCollections . '

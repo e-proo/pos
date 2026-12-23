@@ -22,7 +22,7 @@ return [
     'product' => 'Product',
     'purchases' => 'Purchases and returns',
     'quantity' => 'Quantity',
-    'refund' => 'Cash refunded',
+    'refund' => 'Refunded',
     'return' => 'Return',
     'return_total' => 'Return total',
     'subtotal' => 'After discount, before added tax',

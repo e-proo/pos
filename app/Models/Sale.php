@@ -299,11 +299,11 @@ class Sale extends Model
         }
 
         if ($filters['sale_type'] == 'sales') {
-            $builder->where('sales.sale_status = ' . COMPLETED . ' AND payment_amount > 0');
+            $builder->where('sales.sale_status', COMPLETED)->whereIn('sales.sale_type', [SALE_TYPE_POS, SALE_TYPE_INVOICE]);
         } elseif ($filters['sale_type'] == 'quotes') {
             $builder->where('sales.sale_status = ' . SUSPENDED . ' AND sales.quote_number IS NOT NULL');
         } elseif ($filters['sale_type'] == 'returns') {
-            $builder->where('sales.sale_status = ' . COMPLETED . ' AND payment_amount < 0');
+            $builder->where('sales.sale_status', COMPLETED)->where('sales.sale_type', SALE_TYPE_RETURN);
         } elseif ($filters['sale_type'] == 'all') {
             $builder->where('sales.sale_status = ' . COMPLETED);
         }
@@ -378,7 +378,9 @@ class Sale extends Model
                     continue;
                 }
                 $payments[] = [
-                    'payment_type' => lang($isBank ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
+                    'payment_type' => ($payment['scope'] ?? '') === 'historical'
+                        ? lang($payment['channel'] === 'bank' ? 'CollectionCorrections.historical_opening_bank' : 'CollectionCorrections.historical_opening_cash')
+                        : lang($isBank ? 'Collections.opening_bank' : 'OpeningBalances.cash'),
                     'count' => $payment['count'],
                     'payment_amount' => $payment['amount'],
                 ];
@@ -612,7 +614,8 @@ class Sale extends Model
         ?string $inventoryRequestKey = null,
         ?string $inventoryRequestSignature = null,
         ?array  &$stockShortfall = null,
-        ?string $stockExceptionReason = null
+        ?string $stockExceptionReason = null,
+        ?array $returnSettlement = null
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -678,14 +681,41 @@ class Sale extends Model
                     $returnOriginalSaleId, $customerId, $items, $returnTotal);
                 if (!$linkedReturn || $this->db->table('pos_linked_returns')->where('request_key',$returnRequestKey)->countAllResults() > 0) {
                     $this->db->transRollback();
-                    return NEW_ENTRY;
+                    return LINKED_RETURN_REVIEW_REQUIRED;
                 }
-                // Ignore/register-reject cashier-provided refunds: native payment rows
-                // are derived only from the validated original cash payment.
-                $payments = $linkedReturn['kind'] === 'cash_refund' ? [[
-                    'payment_type'=>lang('Sales.cash'), 'payment_amount'=>'0.00',
-                    'cash_refund'=>$linkedReturn['amount'], 'cash_adjustment'=>0,
+                // Nothing from the posted amount, tender, or stale preview is trusted.
+                // Locking authorize computed the exact debt reduction and cash/bank outflow.
+                $channel = $returnSettlement['channel'] ?? '';
+                $reference = $returnSettlement['reference'] ?? '';
+                $review = $returnSettlement['review'] ?? '';
+                $refund = $linkedReturn['refund_amount'];
+                $debt = $linkedReturn['debt_amount'];
+                $requiresRefund = bccomp($refund, '0', 2) > 0;
+                if (!is_string($review) || !hash_equals($linkedReturn['review'], $review)
+                    || !is_string($channel) || !is_string($reference)
+                    || ($requiresRefund && ((!in_array($channel, ['cash', 'bank'], true))
+                        || !\App\Libraries\SaleTenderPolicy::enabled($config, $channel)
+                        || ($returnSettlement['confirmed'] ?? false) !== true
+                        || ($channel === 'cash' && $reference !== '')
+                        || ($channel === 'bank' && !preg_match('/\A[^\p{C}]{1,40}\z/u', $reference))))
+                    || (!$requiresRefund && ($channel !== '' || $reference !== ''))) {
+                    $this->db->transRollback();
+                    return LINKED_RETURN_REVIEW_REQUIRED;
+                }
+                $linkedReturn['kind'] = $requiresRefund ? (bccomp($debt, '0', 2) > 0 ? 'mixed' : $channel . '_refund') : 'debt_credit';
+                $linkedReturn['refund_channel'] = $requiresRefund ? $channel : null;
+                $linkedReturn['refund_reference'] = $requiresRefund && $channel === 'bank' ? $reference : null;
+                // Bank is a negative bank tender, not the legacy cash-change column.
+                $payments = $requiresRefund ? [[
+                    'payment_type' => lang($channel === 'bank' ? 'Sales.bank_transfer' : 'Sales.cash'),
+                    'payment_amount' => $channel === 'bank' ? bcsub('0', $refund, 2) : '0.00',
+                    'cash_refund' => $channel === 'cash' ? $refund : '0.00',
+                    'cash_adjustment' => 0, 'reference_code' => $linkedReturn['refund_reference'],
                 ]] : [];
+                foreach ($items as &$returnItem) {
+                    $returnItem['cost_price'] = $linkedReturn['lines'][$returnItem['return_original_line']]['cost'];
+                }
+                unset($returnItem);
             } elseif ($returnOriginalSaleId !== null || $returnTotal !== null || $returnRequestKey !== null) {
                 $this->db->transRollback();
                 return NEW_ENTRY;
@@ -698,6 +728,12 @@ class Sale extends Model
                     $this->db->transRollback();
                     return CASH_DRAWER_SHIFT_REQUIRED;
                 }
+            }
+
+            if ($linkedReturn !== null && $cashShift !== null && $linkedReturn['refund_channel'] === 'cash'
+                && bccomp($cashDrawer->totals($cashShift, true)['cash'], $linkedReturn['refund_amount'], 4) < 0) {
+                $this->db->transRollback();
+                return LINKED_RETURN_CASH_INSUFFICIENT;
             }
 
             if ($saleId != NEW_ENTRY) {
@@ -936,22 +972,30 @@ class Sale extends Model
             }
 
             if ($linkedReturn !== null) {
-                $linkedReturn['return_sale_id'] = $saleId;
-                $linkedReturn['request_key'] = $returnRequestKey;
-                if (!$this->db->table('pos_linked_returns')->insert($linkedReturn)
-                    || ($linkedReturn['kind'] === 'debt_credit' && !$this->db->table('customer_return_credits')->insert([
-                        'return_sale_id'=>$saleId, 'original_sale_id'=>$returnOriginalSaleId, 'amount'=>$linkedReturn['amount'],
+                $header = array_intersect_key($linkedReturn, array_flip([
+                    'original_sale_id', 'original_line', 'returned_quantity', 'amount', 'kind', 'refund_channel', 'refund_reference',
+                ])) + ['return_sale_id' => $saleId, 'request_key' => $returnRequestKey, 'review_hash' => $linkedReturn['review']];
+                if (!$this->db->table('pos_linked_returns')->insert($header)
+                    || (bccomp($linkedReturn['debt_amount'], '0', 2) > 0 && !$this->db->table('customer_return_credits')->insert([
+                        'return_sale_id' => $saleId, 'original_sale_id' => $returnOriginalSaleId, 'amount' => $linkedReturn['debt_amount'],
                     ]))) {
                     $this->db->transRollback();
                     return NEW_ENTRY;
+                }
+                foreach ($linkedReturn['lines'] as $returnLine) {
+                    unset($returnLine['cost']);
+                    if (!$this->db->table('pos_linked_return_lines')->insert($returnLine + ['return_sale_id' => $saleId])) {
+                        $this->db->transRollback();
+                        return NEW_ENTRY;
+                    }
                 }
             }
             if ($cashShift !== null) {
                 $cashDrawer->recordSale($cashShift, $employeeId, (int) $saleId, $payments ?? [], $receivableAmount,
                     $saleType === SALE_TYPE_RETURN);
-                if (($linkedReturn['kind'] ?? null) === 'debt_credit') {
+                if ($linkedReturn !== null && bccomp($linkedReturn['debt_amount'], '0', 2) > 0) {
                     $cashDrawer->record($cashShift, $employeeId, 'return', 'debt',
-                        bcsub('0', $linkedReturn['amount'], 4), (int) $saleId);
+                        bcsub('0', $linkedReturn['debt_amount'], 4), (int) $saleId);
                 }
             }
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
@@ -1218,8 +1262,19 @@ class Sale extends Model
     /** Stored settlement, never infer a cash refund from a negative cart total. */
     public function getReceiptReturn(int $saleId): ?array
     {
-        return $this->db->table('pos_linked_returns')->select('original_sale_id, kind, amount')
-            ->where('return_sale_id', $saleId)->get()->getRowArray();
+        return $this->db->table('pos_linked_returns AS r')
+            ->select('r.original_sale_id, r.kind, r.amount, r.refund_channel, r.refund_reference, COALESCE(c.amount, 0.00) AS debt_amount, r.amount - COALESCE(c.amount, 0.00) AS refund_amount', false)
+            ->join('customer_return_credits AS c', 'c.return_sale_id = r.return_sale_id', 'left')
+            ->where('r.return_sale_id', $saleId)->get()->getRowArray();
+    }
+
+    public function getLinkedReturnReplay(string $key, int $employeeId): ?array
+    {
+        if (!preg_match('/\A[0-9a-f]{32}\z/D', $key)) return null;
+        return $this->db->table('pos_linked_returns AS r')->select('r.*')
+            ->join('sales AS s', 's.sale_id = r.return_sale_id')
+            ->where('r.request_key', $key)->where('s.employee_id', $employeeId)
+            ->where('s.sale_type', SALE_TYPE_RETURN)->where('s.sale_status', COMPLETED)->get()->getRowArray();
     }
 
     /** Original tenders only: later debt collection is a separate receipt. */

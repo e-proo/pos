@@ -59,7 +59,15 @@ final class CustomerStatementFlat
 
     private static function payment(array $doc): string
     {
-        if ($doc['kind'] === 'returns') return self::label('return');
+        if ($doc['kind'] === 'returns') {
+            $parts = [self::label('return')];
+            if (isset($doc['debt_credit']) && bccomp($doc['debt_credit'], '0', 2) > 0) $parts[] = lang('CustomerActivity.debt_credit');
+            if (isset($doc['cash_refunded']) && bccomp($doc['cash_refunded'], '0', 2) > 0
+                && in_array($doc['refund_channel'] ?? '', ['cash', 'bank'], true)) {
+                $parts[] = self::label($doc['refund_channel']);
+            }
+            return implode(' · ', $parts);
+        }
         if ($doc['payment_class'] !== 'paid') return self::label($doc['payment_class']);
         $map = [];
         foreach (['en', 'ar-EG', 'ar-LB', current_language_code()] as $locale) {
@@ -134,7 +142,7 @@ final class CustomerStatementFlat
         });
         $collections = [];
         foreach ($receipts as $receipt) {
-            $collections[] = [$receipt['occurred_at'], '#' . $receipt['id'], match ($receipt['channel']) { 'cash' => self::label('cash'), 'bank' => self::label('bank'), default => lang('CustomerActivity.unknown') }, $receipt['amount']];
+            $collections[] = [$receipt['occurred_at'], '#' . $receipt['id'] . (!empty($receipt['correction_scope']) ? ' · ' . lang('CollectionCorrections.' . (bccomp($receipt['amount'],'0',2)<0 ? ($receipt['correction_scope']==='refund'?'returned':'reversal') : 'replacement')) : ''), match ($receipt['channel']) { 'cash' => self::label('cash'), 'bank' => self::label('bank'), default => lang('CustomerActivity.unknown') }, $receipt['amount']];
         }
         usort($collections, static fn ($a, $b) => $a[0] <=> $b[0] ?: strnatcmp($a[1], $b[1]));
         $summary = [

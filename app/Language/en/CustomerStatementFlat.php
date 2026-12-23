@@ -32,7 +32,7 @@ return [
     'purchase_total' => 'Total purchases',
     'quantity' => 'Qty',
     'receipt' => 'Receipt no.',
-    'refund' => 'Cash refunds',
+    'refund' => 'Refunds',
     'return' => 'Return',
     'search' => 'Search items / invoice',
     'showing' => 'Showing',

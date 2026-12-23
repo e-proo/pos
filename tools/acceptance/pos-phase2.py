@@ -109,11 +109,16 @@ def go():
     def return_one(sale_id, qty='-1'):
         p=post('sales/changeMode',{'mode':'return'},request('sales'))
         p=post('sales/add',{'item':f'POS {sale_id}'},p)
-        line=re.search(r'id="cart_(\d+)"',p).group(1)
+        match=re.search(r'id="cart_(\d+)"',p)
+        if not match: return p
+        line=match.group(1)
         fields=fdata(p,f'cart_{line}')
         fields.update(quantity=qty,discount_type=0,discounted_total='')
         p=post(f'sales/editItem/{line}',fields,p)
-        return post('sales/complete',{},p)
+        return_fields=fdata(p,'buttons_form')
+        if 'return_channel' in return_fields or 'id="return-channel"' in p:
+            return_fields.update(return_channel='cash',return_confirmed='1',return_reference='')
+        return post('sales/complete',return_fields,p)
 
     sale('sale_invoice',3,'81202')
     debt_id=int(sale_rows()[-1][0])

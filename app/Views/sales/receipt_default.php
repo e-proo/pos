@@ -136,8 +136,10 @@ use App\Libraries\ReceiptPrint;
         </tr>
 
         <?php if (!empty($receipt_is_return)): ?>
-            <tr><td colspan="3"><?= esc(!empty($receipt_return_settlement) ? lang($receipt_return_settlement['kind'] === 'debt_credit' ? 'CustomerActivity.debt_credit' : 'CustomerActivity.cash_refunded') : ReceiptPrint::label('settlement')) ?></td>
-                <td class="total-value"><?= esc(!empty($receipt_return_settlement) ? to_currency($receipt_return_settlement['amount']) : lang('CustomerActivity.unknown')) ?></td></tr>
+            <?php $rows = empty($receipt_return_settlement) ? [[ReceiptPrint::label('settlement'), lang('CustomerActivity.unknown'), false]] : ReceiptPrint::returnSettlement($receipt_return_settlement); ?>
+            <?php foreach ($rows as [$label, $amount, $isMoney]): ?>
+                <tr><td colspan="3"><?= esc($label) ?></td><td class="total-value"><?= esc($isMoney ? to_currency($amount) : $amount) ?></td></tr>
+            <?php endforeach; ?>
         <?php elseif (isset($receipt_financial)): ?>
             <?php foreach ($receipt_financial['methods'] as $method => $amount): ?>
             <tr><td colspan="3"><?= esc($method) ?></td><td class="total-value"><?= esc(to_currency($amount)) ?></td></tr>

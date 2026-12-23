@@ -124,7 +124,9 @@ $detail = static function (string $label, $value, string $class = '', string $id
     <dl class="totals_58 thermal-payment">
         <?php if (!empty($receipt_is_return)): ?>
             <?php if (!empty($receipt_return_settlement)): ?>
-                <?php $detail(lang($receipt_return_settlement['kind'] === 'debt_credit' ? 'CustomerActivity.debt_credit' : 'CustomerActivity.cash_refunded'), to_currency($receipt_return_settlement['amount']), 'thermal-balance'); ?>
+                <?php foreach (ReceiptPrint::returnSettlement($receipt_return_settlement) as [$label, $amount, $isMoney]) {
+                    $detail($label, $isMoney ? to_currency($amount) : $amount, 'thermal-balance');
+                } ?>
             <?php else: ?>
                 <?php $detail(ReceiptPrint::label('settlement'), lang('CustomerActivity.unknown')); ?>
             <?php endif ?>

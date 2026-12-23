@@ -822,7 +822,7 @@ class Sale_lib
     }
 
 
-    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?array $catalogSnapshot = null): bool
+    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?array $catalogSnapshot = null, bool $separateLine = false): bool
     {
         $item_info = $this->item->get_info_by_id_or_number($item_id, $include_deleted);
 
@@ -891,7 +891,7 @@ class Sale_lib
                 $maxkey = $item['line'];
             }
 
-            if ($item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
+            if (!$separateLine && $item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
                 $itemalreadyinsale = true;
                 $updatekey = $item['line'];
                 if (!$item_info->is_serialized) {
@@ -1095,12 +1095,23 @@ class Sale_lib
         $sale_id = $pieces[1];
 
         $this->empty_cart();
+        $this->empty_payments();
         $this->session->set('return_original_sale_id', (int)$sale_id);
         $this->session->set('return_request_key', bin2hex(random_bytes(16)));
         $this->remove_customer();
 
+        $returned = \App\Libraries\Linked_sale_return::alreadyReturned(db_connect(), (int)$sale_id);
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, -$row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true);
+            $remaining = bcsub((string)$row->quantity_purchased, $returned[(int)$row->line] ?? '0', 3);
+            if (bccomp($remaining, '0', 3) <= 0) continue;
+            if ($this->add_item($row->item_id, $row->item_location, bcsub('0', $remaining, 3), $row->discount, $row->discount_type,
+                PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true, $row->print_option, separateLine: true)) {
+                $cart = $this->get_cart();
+                $key = array_key_last($cart);
+                $cart[$key]['return_original_line'] = (int)$row->line;
+                $cart[$key]['cost_price'] = $row->item_cost_price;
+                $this->set_cart($cart);
+            }
         }
 
         $this->set_customer((int)($this->sale->get_customer($sale_id)->person_id ?: NEW_ENTRY));

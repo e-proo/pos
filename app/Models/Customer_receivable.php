@@ -283,28 +283,28 @@ class Customer_receivable extends Model
                 WHERE customer_id = ? AND opened_at <= ?
              ), entries AS (
                 SELECT 1 AS kind, sale_id AS entry_id, sale_id, invoice_number,
-                       opened_at AS occurred_at, original_due AS amount, NULL AS opening_id
+                       opened_at AS occurred_at, original_due AS amount, NULL AS opening_id, NULL AS correction_scope
                 FROM invoices
                 UNION ALL
                 SELECT 2, c.receipt_id, IF(c.account_amount IS NULL, i.sale_id, NULL), i.invoice_number,
-                       c.received_at, -COALESCE(c.account_amount, c.amount), NULL
+                       c.received_at, -COALESCE(c.account_amount, c.amount), NULL, c.correction_scope
                 FROM invoices i JOIN $c c ON c.sale_id = i.sale_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
                 UNION ALL
-                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount, NULL
+                SELECT 3, k.return_sale_id, i.sale_id, i.invoice_number, s.sale_time, -k.amount, NULL, NULL
                 FROM invoices i JOIN $k k ON k.original_sale_id = i.sale_id
                 JOIN $s s ON s.sale_id = k.return_sale_id WHERE s.sale_time <= ?
                 UNION ALL
-                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due, opening_id FROM old_balances
+                SELECT 4, opening_id, NULL, source_ref, opened_at, original_due, opening_id, NULL FROM old_balances
                 UNION ALL
                 SELECT 2, c.receipt_id, NULL, o.source_ref, c.received_at, -COALESCE(c.account_amount, c.amount),
-                       IF(c.account_amount IS NULL, o.opening_id, NULL)
+                       IF(c.account_amount IS NULL, o.opening_id, NULL), c.correction_scope
                 FROM old_balances o JOIN $c c ON c.opening_id = o.opening_id WHERE c.parent_receipt_id IS NULL AND c.received_at <= ?
              )
              SELECT 0 AS kind, NULL AS entry_id, NULL AS sale_id, NULL AS invoice_number,
-                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount, NULL AS opening_id
+                    NULL AS occurred_at, COALESCE(SUM(amount), 0.00) AS amount, NULL AS opening_id, NULL AS correction_scope
              FROM entries WHERE occurred_at < ?
              UNION ALL
-             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount, opening_id
+             SELECT kind, entry_id, sale_id, invoice_number, occurred_at, amount, opening_id, correction_scope
              FROM entries WHERE occurred_at >= ?
              ORDER BY occurred_at, CASE WHEN kind = 4 THEN 1 ELSE kind END, kind, entry_id
              LIMIT ?",

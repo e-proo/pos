@@ -68,6 +68,23 @@ final class ReceiptPrint
         ];
     }
 
+    /** Shared native PDF / HTML fallback settlement rows, using committed facts. */
+    public static function returnSettlement(array $return): array
+    {
+        $debt = (string)($return['debt_amount'] ?? ($return['kind'] === 'debt_credit' ? $return['amount'] : '0'));
+        $refund = (string)($return['refund_amount'] ?? bcsub((string)$return['amount'], $debt, 2));
+        $rows = [];
+        if (bccomp($debt, '0', 2) > 0) $rows[] = [lang('CustomerActivity.debt_credit'), $debt, true];
+        if (bccomp($refund, '0', 2) > 0) {
+            $channel = $return['refund_channel'] ?? ($return['kind'] === 'cash_refund' ? 'cash' : '');
+            $rows[] = [lang($channel === 'bank' ? 'LinkedReturn.bank_confirm' : 'LinkedReturn.cash_refunded'), $refund, true];
+            if ($channel === 'bank' && !empty($return['refund_reference'])) {
+                $rows[] = [lang('LinkedReturn.reference'), (string)$return['refund_reference'], false];
+            }
+        }
+        return $rows;
+    }
+
     private static function plain(string $value): string
     {
         return html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -152,7 +169,9 @@ final class ReceiptPrint
             if ($return === null) {
                 $settlement[] = [self::label('settlement'), lang('CustomerActivity.unknown')];
             } else {
-                $settlement[] = [$return['kind'] === 'debt_credit' ? lang('CustomerActivity.debt_credit') : lang('CustomerActivity.cash_refunded'), $money($return['amount'])];
+                foreach (self::returnSettlement($return) as [$label, $amount, $isMoney]) {
+                    $settlement[] = [$label, $isMoney ? $money($amount) : $amount];
+                }
             }
         } else {
             if (count($financial['methods']) === 1) {
@@ -196,13 +215,22 @@ final class ReceiptPrint
         $money = PrintDocument::formatter($settings);
         $customer = self::plain(trim(($receipt['first_name'] ?? '') . ' ' . ($receipt['last_name'] ?? '')));
         $meta = [[lang('ReceivableAging.name'), $customer]];
+        $correction = $receipt['correction_of'] ?? null;
+        $reversed = bccomp($receipt['amount'], '0', 2) < 0;
+        if ($correction) {
+            $meta[] = [lang('CollectionCorrections.original'), '#' . $correction['original_receipt_id']];
+            $meta[] = [lang('CollectionCorrections.scope'), lang('CollectionCorrections.' . ($correction['scope'] === 'refund' ? 'payout' : $correction['scope']))];
+        }
+        if (!empty($receipt['corrected_by'])) {
+            $meta[] = [lang('CollectionCorrections.corrected'), '#' . $receipt['corrected_by']['reversal_receipt_id']];
+        }
         if (!isset($receipt['allocations'])) $meta[] = [lang('ReceivableStatement.reference'), self::receiptReference($receipt)];
         $meta[] = [lang('Collections.channel'), lang(($receipt['channel'] ?? 'cash') === 'bank' ? 'SalesCheckout.bank_transfer' : 'Sales.cash')];
         if (($receipt['channel'] ?? 'cash') === 'bank') $meta[] = [lang('Collections.reference'), (string) ($receipt['reference_code'] ?? '')];
         $meta[] = [lang('Collections.collector'), '#' . $receipt['employee_id']];
         $sections = [self::pairs($meta), ['type'=>'summary', 'compactOnThermal'=>true, 'emphasizeLast'=>true, 'values'=>[
             [lang('CustomerCollectionWorkspace.before'), $money(bcadd($receipt['balance_after'], $receipt['amount'], 2))],
-            [lang('Collections.amount'), $money($receipt['amount'])],
+            [lang($reversed ? 'CollectionCorrections.' . (($correction['mode'] ?? '') === 'refund' ? 'refund_amount' : 'reversed_amount') : 'Collections.amount'), $money($receipt['amount'])],
             [lang('CustomerCollectionWorkspace.after'), $money($receipt['balance_after'])],
         ]]];
         if (isset($receipt['allocations'])) {
@@ -211,7 +239,8 @@ final class ReceiptPrint
                 'columns'=>[lang('ReceivableStatement.reference'),lang('Collections.amount'),lang('Receivables.remaining')],
                 'weights'=>[3,2,2],'numeric'=>[1,2],'rows'=>$rows,'stackedFirst'=>true];
         }
-        return PrintDocument::document($settings, lang('Collections.receipt'), $sections, [
+        return PrintDocument::document($settings, lang($reversed ? 'CollectionCorrections.' . (($correction['mode'] ?? '') === 'refund' ? 'returned' : 'reversal')
+            : ($correction ? 'CollectionCorrections.replacement' : 'Collections.receipt')), $sections, [
             'subtitle'=>'#' . $receipt['receipt_id'], 'period'=>$receipt['received_at'],
             'currency'=>trim((string) ($settings['currency_code'] ?? '')) ?: (string) ($settings['currency_symbol'] ?? ''), 'paper'=>'a4',
         ]);

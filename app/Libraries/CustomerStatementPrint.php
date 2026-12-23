@@ -93,7 +93,7 @@ final class CustomerStatementPrint
                         : ($entry['opening_id'] !== null ? lang('OpeningBalances.record') : '');
                     $reference = $ref['movement'] . "\n" . ($originalLabel !== '' ? $originalLabel . ': ' : '') . $reference;
                 }
-                $ledger['rows'][] = [$entry['occurred_at'], CustomerStatementExport::kindLabel($entry['kind']),
+                $ledger['rows'][] = [$entry['occurred_at'], CustomerStatementExport::kindLabel($entry['kind'], $entry),
                     $reference, $money($entry['amount']), $money($entry['balance'])];
             }
         }

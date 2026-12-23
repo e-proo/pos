@@ -38,15 +38,27 @@ final class Cash_drawers extends Secure_Controller
         if ($id && !$detail) {
             return $this->response->setStatusCode(404)->setBody(esc(lang('CashDrawers.error_not_found')));
         }
+        // Show historical bookkeeping corrections separately from the immutable
+        // counted/expected close snapshot; never add them to a current cash total.
+        $historicalCorrections = [];
+        if ($detail && $this->manager && $this->employee->has_grant('reports_sales', $this->actor)
+            && db_connect()->tableExists('customer_collection_corrections')) {
+            $historicalCorrections = db_connect()->table('customer_collection_corrections a')
+                ->select('a.*, COALESCE(o.account_amount, o.amount) AS old_amount, COALESCE(n.account_amount, n.amount, 0) AS new_amount, o.channel AS old_channel, n.channel AS new_channel', false)
+                ->join('customer_collection_receipts o', 'o.receipt_id=a.original_receipt_id')
+                ->join('customer_collection_receipts n', 'n.receipt_id=a.replacement_receipt_id','left')
+                ->where('a.original_shift_id',$id)->where('a.scope','historical')->orderBy('a.recorded_at','DESC')
+                ->limit(FinancialPrint::LIMIT+1)->get()->getResultArray();
+        }
         if ($this->request->getGet('format') === 'pdf-data') {
             $scope = $this->request->getGet('scope') ?? 'all';
             if (!in_array($scope,['all','summary'],true)) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
             $settings = config(OSPOS::class)->settings;
             if ($detail) {
                 $rows = $scope === 'all' ? $this->ledger->movements($id,0,FinancialPrint::LIMIT+1) : [];
-                if (count($rows) > FinancialPrint::LIMIT - 3) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
+                if (count($rows) + count($historicalCorrections) > FinancialPrint::LIMIT - 3) return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('limit')]);
                 $totals = $scope === 'all' ? CashDrawer::totalsFromMovements($detail,$rows) : $this->ledger->totals($detail);
-                return $this->response->setJSON(FinancialPrint::shift($settings,$detail,$totals,$rows,$scope));
+                return $this->response->setJSON(FinancialPrint::shift($settings,$detail,$totals,$rows,$scope,$historicalCorrections));
             }
             if ($this->request->getGet('tab') !== 'history') return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
             $history = $this->ledger->history($this->actor,$this->manager,0,FinancialPrint::LIMIT+1);
@@ -65,6 +77,7 @@ final class Cash_drawers extends Secure_Controller
         $movements = $id ? $this->ledger->movements($id, $this->number('movement_before', true)) : [];
         return view('cash_drawers/workspace', [
             'manager' => $this->manager, 'employees' => $employees, 'detail' => $detail,
+            'historicalCorrections' => $historicalCorrections,
             'drawers' => $this->ledger->drawers($this->actor, $this->manager),
             'history' => array_slice($history, 0, 50), 'nextHistory' => count($history) > 50 ? $history[49]['id'] : null,
             'totals' => $detail ? $this->ledger->totals($detail) : [],

@@ -155,6 +155,82 @@ class Collections extends Secure_Controller
         } catch (Throwable $error) {
             log_message('error', 'Native collection receipt preparation failed for receipt {id}.', ['id' => $receiptId]);
         }
-        return view('sales/collection_receipt', compact('receipt', 'canOpenCustomer', 'nativeReceipt'));
+        $canAuditCorrection = $this->correctionActor() !== null;
+        $canCorrect = $canAuditCorrection
+            && empty($receipt['corrected_by']) && bccomp($receipt['amount'], '0', 2) > 0;
+        return view('sales/collection_receipt', compact('receipt', 'canOpenCustomer', 'nativeReceipt', 'canCorrect', 'canAuditCorrection'));
+    }
+
+    private function correctionActor(): ?int
+    {
+        $id = $this->collector();
+        return $id !== null && $this->employee->isAdmin($id) && $this->employee->has_grant('customers', $id) ? $id : null;
+    }
+
+    private function correctionPage(array $receipt, array $draft, ?array $plan = null, string $error = ''): string
+    {
+        $bankEnabled = SaleTenderPolicy::enabled(config(OSPOS::class)->settings, 'bank');
+        $customer = model(Customer::class)->getInfo((int) $draft['target']);
+        $targetName = trim($customer->first_name . ' ' . $customer->last_name);
+        return view('sales/collection_correction', compact('receipt','draft','plan','error','bankEnabled','targetName'));
+    }
+
+    public function getCorrection(int $receiptId): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if ($this->correctionActor() === null) return $this->response->setStatusCode(403);
+        $receipt = model(Customer_collection::class)->receipt($receiptId);
+        if (!$receipt || (int)$receipt['receipt_id'] !== $receiptId) return $this->response->setStatusCode(404);
+        if (!empty($receipt['corrected_by']) || bccomp($receipt['amount'],'0',2)<=0) return $this->response->setStatusCode(409);
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        $key = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+        $draft = ['mode'=>'correct','target'=>(string)$receipt['customer_id'],'amount'=>$receipt['amount'],
+            'channel'=>$receipt['channel'],'reference'=>$receipt['reference_code'],'reason'=>'','key'=>$key];
+        return $this->correctionPage($receipt, $draft);
+    }
+
+    public function postCorrection(int $receiptId): ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control','private, no-store');
+        $actor = $this->correctionActor();
+        if ($actor === null) return $this->response->setStatusCode(403);
+        $draft = [];
+        foreach (['mode','target','amount','channel','reference','reason','key'] as $field) {
+            $value = $this->request->getPost($field);
+            if (!is_string($value)) return $this->response->setStatusCode(400);
+            $draft[$field] = $value;
+        }
+        $receipt = model(Customer_collection::class)->receipt($receiptId);
+        if (!$receipt || (int)$receipt['receipt_id'] !== $receiptId) return $this->response->setStatusCode(404);
+        $confirm = $this->request->getPost('confirm') === '1';
+        $preview = $this->request->getPost('preview');
+        // Bind approval to the exact server-issued preview, the authenticated session
+        // and request key. No client-supplied totals or drawer IDs are trusted.
+        $sessionKey = 'collection_correction_preview_' . $receiptId;
+        $saved = $this->session->get($sessionKey);
+        if ($confirm && ($this->request->getPost('acknowledged') !== '1' || !is_string($preview) || !is_array($saved) || $saved['actor'] !== $actor
+                || $saved['key'] !== $draft['key'] || $saved['expires'] < time()
+                || !hash_equals($saved['preview'], $preview))) {
+            return $this->response->setStatusCode(409)->setBody(lang('CollectionCorrections.stale'));
+        }
+        try {
+            $result = model(Customer_collection::class)->correction($receiptId,$actor,$draft,$confirm ? $preview : null);
+            if ($confirm) {
+                return redirect()->to(site_url('collections/receipt/'.$result['receipt_id']),303);
+            }
+            $this->session->set($sessionKey,['actor'=>$actor,'key'=>$draft['key'],'preview'=>$result['preview'],'expires'=>time()+1200]);
+            return $this->response->setBody($this->correctionPage($receipt,$draft,$result));
+        } catch (InvalidArgumentException $error) {
+            return $this->response->setStatusCode(400)->setBody($this->correctionPage($receipt,$draft,null,'invalid'));
+        } catch (DomainException $error) {
+            $kind = in_array($error->getMessage(),['missing','conflict','already_corrected','return_conflict','balance','stale','shift_required','insufficient','channel_disabled','forbidden','payout_reference'],true)
+                ? $error->getMessage() : 'conflict';
+            return $this->response->setStatusCode($kind === 'forbidden'?403:409)->setBody($this->correctionPage($receipt,$draft,null,$kind));
+        } catch (Throwable $error) {
+            log_message('error', 'Collection correction failed for receipt {id}: {type}', ['id'=>$receiptId,'type'=>get_class($error)]);
+            return $this->response->setStatusCode(503)->setBody($this->correctionPage($receipt,$draft,null,'retry'));
+        }
     }
 }

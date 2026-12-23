@@ -181,7 +181,7 @@ check('fx-sale-review' in restored and '200.00 YER' in restored and '220.00 YER'
 # Linked returns use historically recorded prices, not the new catalog price.
 ret = owner['post']('sales/changeMode',{'mode':'return'},owner['request']('sales'))
 ret = owner['post']('sales/add',{'item':f'POS {original_sale}'},ret)
-owner['post']('sales/complete',{},ret)
+owner['post']('sales/complete',dict(fdata(ret,'buttons_form'),return_channel='cash',return_confirmed='1',return_reference=''),ret)
 return_id = int(db('SELECT MAX(sale_id) FROM T_sales')[0][0])
 check(f['paid'](return_id) == -200
       and db(f'SELECT item_unit_price FROM T_sales_items WHERE sale_id={return_id}') == [['200.00']]

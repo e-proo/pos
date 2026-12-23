@@ -9,6 +9,7 @@ use App\Libraries\RegisterCheckout;
 use App\Libraries\ReceiptPrint;
 use App\Libraries\SaleDocumentPrint;
 use App\Libraries\SaleTenderPolicy;
+use App\Libraries\Linked_sale_return;
 
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
@@ -669,8 +670,22 @@ class Sales extends Secure_Controller
             $item_id_or_number_or_item_kit_or_receipt = 'POS ' . trim($item_id_or_number_or_item_kit_or_receipt);
         }
 
-        if ($mode == 'return' && $this->sale->isValidReceipt($item_id_or_number_or_item_kit_or_receipt)) {
-            $this->sale_lib->return_entire_sale($item_id_or_number_or_item_kit_or_receipt);
+        if ($mode == 'return') {
+            if (!$this->employee->has_grant('sales_delete', $this->session->get('person_id'))
+                || !$this->sale->isValidReceipt($item_id_or_number_or_item_kit_or_receipt)) {
+                return $this->reload(['error' => lang('LinkedReturn.receipt_required')]);
+            }
+            $originalId = (int)explode(' ', trim($item_id_or_number_or_item_kit_or_receipt))[1];
+            if ($this->sale->getSaleStatus($originalId) !== COMPLETED
+                || !in_array((int)$this->sale->get_sale_type($originalId), [SALE_TYPE_POS, SALE_TYPE_INVOICE], true)) {
+                return $this->reload(['error' => lang('LinkedReturn.receipt_required')]);
+            }
+            foreach ($this->sale->getSaleItems($originalId)->getResultArray() as $originalLine) {
+                if (!$this->stock_location->is_allowed_location((int)$originalLine['item_location'], 'sales')) {
+                    return $this->reload(['error' => lang('Sales.not_authorized')]);
+                }
+            }
+            $this->sale_lib->return_entire_sale('POS ' . $originalId);
         } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
             // Add kit item to order if one is assigned
             $pieces = explode(' ', $item_id_or_number_or_item_kit_or_receipt);
@@ -748,6 +763,7 @@ class Sales extends Secure_Controller
             $price = parse_decimals($this->request->getPost('price'));
             $price = $price !== false ? number_format((float) $price, totals_decimals(), '.', '') : $price;
             $quantity = parse_decimals($this->request->getPost('quantity'));
+            if ($this->sale_lib->is_return_mode() && $quantity > 0) $quantity = bcsub('0', (string)$quantity, 3);
             $discount_type = $this->request->getPost('discount_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $discount = $discount_type
                 ? parse_quantity($this->request->getPost('discount'))
@@ -865,6 +881,9 @@ class Sales extends Secure_Controller
         $checkoutAmount = $this->request->getPost('checkout_amount');
         $checkoutMethod = $this->request->getPost('checkout_method') ?? 'cash';
         $checkoutReview = $this->request->getPost('checkout_review');
+        if ($this->sale_lib->is_return_mode() && $checkout !== null) {
+            return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+        }
         if ($checkout !== null && (!in_array($checkout, ['pay', 'credit'], true)
             || !in_array($checkoutMethod, ['cash', 'bank', 'check'], true)
             || !is_string($checkoutAmount) || !is_string($checkoutReview)
@@ -876,6 +895,33 @@ class Sales extends Secure_Controller
             return $this->reload(['error' => lang('SalesCheckout.review_again')]);
         }
         $employeeId = (int) $this->session->get('person_id');
+        $returnKey = $this->request->getPost('return_request_key');
+        if ($returnKey !== null && $data['cart'] !== [] && !$this->sale_lib->is_return_mode()) {
+            // A retry from an older return tab must never finalize a new sale cart.
+            return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+        }
+        if ($returnKey !== null && $data['cart'] === []) {
+            $prior = is_string($returnKey) ? $this->sale->getLinkedReturnReplay($returnKey, $employeeId) : null;
+            $review = $this->request->getPost('return_review');
+            $channel = $this->request->getPost('return_channel') ?? '';
+            $reference = $this->request->getPost('return_reference') ?? '';
+            if (!$this->employee->has_grant('sales_delete', $employeeId) || !$prior
+                || !is_string($review) || strlen($review) !== 64 || !is_string($reference) || !hash_equals((string)$prior['review_hash'], $review)
+                || $channel !== ($prior['refund_channel'] ?? '') || trim($reference) !== ($prior['refund_reference'] ?? '')
+                || ($channel !== '' && $this->request->getPost('return_confirmed') !== '1')) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+            }
+            $priorId = (int)$prior['return_sale_id'];
+            foreach ($this->sale->getSaleItems($priorId)->getResultArray() as $line) {
+                if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) {
+                    return $this->reload(['error' => lang('Sales.not_authorized')]);
+                }
+            }
+            $saved = $this->_load_sale_data($priorId);
+            $saved['original_sale_id'] = (int)$prior['original_sale_id'];
+            $this->sale_lib->clear_all();
+            return $this->receiptView($saved);
+        }
         $submittedReason = $this->request->getPost('stock_exception_reason');
         if ($submittedReason !== null && !is_string($submittedReason)) {
             return $this->reload(['error' => lang('InventoryScoped.invalid_reason')]);
@@ -1079,18 +1125,31 @@ class Sales extends Secure_Controller
             if (!$this->employee->has_grant('sales_delete', $employeeId)
                 || $this->sale_lib->getReturnOriginalSaleId() <= 0
                 || $this->sale_lib->getReturnRequestKey() === null
-                || count($data['cart']) !== 1
+                || count($data['cart']) === 0
                 || !preg_match('/\A-[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', $signedTotal)) {
                 $data['error'] = lang('Sales.not_authorized');
                 return $this->reload($data);
             }
-            $returnLine = array_values($data['cart'])[0];
-            if (!$this->stock_location->is_allowed_location((int)$returnLine['item_location'], 'sales')
-                || $data['payments'] !== []) {
-                $data['error'] = lang('Sales.not_authorized');
-                return $this->reload($data);
+            foreach ($data['cart'] as $returnLine) {
+                if (!$this->stock_location->is_allowed_location((int)$returnLine['item_location'], 'sales')) {
+                    return $this->reload(['error' => lang('Sales.not_authorized')]);
+                }
             }
-            $returnTotal = bcsub('0',$signedTotal,2);
+            if ($data['payments'] !== []) return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+            $returnTotal = bcsub('0', $signedTotal, 2);
+            $postedReturnKey = $this->request->getPost('return_request_key');
+            if (!is_string($postedReturnKey) || !hash_equals((string)$this->sale_lib->getReturnRequestKey(), $postedReturnKey)) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+            }
+            $returnReview = $this->request->getPost('return_review');
+            $returnChannel = $this->request->getPost('return_channel') ?? '';
+            $returnReference = $this->request->getPost('return_reference') ?? '';
+            if (!is_string($returnReview) || !is_string($returnChannel) || !is_string($returnReference)) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+            }
+            // Hidden reference is empty for a cash refund; bank requires a real reference.
+            $returnSettlement = ['review' => $returnReview, 'channel' => $returnChannel,
+                'reference' => trim($returnReference), 'confirmed' => $this->request->getPost('return_confirmed') === '1'];
         }
         // A work order, like a quote, is a suspended estimate rather than a
         // completed sale; an unpriced work order cannot require payment.
@@ -1329,7 +1388,7 @@ class Sales extends Secure_Controller
 
             $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, null,
                 $managedReturn ? $this->sale_lib->getReturnOriginalSaleId() : null, $returnTotal,
-                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null, inventoryRequestKey: $managedReturn ? null : $requestKey, inventoryRequestSignature: $managedReturn ? null : $requestSignature, stockShortfall: $stockShortfall, stockExceptionReason: $stockExceptionReason);
+                $managedReturn ? $this->sale_lib->getReturnRequestKey() : null, inventoryRequestKey: $managedReturn ? null : $requestKey, inventoryRequestSignature: $managedReturn ? null : $requestSignature, stockShortfall: $stockShortfall, stockExceptionReason: $stockExceptionReason, returnSettlement: $returnSettlement ?? null);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1345,6 +1404,10 @@ class Sales extends Secure_Controller
                 return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
             } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
                 return $this->reload();
+            } elseif ($data['sale_id_num'] === LINKED_RETURN_REVIEW_REQUIRED) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
+            } elseif ($data['sale_id_num'] === LINKED_RETURN_CASH_INSUFFICIENT) {
+                return $this->reload(['error' => lang('LinkedReturn.insufficient_cash')]);
             } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
                 return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
             } elseif ($data['sale_id_num'] == NEW_ENTRY) {
@@ -1878,6 +1941,21 @@ class Sales extends Secure_Controller
 
         if ($data['mode'] === 'sale' && $data['cart'] !== []) {
             $data['checkout_terms'] = $this->registerCheckoutTerms($totals, $data['payments']);
+        }
+        if ($data['mode'] === 'return' && $data['cart'] !== []) {
+            $data['return_original_id'] = $this->sale_lib->getReturnOriginalSaleId();
+            $data['return_request_key'] = $this->sale_lib->getReturnRequestKey();
+            $data['return_review'] = null;
+            if ($this->employee->has_grant('sales_delete', $this->session->get('person_id'))
+                && empty($tax_details[0]) && empty($tax_details[1]) && $data['payments'] === []
+                && preg_match('/\A-[0-9]{1,13}(?:\.[0-9]{1,2}0*|\.0+)?\z/D', (string)$totals['total'])) {
+                $allowed = true;
+                foreach ($data['cart'] as $line) {
+                    if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) $allowed = false;
+                }
+                if ($allowed) $data['return_review'] = Linked_sale_return::authorize(db_connect(), $data['return_original_id'],
+                    $this->sale_lib->get_customer(), $data['cart'], bcsub('0', (string)$totals['total'], 2), false);
+            }
         }
         $data['item_count'] = $totals['item_count'];
         $data['total_units'] = $totals['total_units'];

@@ -122,8 +122,9 @@ $link = static fn (array $changes): string => esc($url . '?' . http_build_query(
                     </div>
                     <?php if ($kind === 'sales' || $kind === 'returns'): ?>
                         <dl class="people-profile-details">
-                            <?php foreach ($kind === 'sales' ? ['invoice_total', 'paid_at_sale', 'collected', 'remaining'] : ['return_total', 'cash_refunded', 'original_sale_id', 'original_reference'] as $field): ?>
-                                <div><dt><?= $label($field) ?></dt><dd><bdi><?= esc(!isset($entry[$field]) ? '—' : (in_array($field, ['original_sale_id', 'original_reference'], true) ? (string) $entry[$field] : to_currency($entry[$field]))) ?></bdi></dd></div>
+                            <?php foreach ($kind === 'sales' ? ['invoice_total', 'paid_at_sale', 'collected', 'remaining'] : ['return_total', 'cash_refunded', 'refund_channel', 'refund_reference', 'original_sale_id', 'original_reference'] as $field): ?>
+                                <div><dt><?= $label($field) ?></dt><dd><bdi><?= esc(!isset($entry[$field]) ? '—' : ($field === 'refund_channel' ? $label($entry[$field]) :
+                                    (in_array($field, ['original_sale_id', 'original_reference', 'refund_reference'], true) ? (string)$entry[$field] : to_currency($entry[$field])))) ?></bdi></dd></div>
                             <?php endforeach ?>
                         </dl>
                     <?php endif ?>

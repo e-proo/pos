@@ -11,7 +11,7 @@ final class CustomerActivityReport
     private const COLUMNS = [
         'sales' => ['id', 'occurred_at', 'reference', 'payment_class', 'invoice_total', 'paid_at_sale', 'original_due', 'collected', 'remaining'],
         'collections' => ['id', 'occurred_at', 'reference', 'channel', 'reference_code', 'amount'],
-        'returns' => ['id', 'occurred_at', 'reference', 'original_sale_id', 'original_reference', 'return_total', 'cash_refunded', 'debt_credit'],
+        'returns' => ['id', 'occurred_at', 'reference', 'original_sale_id', 'original_reference', 'return_total', 'cash_refunded', 'debt_credit', 'refund_channel', 'refund_reference'],
     ];
 
     private const NUMERIC = ['invoice_total', 'paid_at_sale', 'original_due', 'collected', 'remaining', 'amount', 'return_total', 'cash_refunded', 'debt_credit'];
@@ -45,6 +45,7 @@ final class CustomerActivityReport
     {
         $value = $entry[$field] ?? '';
         if ($value !== '' && self::isNumeric($field)) return self::decimal((string) $value);
+        if ($field === 'refund_channel') return $value === '' ? '—' : self::label($value);
         if ($field === 'channel' || $field === 'payment_class') return self::label($value === '' ? 'unknown' : $value);
         return (string) $value;
     }
@@ -76,6 +77,8 @@ final class CustomerActivityReport
                 if ($value !== '' && in_array($field, self::NUMERIC, true)) {
                     $numbers[] = $index;
                     $value = self::decimal($value);
+                } elseif ($field === 'refund_channel') {
+                    $value = $value === '' ? '—' : self::label($value);
                 } elseif ($field === 'channel' || $field === 'payment_class') {
                     $value = self::label($value === '' ? 'unknown' : $value);
                 }

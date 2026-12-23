@@ -157,21 +157,22 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
-                    <label for="item" class="control-label"><?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
+                    <label for="item" class="control-label"><?= $mode === 'return' ? esc(lang('LinkedReturn.original')) : lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => ++$tabindex]) ?>
+                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'placeholder' => $mode === 'return' ? 'POS 123' : lang('Sales.start_typing_item_name'), 'autocomplete' => 'off', 'enterkeyhint' => 'search', 'tabindex' => ++$tabindex]) ?>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
-                <li class="pull-right">
+                <?php if ($mode !== 'return'): ?><li class="pull-right">
                     <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
                         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_item") ?>
                     </button>
-                </li>
+                </li><?php endif; ?>
             </ul>
         </div>
     <?= form_close() ?>
 
+    <?php if ($mode === 'return' && $cart): ?><p class="text-muted"><?= esc(lang('LinkedReturn.return_help')) ?></p><?php endif; ?>
 
     <!-- Sale Items List -->
 
@@ -233,7 +234,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
                             <td role="cell" class="pos-sale-price" data-pos-label="<?= esc(lang('Sales.price'), 'attr') ?>">
                                 <?php
-                                if ($items_module_allowed && $change_price) {
+                                if ($items_module_allowed && $change_price && $mode !== 'return') {
                                     echo form_input(['form' => $lineForm, 'name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['price']);
@@ -248,18 +249,23 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                     echo to_quantity_decimals($item['quantity']);
                                     echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'quantity', 'value' => $item['quantity']]);
                                 } else {
-                                    echo form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($mode === 'return' ? ltrim((string)$item['quantity'], '-') : $item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 }
                                 ?>
                             </td>
 
                             <td role="cell" class="pos-sale-discount" data-pos-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
+                                <?php if ($mode === 'return'): ?>
+                                    <?= esc(to_currency_no_money($item['discount'])) ?>
+                                    <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => $item['discount']]) ?>
+                                <?php else: ?>
                                 <div class="input-group">
                                     <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox(['form' => $lineForm, 'id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => "toggle", 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] == 1]) ?>
                                     </span>
                                 </div>
+                                <?php endif; ?>
                             </td>
 
                             <td role="cell" class="pos-sale-line-total" data-pos-label="<?= esc(lang('Sales.total'), 'attr') ?>">
@@ -316,7 +322,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                 </td>
                                 <td colspan="4" style="text-align: left;">
                                     <?php
-                                    if ($item['is_serialized']) {
+                                    if ($item['is_serialized'] && $mode !== 'return') {
                                         echo form_input(['form' => $lineForm, 'name' => 'serialnumber', 'aria-label' => lang('Sales.serial'), 'class' => 'form-control input-sm', 'value' => $item['serialnumber'], 'onClick' => 'this.select();']);
                                     } else {
                                         echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'serialnumber', 'value' => '']);
@@ -428,6 +434,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
         </table>
 
         <?php if (count($cart) > 0) { // Only show this part if there are Items already in the register ?>
+            <?php if ($mode !== 'return'): ?>
             <table class="sales_table_100" id="payment_totals">
                 <tr>
                     <th style="width: 55%;"><?= lang(ucfirst($controller_name) . '.payments_total') ?></th>
@@ -576,7 +583,11 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
             </div>
 
             <?php if ($quickCheckout): ?></details><?php endif ?>
-            <?= form_open($quickCheckout ? "$controller_name/complete" : "$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?php endif; ?>
+            <?= form_open($quickCheckout || $mode === 'return' ? "$controller_name/complete" : "$controller_name/cancel", ['id' => 'buttons_form', 'data-plugin-form' => 'true']) ?>
+            <?php if ($mode === 'return'): ?>
+                <?= view('sales/linked_return_review') ?>
+            <?php endif; ?>
             <?php if ($quickCheckout): ?>
                 <?= form_hidden('checkout_review', $checkout_terms['review']) ?>
                 <input type="hidden" name="checkout_intent" id="checkout-intent" value="pay">
@@ -598,7 +609,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                 </div>
             <?php } ?>
             <div class="form-group" id="buttons_sale">
-                <button type="button" class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></button>
+                <?php if ($mode !== 'return'): ?><button type="button" class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></button><?php endif; ?>
                 <?php if (empty($fx_price_changes) && !$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
                     <button type="button" class="btn btn-sm btn-success" id="finish_invoice_quote_button"><span class="glyphicon glyphicon-ok">&nbsp;</span><?= esc($mode_label) ?></button>
                 <?php } ?>
@@ -876,7 +887,27 @@ PosRegister.configure(function(root) {
             }
         });
 
+        const returnChannel = document.getElementById('return-channel');
+        if (returnChannel) {
+            const syncRefundReference = () => {
+                const bank = returnChannel.value === 'bank';
+                const field = document.getElementById('return-reference-field');
+                const input = document.getElementById('return-reference');
+                if (field) field.hidden = !bank;
+                if (input) {
+                    input.required = bank;
+                    input.disabled = !bank;
+                    if (!bank) input.value = '';
+                }
+                const confirmation = document.querySelector('[name="return_confirmed"]');
+                if (confirmation) confirmation.checked = false;
+            };
+            returnChannel.addEventListener('change', syncRefundReference);
+            syncRefundReference();
+        }
         $('#finish_sale_button').click(function() {
+            const form = document.getElementById('buttons_form');
+            if (form && !form.reportValidity()) return;
             $('#buttons_form').attr('action', "<?= "$controller_name/complete" ?>");
             $('#buttons_form').submit();
         });

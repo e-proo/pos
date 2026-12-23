@@ -18,8 +18,12 @@ final class CustomerStatementExport
         return $text === $tag ? lang($tag, [], 'en') : $text;
     }
 
-    public static function kindLabel(string $kind): string
+    public static function kindLabel(string $kind, ?array $entry = null): string
     {
+        if ($kind === 'collection' && !empty($entry['correction_scope'])) {
+            return lang('CollectionCorrections.' . (bccomp($entry['amount'],'0',2)>0
+                ? ($entry['correction_scope']==='refund'?'returned':'reversal') : 'replacement'));
+        }
         return match ($kind) {
             'invoice' => lang('AccountPayment.invoice_debt'),
             'opening_entry' => lang('OpeningBalances.record'),
@@ -85,7 +89,7 @@ final class CustomerStatementExport
         yield [[lang('Receivables.date'), $label('type'), $label('reference'), $label('movement_reference'), $label('amount'), $label('running')], []];
         foreach ($period['entries'] as $entry) {
             $ref = self::reference($entry);
-            yield [[$entry['occurred_at'], self::kindLabel($entry['kind']), $ref['original'], $ref['movement'], $entry['amount'], $entry['balance']], [4, 5]];
+            yield [[$entry['occurred_at'], self::kindLabel($entry['kind'], $entry), $ref['original'], $ref['movement'], $entry['amount'], $entry['balance']], [4, 5]];
         }
         if (!empty($data['purchases'])) {
             yield [[lang('AccountPayment.purchases'), lang('AccountPayment.note')], []];
@@ -117,6 +121,9 @@ final class CustomerStatementExport
         $return = $row['kind'] === 'returns';
         $title = $return ? lang('AccountPayment.return')
             : lang('AccountPayment.invoice') . ' · ' . lang('CustomerActivity.' . $row['payment_class']);
+        if ($return && isset($row['refund_channel']) && in_array($row['refund_channel'], ['cash', 'bank'], true)) {
+            $title .= ' · ' . lang('LinkedReturn.channel') . ': ' . lang('CustomerActivity.' . $row['refund_channel']);
+        }
         $reference = $row['reference'] ?: 'POS ' . $row['id'];
         $original = !empty($row['original_sale_id']) ? lang('AccountPayment.original') . ' '
             . ($row['original_reference'] ?: 'POS ' . $row['original_sale_id']) : '';

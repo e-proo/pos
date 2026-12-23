@@ -195,6 +195,20 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
         <?php if (!$isActive && !empty($detail['note'])): ?>
             <p class="cd-warn"><strong><?= esc($t('note')) ?></strong> · <?= esc($detail['note']) ?></p>
         <?php endif; ?>
+        <?php if (!empty($historicalCorrections)): ?>
+            <section class="cd-panel pw-panel">
+                <h2><?= esc(lang('CollectionCorrections.audit')) ?></h2>
+                <p><?= esc(lang('CollectionCorrections.historical')) ?></p>
+                <?php foreach ($historicalCorrections as $entry): ?>
+                    <div class="cd-lines">
+                        <p><a class="cd-link" href="<?= esc(site_url('collections/receipt/'.$entry['original_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.original')) ?> #<?= (int)$entry['original_receipt_id'] ?></a>
+                            · <a class="cd-link" href="<?= esc(site_url('collections/receipt/'.$entry['reversal_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.reversal')) ?> #<?= (int)$entry['reversal_receipt_id'] ?></a></p>
+                        <p><bdi><?= esc($amount($entry['old_amount'])) ?></bdi> → <bdi><?= esc($amount($entry['new_amount'])) ?></bdi>
+                            · <bdi><?= esc($date($entry['recorded_at'])) ?></bdi></p>
+                    </div>
+                <?php endforeach ?>
+            </section>
+        <?php endif ?>
         <div class="cd-summaries">
             <section class="cd-panel pw-panel">
                 <h2><?= esc($t('cash_breakdown')) ?></h2>

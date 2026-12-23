@@ -103,7 +103,7 @@ $csvEnabled = TableExportPolicy::showsExtraFormats();
                         <?php $ref = CustomerStatementExport::reference($entry); ?>
                         <tr role="row" data-kind="<?= esc($entry['kind'], 'attr') ?>">
                             <td role="cell"><span class="movement-label" aria-hidden="true"><?= esc(lang('Receivables.date')) ?></span><time datetime="<?= esc(str_replace(' ', 'T', $entry['occurred_at']), 'attr') ?>"><bdi><?= esc($entry['occurred_at']) ?></bdi></time></td>
-                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= esc(CustomerStatementExport::kindLabel($entry['kind'])) ?></td>
+                            <td role="cell"><span class="movement-label" aria-hidden="true"><?= $label('type') ?></span><?= esc(CustomerStatementExport::kindLabel($entry['kind'], $entry)) ?></td>
                             <td role="cell" class="reference">
                                 <span class="movement-label" aria-hidden="true"><?= $label('reference') ?></span>
                                 <?php if (!in_array($entry['kind'], ['invoice', 'opening_entry'], true)): ?>

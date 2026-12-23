@@ -93,14 +93,17 @@ def collect(path, amount, channel, reference=''):
         form.update(reference_code=reference, confirmed_received='1')
     return h.post(path, form, page), form
 
-def return_one(sale):
+def return_one(sale, qty='-1'):
     page = h.post('sales/changeMode', {'mode':'return'}, h.request('sales'))
     page = h.post('sales/add', {'item':f'POS {sale}'}, page)
     line = re.search(r'id="cart_(\d+)"', page)[1]
     fields = h.fdata(page, f'cart_{line}')
-    fields.update(quantity='-1', discount_type=0, discounted_total='')
+    fields.update(quantity=qty, discount_type=0, discounted_total='')
     page = h.post(f'sales/editItem/{line}', fields, page)
-    return h.post('sales/complete', {}, page)
+    settlement = h.fdata(page, 'buttons_form')
+    if 'id="return-channel"' in page:
+        settlement.update(return_channel='cash', return_confirmed='1', return_reference='')
+    return h.post('sales/complete', settlement, page)
 
 # A debt-only return is supported before any collection on the original sale.
 return_one(full)
@@ -188,11 +191,12 @@ h.check(checksums() == before, 'POS-42 retries of mixed sale and both receipts d
 h.check(forbidden(lambda: h.post(cash_path, dict(cash_form, request_key='a3c45dae-5547-4ed1-b401-52d136e02772', amount='15000.01')), 409)
         and checksums() == before, 'POS-42 rejects overpayment without any partial write')
 
-# Record the current product boundary instead of broadening the refund policy.
+# A valid post-collection return is supported by the exception suite.
+# Preserve this fixture's values while exercising the original quantity cap.
 before = checksums()
-return_one(full)
+return_one(full, '-7')
 h.check(checksums() == before and h.stock()[sku] == 16,
-        'POS-42 existing policy refuses another linked return after collection, with no partial write')
+        'POS-42 refuses a return above the original quantity, with no partial write')
 h.post('sales/cancel', {}, h.request('sales'))
 
 version = int(scalar(f'SELECT version FROM T_pos_cash_shifts WHERE id={shift}'))

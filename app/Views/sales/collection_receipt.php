@@ -1,6 +1,12 @@
 <?= view('partial/header') ?>
 <?= view('partial/pos_workspace_styles') ?>
-<?php $store = config('OSPOS')->settings; ?>
+<?php
+$store = config('OSPOS')->settings;
+$correction = $receipt['correction_of'] ?? null;
+$reversed = bccomp($receipt['amount'], '0', 2) < 0;
+$kind = $reversed ? 'CollectionCorrections.' . (($correction['mode'] ?? '') === 'refund' ? 'returned' : 'reversal')
+    : ($correction ? 'CollectionCorrections.replacement' : 'Collections.receipt');
+?>
 <style>
     .pos-credit-receipt .receipt-parts { table-layout: fixed; overflow-wrap: anywhere; }
     .pos-credit-receipt .receipt-parts :is(th,td) { text-align: start; }
@@ -17,9 +23,21 @@
     }
 </style>
 <section class="pos-credit pos-credit-receipt customer-credit-workspace">
-    <header class="pos-credit-hero"><h2><?= lang('Collections.receipt') ?> #<?= esc($receipt['receipt_id']) ?></h2>
+    <header class="pos-credit-hero"><h2><?= esc(lang($kind)) ?> #<?= esc($receipt['receipt_id']) ?></h2>
         <span><?= esc($store['company'] ?? '') ?> <bdi><?= esc($store['currency_code'] ?? '') ?></bdi></span>
     </header>
+    <?php if (!empty($receipt['corrected_by'])): ?>
+        <p class="alert alert-warning" role="status"><?= esc(lang('CollectionCorrections.corrected')) ?> ·
+            <a href="<?= esc(site_url('collections/receipt/'.$receipt['corrected_by']['reversal_receipt_id']),'attr') ?>">#<?= (int)$receipt['corrected_by']['reversal_receipt_id'] ?></a>
+            <?php if ($receipt['corrected_by']['replacement_receipt_id']): ?> · <a href="<?= esc(site_url('collections/receipt/'.$receipt['corrected_by']['replacement_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.replacement')) ?> #<?= (int)$receipt['corrected_by']['replacement_receipt_id'] ?></a><?php endif ?>
+        </p>
+    <?php endif ?>
+    <?php if ($correction): ?>
+        <div class="pw-panel"><h3><?= esc(lang('CollectionCorrections.audit')) ?></h3>
+            <a href="<?= esc(site_url('collections/receipt/'.$correction['original_receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.original')) ?> #<?= (int)$correction['original_receipt_id'] ?></a>
+            <?php if (!empty($canAuditCorrection)): ?><p><?= esc($correction['reason']) ?></p><?php endif ?><p><?= esc(lang('CollectionCorrections.'.($correction['scope']==='refund'?'payout':$correction['scope']))) ?></p>
+        </div>
+    <?php endif ?>
     <dl class="pos-credit-detail">
         <?php if (!isset($receipt['allocations'])): ?>
         <dt><?= esc(lang(!empty($receipt['opening_id']) ? 'OpeningBalances.record' : 'Collections.sale')) ?></dt><dd><?= esc($receipt['invoice_number'] ?: (!empty($receipt['opening_id']) ? '#' . $receipt['opening_id'] : 'POS ' . $receipt['sale_id'])) ?></dd>
@@ -30,7 +48,7 @@
         <?php if (($receipt['channel'] ?? 'cash') === 'bank'): ?>
             <dt><?= esc(lang('Collections.reference')) ?></dt><dd><bdi><?= esc($receipt['reference_code']) ?></bdi></dd>
         <?php endif ?>
-        <dt><?= lang('Collections.amount') ?></dt><dd class="credit-balance"><bdi><?= esc($receipt['amount']) ?></bdi></dd>
+        <dt><?= esc(lang($reversed ? 'CollectionCorrections.' . (($correction['mode'] ?? '') === 'refund' ? 'refund_amount' : 'reversed_amount') : 'Collections.amount')) ?></dt><dd class="credit-balance"><bdi><?= esc($receipt['amount']) ?></bdi></dd>
         <dt><?= esc(lang('CustomerCollectionWorkspace.after')) ?></dt><dd class="credit-balance"><bdi><?= esc($receipt['balance_after']) ?></bdi></dd>
         <dt><?= lang('Collections.recorded_at') ?></dt><dd><bdi><?= esc($receipt['received_at']) ?></bdi></dd>
         <dt><?= lang('Collections.collector') ?></dt><dd><?= esc($receipt['employee_id']) ?></dd>
@@ -55,6 +73,11 @@
         </table>
     <?php endif ?>
     <div class="pos-credit-actions hidden-print">
+    <?php if (!empty($canCorrect)): ?>
+        <details class="pw-disclosure"><summary class="btn btn-default"><?= esc(lang('CollectionCorrections.title')) ?></summary>
+            <a class="btn btn-default" href="<?= esc(site_url('collections/correction/'.$receipt['receipt_id']),'attr') ?>"><?= esc(lang('CollectionCorrections.preview')) ?></a>
+        </details>
+    <?php endif ?>
     <?= view('partial/pos_receipt_print', [
         'nativeReceipt' => $nativeReceipt ?? null,
         'filename' => 'collection-receipt-' . (int) $receipt['receipt_id'] . '.pdf',

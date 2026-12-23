@@ -80,7 +80,7 @@ h.check(only_bank[-1][4] == 'POS42-WALLET-5000' and '10000.00' not in str(only_b
         'POS-43 exact CSV/XLSX scope follows bank, reference and period filters')
 returns, screen = compare('returns', 1, **dates)
 h.check(int(returns[-1][0]) == ret and int(returns[-1][3]) == full
-        and [Decimal(v) for v in returns[-1][-3:]] == [5000,0,5000]
+        and [Decimal(v) for v in returns[-1][5:8]] == [5000,0,5000]
         and f'/sales/receipt/{full}' in unescape(screen), 'POS-43 return document and original sale are linked; no cash refund guessed', (ret, full, returns[-1], re.findall(r'href="[^"]*sales/receipt[^"]*"', screen)))
 aging, screen = compare('aging', 0)
 h.check([Decimal(r[1]) for r in aging[2:]] == [45000,0,15000,15000,0,0,0,0,15000]
