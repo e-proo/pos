@@ -15,6 +15,11 @@ use stdClass;
 class Employee extends Person
 {
     public const SESSION_PROOF = 'employee_auth_proof';
+    public const AUTH_CREATED = 'employee_auth_created';
+    public const AUTH_ACTIVITY = 'employee_auth_activity';
+
+    // A bcrypt check for nonexistent/disabled accounts reduces timing differences.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$MFndil4wjIOhBznivj8SBeQyEk90AMtZoZBF.Ne1.wlZ3r43bFSSq';
 
     public Session $session;
     protected $table = 'Employees';
@@ -372,8 +377,36 @@ class Employee extends Person
     /**
      * Attempts to log in employee and set session. Returns boolean based on outcome.
      */
+    /** The same active-account lookup used for login; no credential is returned. */
+    public function getLoginPersonId(string $username): ?int
+    {
+        $row = $this->db->table('employees')->select('person_id')
+            ->where(['username' => $username, 'deleted' => 0])->limit(1)->get()->getRow();
+        return $row === null ? null : (int) $row->person_id;
+    }
+
+    public static function newPasswordError(mixed $password): string
+    {
+        if (is_string($password) && strlen($password) > 72) {
+            return str_starts_with(current_language_code(), 'ar')
+                ? 'كلمة المرور طويلة جدًا. الحد الأقصى 72 بايت بترميز UTF-8.'
+                : 'The password must not exceed 72 bytes in UTF-8.';
+        }
+        return lang('Employees.password_minlength');
+    }
+
+    public static function validLoginInput(string $username, string $password): bool
+    {
+        return $username !== '' && strlen($username) <= 1020 && mb_check_encoding($username, 'UTF-8')
+            && !str_contains($username, "\0") && trim($password) !== ''
+            && strlen($password) <= 4096 && !str_contains($password, "\0");
+    }
+
     public function login(string $username, string $password): bool
     {
+        if (!self::validLoginInput($username, $password)) {
+            return false;
+        }
         $builder = $this->db->table('employees');
         $query = $builder->getWhere(['username' => $username, 'deleted' => 0], 1);
 
@@ -381,7 +414,7 @@ class Employee extends Person
             $row = $query->getRow();
 
             // Compare passwords depending on the hash version
-            if ($row->hash_version === '1' && $row->password === md5($password)) {
+            if ((string)$row->hash_version === '1' && hash_equals((string)$row->password, md5($password))) {
                 $builder->where(['person_id' => $row->person_id, 'password' => $row->password, 'deleted' => 0]);
                 $passwordHash = password_hash($password, PASSWORD_DEFAULT);
                 $updated = $builder->update(['hash_version' => 2, 'password' => $passwordHash])
@@ -395,7 +428,7 @@ class Employee extends Person
                 }
 
                 return $updated;
-            } elseif ($row->hash_version === '2' && password_verify($password, $row->password)) {
+            } elseif ((string)$row->hash_version === '2' && password_verify($password, $row->password)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
                     $this->session->regenerate(true);
                 }
@@ -403,8 +436,12 @@ class Employee extends Person
 
                 return true;
             }
+            if ((string)$row->hash_version === '2') {
+                return false;
+            }
         }
 
+        password_verify($password, self::DUMMY_PASSWORD_HASH);
         return false;
     }
 
@@ -424,9 +461,12 @@ class Employee extends Person
 
     private function setAuthenticatedIdentity(int $personId, string $passwordHash): void
     {
+        $now = time();
         $this->session->set([
             'person_id' => $personId,
-            self::SESSION_PROOF => self::sessionProof($personId, $passwordHash)
+            self::SESSION_PROOF => self::sessionProof($personId, $passwordHash),
+            self::AUTH_CREATED => $now,
+            self::AUTH_ACTIVITY => $now,
         ]);
     }
 
@@ -445,8 +485,32 @@ class Employee extends Person
         $employee = $this->db->table('employees')->select('password')
             ->where(['person_id' => (int) $personId, 'deleted' => 0])->get()->getRow();
 
-        return $employee !== null && is_string($employee->password)
-            && hash_equals(self::sessionProof((int) $personId, $employee->password), $proof);
+        if ($employee === null || !is_string($employee->password)
+            || !hash_equals(self::sessionProof((int) $personId, $employee->password), $proof)) {
+            return false;
+        }
+
+        // Enforce timeout at the authentication boundary, not probabilistic GC.
+        // Existing proof-valid sessions get timestamps once during the upgrade.
+        $now = time();
+        $created = $this->session->get(self::AUTH_CREATED);
+        $activity = $this->session->get(self::AUTH_ACTIVITY);
+        if ($created === null && $activity === null) {
+            $created = $activity = $now;
+            $this->session->set(self::AUTH_CREATED, $created);
+        }
+        $idle = filter_var(env('auth.idleSeconds'), FILTER_VALIDATE_INT);
+        $absolute = filter_var(env('auth.absoluteSeconds'), FILTER_VALIDATE_INT);
+        $idle = $idle !== false && $idle > 0 ? min($idle, 86400) : 7200;
+        $absolute = $absolute !== false && $absolute > 0 ? min($absolute, 604800) : 86400;
+        if (!is_int($created) || !is_int($activity) || $created <= 0 || $activity < $created
+            || $created > $now || $activity > $now || $now - $activity >= $idle || $now - $created >= $absolute) {
+            return false;
+        }
+        if ($this->session->get(self::AUTH_ACTIVITY) !== $now) {
+            $this->session->set(self::AUTH_ACTIVITY, $now);
+        }
+        return true;
     }
 
     // Keep a new anonymous form usable (including login CSRF), but discard all
@@ -568,6 +632,9 @@ class Employee extends Person
      */
     public function check_password(string $username, string $password): bool
     {
+        if (!self::validLoginInput($username, $password)) {
+            return false;
+        }
         $builder = $this->db->table('employees');
         $query = $builder->getWhere(['username' => $username, 'deleted' => 0], 1);
 

@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Controllers;
+use App\Models\Employee;
 
 use App\Models\Module;
 use CodeIgniter\HTTP\Exceptions\RedirectException;
@@ -141,10 +142,10 @@ class Employees extends Persons
             ]);
         }
         if ($passwordProvided && (!is_string($password) || !mb_check_encoding($password, 'UTF-8')
-            || trim($password) === '' || str_contains($password, "\0") || mb_strlen($password, 'UTF-8') < 8)) {
+            || trim($password) === '' || str_contains($password, "\0") || strlen($password) > 72 || mb_strlen($password, 'UTF-8') < 8)) {
             return $this->response->setJSON([
                 'success' => false,
-                'message' => lang('Employees.password_minlength'),
+                'message' => Employee::newPasswordError($password),
                 'id'      => $employeeId
             ]);
         }

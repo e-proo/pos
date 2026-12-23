@@ -5,260 +5,136 @@ declare(strict_types=1);
 namespace Tests\Filters;
 
 use App\Filters\Throttle;
+use App\Libraries\LoginAttemptLimiter;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\Test\CIUnitTestCase;
-use Config\Services;
 
 class ThrottleTest extends CIUnitTestCase
 {
     private Throttle $filter;
-    private array $usedKeys = [];
+    private string $directory;
+    private array $previous = [];
 
     protected function setUp(): void
     {
         parent::setUp();
-
-        config('Encryption')->key = bin2hex(random_bytes(32));
-
-        $this->filter = new Throttle();
+        $this->directory = sys_get_temp_dir() . '/pos-throttle-test-' . bin2hex(random_bytes(8));
+        $this->setEnv('throttle.capacity', '5');
+        $this->setEnv('throttle.ipCapacity', '30');
+        $this->setEnv('throttle.seconds', '60');
+        $this->setEnv('throttle.key', bin2hex(random_bytes(32)));
+        $this->filter = new Throttle(new LoginAttemptLimiter($this->directory));
     }
 
     protected function tearDown(): void
     {
-        $throttler = Services::throttler();
-
-        foreach ($this->usedKeys as $key) {
-            $throttler->remove($key);
+        foreach (glob($this->directory . '/*') ?: [] as $file) {
+            unlink($file);
         }
-
+        if (is_dir($this->directory)) {
+            rmdir($this->directory);
+        }
+        foreach ($this->previous as $key => [$env, $server, $process]) {
+            if ($env === null) unset($_ENV[$key]);
+            if ($env !== null) $_ENV[$key] = $env;
+            if ($server === null) unset($_SERVER[$key]); else $_SERVER[$key] = $server;
+            putenv($process === false ? $key : $key . '=' . $process);
+        }
         parent::tearDown();
     }
 
-    private function makeRequest(string $method, string $ip, mixed $username = null): IncomingRequest
+    private function setEnv(string $key, string $value): void
+    {
+        $this->previous[$key] ??= [$_ENV[$key] ?? null, $_SERVER[$key] ?? null, getenv($key)];
+        $_ENV[$key] = $_SERVER[$key] = $value;
+        putenv($key . '=' . $value);
+    }
+
+    private function request(string $ip, mixed $username, string $method = 'POST'): IncomingRequest
     {
         $request = $this->createMock(IncomingRequest::class);
-
         $request->method('getMethod')->willReturn($method);
         $request->method('getIPAddress')->willReturn($ip);
         $request->method('getPost')->with('username')->willReturn($username);
-
-        $secret = config('Encryption')->key;
-
-        $this->usedKeys[] = 'login-ip-' . hash_hmac('sha256', $ip, $secret);
-
-        if (is_scalar($username) && (string) $username !== '') {
-            $this->usedKeys[] = 'login-user-' . hash_hmac('sha256', strtolower((string) $username), $secret);
-        }
-
+        $request->method('isAJAX')->willReturn(true);
         return $request;
     }
 
-    public function testGetRequestsAreNotThrottled(): void
+    public function testGetIsNeverThrottled(): void
     {
-        $request = $this->makeRequest('GET', '203.0.113.1', 'admin');
-
-        $result = $this->filter->before($request);
-
-        $this->assertNull($result);
-    }
-
-    public function testAllowsAttemptsUnderCapacity(): void
-    {
-        $ip = '203.0.113.2';
-
-        for ($i = 0; $i < 5; $i++) {
-            $request = $this->makeRequest('POST', $ip, 'employee1');
-            $result  = $this->filter->before($request);
-
-            $this->assertNull($result, "Attempt {$i} should not be throttled");
+        for ($i = 0; $i < 10; ++$i) {
+            $this->assertNull($this->filter->before($this->request('203.0.113.1', 'user', 'GET')));
         }
     }
 
-    public function testBlocksAfterCapacityExceededByIp(): void
+    public function testAccountLimitAppliesAcrossAddressesAndCaseVariants(): void
     {
-        $ip = '203.0.113.3';
-
-        for ($i = 0; $i < 5; $i++) {
-            $this->filter->before($this->makeRequest('POST', $ip, "user{$i}"));
+        for ($i = 0; $i < 5; ++$i) {
+            $this->assertNull($this->filter->before($this->request('203.0.113.' . ($i + 1), 'User')));
         }
-
-        $result = $this->filter->before($this->makeRequest('POST', $ip, 'user-final'));
-
-        $this->assertNotNull($result);
-        $this->assertSame(429, $result->getStatusCode());
+        $response = $this->filter->before($this->request('203.0.113.99', ' user '));
+        $this->assertSame(429, $response->getStatusCode());
+        $this->assertGreaterThan(0, (int)$response->getHeaderLine('Retry-After'));
+        $payload = json_decode($response->getJSON(), true);
+        $this->assertFalse($payload['success']);
+        $this->assertSame(lang('Login.too_many_attempts'), $payload['message']);
+        $this->assertGreaterThan(0, $payload['retry_after']);
     }
 
-    public function testBlocksAfterCapacityExceededByUsername(): void
+    public function testDifferentCashiersOnTheSameIpHaveSeparateBudgets(): void
     {
-        $username = 'sameuser';
-
-        for ($i = 0; $i < 5; $i++) {
-            $this->filter->before($this->makeRequest('POST', "203.0.113.{$i}", $username));
+        for ($i = 0; $i < 5; ++$i) {
+            $this->assertNull($this->filter->before($this->request('::1', 'cashier1')));
         }
-
-        $result = $this->filter->before($this->makeRequest('POST', '203.0.113.99', $username));
-
-        $this->assertNotNull($result);
-        $this->assertSame(429, $result->getStatusCode());
-    }
-
-    public function testThrottledResponseIsJsonWithMessage(): void
-    {
-        $ip = '203.0.113.4';
-
-        for ($i = 0; $i < 5; $i++) {
-            $this->filter->before($this->makeRequest('POST', $ip, 'someone'));
-        }
-
-        $result = $this->filter->before($this->makeRequest('POST', $ip, 'someone'));
-
-        $body = json_decode($result->getJSON(), true);
-
-        $this->assertFalse($body['success']);
-        $this->assertSame(lang('Login.too_many_attempts'), $body['message']);
-    }
-
-    public function testHandlesIpv6AddressWithoutThrowing(): void
-    {
-        $ip = '::1';
-
-        for ($i = 0; $i < 5; $i++) {
-            $result = $this->filter->before($this->makeRequest('POST', $ip, "user{$i}"));
-            $this->assertNull($result, "Attempt {$i} should not be throttled");
-        }
-
-        $result = $this->filter->before($this->makeRequest('POST', $ip, 'user-final'));
-
-        $this->assertNotNull($result);
-        $this->assertSame(429, $result->getStatusCode());
-    }
-
-    public function testMissingUsernameOnlyThrottlesByIp(): void
-    {
-        $ip = '203.0.113.5';
-
-        for ($i = 0; $i < 5; $i++) {
-            $this->filter->before($this->makeRequest('POST', $ip, null));
-        }
-
-        $result = $this->filter->before($this->makeRequest('POST', $ip, null));
-
-        $this->assertNotNull($result);
-        $this->assertSame(429, $result->getStatusCode());
-    }
-
-    public function testArrayUsernameIsIgnoredAndOnlyIpThrottles(): void
-    {
-        $ip       = '203.0.113.6';
-        $username = ['a', 'b'];
-
-        for ($i = 0; $i < 5; $i++) {
-            $result = $this->filter->before($this->makeRequest('POST', $ip, $username));
-
-            $this->assertNull($result, "Attempt {$i} should not be throttled");
-        }
-
-        $result = $this->filter->before($this->makeRequest('POST', $ip, $username));
-
-        $this->assertNotNull($result);
-        $this->assertSame(429, $result->getStatusCode());
-    }
-
-    public function testCustomCapacityIsHonored(): void
-    {
-        $ip     = '203.0.113.7';
-        $prev   = $this->captureEnv('throttle.capacity');
-
-        $this->putEnv('throttle.capacity', '2');
-
-        try {
-            $this->assertNull($this->filter->before($this->makeRequest('POST', $ip, 'c1')));
-            $this->assertNull($this->filter->before($this->makeRequest('POST', $ip, 'c2')));
-
-            $result = $this->filter->before($this->makeRequest('POST', $ip, 'c3'));
-
-            $this->assertNotNull($result);
-            $this->assertSame(429, $result->getStatusCode());
-        } finally {
-            $this->restoreEnv('throttle.capacity', $prev);
+        $this->assertSame(429, $this->filter->before($this->request('::1', 'cashier1'))->getStatusCode());
+        for ($i = 0; $i < 5; ++$i) {
+            $this->assertNull($this->filter->before($this->request('::1', 'cashier2')));
         }
     }
 
-    public function testZeroCapacityDisablesThrottling(): void
+    public function testNetworkLimitCountsDifferentAndMalformedUsernames(): void
     {
-        $ip   = '203.0.113.8';
-        $prev = $this->captureEnv('throttle.capacity');
+        $this->setEnv('throttle.ipCapacity', '4');
+        foreach (['a', ['array'], null, 'b'] as $name) {
+            $this->assertNull($this->filter->before($this->request('203.0.113.8', $name)));
+        }
+        $this->assertSame(429, $this->filter->before($this->request('203.0.113.8', 'c'))->getStatusCode());
+    }
 
-        $this->putEnv('throttle.capacity', '0');
-
-        try {
-            for ($i = 0; $i < 10; $i++) {
-                $result = $this->filter->before($this->makeRequest('POST', $ip, "z{$i}"));
-                $this->assertNull($result, "Attempt {$i} should not be throttled when disabled");
+    public function testInvalidOrZeroCapacityCannotDisableAccountProtection(): void
+    {
+        foreach (['0', 'five', '-1'] as $index => $capacity) {
+            $this->setEnv('throttle.capacity', $capacity);
+            $ip = '203.0.113.' . (20 + $index);
+            for ($i = 0; $i < 5; ++$i) {
+                $this->assertNull($this->filter->before($this->request($ip, 'fixture' . $index)));
             }
-        } finally {
-            $this->restoreEnv('throttle.capacity', $prev);
+            $this->assertSame(429, $this->filter->before($this->request($ip, 'fixture' . $index))->getStatusCode());
         }
     }
 
-    public function testInvalidCapacityFallsBackToDefault(): void
+    public function testStoreFailureIsNotABypass(): void
     {
-        // A non-numeric value must fall back to the default (5), not disable.
-        $ip   = '203.0.113.9';
-        $prev = $this->captureEnv('throttle.capacity');
-
-        $this->putEnv('throttle.capacity', 'five');
-
-        try {
-            for ($i = 0; $i < 5; $i++) {
-                $this->assertNull($this->filter->before($this->makeRequest('POST', $ip, "v{$i}")));
-            }
-
-            // 6th attempt exceeds the default capacity of 5.
-            $result = $this->filter->before($this->makeRequest('POST', $ip, 'v6'));
-            $this->assertNotNull($result);
-            $this->assertSame(429, $result->getStatusCode());
-        } finally {
-            $this->restoreEnv('throttle.capacity', $prev);
-        }
+        mkdir($this->directory, 0700);
+        file_put_contents($this->directory . '/attempts.json', 'corrupt');
+        $response = $this->filter->before($this->request('203.0.113.11', 'account'));
+        $this->assertSame(503, $response->getStatusCode());
     }
 
-    private function captureEnv(string $key): array
+    public function testAtomicStorePersistsAcrossInstancesAndUnlocksWithoutExtension(): void
     {
-        return [
-            'putenv'  => getenv($key),
-            'hasENV'  => array_key_exists($key, $_ENV),
-            'ENV'     => $_ENV[$key] ?? null,
-            'hasSRV'  => array_key_exists($key, $_SERVER),
-            'SERVER'  => $_SERVER[$key] ?? null,
-        ];
-    }
-
-    private function putEnv(string $key, string $value): void
-    {
-        putenv("{$key}={$value}");
-        $_ENV[$key]    = $value;
-        $_SERVER[$key] = $value;
-    }
-
-    private function restoreEnv(string $key, array $prev): void
-    {
-        if ($prev['putenv'] === false) {
-            putenv($key);
-        } else {
-            putenv("{$key}={$prev['putenv']}");
-        }
-
-        if ($prev['hasENV']) {
-            $_ENV[$key] = $prev['ENV'];
-        } else {
-            unset($_ENV[$key]);
-        }
-
-        if ($prev['hasSRV']) {
-            $_SERVER[$key] = $prev['SERVER'];
-        } else {
-            unset($_SERVER[$key]);
-        }
+        $key = hash('sha256', 'account');
+        $ip = hash('sha256', 'network');
+        $a = new LoginAttemptLimiter($this->directory);
+        $b = new LoginAttemptLimiter($this->directory);
+        $this->assertSame(0, $a->reserve([$key => 2, $ip => 10], 60, 1000));
+        $this->assertSame(0, $b->reserve([$key => 2, $ip => 10], 60, 1001));
+        $this->assertSame(59, $a->reserve([$key => 2, $ip => 10], 60, 1001));
+        $this->assertTrue($a->newlyBlocked());
+        $this->assertSame(1, $b->reserve([$key => 2, $ip => 10], 60, 1059));
+        $this->assertFalse($b->newlyBlocked());
+        $this->assertSame(0, $a->reserve([$key => 2, $ip => 10], 60, 1060));
+        $b->clear($key, 1061);
+        $this->assertSame(0, $a->reserve([$key => 2, $ip => 10], 60, 1061));
     }
 }

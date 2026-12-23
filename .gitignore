@@ -89,6 +89,9 @@ auth.json
 /writable/debugbar/*.json
 /app/Database/database.sql
 /writable/cache/*
+/writable/login-security*/
+/writable/session/*
+!/writable/session/index.html
 /.env.bak
 /.php-cs-fixer.cache
 /build

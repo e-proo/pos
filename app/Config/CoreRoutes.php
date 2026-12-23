@@ -137,8 +137,8 @@ $routes->get('(?i:home/index)', 'Home::getIndex');
 $routes->post('(?i:home/logout)', 'Home::postLogout');
 $routes->get('(?i:home/changePassword)', 'Home::getChangePassword');
 $routes->get('(?i:home/changePassword)/(:segment)', 'Home::getChangePassword/$1');
-$routes->post('(?i:home/save)', 'Home::postSave');
-$routes->post('(?i:home/save)/(:segment)', 'Home::postSave/$1');
+$routes->post('(?i:home/save)', 'Home::postSave', ['filter' => 'throttle:password-change']);
+$routes->post('(?i:home/save)/(:segment)', 'Home::postSave/$1', ['filter' => 'throttle:password-change']);
 $routes->get('(?i:home/checkNumeric)', 'Home::getCheckNumeric');
 
 // Inventorycosting

@@ -337,4 +337,21 @@ class EmployeeTest extends CIUnitTestCase
         $this->assertTrue($employee->has_module_grant('sales', $id));
         $this->assertFalse($employee->has_module_grant('sales', 0));
     }
+    public function testSessionTimeoutsAreEnforcedWithValidCredentialProof(): void
+    {
+        $employee = model(Employee::class);
+        $this->assertTrue($employee->login('admin', 'pointofsale'));
+        $this->assertTrue($employee->is_logged_in());
+        session()->set(Employee::AUTH_CREATED, time() - 90000);
+        session()->set(Employee::AUTH_ACTIVITY, time());
+        $this->assertFalse($employee->is_logged_in(), 'absolute limit is not extended by activity');
+        $employee->clearInvalidSession();
+        $this->assertFalse(session()->has('person_id'));
+
+        $this->assertTrue($employee->login('admin', 'pointofsale'));
+        session()->set(Employee::AUTH_CREATED, time() - 7300);
+        session()->set(Employee::AUTH_ACTIVITY, time() - 7201);
+        $this->assertFalse($employee->is_logged_in(), 'idle timeout is enforced before GC');
+        $employee->clearInvalidSession();
+    }
 }

@@ -37,15 +37,24 @@ class MY_Migration extends MigrationRunner
                 $builder = $db->table('migrations');
                 $builder->select('version')->orderBy('version', 'DESC')->limit(1);
                 $result = $builder->get()->getRow();
-                return $result ? (int) $result->version : 0;
+                if ($result && (int)$result->version > 0) {
+                    return (int)$result->version;
+                }
             }
+            // A missing/empty migration journal is not evidence of an empty
+            // database. Never allow public initialization over existing tables.
+            $migrationTable = $db->prefixTable('migrations');
+            foreach ($db->listTables() as $table) {
+                if ($table !== $migrationTable) {
+                    return null;
+                }
+            }
+            return 0;
         } catch (Exception $e) {
             // Database unavailable — distinct from a confirmed empty database.
             // Catches mysqli_sql_exception which is not a DatabaseException.
             return null;
         }
-
-        return 0;
     }
 
     /**
@@ -56,7 +65,7 @@ class MY_Migration extends MigrationRunner
      *
      * @throws Exception If the lock cannot be acquired (another migration is in progress).
      */
-    public function runLocked(): void
+    public function runLocked(bool $freshOnly = false): void
     {
         $db = Database::connect();
         $dbName = $db->getDatabase();
@@ -69,6 +78,11 @@ class MY_Migration extends MigrationRunner
         }
 
         try {
+            // Recheck after acquiring the lock; another worker may already
+            // have initialized the database since the public form was shown.
+            if ($freshOnly && self::getCurrentVersion() !== 0) {
+                throw new Exception('Initial installation no longer available.');
+            }
             $this->migrateToCI4();
             $this->latest();
         } finally {

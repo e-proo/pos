@@ -2,7 +2,7 @@
 
 namespace App\Controllers;
 
-use App\Libraries\MY_Migration;
+use App\Filters\Throttle;
 use App\Models\Employee;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -38,6 +38,7 @@ class Home extends Secure_Controller
      */
     public function getChangePassword(int $employeeId = NEW_ENTRY): ResponseInterface|string
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         $loggedInEmployee = $this->employee->get_logged_in_employee_info();
         $currentPersonId = (int) $loggedInEmployee->person_id;
 
@@ -61,6 +62,7 @@ class Home extends Secure_Controller
      */
     public function postSave(int $employeeId = NEW_ENTRY): ResponseInterface
     {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
         $currentUser = $this->employee->get_logged_in_employee_info();
         $currentPersonId = (int) $currentUser->person_id;
 
@@ -73,18 +75,20 @@ class Home extends Secure_Controller
             ]);
         }
 
-        if (!empty($this->request->getPost('current_password')) && $employeeId !== NEW_ENTRY) {
+        $currentPassword = $this->request->getPost('current_password');
+        if (is_string($currentPassword) && $currentPassword !== '' && $employeeId !== NEW_ENTRY) {
             $currentEmployee = $this->employee->getInfo($currentPersonId);
 
-            if ($this->employee->check_password($currentEmployee->username, $this->request->getPost('current_password'))) {
+            if ($this->employee->check_password($currentEmployee->username, $currentPassword)) {
+                Throttle::clearSuccessful($currentPersonId, true);
                 // Validate password length BEFORE hashing
                 $newPassword = $this->request->getPost('password');
 
                 if (!is_string($newPassword) || !mb_check_encoding($newPassword, 'UTF-8')
-                    || trim($newPassword) === '' || str_contains($newPassword, "\0") || mb_strlen($newPassword, 'UTF-8') < 8) {
+                    || trim($newPassword) === '' || str_contains($newPassword, "\0") || strlen($newPassword) > 72 || mb_strlen($newPassword, 'UTF-8') < 8) {
                     return $this->response->setJSON([
                         'success' => false,
-                        'message' => lang('Employees.password_minlength'),
+                        'message' => Employee::newPasswordError($newPassword),
                         'id'      => NEW_ENTRY
                     ]);
                 }

@@ -97,14 +97,19 @@
                             type: response.success ? 'success' : 'danger'
                         });
                     },
+                    error: function(xhr) {
+                        const response = xhr.responseJSON;
+                        if (response && response.message) {
+                            $.notify(response.message, {type: 'danger'});
+                        }
+                    },
                     dataType: 'json'
                 });
             },
 
             rules: {
                 current_password: {
-                    required: true,
-                    minlength: 8
+                    required: true
                 },
                 password: {
                     required: true,
