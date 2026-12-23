@@ -2,10 +2,15 @@
 
 return [
     'all' => '',
+    'all_matching' => '',
     'all_movements' => '',
     'all_sections' => '',
+    'current_page_only' => '',
+    'data_sheet' => '',
     'details' => '',
     'empty' => '',
+    'export_grid' => '',
+    'export_ready' => '',
     'filter' => '',
     'full_totals' => '',
     'invalid' => '',
@@ -15,6 +20,7 @@ return [
     'payment_breakdown' => '',
     'period_totals' => '',
     'reconciliation' => '',
+    'report_info' => '',
     'rewards_heading' => '',
     'scope' => '',
     'search' => '',

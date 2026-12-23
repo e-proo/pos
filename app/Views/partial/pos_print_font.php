@@ -8,3 +8,4 @@ $printFont = PrintFontPolicy::valid($printFont ?? null) ? $printFont : PrintFont
 <script src="<?= esc(base_url('js/print-fonts/' . $printFont . '.js'), 'attr') ?>" defer></script>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-print-dialog.css'), 'attr') ?>">
 <script src="<?= esc(base_url('js/pos-print-core.js'), 'attr') ?>" defer></script>
+<?= view('partial/pos_grid_export', [], ['saveData'=>false]) ?>

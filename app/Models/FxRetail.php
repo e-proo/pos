@@ -276,6 +276,16 @@ final class FxRetail extends Model
             isset($rows[50]) ? (int) $rows[49]['item_id'] : null];
     }
 
+    public function attentionExport(array $locations,int $limit): array
+    {
+        if($locations===[])return [];
+        return $this->db->table('fx_retail_attention a')->select('a.*,i.name,l.location_id,h.invoice_reference,h.currency_code')
+            ->join('items i','i.item_id=a.item_id')->join('purchase_currency_invoice_lines l','l.line_id=a.line_id')
+            ->join('purchase_currency_invoices h','h.invoice_id=l.invoice_id')
+            ->where('i.deleted',0)->where('h.status','posted')->whereIn('l.location_id',$locations)
+            ->orderBy('a.item_id')->get(min(5001,max(1,$limit)))->getResultArray();
+    }
+
     public function proposalPage(?string $currency, int $after): array
     {
         $rows = $this->db->table('fx_retail_sources s')->select('s.item_id')
@@ -295,18 +305,18 @@ final class FxRetail extends Model
         return [$preview, $next];
     }
 
-    public function sources(int $after = 0): array
+    public function sources(int $after = 0,int $limit=51): array
     {
         return $this->db->table('fx_retail_sources AS s')->select('s.*,i.name,i.item_number,i.pack_name,i.qty_per_pack,i.unit_price')
             ->join('items AS i', 'i.item_id = s.item_id')->where('s.item_id >', $after)->where('i.deleted', 0)
-            ->orderBy('s.item_id')->get(51)->getResultArray();
+            ->orderBy('s.item_id')->get(min(5001,max(1,$limit)))->getResultArray();
     }
 
-    public function recent(): array
+    public function recent(int $limit=20): array
     {
         return $this->db->table($this->table)
             ->select('batch_id, actor_id, recorded_at, reverses_batch_id,reason')
-            ->orderBy('batch_id', 'DESC')->get(20)->getResultArray();
+            ->orderBy('batch_id', 'DESC')->get(min(5001,max(1,$limit)))->getResultArray();
     }
 
     public function batch(int $id): array

@@ -43,6 +43,7 @@
             }
             dialog.dataset.url=url.href;
         }
+        dialog.posPrepareDocument=prepare;
         launch?.addEventListener('click',prepare,true);
         form?.addEventListener('submit',prepare,true);
     });

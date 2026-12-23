@@ -17,6 +17,6 @@ $printId = $printId ?? 'financial-print';
      data-tab="<?= esc($activeSection ?? '','attr') ?>" data-columns="<?= esc(json_encode($allowedColumns ?? []),'attr') ?>"></div>
 <?= view('partial/pos_print_dialog', [
     'printId'=>$printId,'launchId'=>$printId.'-launch','pdfDataUrl'=>$pdfDataUrl,'renderer'=>$renderer ?? 'generic',
-    'choices'=>$choices ?? [],'selectedScope'=>$selectedScope ?? '', 'labels'=>$labels,'filename'=>$filename ?? 'report.pdf',
+    'allowExcel'=>($renderer ?? 'generic') !== 'graphical-local','choices'=>$choices ?? [],'selectedScope'=>$selectedScope ?? '', 'labels'=>$labels,'filename'=>$filename ?? 'report.pdf',
 ], ['saveData'=>false]) ?>
 <script src="<?= esc(base_url('js/pos-financial-print.js'),'attr') ?>" defer></script>

@@ -1,0 +1,100 @@
+/* Physical-size barcode label sheets. Vector bars and quiet zones never inherit RTL text direction. */
+(function (root) {
+    'use strict';
+    const px = n => n * 25.4 / 96;
+    function render(doc, data, fonts, bidiFactory) {
+        const sheet = data.sheet;
+        if (!sheet || data.incompleteSelection || sheet.errors.length || !sheet.labels.length || sheet.labels.length > 1000 ||
+            ![sheet.widthPx,sheet.heightPx,sheet.fontPx,sheet.columns,sheet.pageWidth,sheet.gapPx].every(Number.isInteger) ||
+            sheet.widthPx <= 0 || sheet.heightPx <= 0 || sheet.fontPx <= 0 || sheet.fontPx > 100 ||
+            sheet.columns <= 0 || sheet.columns > 20 || sheet.pageWidth <= 0 || sheet.pageWidth > 100 || sheet.gapPx < 0) {
+            throw new Error('Invalid label configuration');
+        }
+        const l = root.posPrintCore.layout(doc,data,fonts,bidiFactory);
+        const width = px(sheet.widthPx), height = px(sheet.heightPx), gap = px(sheet.gapPx);
+        const size = sheet.fontPx * .75, lineHeight = size * .44;
+        const margin = 5, pageWidth = doc.internal.pageSize.getWidth(), pageHeight = doc.internal.pageSize.getHeight();
+        const usable = (pageWidth - 2 * margin) * sheet.pageWidth / 100;
+        const cell = (usable - (sheet.columns - 1) * gap) / sheet.columns;
+        const left = data.rtl ? pageWidth - margin - usable : margin;
+        // Use at least ten narrow modules of white space each side (conservative
+        // across supported linear codes), independent of neighboring labels.
+        const rows = sheet.labels.map(label => {
+            if (!(label.modules > 0 && label.height > 0 && label.bars.length)) throw new Error('Missing barcode');
+            const module = width / label.modules, quiet = Math.max(2, module * 10);
+            if (module < .19 || cell < width + quiet * 2) throw new Error('Barcode too dense or narrow for configured sheet');
+            const wrap = value => value ? l.wrap(value,cell - 2,size,false) : [];
+            const lines = label.rows.map(wrap);
+            const rowHeight = height + (lines.reduce((n, row) => n + row.length,0) * lineHeight) + 4;
+            if (rowHeight > pageHeight - margin * 2) throw new Error('Label too tall');
+            return {label, lines, rowHeight};
+        });
+        let y = margin;
+        for (let offset=0;offset<rows.length;offset+=sheet.columns) {
+            const group = rows.slice(offset,offset+sheet.columns);
+            const rowHeight = Math.max(...group.map(row=>row.rowHeight));
+            if (y + rowHeight > pageHeight - margin) { doc.addPage(); y = margin; }
+            group.forEach(({label,lines},index) => {
+                const column = data.rtl ? sheet.columns - 1 - index : index;
+                const center = left + column*(cell + gap) + cell / 2;
+                let at = y + 1;
+                doc.setFont('POSPrint','normal').setFontSize(size).setTextColor(0);
+                const text = row => {
+                    for (const line of row) {
+                        at += lineHeight;
+                        doc.text(line,center,at,{align:'center'});
+                    }
+                };
+                text(lines[0]);
+                at += 1;
+                doc.setFillColor(0);
+                const x = center - width/2;
+                for (const [bx,by,bw,bh] of label.bars) {
+                    doc.rect(x+bx*width/label.modules,at+by*height/label.height,
+                         bw*width/label.modules,bh*height/label.height,'F');
+                }
+                at += height + 1;
+                text(lines[1]); text(lines[2]);
+            });
+            y += rowHeight + gap;
+        }
+        return doc;
+    }
+
+    function mount(panel) {
+        const status = panel.querySelector('[data-status]');
+        const actions = [...panel.querySelectorAll('a')];
+        let url = null;
+        const clear = () => {
+            if (url) URL.revokeObjectURL(url);
+            url = null;
+            for (const action of actions) {
+                action.removeAttribute('href');
+                action.setAttribute('aria-disabled','true');
+            }
+        };
+        async function prepare() {
+            clear();
+            try {
+                const data = JSON.parse(panel.querySelector('#barcode-model').textContent);
+                const fonts = await root.posGetPrintFont(data.printFont);
+                const doc = root.posPrintCore.create(root.jspdf.jsPDF,data,fonts,root.bidi_js,render);
+                url = URL.createObjectURL(doc.output('blob'));
+                for (const action of actions) {
+                    action.href = url;
+                    action.removeAttribute('aria-disabled');
+                }
+                status.textContent = panel.dataset.ready;
+            } catch (_) { status.textContent = panel.dataset.error; }
+        }
+        for (const action of actions) action.addEventListener('click', event=>{ if (!url) event.preventDefault(); });
+        root.addEventListener('pagehide',clear);
+        root.addEventListener('pageshow', e=>{ if(e.persisted) prepare(); });
+        prepare();
+    }
+    if (typeof module === 'object' && module.exports) module.exports = render;
+    else {
+        const panel = document.getElementById('barcode-sheet');
+        if(panel) mount(panel);
+    }
+})(typeof window === 'undefined' ? globalThis : window);

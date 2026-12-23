@@ -241,8 +241,12 @@ class Item_kits extends Secure_Controller
         $barcodeLib = new Barcode_lib();
         $result = [];
 
-        $itemKitIds = explode(':', $itemKitIds);
-        foreach ($itemKitIds as $itemKitId) {
+        $itemKitIds = array_values(array_unique(explode(':', $itemKitIds)));
+        $this->response->setHeader('Cache-Control','private, no-store');
+        foreach (count($itemKitIds)<=1000?$itemKitIds:[] as $itemKitId) {
+            if (!ctype_digit($itemKitId) || !$this->item_kit->exists((int) $itemKitId)) {
+                continue;
+            }
             // Calculate the total cost and retail price of the Kit, so it can be added to the barcode text at the bottom
             $itemKit = $this->_add_totals_to_item_kit($this->item_kit->get_info($itemKitId));
 
@@ -258,6 +262,7 @@ class Item_kits extends Secure_Controller
         }
 
         $data['items'] = $result;
+        $data['incomplete_selection'] = count($result) !== count($itemKitIds);
         $barcodeConfig = $barcodeLib->get_barcode_config();
         // In case the selected barcode type is not Code39 or Code128 we set by default Code128
         // The rationale for this is that EAN codes cannot have strings as seed, so 'KIT ' is not allowed

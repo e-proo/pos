@@ -35,7 +35,15 @@ class Quick_receipts extends Secure_Controller
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $locations = $this->locations->get_allowed_locations('receivings');
-        $receipts = $this->receipts->recent(array_keys($locations));
+        $native=\App\Libraries\GridDocument::requested();
+        $receipts = $this->receipts->recent(array_keys($locations),$native?\App\Libraries\GridDocument::LIMIT+1:100);
+        if($native){
+            $arabic=str_starts_with(current_language_code(),'ar');
+            $labels=$arabic?['مرجع سطر التوريد','الحالة']:['Delivery-line reference','State'];
+            $labelsByState=$arabic?['draft'=>'مسودة','received'=>'مستلم','reversed'=>'معكوس']:['draft'=>'Draft','received'=>'Received','reversed'=>'Reversed'];
+            return \App\Libraries\GridDocument::respond($this->response,$arabic?'الاستلامات':'Receipts',$labels,
+                array_map(static fn($row)=>['#'.$row['quick_receipt_id'].' · '.$row['receiving_reference'],$labelsByState[$row['state']]??$row['state']],$receipts));
+        }
         if ($this->json()) {
             return $this->response->setJSON(['receipts' => $receipts]);
         }

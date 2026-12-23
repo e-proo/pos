@@ -22,7 +22,7 @@
         const numeric = columns.map((c,i)=>/^(quantity|total|subtotal|tax|cost|profit|amount|trans_amount|trans_sales)$/.test(c.field)||plain(c.title)===labels.barcode?i:-1).filter(i=>i>=0);
         return {type:'table',title,columns:columns.map(c=>plain(c.title)),rows,numeric,weights:columns.map(c=>[labels.name,labels.description,labels.barcode].includes(plain(c.title))?1.55:1),empty:labels.empty};
     }
-    root.posPrintCore.mountDialog(dialog,root.posPrintCore.build,scope=>{
+    const provider=scope=>{
         const grid = root.jQuery('#table');
         const rows = grid.bootstrapTable('getData',{useCurrentPage:false,unfiltered:false,includeHiddenRows:false});
         const cols = grid.bootstrapTable('getVisibleColumns').filter(allowed);
@@ -58,5 +58,7 @@
             const error=new Error('Too many rows');error.publicMessage=labels.limit;throw error;
         }
         return doc;
-    });
+    };
+    dialog.posDocumentProvider=provider;
+    root.posPrintCore.mountDialog(dialog,root.posPrintCore.build,provider);
 })(window);

@@ -113,6 +113,7 @@
             text: normalize(Array.from(row.cells).map(cell => content(cell)).join(' ')),
             keys: Array.from(row.cells).map(cell => normalize(cell.dataset.sortValue ?? content(cell)))
         }));
+        let currentMatches = data;
         let page = 0;
         let sortIndex = -1;
         let sign = 1;
@@ -135,6 +136,7 @@
                 matches.forEach(record => ordered.append(record.row));
                 body.append(ordered);
             }
+            currentMatches = matches;
             const size = mode === 'local' ? limit : Math.max(1, matches.length);
             page = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1));
             const start = page * size;
@@ -215,7 +217,15 @@
                 refresh();
             });
         }
-        if (local || !chooser.hidden) wrapper.prepend(toolbar);
+        if (local || !chooser.hidden || !table.hasAttribute('data-no-export')) wrapper.prepend(toolbar);
+        table.posExportToolbar=toolbar;
+        table.posExportSnapshot=()=>({
+            mode,search:search.value,rows:currentMatches.map(record=>record.row),names,
+            fields:columns.map(col=>col.dataset.posField||''),
+            exportIndices:columns.map((col,i)=>col.hasAttribute('data-export-exclude')||col.dataset.posField==='actions'?-1:i).filter(i=>i>=0),
+            indices:columns.map((col,i)=>!names[i]||col.classList.contains('pos-grid-hidden')||col.hasAttribute('data-export-exclude')||
+                col.dataset.posField==='actions'||rows.every(row=>row.cells[i].querySelector('button,input,select,textarea,form,.btn')&&!row.cells[i].querySelector('a:not(.btn),[data-amount],.pos-stock-cell-value'))?-1:i).filter(i=>i>=0)
+        });
         if (local) wrapper.append(empty, footer);
         search.addEventListener('input', () => { page = 0; refresh(); });
         prev.addEventListener('click', () => { page -= 1; refresh(); });

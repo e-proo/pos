@@ -334,7 +334,7 @@ echo view('partial/pos_data_table', [
     <p><?= $t('tracking_review_help') ?></p>
     <?php if (!$attention): ?><p class="recv-empty"><?= $t('no_attention') ?></p><?php else: ?>
     <?= view('partial/pos_data_table', [
-        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'style',
+        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl'=>site_url('fx-retail').'?tab=attention&format=pdf-data',
         'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('reason'), 'actions' => $actionsLabel],
         'rows' => array_map(static fn (array $row): array => [
             'item' => esc($row['name']),
@@ -371,7 +371,7 @@ $candidateRows = array_map(static function (array $row) use ($amount, $t): array
     ];
 }, $sources);
 echo view('partial/pos_data_table', [
-    'id' => 'fx-candidate-table', 'labelledBy' => 'fx-candidates', 'mode' => 'page', 'essential' => ['item'],
+    'id' => 'fx-candidate-table', 'labelledBy' => 'fx-candidates', 'mode' => 'page', 'essential' => ['item'], 'exportUrl'=>site_url('fx-retail').'?tab=sources&format=pdf-data',
     'headers' => ['actions' => $t('select'), 'item' => $itemLabel, 'barcode' => esc(lang('Items.item_number')),
         'currency' => $label('currency'), 'price' => $t('price')],
     'rows' => $candidateRows,
@@ -397,7 +397,7 @@ echo view('partial/pos_data_table', [
 <h2><?= $t('history') ?></h2>
 <?php if ($recent === []): ?><p class="recv-empty"><?= $label('no_batches') ?></p><?php else: ?>
 <?= view('partial/pos_data_table', [
-    'id' => 'fx-batch-history',
+    'id' => 'fx-batch-history', 'mode'=>'page', 'exportUrl'=>site_url('fx-retail').'?tab=history&format=pdf-data',
     'headers' => ['batch' => $t('batch'), 'date' => esc(lang('Common.date'))],
     'rows' => array_map(static fn(array $row): array => [
         'batch' => ['sort' => $row['batch_id'], 'html' => anchor('fx-retail/batch/' . (int)$row['batch_id'], $t('batch') . ' #' . (int)$row['batch_id'])],

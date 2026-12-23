@@ -53,7 +53,7 @@ $exportUrl = static fn (string $format): string => site_url('customers/receivabl
 <?php if ($showXlsxExport || $showCsvExport): ?>
     <div class="pos-credit-filters">
         <?php if ($showXlsxExport): ?>
-            <a class="btn btn-default" href="<?= esc($exportUrl('xlsx'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.xlsx')) ?></a>
+            <?php if ($rows !== []): ?><noscript><?php endif ?><a class="btn btn-default" href="<?= esc($exportUrl('xlsx'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.xlsx')) ?></a><?php if ($rows !== []): ?></noscript><?php endif ?>
         <?php endif ?>
         <?php if ($showCsvExport): ?>
             <a class="btn btn-default" href="<?= esc($exportUrl('csv'), 'attr') ?>"><?= esc(lang('CustomerCollectionWorkspace.csv')) ?></a>
@@ -70,7 +70,7 @@ $exportUrl = static fn (string $format): string => site_url('customers/receivabl
     </dl>
 <?php endif ?>
 <div class="table-responsive pos-credit-table-wrap" <?= $rows === [] ? 'hidden' : '' ?>>
-    <table data-pos-grid="server" class="table table-striped pos-credit-table" role="table" id="receivables-table">
+    <table data-pos-grid="server" data-export-url="<?= esc($exportUrl('pdf-data'),'attr') ?>" class="table table-striped pos-credit-table" role="table" id="receivables-table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col"><?= esc(lang('ReceivableAging.name')) ?></th>
             <th role="columnheader" scope="col"><?= esc(lang('OpeningBalances.open_entries')) ?></th>

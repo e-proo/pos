@@ -14,14 +14,14 @@ class Quick_receipt extends Model
     protected $table = 'quick_receipts';
     protected $primaryKey = 'quick_receipt_id';
 
-    public function recent(array $locationIds): array
+    public function recent(array $locationIds,int $limit=100): array
     {
         if ($locationIds === []) {
             return [];
         }
 
         return $this->db->table($this->table)->whereIn('location_id', $locationIds)
-            ->orderBy('quick_receipt_id', 'DESC')->limit(100)->get()->getResultArray();
+            ->orderBy('quick_receipt_id', 'DESC')->limit(min(5001,max(1,$limit)))->get()->getResultArray();
     }
 
     public function getReceipt(int $id): ?array

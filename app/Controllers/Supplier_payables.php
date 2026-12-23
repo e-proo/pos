@@ -9,6 +9,7 @@ use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
 use App\Models\Stock_location;
 use App\Libraries\PurchasePrint;
+use App\Libraries\GridDocument;
 use Config\OSPOS;
 use Throwable;
 use App\Models\CashDrawer;
@@ -34,7 +35,14 @@ class Supplier_payables extends Secure_Controller
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $page = max(1, min(10000, (int) $this->request->getGet('page')));
         $supplier = max(0, (int) $this->request->getGet('supplier'));
-        $rows = $this->ledger->invoices($page, $supplier);
+        $native=GridDocument::requested();
+        $rows = $this->ledger->invoices($page,$supplier,$native?GridDocument::LIMIT+1:null);
+        if($native){
+            $t=static fn($key)=>lang('SupplierPayables.'.$key);
+            $payload=array_map(static fn($r)=>[$r['company_name'],$r['invoice_reference'],$r['invoice_date'],$r['currency_code'],$r['invoice_total'],$t($r['terms_id']!==null?'opened':'unopened')],$rows);
+            return GridDocument::respond($this->response,$t('title'),[$t('supplier'),$t('invoice_ref'),$t('invoice_date'),lang('FxRetail.currency'),$t('invoice_total'),lang('PurchaseFx.invoice_state')],
+                $payload,[4],$supplier>0?lang('Suppliers.supplier').' #'.$supplier:'');
+        }
 
         return view('receivings/supplier_payables', ['rows' => array_slice($rows, 0, 30), 'page' => $page, 'supplier' => $supplier, 'more' => count($rows) > 30]);
     }

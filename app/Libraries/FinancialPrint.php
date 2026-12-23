@@ -173,7 +173,8 @@ final class FinancialPrint
                     return ($order === 'desc' ? -1 : 1) * $cmp;
                 });
             }
-            $table=self::table($headers,$dataRows,lang('PurchaseSupplierReports.' . $section));
+            $numeric=array_values(array_diff(array_keys($headers),['supplier','currency','reference','invoice_date','date','kind','payment_reference','recognized_date','due_date','bucket','cashup_id']));
+            $table=self::table($headers,$dataRows,lang('PurchaseSupplierReports.' . $section),$numeric);
             if ($section === 'drawer' || $section === 'aging') $table['note']=lang('PurchaseSupplierReports.' . ($section === 'drawer' ? 'drawer_note' : 'estimates_note'));
             $sections[]=$table;
             // The outside-drawer amount belongs to the entire server-filtered report, not a local table search.

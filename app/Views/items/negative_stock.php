@@ -23,7 +23,7 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
         <p class="alert alert-info"><?= esc(lang('NegativeStock.no_negative_stock')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table data-pos-grid="page" role="table" class="table table-striped pos-stock-card-table">
+            <table data-pos-grid="page" data-export-url="<?= esc($url.'?'.http_build_query(['location'=>$location,'format'=>'pdf-data']),'attr') ?>" role="table" class="table table-striped pos-stock-card-table">
                 <thead role="rowgroup"><tr role="row">
                     <th role="columnheader" scope="col"><?= esc(lang('Items.name')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('Items.item_number')) ?></th>
@@ -32,7 +32,7 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
                     <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.unit')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.last_in')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.last_out')) ?></th>
-                    <th role="columnheader" scope="col"><?= esc(lang('NegativeStock.history')) ?></th>
+                    <th role="columnheader" scope="col" data-export-exclude><?= esc(lang('NegativeStock.history')) ?></th>
                 </tr></thead>
                 <tbody role="rowgroup">
                 <?php foreach ($rows as $row): ?>

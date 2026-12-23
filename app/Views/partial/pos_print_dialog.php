@@ -26,6 +26,9 @@ $label = static fn (string $name, string $context = 'html'): string => esc($labe
         <p id="<?= $part('status') ?>" data-print-part="status" role="status" aria-live="polite"></p>
         <div class="pw-actions pos-print-buttons">
             <button type="submit" class="pw-btn" id="<?= $part('generate') ?>" data-print-part="generate"><?= $label('generate') ?></button>
+            <?php if (!empty($allowExcel)): ?>
+                <button type="button" class="pw-btn pw-secondary" data-print-part="excel">Excel</button>
+            <?php endif ?>
             <button type="button" class="pw-btn pw-secondary" id="<?= $part('close') ?>" data-print-part="close"><?= $label('cancel') ?></button>
         </div>
         <div class="pw-actions pos-print-buttons" id="<?= $part('result') ?>" data-print-part="result" hidden>

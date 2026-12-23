@@ -715,7 +715,7 @@ class Reports extends Secure_Controller
         foreach ($report_data as $row) {
             $labels[] = $row['category_name'];
             $series[] = [
-                'meta'  => $row['category_name'] . ' ' . round($row['total_amount'] / $summary['expenses_total_amount'] * 100, 2) . '%',
+                'meta'  => $row['category_name'] . ' ' . ((float)($summary['expenses_total_amount']??0)===0.0 ? 0 : round($row['total_amount'] / $summary['expenses_total_amount'] * 100, 2)) . '%',
                 'value' => $row['total_amount']
             ];
         }
@@ -835,7 +835,7 @@ class Reports extends Secure_Controller
         $series = [];
         foreach ($report_data as $row) {
             $labels[] = $row['category'];
-            $series[] = ['meta' => $row['category'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['category'] . ' ' . ((float)($summary['total']??0)===0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
         }
 
         $data = [
@@ -874,7 +874,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['supplier'];
-            $series[] = ['meta' => $row['supplier'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['supplier'] . ' ' . ((float)($summary['total']??0)===0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
         }
 
         $data = [
@@ -912,7 +912,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['employee'];
-            $series[] = ['meta' => $row['employee'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['employee'] . ' ' . ((float)($summary['total']??0)===0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
         }
 
         $data = [
@@ -950,7 +950,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['percent'];
-            $series[] = ['meta' => $row['percent'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['percent'] . ' ' . ((float)($summary['total']??0)===0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
         }
 
         $data = [

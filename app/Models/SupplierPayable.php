@@ -20,7 +20,7 @@ class SupplierPayable extends Model
     protected $table = 'purchase_supplier_payments';
     protected $primaryKey = 'payment_id';
 
-    public function invoices(int $page, int $supplier = 0): array
+    public function invoices(int $page, int $supplier = 0, ?int $exportLimit=null): array
     {
         $builder = $this->db->table('purchase_currency_invoices AS i')
             ->select('i.*, s.company_name, t.due_date, t.invoice_id AS terms_id')
@@ -31,7 +31,7 @@ class SupplierPayable extends Model
             $builder->where('i.supplier_id', $supplier);
         }
 
-        return $builder->orderBy('i.invoice_id', 'DESC')->limit(31, ($page - 1) * 30)->get()->getResultArray();
+        return $builder->orderBy('i.invoice_id', 'DESC')->limit($exportLimit===null?31:min(5001,max(1,$exportLimit)), $exportLimit===null?($page-1)*30:0)->get()->getResultArray();
     }
 
     public function invoice(int $id): ?array

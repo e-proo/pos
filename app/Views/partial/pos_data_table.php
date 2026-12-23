@@ -5,11 +5,13 @@
 <table class="table table-striped table-hover table-bordered pos-data-table"
        <?php if (isset($id)): ?>id="<?= esc($id, 'attr') ?>"<?php endif ?>
        <?php if (isset($labelledBy)): ?>aria-labelledby="<?= esc($labelledBy, 'attr') ?>"<?php endif ?>
-       data-pos-grid="<?= esc($mode ?? 'local', 'attr') ?>">
+       data-pos-grid="<?= esc($mode ?? 'local', 'attr') ?>"
+       <?php if (!empty($exportUrl)): ?>data-export-url="<?= esc($exportUrl, 'attr') ?>"<?php endif ?>
+       <?php if (!empty($noExport)): ?>data-no-export<?php endif ?>>
     <thead><tr>
         <?php foreach ($headers as $key => $heading): ?>
-            <th scope="col" <?= $key === 'actions' || in_array($key, $essential ?? [], true) ? 'data-pos-essential' : '' ?>
-                <?= $key === 'actions' ? 'data-pos-nosort' : '' ?>><?= $heading ?></th>
+            <th scope="col" data-pos-field="<?= esc($key, 'attr') ?>" <?= $key === 'actions' || in_array($key, $essential ?? [], true) ? 'data-pos-essential' : '' ?>
+                <?= $key === 'actions' ? 'data-pos-nosort data-export-exclude' : '' ?>><?= $heading ?></th>
         <?php endforeach ?>
     </tr></thead>
     <tbody>

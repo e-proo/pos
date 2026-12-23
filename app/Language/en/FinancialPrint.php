@@ -2,10 +2,15 @@
 
 return [
     'all' => 'All',
+    'all_matching' => 'All matching records',
     'all_movements' => 'Summary and all movements',
     'all_sections' => 'All authorized sections',
+    'current_page_only' => 'Current page only',
+    'data_sheet' => 'Data',
     'details' => 'Details',
     'empty' => 'No matching records',
+    'export_grid' => 'Export table',
+    'export_ready' => 'File downloaded',
     'filter' => 'Applied filters',
     'full_totals' => 'Totals for all matching records',
     'invalid' => 'Could not prepare PDF. Check options and retry.',
@@ -15,6 +20,7 @@ return [
     'payment_breakdown' => 'Payments by method',
     'period_totals' => 'Original period totals',
     'reconciliation' => 'Reconciliation by channel',
+    'report_info' => 'Report information',
     'rewards_heading' => 'Customer rewards',
     'scope' => 'Choose document content',
     'search' => 'Search',

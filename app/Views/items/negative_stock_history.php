@@ -12,7 +12,7 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
         <p class="alert alert-info"><?= esc(lang('NegativeStock.no_history')) ?></p>
     <?php else: ?>
         <div class="table-responsive">
-            <table data-pos-grid="page" role="table" class="table table-striped pos-stock-card-table">
+            <table data-pos-grid="page" data-export-url="<?= esc($url.'?format=pdf-data','attr') ?>" role="table" class="table table-striped pos-stock-card-table">
                 <thead role="rowgroup"><tr role="row">
                     <th role="columnheader" scope="col"><?= esc(lang('Items.inventory_date')) ?></th>
                     <th role="columnheader" scope="col"><?= esc(lang('Items.inventory_in_out_quantity')) ?></th>

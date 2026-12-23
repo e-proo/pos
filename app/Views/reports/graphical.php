@@ -30,10 +30,9 @@
 
 <div id="page_subtitle"><?= esc($subtitle) ?></div>
 
-<div class="ct-chart ct-golden-section" id="chart1"></div>
-
-<div id="toolbar">
+<div id="toolbar" class="pos-graphical-toolbar clearfix">
     <div class="pull-left form-inline" role="toolbar">
+        <?= view('partial/graphical_export', compact('config','title','subtitle','chart_type','labels_1','series_data_1','summary_data_1','show_currency') + ['xaxis_title'=>$xaxis_title ?? null,'yaxis_title'=>$yaxis_title ?? null], ['saveData'=>false]) ?>
         <!-- Toggle Button -->
         <button id="toggleCostProfitButton" class="btn btn-default btn-sm print_hide">
             <?php echo lang('Reports.toggle_cost_and_profit'); ?>
@@ -41,11 +40,13 @@
     </div>
 </div>
 
+<div class="ct-chart ct-golden-section" id="chart1"></div>
+
 <?= view($chart_type) ?>
 
 <div id="chart_report_summary">
     <?php foreach ($summary_data_1 as $name => $value) { ?>
-        <div class="summary_row"><?= lang("Reports.$name") . ': ' . esc(to_currency($value)) ?></div>
+        <div class="summary_row" data-summary-key="<?= esc($name, 'attr') ?>"><?= lang("Reports.$name") . ': ' . esc(to_currency($value)) ?></div>
     <?php } ?>
 </div>
 

@@ -21,3 +21,12 @@
 @media print {
     .pos-print-dialog { display: none !important; }
 }
+@media screen {
+    .pos-grid-export-menu { position:relative; display:inline-block; }
+    .pos-grid-export-menu summary { cursor:pointer; list-style:none; min-height:36px; }
+    .pos-grid-export-choices { display:grid;gap:4px;position:absolute;inset-inline-end:0;top:100%;min-width:116px;padding:6px;background:white;border:1px solid #ccdcd3;border-radius:8px;box-shadow:0 4px 12px #0002;z-index:20; }
+    .pos-grid-export-status { position:fixed;z-index:1100;inset-inline-end:12px;bottom:15px;padding:10px 14px;background:#fff;border:1px solid #b9c9c1;border-radius:8px;box-shadow:0 3px 12px #0002;max-width:calc(100vw - 24px); }
+}
+
+.pos-graphical-toolbar { display: flow-root; margin-block-end: 1rem; }
+.pos-graphical-toolbar + .ct-chart { clear: both; }

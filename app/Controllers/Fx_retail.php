@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\FinancialPrint;
+use App\Libraries\GridDocument;
+use App\Models\Stock_location;
 
 use App\Models\FxRetail;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -20,7 +22,27 @@ final class Fx_retail extends Secure_Controller
 
     public function getIndex(): string|ResponseInterface
     {
-        return $this->allowed() ? $this->page() : $this->response->setStatusCode(403);
+        if(!$this->allowed())return $this->response->setStatusCode(403);
+        if(GridDocument::requested()){
+            $model=model(FxRetail::class);$tab=$this->tab();$t=static fn($key)=>lang('FxRetail.'.$key);
+            if($tab==='sources'){
+                $rows=$model->sources(0,GridDocument::LIMIT+1);
+                $payload=array_map(static fn($row)=>[$row['name'].' · #'.$row['item_id'].' '.($row['pack_name']??''),$row['item_number']?:'—',$row['currency_code'],
+                    FinancialPrint::money($row['unit_price'],config('OSPOS')->settings).' YER'],$rows);
+                return GridDocument::respond($this->response,$t('sources'),[lang('Items.name'),lang('Items.item_number'),$t('currency'),$t('price')],$payload,[3]);
+            }
+            if($tab==='attention'){
+                $rows=$model->attentionExport(array_keys(model(Stock_location::class)->get_allowed_locations('receivings')),GridDocument::LIMIT+1);
+                return GridDocument::respond($this->response,$t('tracking_review'),[lang('Items.name'),$t('reference'),$t('reason')],
+                    array_map(static fn($row)=>[$row['name'],$row['invoice_reference'].' · '.$row['currency_code'],$t($row['reason'])],$rows));
+            }
+            if($tab==='history'){
+                return GridDocument::respond($this->response,$t('history'),[$t('batch'),lang('Common.date')],
+                    array_map(static fn($row)=>[$t('batch').' #'.$row['batch_id'],$row['recorded_at'].' UTC'],$model->recent(GridDocument::LIMIT+1)));
+            }
+            return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
+        }
+        return $this->page();
     }
 
     public function getBatch(int $id): string|ResponseInterface

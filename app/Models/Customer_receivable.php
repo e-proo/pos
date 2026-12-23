@@ -172,14 +172,14 @@ class Customer_receivable extends Model
         ];
     }
 
-    public function collectionQueue(string $today, string $filter, int $page, string $search = '', string $outcome = ''): array
+    public function collectionQueue(string $today, string $filter, int $page, string $search = '', string $outcome = '', ?int $exportLimit = null): array
     {
         $balances = $this->balancesSql();
         $followups = $this->tableName('customer_collection_followups');
         $people = $this->tableName('people');
         $customers = $this->tableName('customers');
-        $limit = Customer_collection_followup::PAGE_SIZE + 1;
-        $offset = (max(1, min(100000, $page)) - 1) * Customer_collection_followup::PAGE_SIZE;
+        $limit = $exportLimit === null ? Customer_collection_followup::PAGE_SIZE + 1 : min(5001,max(1,$exportLimit));
+        $offset = $exportLimit === null ? (max(1, min(100000, $page)) - 1) * Customer_collection_followup::PAGE_SIZE : 0;
         $condition = match ($filter) {
             'overdue' => 'f.next_on < clock.today',
             'upcoming' => 'f.next_on > clock.today',

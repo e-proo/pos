@@ -14,7 +14,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
             <p><?= $t('empty') ?></p>
         <?php else: ?>
             <div class="report-overflow" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" tabindex="0" role="region" aria-labelledby="report-<?= esc($section, 'attr') ?>">
-                <table class="table table-striped report-table" <?= $print ? '' : 'data-pos-grid="local"' ?> role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
+                <table class="table table-striped report-table" <?= $print ? '' : 'data-pos-grid="local" data-no-export' ?> role="table" aria-labelledby="report-<?= esc($section, 'attr') ?>">
                     <thead role="rowgroup"><tr role="row"><?php foreach ($columns as $key=>$heading): ?><th data-print-field="<?= esc($key,'attr') ?>" role="columnheader" scope="col"><?= $t($heading) ?></th><?php endforeach ?></tr></thead>
                     <tbody role="rowgroup">
                     <?php foreach ($rows as $row): ?>

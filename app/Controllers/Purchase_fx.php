@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\PurchaseFxRate;
+use App\Libraries\GridDocument;
 use CodeIgniter\HTTP\ResponseInterface;
 use DateTimeImmutable;
 use DomainException;
@@ -22,6 +23,14 @@ class Purchase_fx extends Secure_Controller
             return $this->response->setStatusCode(403);
         }
 
+        if(GridDocument::requested()){
+            $t=static fn($key)=>lang('PurchaseFx.'.$key);
+            $rows=model(PurchaseFxRate::class)->listRecent(GridDocument::LIMIT+1);
+            $zone=(new DateTimeImmutable())->getTimezone();
+            $payload=array_map(static fn($r)=>[$r['rate_id'],$r['currency_code'],$r['yer_per_unit'].' YER',
+                (new DateTimeImmutable($r['effective_at'],new \DateTimeZone('UTC')))->setTimezone($zone)->format('Y-m-d H:i'),$r['source_reference']],$rows);
+            return GridDocument::respond($this->response,$t('history'),[lang('Common.id'),$t('currency'),$t('rate'),lang('ReceivingUi.effective'),$t('source')],$payload,[2]);
+        }
         return $this->page();
     }
 

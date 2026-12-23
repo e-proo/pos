@@ -12,7 +12,7 @@ $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key));
         <?= view('partial/pos_data_table', [
             'id' => 'supplier-invoices',
             'labelledBy' => 'supplier-payables-title',
-            'mode' => 'page',
+            'mode' => 'page', 'exportUrl'=>site_url('supplier-payables').'?'.http_build_query(['supplier'=>$supplier,'format'=>'pdf-data']),
             'headers' => [
                 'supplier' => $t('supplier'), 'reference' => $t('invoice_ref'), 'date' => $t('invoice_date'),
                 'currency' => esc(lang('FxRetail.currency')), 'total' => $t('invoice_total'),

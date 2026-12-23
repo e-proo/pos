@@ -9,6 +9,7 @@ use App\Libraries\CustomerStatementPrint;
 use App\Libraries\CustomerStatementFlat;
 use App\Libraries\ReceivableDueDate;
 use App\Libraries\TableExportPolicy;
+use App\Libraries\GridDocument;
 use App\Models\Customer;
 use App\Models\Customer_activity;
 use App\Models\Customer_collection_followup;
@@ -443,14 +444,28 @@ class Customers extends Persons
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
         $format = $this->queryString('format');
+        $native = $format === 'pdf-data';
         $export = in_array($format, ['csv', 'xlsx'], true);
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
             return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
         }
         $data = model(Customer_receivable::class)->agingOverview(
-            $today, $search, $filter, $sort, $page, $export ? CustomerStatementExport::MAX_MOVEMENTS : null
+            $today, $search, $filter, $sort, $page, ($export || $native) ? CustomerStatementExport::MAX_MOVEMENTS : null
         );
+        if ($native) {
+            if ($data['count'] > GridDocument::LIMIT) return GridDocument::tooMany($this->response);
+            $label=static fn(string $key)=>lang('ReceivableAging.'.$key);
+            $headings=[$label('name'),lang('OpeningBalances.open_entries'),...array_map($label,['balance','overdue','earliest',...Customer_receivable::BUCKETS])];
+            $rows=array_map(static fn(array $row):array=>[
+                html_entity_decode(trim($row['first_name'].' '.$row['last_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                (int)$row['open_invoices']+(int)$row['open_opening_balances'],to_currency($row['outstanding']),to_currency($row['overdue']),
+                $row['earliest_due']??lang('ReceivableAging.undated'),...array_map(static fn($key)=>to_currency($row[$key]),Customer_receivable::BUCKETS)
+            ],$data['rows']);
+            return GridDocument::respond($this->response,$label('title'),$headings,$rows,[1,2,3,5,6,7,8,9,10,11],
+                lang('ReceivableAging.as_of',['date'=>$today]).' · '.$search.' · '.$label(in_array($filter,array_merge(['all','overdue'],Customer_receivable::BUCKETS),true)?$filter:'all'),
+                [[$label('balance'),to_currency($data['outstanding'])],[$label('overdue'),to_currency($data['overdue'])]]);
+        }
         if ($export) {
             if ($data['count'] > CustomerStatementExport::MAX_MOVEMENTS) {
                 return $this->response->setStatusCode(422)->setBody(CustomerStatementExport::label('contact_limit'));
@@ -502,7 +517,17 @@ class Customers extends Persons
         $outcome = in_array($outcome, CollectionFollowupInput::OUTCOMES, true) ? $outcome : '';
         $page = max(1, min(100000, (int) $this->queryString('page')));
         $today = date('Y-m-d');
-        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page, $search, $outcome);
+        $native=GridDocument::requested();
+        $rows = model(Customer_receivable::class)->collectionQueue($today, $filter, $page, $search, $outcome,$native?GridDocument::LIMIT+1:null);
+        if($native){
+            $label=static fn(string $key)=>lang('CollectionFollowup.'.$key);
+            $payload=array_map(static fn(array $row):array=>[
+                html_entity_decode(trim($row['first_name'].' '.$row['last_name']),ENT_QUOTES | ENT_HTML5,'UTF-8'),to_currency($row['outstanding']),
+                $row['contact_at'],$label('outcome_'.$row['outcome']),$row['next_on']??'—'
+            ],$rows);
+            return GridDocument::respond($this->response,$label('queue'),[lang('ReceivableAging.name'),lang('ReceivableAging.balance'),$label('last_contact'),$label('outcome'),$label('next_on')],
+                $payload,[1],$today.' · '.$search.' · '.($filter==='unscheduled'?lang('CustomerFollowupWorkspace.unscheduled'):$label($filter)).($outcome?' · '.$label('outcome_'.$outcome):''));
+        }
 
         return view('customers/collection_queue', [
             'rows' => array_slice($rows, 0, Customer_collection_followup::PAGE_SIZE),

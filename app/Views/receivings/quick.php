@@ -61,7 +61,7 @@ $errors = [
             <h2 id="quick-recent" tabindex="-1"><?= $t('Recent receipts', 'آخر الاستلامات') ?></h2>
             <?php if ($receipts === []): ?><p class="recv-empty"><?= esc(lang('ReceivingUi.no_recent')) ?></p><?php else: ?>
             <?= view('partial/pos_data_table', [
-                'id' => 'quick-receipts', 'labelledBy' => 'quick-recent',
+                'id' => 'quick-receipts', 'labelledBy' => 'quick-recent', 'mode'=>'page', 'exportUrl'=>site_url('quick_receipts').'?format=pdf-data',
                 'headers' => ['reference' => $t('Delivery-line reference', 'مرجع سطر التوريد'), 'state' => $t('State', 'الحالة')],
                 'rows' => array_map(static fn(array $row): array => [
                     'reference' => [

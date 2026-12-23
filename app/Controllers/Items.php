@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\Barcode_lib;
 use App\Libraries\Item_lib;
+use App\Libraries\GridDocument;
 use App\Libraries\FxRetailMath;
 use App\Models\Attribute;
 use App\Models\FxRetail;
@@ -125,11 +126,24 @@ class Items extends Secure_Controller
         }
 
         $page = $this->negativeStockPage();
+        $native=GridDocument::requested();
         $rows = model(Negative_stock::class)->page(
             $location === null ? array_keys($allowed) : [$location],
-            ($page - 1) * 50,
-            51
+            $native?0:($page-1)*50,
+            $native?GridDocument::LIMIT+1:51
         );
+        if($native){
+            if(count($rows)>GridDocument::LIMIT)return GridDocument::tooMany($this->response);
+            $movements=[];
+            foreach(array_chunk($rows,200) as $chunk)$movements=array_replace_recursive($movements,$this->inventory->lastMovementsByStockRows($chunk));
+            $payload=array_map(static function(array $r)use($movements):array{
+                $m=$movements[$r['item_id']][$r['location_id']]??[];
+                return [$r['name'],$r['item_number'],$r['location_name'],$r['quantity'],$r['pack_name']?:lang('Items.default_pack_name'),$m['last_in']??'—',$m['last_out']??'—'];
+            },$rows);
+            return GridDocument::respond($this->response,lang('NegativeStock.title'),
+                array_map('lang',['Items.name','Items.item_number','Items.stock_location','Items.current_quantity','NegativeStock.unit','NegativeStock.last_in','NegativeStock.last_out']),
+                $payload,[3],$location===null?lang('NegativeStock.all_locations'):(string)$allowed[$location]);
+        }
         $hasNext = count($rows) > 50;
         $rows = array_slice($rows, 0, 50);
         $lastMovements = $this->inventory->lastMovementsByStockRows($rows);
@@ -154,7 +168,12 @@ class Items extends Secure_Controller
             return $this->response->setStatusCode(404);
         }
         $page = $this->negativeStockPage();
-        $rows = $this->inventory->stockHistoryPage($itemId, $locationId, ($page - 1) * 50, 51);
+        $native=GridDocument::requested();
+        $rows = $this->inventory->stockHistoryPage($itemId,$locationId,$native?0:($page-1)*50,$native?GridDocument::LIMIT+1:51);
+        if($native)return GridDocument::respond($this->response,lang('NegativeStock.history'),
+            array_map('lang',['Items.inventory_date','Items.inventory_in_out_quantity','Items.inventory_remarks']),
+            array_map(static fn($row)=>[$row['trans_date'],$row['trans_inventory'],$row['trans_comment']],$rows),[1],
+            $item->name.' · '.($this->stock_location->get_allowed_locations('items')[$locationId]??''));
 
         return $this->response->setHeader('Cache-Control', 'no-store')->setBody(view('items/negative_stock_history', [
             'item' => $item,
@@ -757,20 +776,16 @@ class Items extends Secure_Controller
      */
     public function getGenerateBarcodes(string $item_ids): string
     {
-        $item_ids = explode(':', $item_ids);
-        $locationId = $this->item_lib->get_item_location();
-        $result = $this->item->getMultipleInfo($item_ids, $locationId === null ? null : (int) $locationId)->getResultArray();
+        $item_ids = array_values(array_unique(explode(':', $item_ids)));
+        $locationId = $this->resolveSearchStockLocation($this->item_lib->get_item_location());
+        $valid = count($item_ids)<=1000 && $locationId!==null && array_filter($item_ids,static fn($id)=>!ctype_digit($id)||strlen($id)>10)===[];
+        $this->response->setHeader('Cache-Control','private, no-store');
+        $result = $valid ? $this->item->getMultipleInfo($item_ids,(int)$locationId)->getResultArray() : [];
         $data['barcode_config'] = $this->barcode_lib->get_barcode_config();
 
-        foreach ($result as &$item) {
-            if (isset($item['item_number']) && empty($item['item_number']) && $this->config['barcode_generate_if_empty']) {
-                if (isset($item['item_id'])) {
-                    $save_item = ['item_number' => $item['item_number']];
-                    $this->item->save_value($save_item, $item['item_id']);
-                }
-            }
-        }
+        // Printing is read-only: an empty barcode must be corrected in the item form.
         $data['items'] = $result;
+        $data['incomplete_selection'] = count($result) !== count($item_ids);
 
         return view('barcodes/barcode_sheet', $data);
     }
