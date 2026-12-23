@@ -656,9 +656,10 @@ A plugin that integrates with an external provider may need to receive server-to
 callbacks. Such a request carries no CSRF token and no session, so the route must be
 both public and CSRF-exempt.
 
-Name the route exactly `plugins/<plugin_id>/webhook`. `app/Config/Filters.php` exempts
-that pattern (`plugins/*/webhook`) from the global CSRF filter, so no core change is
-needed per plugin:
+Name the route exactly `plugins/<plugin_id>/webhook`. Public webhook exceptions must
+be explicitly reviewed and listed by exact path in `app/Config/Filters.php`. Only the
+existing WhatsApp webhook is exempt by default. A new plugin must not receive an
+automatic authentication/CSRF exception merely by adopting that URL pattern:
 
 ```php
 // app/Plugins/ExamplePlugin/Config/Routes.php
@@ -666,7 +667,7 @@ $routes->get('plugins/example/webhook', '\App\Plugins\ExamplePlugin\Controllers\
 $routes->post('plugins/example/webhook', '\App\Plugins\ExamplePlugin\Controllers\WebhookController::index');
 ```
 
-The same pattern is also exempt from the `isLoggedIn` session filter, so the endpoint is reachable without a login.
+An approved exact path must be listed in both the CSRF and `isLoggedIn` exemptions; the controller must authenticate every inbound write using the provider's signature.
 
 The exemption is anchored, so only that exact path is exempt — sibling routes such as
 `plugins/example/sync` keep full CSRF protection.

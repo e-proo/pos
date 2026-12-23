@@ -242,6 +242,15 @@ class Receivings extends Secure_Controller
             return redirect()->to('no_access/receivings/reports_receivings');
         }
 
+        if (!$this->receiving->exists((int)$receiving_id)) {
+            return $this->response->setStatusCode(404);
+        }
+        foreach ($this->receiving->get_receiving_items((int)$receiving_id)->getResultArray() as $line) {
+            if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'receivings')) {
+                return $this->response->setStatusCode(403);
+            }
+        }
+
         $data = [];
 
         $data['suppliers'] = ['' => 'No Supplier'];

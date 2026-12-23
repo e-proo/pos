@@ -4,6 +4,7 @@ use CodeIgniter\Router\RouteCollection;
 
 /** @var RouteCollection $routes */
 $routes->setDefaultController('Login');
+$routes->setAutoRoute(false);
 
 $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
@@ -64,8 +65,8 @@ $routes->get('collections/receipt/(:num)', 'Collections::getReceipt/$1');
 $routes->get('collections/correction/(:num)', 'Collections::getCorrection/$1');
 $routes->post('collections/correction/(:num)', 'Collections::postCorrection/$1');
 
-$routes->add('no_access/index/(:segment)', 'No_access::getIndex/$1');
-$routes->add('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
+$routes->get('no_access/index/(:segment)', 'No_access::getIndex/$1');
+$routes->get('no_access/index/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
 // CI 4.7.7 correctly excludes explicitly mapped controllers from improved auto-routing.
 // Preserve the existing permission-denied redirects as read-only routes.
 $routes->get('no_access', 'No_access::getIndex');
@@ -73,38 +74,46 @@ $routes->get('no_access/index', 'No_access::getIndex');
 $routes->get('no_access/(:segment)', 'No_access::getIndex/$1');
 $routes->get('no_access/(:segment)/(:segment)', 'No_access::getIndex/$1/$2');
 
-// Improved auto-routing excludes controllers that already have defined routes.
+// Reports: concrete handler names only, GET only. Never derive a method
+// name from a request capture. Keep the legacy date/filter URL shapes.
 $routes->get('reports', 'Reports::getIndex');
 $routes->get('reports/get_detailed_sales_row/(:num)', 'Reports::getGet_detailed_sales_row/$1');
 $routes->get('reports/get_detailed_receivings_row/(:num)', 'Reports::getGet_detailed_receivings_row/$1');
 
-$routes->get('reports/summary_payments/(:segment)/(:segment)', 'Reports::summary_payments/$1/$2');
-$routes->get('reports/summary_payments/(:segment)/(:segment)/0/all/0', 'Reports::summary_payments/$1/$2');
+$reportRoute = static function (string $path, string $handler, int $min, int $max) use ($routes): void {
+    for ($count = $min; $count <= $max; $count++) {
+        $target = 'Reports::' . $handler;
+        for ($i = 1; $i <= $count; $i++) {
+            $target .= '/$' . $i;
+        }
+        $routes->get('reports/(?i:' . $path . ')' . str_repeat('/(:segment)', $count), $target);
+    }
+};
+foreach (['sales', 'categories', 'customers', 'suppliers', 'items', 'employees', 'taxes', 'sales_taxes', 'discounts', 'expenses_categories', 'payments'] as $kind) {
+    foreach (['summary_', 'graphical_summary_'] as $prefix) {
+        $name = $prefix . $kind;
+        $input = match ($kind) {
+            'discounts' => 'summary_discounts_input',
+            'expenses_categories' => 'date_input_only',
+            'payments' => $prefix === 'summary_' ? 'date_input_only' : 'date_input',
+            default => 'date_input',
+        };
+        $reportRoute($name, $input, 0, 0);
+        $reportRoute($name, $name, $kind === 'payments' && $prefix === 'summary_' ? 2 : 3, 5);
+    }
+}
+$reportRoute('detailed_sales', 'date_input_sales', 0, 0);
+$reportRoute('detailed_receivings', 'date_input_recv', 0, 0);
+$reportRoute('detailed_item_sales', 'dateInputItemSales', 0, 0);
+$reportRoute('detailed_sales', 'detailed_sales', 3, 5);
+$reportRoute('detailed_receivings', 'detailed_receivings', 3, 5);
+$reportRoute('detailed_item_sales', 'detailedItemSales', 3, 5);
+foreach (['customers' => 'customer', 'employees' => 'employee', 'discounts' => 'discount', 'suppliers' => 'supplier'] as $name => $input) {
+    $reportRoute('specific_' . $name, 'specific_' . $input . '_input', 0, 0);
+    $reportRoute('specific_' . $name, 'specific_' . $name, $name === 'customers' || $name === 'discounts' ? 5 : 4, 5);
+}
+$reportRoute('inventory_low', 'inventory_low', 0, 0);
+$reportRoute('inventory_summary', 'inventory_summary_input', 0, 0);
+$reportRoute('inventory_summary', 'inventory_summary', 1, 3);
 
-$routes->add('reports/summary_(:any)/(:any)/(:any)', 'Reports::Summary_$1/$2/$3/$4');
-$routes->add('reports/summary_expenses_categories', 'Reports::date_input_only');
-$routes->add('reports/summary_payments', 'Reports::date_input_only');
-$routes->add('reports/summary_discounts', 'Reports::summary_discounts_input');
-$routes->add('reports/summary_(:any)', 'Reports::date_input');
-
-$routes->add('reports/graphical_(:any)/(:any)/(:any)', 'Reports::Graphical_$1/$2/$3/$4');
-$routes->add('reports/graphical_summary_expenses_categories', 'Reports::date_input_only');
-$routes->add('reports/graphical_summary_discounts', 'Reports::summary_discounts_input');
-$routes->add('reports/graphical_(:any)', 'Reports::date_input');
-
-$routes->add('reports/inventory_(:any)/(:any)', 'Reports::Inventory_$1/$2');
-$routes->add('reports/inventory_low', 'Reports::inventory_low');
-$routes->add('reports/inventory_summary', 'Reports::inventory_summary_input');
-$routes->add('reports/inventory_summary/(:any)/(:any)/(:any)', 'Reports::inventory_summary/$1/$2/$3');
-
-$routes->add('reports/detailed_item_sales', 'Reports::dateInputItemSales');
-$routes->add('reports/detailed_item_sales/(:segment)/(:segment)/(:segment)/(:segment)/(:segment)', 'Reports::detailedItemSales/$1/$2/$3/$4/$5');
-$routes->add('reports/detailed_(:any)/(:any)/(:any)/(:any)', 'Reports::Detailed_$1/$2/$3/$4');
-$routes->add('reports/detailed_sales', 'Reports::date_input_sales');
-$routes->add('reports/detailed_receivings', 'Reports::date_input_recv');
-
-$routes->add('reports/specific_(:any)/(:any)/(:any)/(:any)', 'Reports::Specific_$1/$2/$3/$4');
-$routes->add('reports/specific_customers', 'Reports::specific_customer_input');
-$routes->add('reports/specific_employees', 'Reports::specific_employee_input');
-$routes->add('reports/specific_discounts', 'Reports::specific_discount_input');
-$routes->add('reports/specific_suppliers', 'Reports::specific_supplier_input');
+require __DIR__ . '/CoreRoutes.php';

@@ -59,8 +59,8 @@ class FiltersTest extends CIUnitTestCase
         $defaultProperties = (new ReflectionClass(Filters::class))->getDefaultProperties();
         $before = $defaultProperties['globals']['before'];
 
-        $this->assertSame(['login', 'migrate', 'plugins/*/webhook'], $before['isLoggedIn']['except']);
-        $this->assertSame(['plugins/*/webhook'], $before['csrf']['except']);
+        $this->assertSame(['login', 'migrate', 'plugins/whatsapp/webhook'], $before['isLoggedIn']['except']);
+        $this->assertSame(['plugins/whatsapp/webhook'], $before['csrf']['except']);
     }
 
     public function testBeforeFilters_RequiresCsrfForAnonymousLoginPost(): void
@@ -127,6 +127,10 @@ class FiltersTest extends CIUnitTestCase
         $webhookFilters = $this->beforeFiltersFor('plugins/whatsapp/webhook');
         $this->assertNotContains('isLoggedIn', $webhookFilters);
         $this->assertNotContains('csrf', $webhookFilters);
+
+        $unregistered = $this->beforeFiltersFor('plugins/unregistered/webhook');
+        $this->assertContains('isLoggedIn', $unregistered);
+        $this->assertContains('csrf', $unregistered);
 
         $salesFilters = $this->beforeFiltersFor('sales');
         $this->assertContains('isLoggedIn', $salesFilters);

@@ -19,7 +19,7 @@ $routes->post('whatsapp/sendForm/(:num)', '\App\Plugins\WhatsAppPlugin\Controlle
 
 $routes->get('plugins/whatsapp/icon', '\App\Plugins\WhatsAppPlugin\Controllers\IconController::getIcon');
 
-// Public Meta callback, CSRF-exempt via the 'plugins/*/webhook' pattern in
+// Public Meta callback, CSRF-exempt via the exact 'plugins/whatsapp/webhook' entry in
 // app/Config/Filters.php — which is why this route keeps the 'plugins/' prefix.
 $routes->get('plugins/whatsapp/webhook', '\App\Plugins\WhatsAppPlugin\Controllers\WebhookController::index');
 $routes->post('plugins/whatsapp/webhook', '\App\Plugins\WhatsAppPlugin\Controllers\WebhookController::index');

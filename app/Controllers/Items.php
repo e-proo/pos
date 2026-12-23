@@ -1337,6 +1337,15 @@ class Items extends Secure_Controller
 
     public function postDelete(): ResponseInterface
     {
+        // Deletion resets stock globally, not merely at the selected warehouse.
+        // A location-scoped employee must not reset another warehouse's stock.
+        $allowed = $this->stock_location->get_allowed_locations('items');
+        foreach ($this->stock_location->getUndeleted() as $location) {
+            if (!array_key_exists($location['location_id'], $allowed)) {
+                return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized')]);
+            }
+        }
+
         $items_to_delete = $this->request->getPost('ids');
 
         if ($this->item->delete_list($items_to_delete)) {

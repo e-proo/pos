@@ -312,4 +312,29 @@ class EmployeeTest extends CIUnitTestCase
         $employee->clearInvalidSession();
         $this->assertNull(session('person_id'));
     }
+    public function testModuleGrantCannotBeInferredFromTwoChildGrants(): void
+    {
+        $id = $this->createEmployee(grants: [
+            ['permission_id' => 'sales_stock', 'menu_group' => 'home'],
+            ['permission_id' => 'sales_change_price', 'menu_group' => 'home'],
+        ]);
+        $employee = model(Employee::class);
+        $this->assertFalse($employee->has_module_grant('sales', $id));
+        $this->assertFalse($employee->has_module_grant('', $id));
+        $this->assertTrue($employee->has_grant('sales_stock', $id));
+    }
+
+    public function testModuleGrantUsesExactOwnerAndMaintainsScopedAccess(): void
+    {
+        $id = $this->createEmployee(grants: [
+            ['permission_id' => 'expenses_categories', 'menu_group' => 'home'],
+            ['permission_id' => 'sales', 'menu_group' => 'home'],
+            ['permission_id' => 'sales_stock', 'menu_group' => 'home'],
+        ]);
+        $employee = model(Employee::class);
+        $this->assertFalse($employee->has_module_grant('expenses', $id));
+        $this->assertTrue($employee->has_module_grant('expenses_categories', $id));
+        $this->assertTrue($employee->has_module_grant('sales', $id));
+        $this->assertFalse($employee->has_module_grant('sales', 0));
+    }
 }

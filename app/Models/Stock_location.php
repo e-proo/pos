@@ -69,7 +69,7 @@ class Stock_location extends Model
         $builder->join('permissions AS permissions', 'permissions.location_id = stock_locations.location_id');
         $builder->join('grants AS grants', 'grants.permission_id = permissions.permission_id');
         $builder->where('person_id', $this->session->get('person_id'));
-        $builder->like('permissions.permission_id', $moduleId, 'after');
+        $builder->where('permissions.module_id', $moduleId);
         $builder->where('deleted', 0);
         $builder->orderBy('stock_locations.sort_order', 'ASC');
 
@@ -106,11 +106,11 @@ class Stock_location extends Model
         $builder->join('permissions AS permissions', 'permissions.location_id = stock_locations.location_id');
         $builder->join('grants AS grants', 'grants.permission_id = permissions.permission_id');
         $builder->where('person_id', $this->session->get('person_id'));
-        $builder->like('permissions.permission_id', $module_id, 'after');
+        $builder->where('permissions.module_id', $module_id);
         $builder->where('stock_locations.location_id', $location_id);
         $builder->where('deleted', 0);
 
-        return ($builder->get()->getNumRows() == 1);
+        return ($builder->limit(1)->get()->getNumRows() === 1);
     }
 
     public function getDefaultLocationId(string $moduleId = 'items'): ?int
@@ -119,7 +119,7 @@ class Stock_location extends Model
         $builder->join('permissions AS permissions', 'permissions.location_id = stock_locations.location_id');
         $builder->join('grants AS grants', 'grants.permission_id = permissions.permission_id');
         $builder->where('person_id', $this->session->get('person_id'));
-        $builder->like('permissions.permission_id', $moduleId, 'after');
+        $builder->where('permissions.module_id', $moduleId);
         $builder->where('deleted', 0);
         $builder->orderBy('stock_locations.is_default', 'DESC');
         $builder->orderBy('stock_locations.sort_order', 'ASC');

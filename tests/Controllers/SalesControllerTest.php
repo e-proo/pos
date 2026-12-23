@@ -1355,4 +1355,33 @@ class SalesControllerTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(50.00, (float) $payments[1]['payment_amount'], 0.001);
         $this->assertEqualsWithDelta(10.00, (float) $payments[1]['cash_refund'], 0.001);
     }
+    public function testRegularStockLineCannotAcceptForgedAmountEntryTotal(): void
+    {
+        $cashierId = $this->createCashierWithoutChangePriceGrant();
+        $this->loginAs($cashierId);
+        $this->seedCartLine(1, '5.00', $this->createTestItem());
+        $response = $this->post('/sales/editItem/1', [
+            'description' => 'Test Item', 'serialnumber' => '', 'price' => '5.00',
+            'quantity' => '1', 'discount' => '0', 'location' => '1', 'discounted_total' => '-5',
+        ]);
+        $response->assertStatus(200);
+        $response->assertSee(lang('Sales.not_authorized'));
+        $this->assertSame('1', Services::session()->get('sales_cart')[1]['quantity']);
+    }
+
+    public function testSupervisorCannotModifyOrResumeSaleOutsideGrantedLocation(): void
+    {
+        $employeeId = $this->createReportsSalesEmployee();
+        $saleId = $this->createSuspendedSale($employeeId);
+        $db = Database::connect();
+        $db->table('stock_locations')->insert(['location_name' => 'Route isolated location ' . uniqid(), 'deleted' => 0]);
+        $location = (int)$db->insertID();
+        $db->table('sales_items')->where('sale_id', $saleId)->update(['item_location' => $location]);
+        $this->loginAs($employeeId);
+        $this->get('/sales/edit/' . $saleId)->assertStatus(404);
+        $this->post('/sales/save/' . $saleId, ['comment' => 'unauthorized'])->assertStatus(404);
+        $this->post('/sales/unsuspend', ['suspended_sale_id' => $saleId])->assertStatus(404);
+        $this->assertNotEquals($saleId, Services::session()->get('sale_id'));
+        $this->assertSame('test sale', $db->table('sales')->where('sale_id', $saleId)->get()->getRow()->comment);
+    }
 }

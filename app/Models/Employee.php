@@ -481,16 +481,24 @@ class Employee extends Person
      */
     public function has_module_grant(string $permission_id, int $person_id): bool
     {
-        $builder = $this->db->table('grants');
-        $builder->like('permission_id', $permission_id, 'after');
-        $builder->where('person_id', $person_id);
-        $result_count = $builder->get()->getNumRows();
-
-        if ($result_count != 1) {
-            return ($result_count != 0);
+        // The module itself must be granted; an unrelated permission with a
+        // similar prefix (or several child permissions) cannot open a module.
+        if ($permission_id === '' || $person_id <= 0 || !$this->has_grant($permission_id, $person_id)) {
+            return false;
         }
 
-        return $this->has_subpermissions($permission_id);
+        if ($this->has_subpermissions($permission_id)) {
+            return true;
+        }
+
+        // Preserve the existing requirement for a child of scoped modules.
+        // Use the declared owning module, not string-prefix coincidence.
+        return $this->db->table('grants')
+            ->join('permissions', 'permissions.permission_id = grants.permission_id')
+            ->where('grants.person_id', $person_id)
+            ->where('permissions.module_id', $permission_id)
+            ->where('permissions.permission_id !=', $permission_id)
+            ->countAllResults() > 0;
     }
 
     /**
@@ -499,6 +507,7 @@ class Employee extends Person
     public function has_subpermissions(string $permission_id): bool
     {
         $builder = $this->db->table('permissions');
+        $builder->where('module_id', $permission_id);
         $builder->like('permission_id', $permission_id . '_', 'after');
 
         return ($builder->get()->getNumRows() == 0);

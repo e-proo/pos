@@ -21,7 +21,7 @@ use Config\Services;
  * @property session session
  *
  */
-class Secure_Controller extends BaseController
+abstract class Secure_Controller extends BaseController
 {
     public array $global_view_data;
     protected Employee $employee;
@@ -36,9 +36,12 @@ class Secure_Controller extends BaseController
         $validation = Services::validation();
 
         $loggedInEmployeeInfo = $this->employee->get_logged_in_employee_info();
+        if (!$loggedInEmployeeInfo) {
+            throw new RedirectException('login');
+        }
         if (
             !$this->employee->has_module_grant($module_id, $loggedInEmployeeInfo->person_id)
-            || (isset($submodule_id) && !$this->employee->has_module_grant($submodule_id, $loggedInEmployeeInfo->person_id))
+            || (isset($submodule_id) && !$this->employee->has_grant($submodule_id, $loggedInEmployeeInfo->person_id))
         ) {
             throw new RedirectException("no_access/$module_id/$submodule_id");
         }

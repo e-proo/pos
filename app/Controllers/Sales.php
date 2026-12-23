@@ -824,6 +824,15 @@ class Sales extends Secure_Controller
                 ? parse_decimals($this->request->getPost('discounted_total') ?? '')
                 : null;
 
+            if ($discounted_total !== null) {
+                $cartItem = $this->sale_lib->get_cart()[$line] ?? null;
+                if (!$cartItem || (int)$cartItem['item_type'] !== ITEM_AMOUNT_ENTRY
+                    || $discounted_total === false || !is_numeric($discounted_total)
+                    || $discounted_total < 0 || $price <= 0) {
+                    return $this->reload(['error' => lang('Sales.not_authorized')]);
+                }
+            }
+
             $this->sale_lib->edit_item($line, $description, $serialnumber, $quantity, $discount, $discount_type, $price, $discounted_total);
 
             $this->sale_lib->empty_payments();
@@ -2190,6 +2199,20 @@ class Sales extends Secure_Controller
         return $this->documentView($data, $type);
     }
 
+    /** A register mutation must be authorized for every stock location of the document. */
+    private function saleLocationsAllowed(int $saleId): bool
+    {
+        if (!$this->sale->exists($saleId)) {
+            return false;
+        }
+        foreach ($this->sale->getSaleItems($saleId)->getResultArray() as $line) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'sales')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Edits an existing sale or work order. Used in app/Views/sales/form.php
      *
@@ -2202,6 +2225,10 @@ class Sales extends Secure_Controller
 
         if (!$this->employee->has_grant('reports_sales', $personId)) {
             return redirect()->to('no_access/sales/reports_sales');
+        }
+
+        if (!$this->saleLocationsAllowed($saleId)) {
+            return $this->response->setStatusCode(404);
         }
 
         if (model(Customer_receivable::class)->containsAny([$saleId])) {
@@ -2271,6 +2298,15 @@ class Sales extends Secure_Controller
         } else {
             $saleIds = $saleId == NEW_ENTRY ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$saleId];
 
+            if (!is_array($saleIds) || $saleIds === []) {
+                return $this->response->setStatusCode(422);
+            }
+            foreach ($saleIds as $id) {
+                if (!$this->saleLocationsAllowed((int) $id)) {
+                    return $this->response->setStatusCode(404);
+                }
+            }
+
             if (model(Customer_receivable::class)->containsAny((array)$saleIds)) {
                 return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('Receivables.use_ledger')]);
             }
@@ -2332,6 +2368,10 @@ class Sales extends Secure_Controller
 
         if (!$this->employee->has_grant('reports_sales', $personId)) {
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Sales.not_authorized')]);
+        }
+
+        if (!$this->saleLocationsAllowed($saleId)) {
+            return $this->response->setStatusCode(404);
         }
 
         if (model(Customer_receivable::class)->containsAny([$saleId])) {
@@ -2498,6 +2538,9 @@ class Sales extends Secure_Controller
     {
         $saleId = $this->sale_lib->get_sale_id();
         if ($saleId != NEW_ENTRY && $saleId != '') {
+            if ($this->sale->getSaleStatus((int) $saleId) !== SUSPENDED || !$this->saleLocationsAllowed((int) $saleId)) {
+                return $this->response->setStatusCode(409);
+            }
             $sale_type = $this->sale_lib->getSaleType();
 
             if ($this->config['dinner_table_enable']) {
@@ -2528,7 +2571,8 @@ class Sales extends Secure_Controller
     public function postDiscardSuspendedSale(): ResponseInterface|string
     {
         $suspendedId = (int) $this->session->get('suspended_id');
-        if ($suspendedId <= 0 || $this->sale->getSaleStatus($suspendedId) !== SUSPENDED) {
+        if ($suspendedId <= 0 || $this->sale->getSaleStatus($suspendedId) !== SUSPENDED
+            || !$this->saleLocationsAllowed($suspendedId)) {
             return $this->response->setStatusCode(409);
         }
         $this->sale_lib->clear_all();
@@ -2551,6 +2595,15 @@ class Sales extends Secure_Controller
         $saleId = $this->sale_lib->get_sale_id();
         $dinner_table = $this->sale_lib->get_dinner_table();
         $cart = $this->sale_lib->get_cart();
+        foreach ($cart as $line) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'sales')) {
+                return $this->response->setStatusCode(403);
+            }
+        }
+        if ($saleId != NEW_ENTRY && $saleId !== '' && $saleId !== null
+            && ($this->sale->getSaleStatus((int) $saleId) !== SUSPENDED || !$this->saleLocationsAllowed((int) $saleId))) {
+            return $this->response->setStatusCode(409);
+        }
         $payments = $this->sale_lib->getPayments();
         $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
         $customer_id = $this->sale_lib->get_customer();
@@ -2593,7 +2646,11 @@ class Sales extends Secure_Controller
     {
         $data = [];
         $customer_id = $this->sale_lib->get_customer();
-        $data['suspended_sales'] = $this->sale->get_all_suspended($customer_id);
+        $actor = (int) $this->session->get('person_id');
+        $canReadOthers = $this->employee->has_grant('reports_sales', $actor);
+        $data['suspended_sales'] = array_values(array_filter($this->sale->get_all_suspended($customer_id),
+            fn(array $sale): bool => ($canReadOthers || (int)$sale['employee_id'] === $actor)
+                && $this->saleLocationsAllowed((int)$sale['sale_id'])));
         return view('sales/suspended', $data);
     }
 
@@ -2616,6 +2673,9 @@ class Sales extends Secure_Controller
         $saleId = $this->request->getPost('suspended_sale_id', FILTER_SANITIZE_NUMBER_INT);
 
         if ($saleId > 0 && $this->sale->getSaleStatus($saleId) == SUSPENDED) {
+            if (!$this->saleLocationsAllowed((int) $saleId)) {
+                return $this->response->setStatusCode(404);
+            }
             $this->sale_lib->clear_all();
             $this->sale_lib->copy_entire_sale($saleId);
         }
