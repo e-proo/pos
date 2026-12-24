@@ -56,6 +56,13 @@ jobs:
           $out=Join-Path $lab 'packages';New-Item -ItemType Directory -Path $out | Out-Null
           php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-lab $env:GITHUB_SHA 1 $out (Join-Path $lab 'lab-private.pem')
           if($LASTEXITCODE -ne 0){throw 'Lab package failed'}
+      - name: Assemble standalone offline distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
+          & ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -OutputDirectory (Join-Path $lab 'distribution') -LabOnly
       - name: Native services fresh-install smoke test (isolated runner only)
         shell: powershell
         run: |
@@ -65,8 +72,8 @@ jobs:
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           $prefix='POSLab'+$env:GITHUB_RUN_ID
           $password=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
-          & ./tools/deployment/windows/Install-PosWindows.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $password -ConfirmFreshInstall
-          & ./tools/deployment/windows/Get-PosWindowsStatus.ps1 -InstallRoot $root
+          & (Join-Path $lab 'distribution\Install-POS.ps1') -ExpectedRuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $password -ConfirmFreshInstall -ConfirmLabUse
+          & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
           if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
           if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
       - name: Encrypted backup and side-by-side update in disposable Windows lab
@@ -75,13 +82,13 @@ jobs:
           $ErrorActionPreference='Stop'
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
-          & ./tools/deployment/windows/Invoke-PosFullBackup.ps1 -InstallRoot $root -ConfirmMaintenance
+          & (Join-Path $root 'management\windows\Invoke-PosFullBackup.ps1') -InstallRoot $root -ConfirmMaintenance
           $out=Join-Path $lab 'updates';New-Item -ItemType Directory -Path $out | Out-Null
           php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-update-lab $env:GITHUB_SHA 2 $out (Join-Path $lab 'lab-private.pem')
           if($LASTEXITCODE -ne 0){throw 'Candidate package failed'}
           $candidate=Get-ChildItem -LiteralPath $out -Directory | Select-Object -First 1
-          & ./tools/deployment/windows/Update-PosWindows.ps1 -InstallRoot $root -PackageDirectory $candidate.FullName -ProbePort 18123 -ConfirmMaintenance
-          & ./tools/deployment/windows/Get-PosWindowsStatus.ps1 -InstallRoot $root
+          & (Join-Path $root 'management\windows\Update-PosWindows.ps1') -InstallRoot $root -PackageDirectory $candidate.FullName -ProbePort 18123 -ConfirmMaintenance
+          & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
           if($LASTEXITCODE -ne 0){throw 'Updated native service is not healthy'}
           $state=Get-Content "$root\control\installed.json" -Raw | ConvertFrom-Json
           if($state.sequence -ne 2 -or $state.database -notmatch '^pos_candidate_'){throw 'Wrong committed generation'}
@@ -119,8 +126,7 @@ jobs:
         with:
           name: pos-native-lab-package-not-commercial
           path: |
-            ${{ runner.temp }}/pos-native-lab/packages
-            ${{ runner.temp }}/pos-native-lab/runtime
+            ${{ runner.temp }}/pos-native-lab/distribution
             ${{ runner.temp }}/pos-native-lab/runtime-sha.txt
             ${{ runner.temp }}/pos-native-lab/updates
             ${{ runner.temp }}/pos-native-lab/lab-public.pem

@@ -4,7 +4,7 @@
 [CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($Root -cnotmatch '^C:\\POSLab[0-9]+$' -or -not $env:GITHUB_ACTIONS -or -not $env:RUNNER_TEMP -or -not $Lab.StartsWith($env:RUNNER_TEMP+'\')){throw 'Native recovery acceptance requires an isolated Actions lab.'}
-$deployment=Join-Path (Split-Path -Parent $PSScriptRoot) 'deployment'
+$deployment=Join-Path $Root 'management'
 $windows=Join-Path $deployment 'windows'
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $windows $module)}
 $i=Get-PosMaintenanceInstall $Root
