@@ -13,6 +13,9 @@ on:
       - 'tools/acceptance/pos-offline-theme-fonts.mjs'
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-native-app-package.php'
+      - 'tools/acceptance/pos-native-app-package.ps1'
+      - 'tools/acceptance/pos-app-build-audit.mjs'
       - 'tools/acceptance/pos-native-recovery.ps1'
       - 'tools/acceptance/pos-native-schedule.ps1'
       - 'tools/acceptance/pos-native-uninstall.ps1'
@@ -49,6 +52,12 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
           node tools/acceptance/pos-offline-theme-fonts.mjs
           if($LASTEXITCODE -ne 0){throw 'Offline theme asset acceptance failed'}
+      - name: Audit application production dependencies (do not suppress known backports)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          node tools/acceptance/pos-app-build-audit.mjs
+          if($LASTEXITCODE -ne 0){throw 'Application dependency audit requires review.'}
       - name: Assemble pinned offline Windows runtime
         shell: powershell
         run: |
@@ -96,6 +105,13 @@ jobs:
           & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
           if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
           if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
+      - name: Stage two signed independent application packages under one Beta trust root
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          & ./tools/acceptance/pos-native-app-package.ps1 -Root $root -Lab $lab
       - name: Encrypted backup and side-by-side update in disposable Windows lab
         shell: powershell
         run: |
@@ -180,4 +196,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/recovery-evidence.json
             ${{ runner.temp }}/pos-native-lab/schedule-evidence.json
             ${{ runner.temp }}/pos-native-lab/uninstall-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos48-evidence.json
           retention-days: 5

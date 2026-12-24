@@ -134,13 +134,30 @@ final class PosRelease
     /** Build from an already compiled, no-dev source tree; never copy customer data. */
     public static function build(string $source, string $version, string $commit, int $sequence, string $output, string $privateKey): array
     {
+        return self::buildInternal($source, $version, $commit, $sequence, $output, $privateKey, null);
+    }
+
+    /** No key material on the compiler: the separate publisher signs the bound metadata. */
+    public static function buildUnsigned(string $source, string $version, string $commit, int $sequence, string $output, int $epoch): array
+    {
+        if ($epoch < 315532800 || $epoch > 2147483647) self::fail('Invalid reproducible build epoch.');
+        return self::buildInternal($source, $version, $commit, $sequence, $output, null, $epoch);
+    }
+
+    private static function buildInternal(string $source, string $version, string $commit, int $sequence, string $output, ?string $privateKey, ?int $epoch): array
+    {
         $id = self::version($version, $commit, $sequence);
         $source = realpath($source) ?: self::fail('Build source does not exist.');
         $out = realpath($output) ?: self::fail('Output directory must already exist.');
         if ($out === $source || str_starts_with($out, $source . DIRECTORY_SEPARATOR)) self::fail('Output must be outside the source tree.');
-        $key = self::key($privateKey, true);
-        $installed = require self::safeTree($source, 'vendor/composer/installed.php');
-        if (!is_array($installed) || ($installed['root']['dev'] ?? true) !== false) self::fail('Install Composer dependencies with --no-dev before packaging.');
+        $key = $privateKey === null ? null : self::key($privateKey, true);
+        if ($key !== null) {
+            $installed = require self::safeTree($source, 'vendor/composer/installed.php');
+            if (!is_array($installed) || ($installed['root']['dev'] ?? true) !== false) self::fail('Install Composer dependencies with --no-dev before packaging.');
+        } else {
+            $installed = json_decode(self::readBounded(self::safeTree($source, 'vendor/composer/installed.json'), self::MAX_MANIFEST), true, 64, JSON_THROW_ON_ERROR);
+            if (!is_array($installed) || ($installed['dev'] ?? true) !== false) self::fail('Install Composer dependencies with --no-dev before packaging.');
+        }
         $paths = [];
         foreach (['app', 'public', 'vendor'] as $directory) {
             $base = $source . DIRECTORY_SEPARATOR . $directory;
@@ -173,27 +190,77 @@ final class PosRelease
         try {
             foreach ($paths as $path) {
                 $file = self::safeTree($source, $path);
+                if ($epoch !== null) self::auditApplicationFile($path, $file);
                 $size = filesize($file);
                 if ($size === false || ($total += $size) > self::MAX_BYTES) self::fail('Package size limit exceeded.');
                 $files[$path] = ['bytes' => $size, 'sha256' => self::digest($file)];
                 if (!$zip->addFile($file, $path) || !$zip->setExternalAttributesName($path, ZipArchive::OPSYS_UNIX, 0100644 << 16)) self::fail('Cannot add release file.');
+                if ($epoch !== null && (!$zip->setMtimeName($path, $epoch) || !$zip->setCompressionName($path, ZipArchive::CM_DEFLATE, 6))) self::fail('Cannot normalize archive entry.');
             }
             if (!$zip->close()) self::fail('Cannot finalize package.');
             $zipOpen = false;
-            $manifest = ['format' => 1, 'id' => $id, 'version' => $version, 'commit' => $commit, 'sequence' => $sequence, 'created_utc' => gmdate('c'), 'archive_bytes' => filesize($tmp . '/release.zip'), 'archive_sha256' => self::digest($tmp . '/release.zip'), 'files' => $files];
+            $manifest = ['format' => 1, 'id' => $id, 'version' => $version, 'commit' => $commit, 'sequence' => $sequence, 'created_utc' => gmdate('c', $epoch ?? time()), 'archive_bytes' => filesize($tmp . '/release.zip'), 'archive_sha256' => self::digest($tmp . '/release.zip'), 'files' => $files];
             $json = self::json($manifest);
-            if (strlen($json) > self::MAX_MANIFEST || !openssl_sign($json, $signature, $key, OPENSSL_ALGO_SHA256)) self::fail('Cannot sign release manifest.');
-            if (file_put_contents($tmp . '/manifest.json', $json) !== strlen($json) || file_put_contents($tmp . '/manifest.sig', base64_encode($signature)) === false) self::fail('Cannot write signed metadata.');
+            if (strlen($json) > self::MAX_MANIFEST) self::fail('Oversized file manifest.');
+            if (file_put_contents($tmp . '/manifest.json', $json) !== strlen($json)) self::fail('Cannot write file manifest.');
+            if ($key !== null && (!openssl_sign($json, $signature, $key, OPENSSL_ALGO_SHA256) || file_put_contents($tmp . '/manifest.sig', base64_encode($signature)) === false)) self::fail('Cannot sign release manifest.');
             // Detect changed source bytes, duplicate entries or corrupt zips before publication.
             self::checkArchive($tmp . '/release.zip', $manifest, null);
             // Publish ZIP and both metadata files as a single directory rename.
             // An interrupted build never advertises a partial release.
             if (file_exists($published) || is_link($published) || !rename($tmp, $published)) self::fail('Failed to publish complete release directory.');
-            return ['id' => $id, 'archive' => $archive, 'manifest' => $manifestPath, 'signature' => $signaturePath, 'files' => count($files)];
+            return ['id' => $id, 'archive' => $archive, 'manifest' => $manifestPath, 'signature' => $key === null ? null : $signaturePath, 'files' => count($files)];
         } finally {
             if ($zipOpen) $zip->close();
             self::removeTree($tmp);
         }
+    }
+
+    /** Defense in depth: clean trusted checkout + allowlist + conservative secret scan.
+     * This is not a substitute for reviewed source or publisher security approval.
+     */
+    private static function auditApplicationPath(string $path): void
+    {
+        if (preg_match('~(?:^|/)(?:credentials(?:[._-]|$)|secrets?(?:[._-]|$)|id_rsa(?:[._-]|$)|auth\.json$)~i', $path)
+            || preg_match('/\.(?:pem|key|pfx|p12|kdbx|sqlite3?|log|bak|backup|dump|exe|dll|msi)$/i', $path)
+            || (preg_match('/\.sql$/i', $path) && !str_starts_with($path, 'app/Database/Migrations/sqlscripts/'))) {
+            self::fail('Forbidden sensitive or runtime file in application payload: ' . $path);
+        }
+    }
+
+    private static function auditApplicationChunk(string $path, string $window): void
+    {
+        if (preg_match('/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|(?:AKIA|ASIA)[A-Z0-9]{16})(?![A-Za-z0-9_])/', $window)) {
+            self::fail('Potential private signing key or access token found in application payload: ' . $path);
+        }
+    }
+
+    private static function auditApplicationFile(string $path, string $file): void
+    {
+        self::auditApplicationPath($path);
+        // Stream binary and text alike; overlap catches a token crossing a chunk.
+        $stream = fopen($file, 'rb');
+        if (!$stream) self::fail('Cannot scan application input.');
+        $tail = '';
+        try {
+            while (!feof($stream)) {
+                $chunk = fread($stream, 65536);
+                if ($chunk === false || ($chunk === '' && !feof($stream))) self::fail('Cannot scan application input.');
+                $window = $tail . $chunk;
+                self::auditApplicationChunk($path, $window);
+                $tail = substr($window, -512);
+            }
+        } finally { fclose($stream); }
+    }
+
+    /** Compiler/publisher integrity inspection only, never authorization. */
+    public static function inspectUnsignedApplication(string $archive, string $manifestPath): array
+    {
+        $raw = self::readBounded($manifestPath, self::MAX_MANIFEST);
+        $manifest = self::decodeManifest($raw);
+        if (self::json($manifest) !== $raw) self::fail('Noncanonical application file manifest.');
+        self::checkArchive($archive, $manifest, null, true);
+        return $manifest;
     }
 
     private static function manifest(string $manifestPath, string $signaturePath, string $publicKey, ?string &$raw = null, ?string &$encodedSignature = null): array
@@ -223,7 +290,7 @@ final class PosRelease
         return $manifest;
     }
 
-    private static function checkArchive(string $archive, array $manifest, ?string $destination): void
+    private static function checkArchive(string $archive, array $manifest, ?string $destination, bool $strict = false): void
     {
         if (!is_file($archive) || is_link($archive) || filesize($archive) !== $manifest['archive_bytes'] || !hash_equals($manifest['archive_sha256'], self::digest($archive))) self::fail('Release archive checksum does not match the signed manifest.');
         $zip = new ZipArchive();
@@ -235,6 +302,7 @@ final class PosRelease
                 $stat = $zip->statIndex($i);
                 $path = $stat['name'] ?? '';
                 self::validatePath($path);
+                if ($strict) self::auditApplicationPath($path);
                 if (isset($seen[$path]) || !isset($manifest['files'][$path])) self::fail('Duplicate or unsigned ZIP entry.');
                 $seen[$path] = true;
                 $entry = $manifest['files'][$path];
@@ -252,13 +320,14 @@ final class PosRelease
                         $output = fopen($target, 'xb');
                         if ($output === false) self::fail('Cannot create staged file.');
                     }
-                    $context = hash_init('sha256'); $bytes = 0;
+                    $context = hash_init('sha256'); $bytes = 0; $tail = '';
                     while (!feof($input)) {
                         $chunk = fread($input, 65536);
                         if ($chunk === false || ($chunk === '' && !feof($input))) self::fail('Cannot read ZIP payload.');
                         $bytes += strlen($chunk);
                         if ($bytes > $entry['bytes']) self::fail('ZIP expanded size mismatch.');
                         hash_update($context, $chunk);
+                        if ($strict) { $window = $tail . $chunk; self::auditApplicationChunk($path, $window); $tail = substr($window, -512); }
                         if (is_resource($output) && fwrite($output, $chunk) !== strlen($chunk)) self::fail('Cannot write staged payload.');
                     }
                     if ($bytes !== $entry['bytes'] || !hash_equals($entry['sha256'], hash_final($context))) self::fail('ZIP file hash mismatch.');
@@ -282,7 +351,7 @@ final class PosRelease
      * authorization has already been established by PosUpdateTrust.
      * This method alone does not confer signature trust or activate a release.
      */
-    public static function verifyBoundApplication(string $archive, string $manifestPath, array $authorized): array
+    private static function boundManifest(string $manifestPath, array $authorized, ?string &$raw = null): array
     {
         if (($authorized['package_type'] ?? null) !== 'application') self::fail('Only application payload format is supported by this verifier.');
         $raw = self::readBounded($manifestPath, self::MAX_MANIFEST);
@@ -297,8 +366,67 @@ final class PosRelease
             || $manifest['sequence'] !== ($authorized['sequence'] ?? null)
             || $manifest['archive_bytes'] !== ($authorized['archive_bytes'] ?? null)
             || $manifest['archive_sha256'] !== ($authorized['archive_sha256'] ?? null)) self::fail('Application archive does not match authorized release identity.');
-        self::checkArchive($archive, $manifest, null);
+        return $manifest;
+    }
+
+    public static function verifyBoundApplication(string $archive, string $manifestPath, array $authorized, bool $strict = false): array
+    {
+        $manifest = self::boundManifest($manifestPath, $authorized);
+        self::checkArchive($archive, $manifest, null, $strict);
         return ['id' => $manifest['id'], 'sequence' => $manifest['sequence'], 'files' => count($manifest['files']), 'verified' => true];
+    }
+
+    /**
+     * Internal trust-store adapter. Only call after current signed catalog and
+     * package authorization under the protected trust lock. Dedicated staging
+     * directory MUST be admin-owned, not releases/, public/ or shared data.
+     * No v1 marker: old activation code cannot treat this as a v1 release.
+     */
+    public static function stageBoundApplication(string $staging, string $archive, string $manifestPath, array $authorized, string $packageRaw): array
+    {
+        $manifest = self::boundManifest($manifestPath, $authorized, $raw);
+        if (!is_dir($staging) || is_link($staging) || ($base = realpath($staging)) === false) self::fail('Protected staging directory required.');
+        $target = $base . DIRECTORY_SEPARATOR . $manifest['id'];
+        $tmp = $base . DIRECTORY_SEPARATOR . '.staging-' . bin2hex(random_bytes(10));
+        if (file_exists($target) || is_link($target)) self::fail('Candidate already exists; never overwritten.');
+        if (!mkdir($tmp, 0700)) self::fail('Cannot create protected candidate staging directory.');
+        try {
+            self::checkArchive($archive, $manifest, $tmp, true);
+            if (file_put_contents($tmp . '/.pos-file-manifest.json', $raw) !== strlen($raw)
+                || file_put_contents($tmp . '/.pos-package-envelope.json', $packageRaw) !== strlen($packageRaw)) self::fail('Cannot record candidate integrity metadata.');
+            self::verifyBoundCandidate($tmp, $authorized, $packageRaw);
+            if (file_exists($target) || is_link($target) || !rename($tmp, $target)) self::fail('Cannot publish complete inactive candidate.');
+            return ['id' => $manifest['id'], 'sequence' => $manifest['sequence'], 'files' => count($manifest['files']), 'stage' => $target, 'active' => false];
+        } finally { self::removeTree($tmp); }
+    }
+
+    /** Exact tree recheck for future apply, against the CURRENT trusted envelope. */
+    public static function verifyBoundCandidate(string $candidate, array $authorized, string $packageRaw): array
+    {
+        if (!is_dir($candidate) || is_link($candidate) || ($root = realpath($candidate)) === false) self::fail('Missing or unsafe candidate.');
+        if (!hash_equals($packageRaw, self::readBounded($root . '/.pos-package-envelope.json', self::MAX_MANIFEST))) self::fail('Staged envelope differs from authorized package.');
+        $m = self::boundManifest($root . '/.pos-file-manifest.json', $authorized);
+        $seen = [];
+        $dirs = [];
+        foreach (array_keys($m['files']) as $path) {
+            $parent = dirname($path);
+            while ($parent !== '.') { $dirs[$parent] = true; $parent = dirname($parent); }
+        }
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+        foreach ($it as $entry) {
+            $path = str_replace(DIRECTORY_SEPARATOR, '/', substr($entry->getPathname(), strlen($root) + 1));
+            if ($entry->isLink()) self::fail('Unexpected link in candidate.');
+            if ($entry->isDir()) { if (!isset($dirs[$path]) || realpath($entry->getPathname()) !== $entry->getPathname()) self::fail('Unexpected candidate directory.'); continue; }
+            if (!$entry->isFile()) self::fail('Unexpected candidate entry.');
+            if (in_array($path, ['.pos-file-manifest.json', '.pos-package-envelope.json'], true)) continue;
+            if (!isset($m['files'][$path])) self::fail('Unexpected candidate file.');
+            $file = self::safeTree($root, $path);
+            clearstatcache(true, $file);
+            if (filesize($file) !== $m['files'][$path]['bytes'] || !hash_equals($m['files'][$path]['sha256'], self::digest($file))) self::fail('Candidate file digest mismatch.');
+            $seen[$path] = true;
+        }
+        if (count($seen) !== count($m['files'])) self::fail('Missing candidate files.');
+        return ['id' => $m['id'], 'sequence' => $m['sequence'], 'files' => count($seen), 'verified' => true, 'active' => false];
     }
 
     /** Stage ONLY, without activating a release or touching any shared shop data. */

@@ -191,4 +191,44 @@ final class PosUpdateTrustStore
             return ['state'=>$result['state'],'verified'=>$verified,'package'=>$result['package']];
         });
     }
+
+    /**
+     * Stage from offline media or an already downloaded bundle. Accept the
+     * signed catalog and validate the application atomically under trust lock.
+     * Only inactive candidate bytes are written; no installed state is changed.
+     * The storage roots are provisioned and ACL-protected by the trusted caller.
+     */
+    public static function prepareApplication(string $directory,string $anchor,string $catalog,string $package,array $installed,string $archive,string $manifest,?string $staging,int $now): array
+    {
+        if ($staging !== null) {
+            $trust = self::directory($directory);
+            $base = self::directory($staging);
+            $a = mb_strtolower(str_replace('\\','/',$trust),'UTF-8');
+            $b = mb_strtolower(str_replace('\\','/',$base),'UTF-8');
+            if ($a === $b || str_starts_with($a,$b.'/') || str_starts_with($b,$a.'/')) self::fail('Trust and candidate storage must be separate.');
+            $staging = $base;
+        }
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$archive,$manifest,$staging,$now):array{
+            $accepted = PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result = PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'application',$now);
+            PosUpdateTrust::verifyPayloadFiles($result['package'],$archive,$manifest);
+            $verified = $staging === null
+                ? PosRelease::verifyBoundApplication($archive,$manifest,$result['package'],true)
+                : PosRelease::stageBoundApplication($staging,$archive,$manifest,$result['package'],$package);
+            return ['state'=>$result['state'],'candidate'=>$verified,'active'=>false];
+        });
+    }
+
+    /** Re-authorize an inactive candidate against a fresh/current catalog. */
+    public static function recheckApplication(string $directory,string $anchor,string $catalog,string $package,array $installed,string $staging,int $now): array
+    {
+        $base=self::directory($staging);
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$base,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'application',$now);
+            $candidate=$base.DIRECTORY_SEPARATOR.$result['package']['release_id'];
+            $verified=PosRelease::verifyBoundCandidate($candidate,$result['package'],$package);
+            return ['state'=>$result['state'],'candidate'=>$verified,'active'=>false];
+        });
+    }
+
 }
