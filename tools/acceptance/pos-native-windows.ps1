@@ -11,7 +11,8 @@ try{
     $php=(Get-Command php -ErrorAction Stop).Source
     $arg=@('a b','','C:\some folder\','quote"inside')
     $probe=Invoke-PosNative -Exe $php -Arguments (@('-r','echo json_encode(array_slice($argv,1), JSON_THROW_ON_ERROR);','--')+$arg)
-    $returned=@($probe.Output|ConvertFrom-Json)
+    $returned=ConvertFrom-Json -InputObject $probe.Output
+    Write-Host ("Synthetic argument check expected={0} actual={1}" -f (ConvertTo-Json -InputObject $arg -Compress),$probe.Output)
     Check (($returned.Count -eq $arg.Count) -and (($returned -join '|') -ceq ($arg -join '|'))) 'native arguments preserve spaces, quotes, trailing slash and empty argument'
     $bundle=Join-Path $root 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
     foreach($name in @('apache/bin/httpd.exe','apache/conf/mime.types','php/php.exe','php/php8ts.dll','php/php8apache2_4.dll','mariadb/bin/mariadbd.exe','mariadb/bin/mariadb.exe','mariadb/bin/mariadb-admin.exe','mariadb/bin/mariadb-install-db.exe','mariadb/bin/mariadb-dump.exe')){
