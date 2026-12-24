@@ -8,7 +8,7 @@ $i=Get-PosMaintenanceInstall $InstallRoot;if(-not(Test-Path -LiteralPath $i.key 
 $taskName=$i.state.apache_service+'-FullBackup';if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){throw 'Backup task already exists; inspect it rather than overwriting.'}
 $script=Join-Path $i.root 'management\windows\Invoke-PosFullBackup.ps1';if(-not(Test-Path -LiteralPath $script -PathType Leaf)){throw 'Installed backup management script missing.'}
 $time=[DateTime]::Today.Add([TimeSpan]::Parse($DailyTime))
-$action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`" -InstallRoot `"$($i.root)`" -Scheduled"
+$action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File `"$script`" -InstallRoot `"$($i.root)`" -Scheduled"
 $trigger=New-ScheduledTaskTrigger -Daily -At $time
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Description 'POS encrypted full backup; defer if shifts are open; never auto restore.'

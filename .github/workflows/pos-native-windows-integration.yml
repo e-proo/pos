@@ -5,6 +5,7 @@ on:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-recovery.ps1'
+      - 'tools/acceptance/pos-native-schedule.ps1'
       - 'tools/acceptance/pos-full-backup.php'
       - 'tools/acceptance/pos-candidate-database.php'
       - '.github/workflows/pos-native-windows-integration.yml'
@@ -99,6 +100,13 @@ jobs:
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-recovery.ps1 -Root $root -Lab $lab
+      - name: Native scheduled backup under SYSTEM
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-schedule.ps1 -Root $root -Lab $lab
       - name: Inspect safe installation failure summary
         if: always()
         shell: powershell
@@ -131,4 +139,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/updates
             ${{ runner.temp }}/pos-native-lab/lab-public.pem
             ${{ runner.temp }}/pos-native-lab/recovery-evidence.json
+            ${{ runner.temp }}/pos-native-lab/schedule-evidence.json
           retention-days: 5
