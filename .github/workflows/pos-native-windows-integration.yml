@@ -4,6 +4,7 @@ on:
     paths:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-native-recovery.ps1'
       - 'tools/acceptance/pos-full-backup.php'
       - 'tools/acceptance/pos-candidate-database.php'
       - '.github/workflows/pos-native-windows-integration.yml'
@@ -84,6 +85,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Updated native service is not healthy'}
           $state=Get-Content "$root\control\installed.json" -Raw | ConvertFrom-Json
           if($state.sequence -ne 2 -or $state.database -notmatch '^pos_candidate_'){throw 'Wrong committed generation'}
+      - name: Independent restore and induced precommit rollback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-recovery.ps1 -Root $root -Lab $lab
       - name: Inspect safe installation failure summary
         if: always()
         shell: powershell
@@ -116,4 +124,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/runtime-sha.txt
             ${{ runner.temp }}/pos-native-lab/updates
             ${{ runner.temp }}/pos-native-lab/lab-public.pem
+            ${{ runner.temp }}/pos-native-lab/recovery-evidence.json
           retention-days: 5
