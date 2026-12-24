@@ -14,8 +14,9 @@ $components=@(
 try{
     # Compare MariaDB's publisher-provided hash list as well as the independently pinned digest.
     $checks=Invoke-WebRequest -UseBasicParsing -Uri 'https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/sha256sums.txt' -TimeoutSec 120
-    $line=[regex]::Match($checks.Content,'(?im)^([a-f0-9]{64})\s+\*?mariadb-11\.8\.9-winx64\.zip\s*$')
-    if(-not $line.Success -or $line.Groups[1].Value -ine $components[2].sha){throw 'MariaDB publisher checksum does not match the pin.'}
+    $checksumText=if($checks.Content -is [byte[]]){[Text.Encoding]::UTF8.GetString($checks.Content)}else{[string]$checks.Content}
+    $line=[regex]::Match($checksumText,'(?im)^([a-f0-9]{64})\s+\*?mariadb-11\.8\.9-winx64\.zip[ \t\r]*$')
+    if(-not $line.Success -or $line.Groups[1].Value -ine $components[2].sha){Write-Host ('Publisher checksum list: '+$checksumText.Substring(0,[Math]::Min(1024,$checksumText.Length)));throw 'MariaDB publisher checksum does not match the pin.'}
     $bundle=Join-Path $staging 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
     foreach($c in $components){
         $zip=Join-Path $staging ($c.name+'.zip');Write-Host "Downloading reviewed $($c.name) $($c.version)"
