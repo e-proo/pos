@@ -90,7 +90,8 @@ jobs:
         run: |
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           if(Test-Path "$root\control\FAILED.json"){Get-Content "$root\control\FAILED.json"}
-          if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 50}
+          if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 75}
+          if(Test-Path "$root\logs\apache\error.log"){Get-Content "$root\logs\apache\error.log" -Tail 15}
       - name: Publish lab evidence (no private keys or DB credentials)
         if: success()
         uses: actions/upload-artifact@v4

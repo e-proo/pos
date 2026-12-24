@@ -151,7 +151,15 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     $definerSql="ALTER USER 'pos_migrate'@'127.0.0.1' ACCOUNT LOCK; REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'pos_migrate'@'127.0.0.1'; GRANT SELECT, INSERT, UPDATE, DELETE, TRIGGER ON ``$escapedDb``.* TO 'pos_migrate'@'127.0.0.1';"
     [void](LocalSql $client $rootClient $definerSql)
     # External config is now read-only to web service, no web-based schema migration account available.
-    $step='register Apache service (manual until accepted)';[void](Native $httpd @('-k','install','-n',$webService,'-f',$httpdConf));$created.Add($webService)
+    # Some vendor Windows builds fall back to conf/httpd.conf when using -n.
+    # After verifying the pristine bundle, replace ONLY its installed default
+    # configuration template with a fail-closed include of the managed config.
+    # Never permit the vendor default DocumentRoot or listener to become active.
+    $step='bind Apache service to managed configuration'
+    $defaultApacheConf=Join-Path $root 'runtime\apache\conf\httpd.conf'
+    $managedApachePath=$httpdConf.Replace('\','/')
+    [IO.File]::WriteAllText($defaultApacheConf,("Include `"$managedApachePath`"`r`n"),[Text.UTF8Encoding]::new($false))
+    $step='register Apache service (manual until accepted)';[void](Native $httpd @('-k','install','-n',$webService,'-d',(Join-Path $root 'runtime\apache'),'-f',$httpdConf));$created.Add($webService)
     [void](Native $sc @('sidtype',$webService,'unrestricted'))
     [void](Native $sc @('config',$webService,'start=','demand','type=','own','obj=',"NT SERVICE\$webService",'depend=',$dbService))
     $webSid="NT SERVICE\$webService"
@@ -172,6 +180,7 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     [void](New-ItemProperty -LiteralPath $serviceRegistry -Name 'Environment' -PropertyType MultiString -Value @("PATH=$servicePath","OSPOS_ENV_DIR=$($env:OSPOS_ENV_DIR)") -Force)
     Assert-PosService $webService $httpd $httpdConf $false
     [void](Native $httpd @('-n',$webService,'-t'))
+    [void](Native $httpd @('-f',$httpdConf,'-t'))
     $step='local-only HTTP readiness check';Start-Service -Name $webService
     $url="http://127.0.0.1:$HttpPort/";$response=$null
     for($i=0;$i -lt 30;$i++){try{$response=Invoke-WebRequest -UseBasicParsing -Uri ($url+'login') -TimeoutSec 5;if($response.StatusCode -eq 200 -and $response.Content -match 'login-form'){break}}catch{};Start-Sleep -Seconds 1}
