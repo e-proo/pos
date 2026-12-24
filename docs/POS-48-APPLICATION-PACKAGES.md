@@ -49,3 +49,19 @@ Compose/catalog-entry فقط مخرجات canonical بلا دلالة اعتما
 - بناء حقيقي Linux/PHP 8.4.29 من الشيفرة `2f37882` قبل إضافة أدوات POS-48 (لم تتغير ملفات التطبيق أو lockfiles في هذه المرحلة): 4,658 ملفًا، 168 font files و47 CSS/1120 font refs؛ حزمة **17,418,174 bytes** (~17.4 MB مقابل 204,415,156 bytes للحزمة التجريبية الكاملة، تخفيض ~91.5%). هذه ليست حزمة معتمدة أو signed production.
 - تدقيق محلي Composer 0 advisories، npm moderate alerts المعروفة المذكورة أعلاه فقط، فحص backports نجح. الرخص الأربع الغائبة من npm lock عُثر على notice فيها محليًا: chartist-plugin-axistitle MIT، chartist-plugin-barlabels/pointlabels WTFPL، png-js MIT. لا تصريح قانوني بإعادة توزيع النظام.
 - CI القادم يختبر على Ubuntu/Windows، ويجهز حزمتين بتسلسل 2 و3 بنفس commit fixture داخل تثبيت Windows الحقيقي المعزول (نفس الـBeta fixture root؛ لا استبدال لمفتاح المختبر الحالي). يتحقق من بصمات runtime/active app/installed state وlegacy trust، وأن PIDs للخدمات والـlogin لم تتغير، ويقيس الحجم قبل التحديث الحقيقي القديم من أجل regression. **تطبيق التحديث الجديد الفعلي مؤجل POS-49**؛ القبول هنا للتحقق والتجهيز فقط.
+
+
+## 5. القبول الهندسي النهائي — 25 ديسمبر 2026
+
+**PASS، المصدر المختبر exact head `b81694b3decf869002ca4a414ce50e132bd37415`.** نجحت جميع workflows الستة.
+
+| الفحص | النتيجة والدليل |
+|---|---|
+| [Foundation](https://github.com/e-proo/pos/actions/runs/51678708406) | Windows وUbuntu: 27 حالة حزم التطبيق الجديدة، 84 تحققًا من نواة الثقة و27 من PosRelease v1 لكل نظام، وجميع الفحوص المرجعية. |
+| [Native lab](https://github.com/e-proo/pos/actions/runs/51678708400/job/159748575887) | Windows Server hosted: فعليًا حزمة 2 وحزمة 3 مستقلتان، نفس Beta fixture root، نفس تثبيت المختبر النشط sequence 1، recheck ناجح، رفض catalog قديم، عدم وجود runtime أو manager binaries في الحزم، reproducible ZIP وmanifest وSBOM وreceipt في إعادة تجميع بنفس المصدر. بصمات installed.json وlegacy trust وactive app وثلاثة runtime binaries لم تتغير؛ PIDs للخدمات والـlogin بقيت سليمة. لم يحدث activate لمسار Beta الجديد. |
+| [Native baseline](https://github.com/e-proo/pos/actions/runs/51678708400) | آلية المختبر القديمة: تثبيت وتحديث side-by-side فعلي، استقلال Apache، استعادة مطابقة 82 جدولًا و4 triggers والوسائط، فشل candidate مصطنع وتعافٍ قبل commit مع بقاء 82 جدولًا، backup تحت SYSTEM وإزالة المختبر فقط. |
+| [PHPUnit](https://github.com/e-proo/pos/actions/runs/51678708410) | 16/16 مصفوفة PHP 8.2–8.5 × MySQL 8.0/8.4 وMariaDB 10.6/10.11. |
+| [Lint/Rector](https://github.com/e-proo/pos/actions/runs/51678708457)، [Style](https://github.com/e-proo/pos/actions/runs/51678708416)، [Build/Docker](https://github.com/e-proo/pos/actions/runs/51678708450) | نجحت؛ لا نشر صور أو إصدار تجاري. |
+| [Native dependency audit](https://github.com/e-proo/pos/actions/runs/51678708400/job/159748575887) | Composer 0؛ npm التنبيهان المعروفان فقط GHSA-vxmc-5x29-h64v وGHSA-q58r-hwc8-rm9j، وbuilt Bootstrap backports verified. لا إخفاء للتنبيهات. |
+
+الحجم المقاس محليًا = **17,418,174 bytes**، مقارنة بـ204,415,156 bytes (المرجع الكامل) أي تخفيض 91.48% تقريبًا. مختبر Windows أكد كل حزمة مستقلة أصغر من نصف المرجع؛ أرقام Windows الدقيقة وحساب النسبة محفوظة في `pos48-evidence.json` ضمن [artifact المختبر](https://github.com/e-proo/pos/actions/runs/51678708400/artifacts/17806920976) (صلاحية الاحتفاظ محدودة؛ ليس حزمة تجارية). لا تغييرات تطبيق أو قواعد بيانات حقيقية، لا مفاتيح إنتاج. **قبول هذه المرحلة للتجميع/التحقق/التجهيز غير النشط؛ تنفيذ apply/recovery الجديد في POS-49، والمدير في POS-50.**
