@@ -96,10 +96,20 @@ function Get-OwnedBackupTask {
     $rootReference = [regex]::Escape($root) + '(?:\\|["''\s]|$)'
     foreach ($task in Get-ScheduledTask) {
         $actions = @($task.Actions)
-        $referencesRoot = @($actions | Where-Object { $_.Arguments -match $rootReference -or $_.Execute -match $rootReference }).Count -ne 0
+        # Task Scheduler also returns COM-handler and other non-Exec
+        # actions. They need not expose Execute/Arguments under StrictMode.
+        # Inspect only properties that actually exist and still refuse ANY
+        # unexpected action referring to our selected root.
+        $referencesRoot = $false
+        foreach ($action in $actions) {
+            foreach ($propertyName in @('Arguments','Execute','WorkingDirectory','Data','ClassId')) {
+                $property = $action.PSObject.Properties[$propertyName]
+                if ($null -ne $property -and [string]$property.Value -match $rootReference) { $referencesRoot = $true }
+            }
+        }
         $nameMatches = $task.TaskName -eq $taskName -and $task.TaskPath -eq '\'
         if ($nameMatches) {
-            if ($actions.Count -ne 1 -or $actions[0].Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or $actions[0].Arguments -cnotin $expectedArguments) {
+            if ($actions.Count -ne 1 -or -not $actions[0].PSObject.Properties['Execute'] -or -not $actions[0].PSObject.Properties['Arguments'] -or $actions[0].Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or $actions[0].Arguments -cnotin $expectedArguments) {
                 throw 'Scheduled backup action is not the expected isolated POS task.'
             }
             if ($task.State -eq 'Running') { throw 'Wait for the running backup to finish before removal.' }
