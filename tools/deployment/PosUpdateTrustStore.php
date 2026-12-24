@@ -1,0 +1,194 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/PosUpdateTrust.php';
+require_once __DIR__ . '/PosRelease.php';
+
+/**
+ * Protected append-only high-water state for the maintenance manager.
+ * Installation must create the containing admin/SYSTEM-only directory,
+ * reject NTFS reparse points and provide the independently pinned anchor.
+ * The journal detects accidental changes/gaps, not a hostile local admin.
+ */
+final class PosUpdateTrustStore
+{
+    private const MAX_RECORD = 8 * 1024 * 1024;
+    private const MAX_RECORDS = 4096;
+
+    private static function fail(string $reason): never
+    {
+        throw new RuntimeException($reason);
+    }
+
+    private static function directory(string $dir): string
+    {
+        if (!is_dir($dir) || is_link($dir) || ($real=realpath($dir)) === false) self::fail('Missing or unsafe trust journal directory.');
+        return $real;
+    }
+
+    private static function name(int $n): string
+    {
+        return sprintf('record-%08d.json',$n);
+    }
+
+    private static function write(string $directory, int $number, ?string $previous, string $rootRaw, array $state): void
+    {
+        if ($number < 1 || $number > self::MAX_RECORDS) self::fail('Trust journal requires approved compaction.');
+        $record=PosUpdateTrust::canonical(['number'=>$number,'previous'=>$previous,'root'=>base64_encode($rootRaw),'state'=>$state]);
+        if (strlen($record)>self::MAX_RECORD) self::fail('Trust journal record is oversized.');
+        $target=$directory.DIRECTORY_SEPARATOR.self::name($number);
+        if (file_exists($target) || is_link($target)) self::fail('Trust journal record already exists.');
+        $temp=$directory.DIRECTORY_SEPARATOR.'.pending-'.bin2hex(random_bytes(12));
+        $stream=fopen($temp,'xb');
+        if ($stream===false) self::fail('Cannot create trust state record.');
+        try {
+            if (fwrite($stream,$record)!==strlen($record) || !fflush($stream) || (function_exists('fsync') && !fsync($stream))) self::fail('Trust journal write not durable.');
+        } finally { fclose($stream); }
+        // Pending records are deliberately retained on failure; subsequent
+        // operations fail closed rather than silently resetting high-water.
+        if (file_exists($target) || is_link($target) || !rename($temp,$target)) self::fail('Cannot publish trust journal record.');
+        // Independent protected checkpoint detects a missing tail record. In
+        // an interrupted append the old checkpoint and new record differ;
+        // fail closed rather than either silently rolling back or accepting.
+        $headPath=$directory.DIRECTORY_SEPARATOR.'head.json';
+        $headTemp=$directory.DIRECTORY_SEPARATOR.'.head-pending-'.bin2hex(random_bytes(12));
+        if (is_link($headPath)) self::fail('Unsafe trust checkpoint path.');
+        $headBytes=PosUpdateTrust::canonical(['number'=>$number,'sha256'=>hash('sha256',$record)]);
+        $headStream=fopen($headTemp,'xb');
+        if ($headStream===false) self::fail('Cannot create trust checkpoint.');
+        try {
+            if (fwrite($headStream,$headBytes)!==strlen($headBytes)||!fflush($headStream)||(function_exists('fsync')&&!fsync($headStream))) self::fail('Trust checkpoint write failed.');
+        } finally { fclose($headStream); }
+        if (!rename($headTemp,$headPath)) self::fail('Cannot publish trust checkpoint.');
+    }
+
+    public static function initialize(string $directory,string $rootRaw,string $anchor,string $domain,int $now): array
+    {
+        $state=PosUpdateTrust::bootstrap($rootRaw,$anchor,$domain,$now);
+        $parent=dirname($directory);
+        if (!is_dir($parent) || is_link($parent) || file_exists($directory) || is_link($directory)) self::fail('Only a new dedicated trust directory can be initialized.');
+        if (!mkdir($directory,0700)) self::fail('Cannot create trust journal directory.');
+        $lock=fopen($directory.DIRECTORY_SEPARATOR.'.lock','xb');
+        if ($lock===false) self::fail('Cannot initialize trust journal lock.');
+        try {
+            if (!flock($lock,LOCK_EX)) self::fail('Cannot acquire trust journal lock.');
+            self::write($directory,1,null,$rootRaw,$state);
+            return $state;
+        } finally { flock($lock,LOCK_UN);fclose($lock); }
+    }
+
+    private static function transition(array $old,array $new,string $oldRoot,string $newRoot): void
+    {
+        if ($new['domain']!==$old['domain'] || $new['last_seen_utc']<$old['last_seen_utc'] || $new['catalog_version']<$old['catalog_version']) self::fail('Trust journal high-water regression.');
+        if ($new['catalog_version']===$old['catalog_version'] && $new['catalog_sha256']!==$old['catalog_sha256']) self::fail('Trust journal redefines a catalog version.');
+        foreach($old['observed'] as $type=>$seen){
+            $candidate=$new['observed'][$type]??null;
+            if (!is_array($candidate) || $candidate['sequence']<$seen['sequence'] || ($candidate['sequence']===$seen['sequence'] && $candidate['sha256']!==$seen['sha256'])) self::fail('Trust journal package high-water regression.');
+        }
+        if ($new['root_version']===$old['root_version']) {
+            if ($newRoot!==$oldRoot || $new['root_sha256']!==$old['root_sha256']) self::fail('Trust journal root silently changed.');
+        } else {
+            $expected=PosUpdateTrust::rotate($oldRoot,$newRoot,$old,$new['last_seen_utc']);
+            if (PosUpdateTrust::canonical($expected)!==PosUpdateTrust::canonical($new)) self::fail('Invalid root rotation record.');
+        }
+    }
+
+    private static function load(string $directory,string $anchor,int $now): array
+    {
+        if (!preg_match('/\A[a-f0-9]{64}\z/D',$anchor)) self::fail('Independently pinned anchor fingerprint required.');
+        $entries=scandir($directory);
+        if ($entries===false) self::fail('Cannot scan trust journal.');
+        $records=[];
+        foreach($entries as $entry){
+            if ($entry==='.' || $entry==='..' || $entry==='.lock' || $entry==='head.json') continue;
+            if (!preg_match('/\Arecord-[0-9]{8}\.json\z/D',$entry)) self::fail('Unexpected or interrupted trust journal record. Recover before updating.');
+            $records[]=$entry;
+        }
+        sort($records,SORT_STRING);
+        if (!$records || count($records)>self::MAX_RECORDS) self::fail('Missing or oversized trust journal.');
+        $prior=null;$priorRoot=null;$previousHash=null;
+        foreach($records as $index=>$file){
+            $number=$index+1;
+            if ($file!==self::name($number)) self::fail('Trust journal gap.');
+            $bytes=PosUpdateTrust::read($directory.DIRECTORY_SEPARATOR.$file,self::MAX_RECORD);
+            $record=PosUpdateTrust::decodeCanonical($bytes,self::MAX_RECORD);
+            if (array_keys($record)!==['number','previous','root','state'] || $record['number']!==$number || $record['previous']!==$previousHash || !is_string($record['root']) || !is_array($record['state'])) self::fail('Trust journal identity or chain mismatch.');
+            $rootRaw=base64_decode($record['root'],true);
+            $state=$record['state'];
+            if ($rootRaw===false || base64_encode($rootRaw)!==$record['root'] || !is_int($state['last_seen_utc']??null)) self::fail('Invalid trust journal payload.');
+            PosUpdateTrust::validateState($state,$state['last_seen_utc']);
+            if (!hash_equals($state['root_sha256'],hash('sha256',$rootRaw))) self::fail('Trust journal root digest mismatch.');
+            if ($number===1) {
+                $initial=PosUpdateTrust::bootstrap($rootRaw,$anchor,$state['domain'],$state['last_seen_utc']);
+                if (PosUpdateTrust::canonical($initial)!==PosUpdateTrust::canonical($state)) self::fail('Invalid initial trust journal record.');
+            } else {
+                self::transition($prior,$state,$priorRoot,$rootRaw);
+            }
+            $prior=$state;$priorRoot=$rootRaw;$previousHash=hash('sha256',$bytes);
+        }
+        $head=PosUpdateTrust::decodeCanonical(PosUpdateTrust::read($directory.DIRECTORY_SEPARATOR.'head.json',4096),4096);
+        if (array_keys($head)!==['number','sha256'] || $head['number']!==count($records) || $head['sha256']!==$previousHash) self::fail('Trust checkpoint mismatch; interrupted or truncated journal.');
+        PosUpdateTrust::validateState($prior,$now);
+        return ['number'=>count($records),'digest'=>$previousHash,'root'=>$priorRoot,'state'=>$prior];
+    }
+
+    /** Serializes metadata changes; no caller may replace the trusted store on replay. */
+    private static function operate(string $dir,string $anchor,int $now,callable $operation): array
+    {
+        $directory=self::directory($dir);
+        $path=$directory.DIRECTORY_SEPARATOR.'.lock';
+        if (!is_file($path) || is_link($path)) self::fail('Missing or unsafe trust journal lock.');
+        $lock=fopen($path,'r+b');
+        if ($lock===false) self::fail('Cannot open trust journal lock.');
+        try {
+            if (!flock($lock,LOCK_EX|LOCK_NB)) self::fail('Trust journal is busy; wait for the current verification.');
+            $current=self::load($directory,$anchor,$now);
+            $next=$operation($current);
+            $newState=$next['state'];
+            $newRoot=$next['root']??$current['root'];
+            if ($newState!==$current['state'] || $newRoot!==$current['root']) {
+                self::transition($current['state'],$newState,$current['root'],$newRoot);
+                self::write($directory,$current['number']+1,$current['digest'],$newRoot,$newState);
+            }
+            // Never return the protected root bytes to CLI logs.
+            unset($next['root']);
+            return $next;
+        } finally { flock($lock,LOCK_UN);fclose($lock); }
+    }
+
+    public static function rotate(string $directory,string $anchor,string $newRoot,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static function(array $old)use($newRoot,$now):array{
+            return ['state'=>PosUpdateTrust::rotate($old['root'],$newRoot,$old['state'],$now),'root'=>$newRoot];
+        });
+    }
+
+    public static function acceptCatalog(string $directory,string $anchor,string $catalog,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$now):array{
+            return PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+        });
+    }
+
+    public static function status(string $directory,string $anchor,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static fn(array $old):array=>['state'=>$old['state']]);
+    }
+
+    /**
+     * Read-only archive validation and persist verified package high-water.
+     * Stage 47 supports the existing application ZIP format only; other
+     * component archive formats must implement their own reviewed validators
+     * before stage/apply, not fall back to hash-only extraction.
+     */
+    public static function verifyApplication(string $directory,string $anchor,string $catalog,string $package,array $installed,string $archive,string $manifest,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$archive,$manifest,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'application',$now);
+            PosUpdateTrust::verifyPayloadFiles($result['package'],$archive,$manifest);
+            $verified=PosRelease::verifyBoundApplication($archive,$manifest,$result['package']);
+            return ['state'=>$result['state'],'verified'=>$verified,'package'=>$result['package']];
+        });
+    }
+}

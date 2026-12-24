@@ -4,6 +4,8 @@ on:
     paths:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-release-package.php'
+      - 'tools/acceptance/pos-update-trust.php'
+      - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
       - 'tools/acceptance/pos-windows-config.php'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-release-package.php'
+      - 'tools/acceptance/pos-update-trust.php'
+      - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
       - 'tools/acceptance/pos-windows-config.php'
@@ -48,6 +52,12 @@ jobs:
           coverage: none
       - name: Verify signed packages and extraction boundaries
         run: php tools/acceptance/pos-release-package.php
+      - name: Verify update trust, metadata compatibility and persistent high-water
+        run: php tools/acceptance/pos-update-trust.php
+      - name: Verify offline Windows publisher key ceremony
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/acceptance/pos-publisher-key-windows.ps1
       - name: Verify maintenance and recovery journal
         run: php tools/acceptance/pos-update-journal.php
       - name: Verify snapshot integrity controls

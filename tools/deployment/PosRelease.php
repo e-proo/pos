@@ -202,6 +202,11 @@ final class PosRelease
         $encodedSignature = self::readBounded($signaturePath, 16384);
         $signature = base64_decode(trim($encodedSignature), true);
         if ($signature === false || openssl_verify($raw, $signature, self::key($publicKey, false), OPENSSL_ALGO_SHA256) !== 1) self::fail('Release signature is not valid for the trusted key.');
+        return self::decodeManifest($raw);
+    }
+
+    private static function decodeManifest(string $raw): array
+    {
         $manifest = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($manifest) || ($manifest['format'] ?? null) !== 1 || !is_string($manifest['id'] ?? null) || !is_string($manifest['version'] ?? null)
             || !is_string($manifest['commit'] ?? null) || !is_int($manifest['sequence'] ?? null)
@@ -272,6 +277,30 @@ final class PosRelease
         return ['id' => $verified['id'], 'sequence' => $verified['sequence'], 'files' => count($verified['files']), 'verified' => true];
     }
 
+    /**
+     * Read-only archive verification for an application package whose v2
+     * authorization has already been established by PosUpdateTrust.
+     * This method alone does not confer signature trust or activate a release.
+     */
+    public static function verifyBoundApplication(string $archive, string $manifestPath, array $authorized): array
+    {
+        if (($authorized['package_type'] ?? null) !== 'application') self::fail('Only application payload format is supported by this verifier.');
+        $raw = self::readBounded($manifestPath, self::MAX_MANIFEST);
+        if (!is_string($authorized['file_manifest_sha256'] ?? null) || !hash_equals($authorized['file_manifest_sha256'], hash('sha256', $raw))) self::fail('Application file manifest is not bound to signed metadata.');
+        $manifest = self::decodeManifest($raw);
+        // The existing producer emits this exact representation. Reject
+        // duplicate JSON keys or alternate encodings on the new trust path.
+        if (self::json($manifest) !== $raw) self::fail('Noncanonical application file manifest.');
+        if ($manifest['id'] !== ($authorized['release_id'] ?? null)
+            || $manifest['version'] !== ($authorized['version'] ?? null)
+            || $manifest['commit'] !== ($authorized['source_commit'] ?? null)
+            || $manifest['sequence'] !== ($authorized['sequence'] ?? null)
+            || $manifest['archive_bytes'] !== ($authorized['archive_bytes'] ?? null)
+            || $manifest['archive_sha256'] !== ($authorized['archive_sha256'] ?? null)) self::fail('Application archive does not match authorized release identity.');
+        self::checkArchive($archive, $manifest, null);
+        return ['id' => $manifest['id'], 'sequence' => $manifest['sequence'], 'files' => count($manifest['files']), 'verified' => true];
+    }
+
     /** Stage ONLY, without activating a release or touching any shared shop data. */
     public static function stage(string $root, string $archive, string $manifestPath, string $signature): array
     {
@@ -339,3 +368,4 @@ final class PosRelease
         rmdir($path);
     }
 }
+
