@@ -18,3 +18,4 @@ $httpReady=$false;try{$url=[uri]$localUrl;if($url.Scheme -in @('http','https') -
 $ready=$httpReady -and @($services|Where-Object{$_.status -ne 'Running'}).Count -eq 0
 [pscustomobject]@{state=$(if($ready -and $lanEnabled){'ready_https_private_lan'}elseif($ready){'ready_local_only'}else{'unavailable'});services=$services;http_ready=$httpReady;url=$localUrl;lan_url=$lanUrl;release=$state.release;lan_enabled=$lanEnabled;certificate_expires_utc=$expires;renewal_due=$renewal;last_backup_utc=$backupUtc;backup_stale=$backupStale;action=$(if($renewal){'Arrange certificate renewal with administrator.'}elseif($ready){'Open POS'}else{'Contact support; private log: logs/installer/install.log and service logs.'})}|ConvertTo-Json -Depth 4
 if(-not $ready){exit 1}
+exit 0
