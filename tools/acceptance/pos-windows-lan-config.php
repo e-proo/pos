@@ -10,6 +10,7 @@ check(PosWindowsLanConfig::subnet($ip,24)==='192.168.1.0/24','canonical CIDR der
 check(PosWindowsLanConfig::subnet('172.16.1.4',16)==='172.16.0.0/16','private /16 supported');
 foreach([['8.8.8.8',24],['127.0.0.1',24],['192.168.1.0',24],['192.168.1.255',24],['10.1.1.1',8],['192.168.1.1',32],['192.168.1.999',24]] as [$bad,$prefix])rejects(fn()=>PosWindowsLanConfig::subnet($bad,$prefix),'unsafe or unbounded subnet rejected: '.$bad.'/'.$prefix);
 $conf=PosWindowsLanConfig::apache($root,$release,8091,8443,$ip,24,$original);
+check(str_contains(PosWindowsLanConfig::apache($root,$release,8091,8443,$ip,24,str_replace("\n","\r\n",str_replace("\r\n","\n",$original))),'lan-enabled.flag'),'Windows CRLF original template accepted without ignoring substantive changes');
 check(str_contains($conf,'Listen 127.0.0.1:8091')&&str_contains($conf,'Listen 127.0.0.1:8443 https')&&str_contains($conf,'Listen 192.168.1.123:8443 https')&&!str_contains($conf,'Listen 0.0.0.0'),'only exact loopback and approved TLS listeners');
 check(!str_contains($conf,'Listen 192.168.1.123:8091')&&str_contains($conf,'Redirect 302 / https://127.0.0.1:8443/'),'no LAN plaintext; old local shortcut redirects');
 check(str_contains($conf,'SSLProtocol -all +TLSv1.2 +TLSv1.3'),'only modern TLS');

@@ -25,7 +25,7 @@ final class PosWindowsLanConfig
         $root=str_replace('\\','/',$root);
         $cidr=self::subnet($ip,$prefix);
         if ($tlsPort < 1024 || $tlsPort > 65535 || $tlsPort === $httpPort) self::fail('HTTPS port must be distinct and between 1024 and 65535.');
-        $local=PosWindowsConfig::apacheLocal($root,$release,$httpPort);
+        $local=str_replace("\r\n","\n",PosWindowsConfig::apacheLocal($root,$release,$httpPort));
         if (!hash_equals(hash('sha256',$local),hash('sha256',str_replace("\r\n","\n",$original)))) self::fail('Local Apache configuration is not the known installer template; manual review required.');
         $pattern="RewriteEngine On\nRewriteCond %{HTTP_HOST} !^(?:localhost|127\\.0\\.0\\.1):$httpPort$ [NC]\nRewriteRule ^ - [F,L]\n";
         if (substr_count($local,$pattern)!==1 || substr_count($local,'Require local')!==3) self::fail('Unexpected local configuration layout.');

@@ -32,7 +32,7 @@ function Write-PosLanRecord([string]$Path,[object]$Record){
 }
 function Replace-PosLanFile([string]$Source,[string]$Target){
     $temp=Join-Path (Split-Path -Parent $Target) ('.lan-temp-'+[Guid]::NewGuid().ToString('N'))
-    try{Copy-Item -LiteralPath $Source -Destination $temp;[IO.File]::Replace($temp,$Target,$null)}finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
+    try{Copy-Item -LiteralPath $Source -Destination $temp;[IO.File]::Replace($temp,$Target,[NullString]::Value)}finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
 }
 function Close-PosLan([object]$Install,[object]$Record){
     if($Record.transaction -notmatch '^[a-f0-9]{32}$' -or $Record.rule -cne ('POS-LAN-'+$Record.transaction) -or $Record.block_rule -cne ('POS-LAN-'+$Record.transaction+'-block')){throw 'Invalid LAN recovery identity; keep closed.'}
