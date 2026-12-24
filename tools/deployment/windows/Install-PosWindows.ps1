@@ -17,8 +17,9 @@ param(
 )
 Set-StrictMode -Version Latest; $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PosVcRuntime.psm1')
 if (-not $ConfirmFreshInstall) { throw 'Explicit -ConfirmFreshInstall is required. Existing installations cannot be updated with this script.' }
-if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) { throw '64-bit native Windows is required.' }
+if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) { throw '64-bit native Windows is required.' }
 $root=[IO.Path]::GetFullPath($InstallRoot).TrimEnd([char]'\')
 if ($root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_-]+(?:\\[A-Za-z0-9_-]+)*$' -or $root.Length -gt 90 -or (Test-Path -LiteralPath $root)) { throw 'Use a new, short, dedicated local directory. Existing directories will not be touched.' }
 $parent=Get-Item -LiteralPath (Split-Path -Parent $root) -Force
@@ -48,6 +49,10 @@ if($interactive){$AdminPassword=Read-Host 'New POS administrator password (at le
 $plain=[Net.NetworkCredential]::new('', $AdminPassword).Password
 if($interactive){$confirmation=Read-Host 'Confirm new POS administrator password' -AsSecureString;$confirmed=[Net.NetworkCredential]::new('', $confirmation).Password;if($plain -cne $confirmed){$plain=$null;$confirmed=$null;throw 'Passwords do not match.'};$confirmed=$null;$confirmation=$null}
 if($plain.Length -lt 12 -or [Text.Encoding]::UTF8.GetByteCount($plain) -gt 72 -or $plain -match '[\x00-\x1f\x7f]' -or $plain.Trim().Length -eq 0){$plain=$null;throw 'Invalid administrator password length or characters.'}
+# Native dependency preflight occurs before any POS root, service or DB is created.
+# A required reboot leaves the fresh POS path untouched so the same installer is safe to rerun.
+$vcState=Ensure-PosVcRuntime $RuntimeBundle $RuntimeManifestSha256 (Split-Path -Parent $root)
+Write-Host ("Microsoft VC++ prerequisite: "+$vcState.state+"; installed="+$vcState.installed+"; required="+$vcState.required)
 $manager=Split-Path -Parent $PSScriptRoot
 $oldEnv=$env:OSPOS_ENV_DIR; $oldPath=$env:PATH; $oldInstallNew=$env:POS_INSTALL_NEW; $oldInstallDb=$env:POS_INSTALL_DATABASE
 $created=New-Object 'System.Collections.Generic.List[string]';$bootstrapProcess=$null;$bootShutdown=$false;$step='create protected installation root';$log=$null;$ready=$false
@@ -230,7 +235,7 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     foreach($port in @($HttpPort,$DatabasePort)){ $listeners=@(Get-NetTCPConnection -State Listen -LocalPort $port);if(-not $listeners.Count -or @($listeners|Where-Object{$_.LocalAddress -ne '127.0.0.1'}).Count){throw 'Unexpected non-loopback listener; installation will remain closed.'} }
     $step='save protected management tools';$management=Join-Path $root 'management';[void](New-Item -ItemType Directory -Path (Join-Path $management 'windows') -Force)
     foreach($name in @('PosRelease.php','pos-release.php','PosDatabaseSnapshot.php','pos-backup.php','PosUpdateJournal.php','PosWindowsConfig.php','pos-windows-config.php','PosLanCertificate.php','pos-lan-cert.php','PosWindowsLanConfig.php','pos-lan-config.php','pos-lan-probe.php','PosFullBackup.php','pos-full-backup.php','PosCandidateDatabase.php','pos-candidate.php','pos-update-journal.php')){Copy-Item -LiteralPath (Join-Path $manager $name) -Destination (Join-Path $management $name)}
-    foreach($name in @('Get-PosWindowsStatus.ps1','Invoke-PosRelease.ps1','Test-PosWindows.ps1','PosNative.psm1','Prepare-PosLanCertificate.ps1','Enable-PosLanHttps.ps1','Disable-PosLanHttps.ps1','PosLanNative.psm1','PosMaintenanceNative.psm1','Invoke-PosFullBackup.ps1','Register-PosBackupSchedule.ps1','Update-PosWindows.ps1','Export-PosRecoveryKey.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path (Join-Path $management 'windows') $name)}
+    foreach($name in @('PosVcRuntime.psm1','Get-PosWindowsStatus.ps1','Invoke-PosRelease.ps1','Test-PosWindows.ps1','PosNative.psm1','Prepare-PosLanCertificate.ps1','Enable-PosLanHttps.ps1','Disable-PosLanHttps.ps1','PosLanNative.psm1','PosMaintenanceNative.psm1','Invoke-PosFullBackup.ps1','Register-PosBackupSchedule.ps1','Update-PosWindows.ps1','Export-PosRecoveryKey.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path (Join-Path $management 'windows') $name)}
     $step='initialize new protected recovery key';[void](Native $php @('-c',$phpIni,(Join-Path $manager 'pos-full-backup.php'),'key',(Join-Path $root 'config\admin\backup.key')))
     $step='persist accepted local installation and enable automatic startup';PrivateWrite $statePath (@{format=1;state='ready_local_only';release=$release;sequence=$verified.sequence;database=$database;apache_service=$webService;mariadb_service=$dbService;url=$url;installed_utc=[DateTime]::UtcNow.ToString('o');runtime_manifest_sha256=$runtime.manifest_sha256}|ConvertTo-Json -Depth 4)
     foreach($service in @($dbService,$webService)){[void](Native $sc @('failure',$service,'reset=','86400','actions=','restart/5000/restart/15000/none/0'));[void](Native $sc @('failureflag',$service,'1'));Set-Service -Name $service -StartupType Automatic}

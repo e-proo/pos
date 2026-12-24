@@ -2,6 +2,7 @@
 <# Publisher/CI only: build an offline, checksum-pinned native Windows runtime. Never downloads at the store. #>
 [CmdletBinding()]param([Parameter(Mandatory)][string]$OutputDirectory)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot 'PosVcRuntime.psm1')
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Choose a new runtime output directory.'}
 $root=[IO.Path]::GetFullPath($OutputDirectory);$parent=Split-Path -Parent $root
 if(-not(Test-Path -LiteralPath $parent -PathType Container)){throw 'Output parent must exist.'}
@@ -32,6 +33,18 @@ try{
         if($c.folder){$notice=Join-Path $dest 'vendor-notices';[void](New-Item -ItemType Directory -Path $notice -Force);foreach($file in Get-ChildItem -LiteralPath $expanded -File){Copy-Item -LiteralPath $file.FullName -Destination $notice}}
         Remove-Item -LiteralPath $zip -Force
     }
+    # Microsoft publishes a maintained v14 permalink. Verify Authenticode and
+    # product/architecture/version before pinning the exact downloaded bytes in
+    # the independently distributed runtime manifest. No network access at checkout.
+    $vcDir=Join-Path $bundle 'prerequisites';[void](New-Item -ItemType Directory -Path $vcDir)
+    $vc=Join-Path $vcDir 'vc_redist.x64.exe'
+    Write-Host 'Downloading Microsoft Visual C++ v14 x64 redistributable'
+    & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --retry 2 --output $vc 'https://aka.ms/vc14/vc_redist.x64.exe'
+    if($LASTEXITCODE -ne 0){throw 'Microsoft VC++ redistributable download failed.'}
+    $review=Get-PosVcSignedInstaller $vc
+    $vcMeta=@{format=1;architecture='x64';version=$review.version;sha256=$review.sha256;thumbprint=$review.thumbprint;source='https://aka.ms/vc14/vc_redist.x64.exe';license='https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files'}
+    [IO.File]::WriteAllText((Join-Path $vcDir 'vc-redist.json'),($vcMeta|ConvertTo-Json -Depth 3),[Text.UTF8Encoding]::new($false))
+    Write-Host ("Verified Microsoft VC++ "+$review.version+" sha256="+$review.sha256)
     $noticeDir=Join-Path $bundle 'apache\vendor-notices';[void](New-Item -ItemType Directory -Path $noticeDir -Force)
     [IO.File]::WriteAllText((Join-Path $noticeDir 'POS-runtime-sources.json'),($components|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
     $result=& (Join-Path $PSScriptRoot 'New-PosRuntimeManifest.ps1') -RuntimeBundle $bundle|ConvertFrom-Json

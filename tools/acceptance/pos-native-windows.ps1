@@ -14,6 +14,15 @@ try{
     $proof=Join-Path $root 'scope-proof.json'
     Write-PosLanRecord $proof @{fixture='module-scope'}
     Check ((([IO.File]::ReadAllText($proof)|ConvertFrom-Json).fixture -eq 'module-scope') -and [bool](Get-Command Invoke-PosNative -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-PosOpenShiftCount -ErrorAction SilentlyContinue)) 'native, LAN and maintenance commands remain visible together'
+    Import-Module (Join-Path $deployment 'PosVcRuntime.psm1')
+    $required=[version]'14.50.12345.0'
+    Check ((Get-PosVcAction $null $required $false) -eq 'install') 'missing VC++ schedules install'
+    Check ((Get-PosVcAction ([version]'14.44.0.0') $required $true) -eq 'install') 'older VC++ schedules in-place upgrade'
+    Check ((Get-PosVcAction $required $required $true) -eq 'skip') 'matching usable VC++ skipped'
+    Check ((Get-PosVcAction ([version]'14.99.0.0') $required $true) -eq 'skip') 'newer usable VC++ never downgraded'
+    Check ((Get-PosVcAction $required $required $false) -eq 'repair') 'same version incomplete DLLs schedules repair'
+    Check ((Get-PosVcAction ([version]'14.99.0.0') $required $false) -eq 'newer_repair_required') 'newer broken runtime not downgraded'
+    Check ((ConvertTo-PosVcVersion 'v14.50.12345.00') -eq $required) 'native registry version parses'
     $php=(Get-Command php -ErrorAction Stop).Source
     $arg=@('a b','','C:\some folder\','quote"inside')
     $probe=Invoke-PosNative -Exe $php -Arguments (@('-r','echo json_encode(array_slice($argv,1), JSON_THROW_ON_ERROR);','--')+$arg)

@@ -76,7 +76,7 @@ function Get-PosRuntimeEntries {
             if ($item.PSIsContainer) { $pending.Push($item.FullName); continue }
             $relative=$item.FullName.Substring($rootPath.Length+1).Replace('\','/')
             if ($relative -ceq 'runtime-manifest.json') { continue }
-            if ($relative -cnotmatch '^(apache|php|mariadb)/' -or $relative -match '[<>:"|?*\x00-\x1f]' -or ($relative.Split('/') | Where-Object { $_ -in @('','.','..') -or $_ -match '[. ]$' })) { throw 'Runtime bundle contains an unsafe or unexpected path.' }
+            if ($relative -cnotmatch '^(?:(?:apache|php|mariadb)/|prerequisites/(?:vc-redist\.json|vc_redist\.x64\.exe)$)' -or $relative -match '[<>:"|?*\x00-\x1f]' -or ($relative.Split('/') | Where-Object { $_ -in @('','.','..') -or $_ -match '[. ]$' })) { throw 'Runtime bundle contains an unsafe or unexpected path.' }
             [pscustomobject]@{ Path=$relative; Bytes=[long]$item.Length; Sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); FullPath=$item.FullName }
         }
     }
@@ -96,7 +96,7 @@ function Copy-PosVerifiedRuntime {
     if ($files.Count -lt 1 -or $files.Count -gt 40000) { throw 'Invalid runtime manifest size.' }
     $expected=[System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase); $total=[long]0
     foreach($file in $files) {
-        if ($file.path -cnotmatch '^(apache|php|mariadb)/' -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$' -or [long]$file.bytes -lt 0 -or $expected.ContainsKey([string]$file.path)) { throw 'Invalid runtime manifest entry.' }
+        if ($file.path -cnotmatch '^(?:(?:apache|php|mariadb)/|prerequisites/(?:vc-redist\.json|vc_redist\.x64\.exe)$)' -or $file.sha256 -cnotmatch '^[a-f0-9]{64}$' -or [long]$file.bytes -lt 0 -or $expected.ContainsKey([string]$file.path)) { throw 'Invalid runtime manifest entry.' }
         $total += [long]$file.bytes; if ($total -gt 4GB) { throw 'Runtime bundle is oversized.' }
         $expected.Add([string]$file.path,$file)
     }
