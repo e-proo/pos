@@ -101,11 +101,7 @@ try{
         try{
             $result=Invoke-PosNative -Exe $php -Arguments $arguments -InputText ($first+"\n"+$second+"\n") -TimeoutSeconds 120 -AllowFailure -LogFile $fixtureLog
             if($result.ExitCode -ne 0){
-                $diagnostic=Get-Content -LiteralPath $fixtureLog | Where-Object {$_ -match '^POS signing key operation rejected: [A-Za-z0-9 .,;:()_/-]+
-    foreach($name in @('private.pem','public.pem','key-id.txt')){Assert-Protected (Join-Path $dir $name)}
-    $result.Output
-}finally{$first=$null;$second=$null;$one=$null;$two=$null;$env:POS_UPDATE_KEY_WIN_ACL_VERIFIED=$old}
-} | Select-Object -First 1
+                $diagnostic=Get-Content -LiteralPath $fixtureLog | Where-Object {$_ -match '^POS signing key operation rejected: [A-Za-z0-9 .,;:()_/-]+$'} | Select-Object -First 1
                 if($diagnostic){throw $diagnostic}
                 throw "Disposable publisher key command failed (exit $($result.ExitCode)); no safe diagnostic."
             }
