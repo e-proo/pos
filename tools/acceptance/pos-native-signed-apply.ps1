@@ -22,7 +22,19 @@ $epoch=(git show -s --format=%ct $env:GITHUB_SHA).Trim()
 $publisher=Join-Path $PSScriptRoot 'pos-native-update-publisher.php'
 $result=(Php @($publisher,(Get-Location).Path,$Root,$Lab,$env:GITHUB_SHA,$epoch,[string]$schema) '' 600).Output|ConvertFrom-Json
 $newSchema=[long]$result.new_schema
-$updater=Join-Path $windows 'Update-PosWindows.ps1';$db=[string]$i.state.database;$before=ChecksumMap $db
+$updater=Join-Path $windows 'Update-PosApplication.ps1';$db=[string]$i.state.database
+function Run-UiFixture([string]$Mode){
+    $live=Get-State;$env:POS49_FIXTURE_ROOT=$Root;$env:POS49_FIXTURE_HTTP=$live.url;$env:POS49_FIXTURE_DB=$live.database
+    try{& python (Join-Path $PSScriptRoot 'pos-native-postcommit-sale.py') $Mode;if($LASTEXITCODE -ne 0){throw "Native UI fixture $Mode failed."}}
+    finally{Remove-Item Env:POS49_FIXTURE_ROOT,Env:POS49_FIXTURE_HTTP,Env:POS49_FIXTURE_DB -ErrorAction SilentlyContinue}
+}
+Run-UiFixture 'open'
+$beforeRefuse=(Get-FileHash (Join-Path $Root 'control\installed.json')).Hash;$denied=$false
+try{& $updater -InstallRoot $Root -PackageDirectory (Join-Path $Lab 'v2-apply\delivery-3') -ProbePort 18123 -ConfirmMaintenance|Out-Null}catch{if($_.Exception.Message -notmatch 'Close all shifts|Close cash shifts|Close all shifts'){throw};$denied=$true}
+if(-not $denied -or (Get-FileHash (Join-Path $Root 'control\installed.json')).Hash -cne $beforeRefuse){throw 'Open shift was not safely denied.'}
+Run-UiFixture 'close'
+$before=ChecksumMap $db
+Write-Host 'PASS update refused during actual open cash shift.'
 $runtime=@(foreach($p in @('apache\bin\httpd.exe','php\php.exe','mariadb\bin\mariadbd.exe')){(Get-FileHash (Join-Path $Root "runtime\$p")).Hash})
 $watch=[Diagnostics.Stopwatch]::StartNew()
 & $updater -InstallRoot $Root -PackageDirectory (Join-Path $Lab 'v2-apply\delivery-3') -ProbePort 18123 -ConfirmMaintenance|Out-Null
@@ -40,11 +52,7 @@ CheckTables $before (ChecksumMap $state.database);CheckTables $before (ChecksumM
 if((Invoke-PosSql $i 'SELECT COUNT(*) FROM ospos_pos49_lab_only;' '' $state.database) -ne '0'){throw 'New additive fixture migration not present.'}
 Write-Host 'PASS signed comprehensive update: new schema isolated, protected tables and old DB retained.'
 # Exercise a real authenticated post-commit cash sale over the loopback UI.
-$env:POS49_FIXTURE_ROOT=$Root;$env:POS49_FIXTURE_HTTP=$state.url;$env:POS49_FIXTURE_DB=$state.database
-try{
-    & python (Join-Path $PSScriptRoot 'pos-native-postcommit-sale.py')
-    if($LASTEXITCODE -ne 0){throw 'Post-commit POS sale failed.'}
-}finally{Remove-Item Env:POS49_FIXTURE_ROOT,Env:POS49_FIXTURE_HTTP,Env:POS49_FIXTURE_DB -ErrorAction SilentlyContinue}
+Run-UiFixture 'sale'
 $posted=ChecksumMap $state.database
 if((Invoke-PosSql $i 'SELECT COUNT(*) FROM ospos_sales;' '' $state.database) -ne '1'){throw 'Expected one committed fixture sale.'}
 $oldState=(Get-FileHash (Join-Path $Root 'control\installed.json')).Hash

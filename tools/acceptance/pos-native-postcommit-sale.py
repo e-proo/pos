@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import urlsplit
 from decimal import Decimal
 
@@ -16,7 +17,9 @@ assert str(root) == "C:\\POSLab" + os.environ["GITHUB_RUN_ID"]
 assert urlsplit(url).hostname == "127.0.0.1" and urlsplit(url).port == 18091
 assert re.fullmatch(r"pos_candidate_[a-f0-9]{12}", database)
 state = json.loads((root / "control" / "installed.json").read_text(encoding="utf-8"))
-assert state["sequence"] == 4 and state["database"] == database
+mode = sys.argv[1] if len(sys.argv) > 1 else "sale"
+assert mode in ("open", "close", "sale")
+assert state["sequence"] == (4 if mode == "sale" else 2) and state["database"] == database
 os.environ["POS_URL"] = url
 spec = importlib.util.spec_from_file_location("phase1", Path(__file__).with_name("pos-phase1.py"))
 h = importlib.util.module_from_spec(spec)
@@ -35,6 +38,26 @@ loc = db("SELECT location_id FROM T_stock_locations WHERE deleted=0")[0][0]
 login = h.request("login")
 auth = h.post("login", {"username": "admin", "password": "Fixture-Admin-Only-2026!"}, login)
 assert 'id="login-form"' not in auth
+def drawer_act(action, fields):
+    return h.post("cash_drawers/" + action, fields, h.request("cash_drawers"))
+
+if mode == "open":
+    assert db("SELECT COUNT(*) FROM T_pos_cash_drawers") == [["0"]]
+    drawer_act("configure", {"name":"POS49 fixture drawer","employee_id":1,"sale_default":"1"})
+    drawer = db("SELECT id FROM T_pos_cash_drawers")[0][0]
+    drawer_act("open", {"drawer_id":drawer,"opening_cash":"0"})
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
+    print("PASS real open fixture cash shift.")
+    sys.exit(0)
+if mode == "close":
+    sid, version = db("SELECT id,version FROM T_pos_cash_shifts WHERE closed_at IS NULL")[0]
+    drawer_act("close", {"shift_id":sid,"version":version,"counted_cash":"0","counted_bank":"0","counted_check":"0"})
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["0"]]
+    print("PASS fixture shift closed before maintenance.")
+    sys.exit(0)
+drawer = db("SELECT id FROM T_pos_cash_drawers")[0][0]
+drawer_act("open", {"drawer_id":drawer,"opening_cash":"0"})
+assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
 barcode = "2000000000015"
 h.json_ok(h.post("items/save", {"name":"POS49 Fixture milk","category":"Fixture","item_number":barcode,"description":"",
                                "tax_names[]":[""],"tax_percents[]":[""],"receiving_quantity":1,"qty_per_pack":1,
@@ -47,4 +70,8 @@ h.post("sales/complete", form, page)
 assert db("SELECT COUNT(*) FROM T_sales") == [["1"]]
 assert Decimal(db("SELECT SUM(payment_amount-cash_refund) FROM T_sales_payments")[0][0]) == Decimal("200")
 assert Decimal(db("SELECT q.quantity FROM T_items i JOIN T_item_quantities q USING(item_id) WHERE i.item_number='"+barcode+"'")[0][0]) == Decimal("4")
-print("PASS real post-commit sale: one sale, 200 cash, stock 5 to 4.")
+sid, version = db("SELECT id,version FROM T_pos_cash_shifts WHERE closed_at IS NULL")[0]
+assert Decimal(db("SELECT SUM(amount) FROM T_pos_cash_movements WHERE shift_id="+sid+" AND channel='cash'")[0][0]) == Decimal("200")
+drawer_act("close", {"shift_id":sid,"version":version,"counted_cash":"200","counted_bank":"0","counted_check":"0"})
+assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["0"]]
+print("PASS real post-commit sale: one sale, 200 cash, stock 5 to 4, closed shift reconciled.")

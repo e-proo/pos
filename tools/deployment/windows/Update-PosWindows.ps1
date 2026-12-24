@@ -87,6 +87,7 @@ try{
     $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
     $descriptor=Join-Path $i.root 'control\update-trust.json'
     $signedNew=Test-Path -LiteralPath $descriptor -PathType Leaf
+    if(-not $signedNew -and ($i.state.PSObject.Properties['trust_domain'] -or $i.state.PSObject.Properties['schema_version'])){throw 'Missing protected independent trust descriptor; legacy fallback forbidden.'}
     if($signedNew){
         foreach($p in @($descriptor,(Join-Path $i.root 'control\update-trust'),(Join-Path $i.root 'control\update-candidates'))){Assert-UpdateProtectedPath $p}
         $schema=Get-SchemaVersion $i.state.database
@@ -181,7 +182,7 @@ try{
         if(((Get-Item -LiteralPath $junctionPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0){throw 'Expected managed data junction missing.'}
         [void](Invoke-PosNative -Exe $icacls -Arguments @($junctionPath,'/L','/grant:r',"${webSid}:(RX)") -LogFile $i.log)
     }
-    $mainConf=Join-Path $work 'candidate-httpd.conf';$httpPort=([uri]$i.state.url).Port;[void](Php @($candidateTool,'apache',$i.root,$verified.id,[string]$httpPort,$mainConf));$runtimeEnv=Join-Path $work 'runtime.env';if($fast){$runtimeEnv=Join-Path $work 'original.env'};$newState=Join-Path $work 'candidate -in stalled.json';$current=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json;$current.release=$verified.id;$current.sequence=[int]$verified.sequence;$current.database=$targetDb;if($signedNew){$current|Add-Member -NotePropertyName schema_version -NotePropertyValue ([long]$plan.schema_to) -Force};Write-PosLanRecord $newState $current
+    $mainConf=Join-Path $work 'candidate-httpd.conf';$httpPort=([uri]$i.state.url).Port;[void](Php @($candidateTool,'apache',$i.root,$verified.id,[string]$httpPort,$mainConf));$runtimeEnv=Join-Path $work 'runtime.env';if($fast){$runtimeEnv=Join-Path $work 'original.env'};$newState=Join-Path $work 'candidate -in stalled.json';$current=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json;$current.release=$verified.id;$current.sequence=[int]$verified.sequence;$current.database=$targetDb;if($signedNew){$current|Add-Member -NotePropertyName schema_version -NotePropertyValue ([long]$plan.schema_to) -Force;$current|Add-Member -NotePropertyName trust_domain -NotePropertyValue ([string]$plan.domain) -Force};Write-PosLanRecord $newState $current
     $oldRuntime=([regex]::Match([IO.File]::ReadAllText((Join-Path $work 'original.env')),'(?m)^database\.default\.username\s*=\s*[''"]?(pos_app|pos_run_[a-f0-9]{12})[''"]?\s*$')).Groups[1].Value;if($oldRuntime -notmatch '^(pos_app|pos_run_[a-f0-9]{12})$'){throw 'Original runtime identity unverified.'}
     Write-PosLanRecord (Join-Path $work 'candidate-target.json') @{old_runtime_user=$oldRuntime;apache_sha=(Get-FileHash -LiteralPath $mainConf).Hash;env_sha=(Get-FileHash -LiteralPath $runtimeEnv).Hash;state_sha=(Get-FileHash -LiteralPath $newState).Hash}
     Journal 'switching' @{candidate=$targetDb;probe_database=$candidate;mode=$mode;maintenance_gate=$true};Replace-PosLanFile $mainConf $i.apache_config;Replace-PosLanFile $runtimeEnv $i.env_file;Replace-PosLanFile $newState $statePath

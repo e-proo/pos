@@ -80,6 +80,7 @@ final class PosApplicationPlan
         $state=json_decode(PosUpdateTrust::read(self::protectedPath($root,'control/installed.json'),65536),true,16,JSON_THROW_ON_ERROR);
         if(($descriptor['format']??null)!==1||!in_array($descriptor['domain']??null,['beta','stable'],true)||!is_string($descriptor['anchor_sha256']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$descriptor['anchor_sha256']))self::fail('No independently provisioned Beta/Stable trust; do not replace legacy trust.');
         if(($state['state']??null)!=='ready_local_only'||!is_int($state['sequence']??null)||!is_string($state['release']??null)||!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D',$state['release']))self::fail('Invalid protected installed generation.');
+        if(isset($state['trust_domain'])&&$state['trust_domain']!==$descriptor['domain'])self::fail('Installed trust domain differs from pinned descriptor.');
         $recorded=$state['schema_version']??$descriptor['initial_schema_version']??null;
         if($recorded!==$measuredSchema)self::fail('Measured migration ledger disagrees with installed generation; review before updating.');
         $context=['domain'=>$descriptor['domain'],'platform'=>'windows','architecture'=>'x64','manager_version'=>$descriptor['manager_version']??null,
@@ -104,7 +105,7 @@ final class PosApplicationPlan
         }
         $plan=self::choose($p,$x['active'],$target,$schema);
         return $plan+['id'=>$p['release_id'],'sequence'=>$p['sequence'],'candidate_path'=>$target,'archive_sha256'=>$p['archive_sha256'],
-          'package_sha256'=>hash('sha256',$b['package']),'catalog_sha256'=>hash('sha256',$b['catalog']),'catalog_version'=>$verified['state']['catalog_version'],'active'=>false];
+          'domain'=>$x['context']['domain'],'package_sha256'=>hash('sha256',$b['package']),'catalog_sha256'=>hash('sha256',$b['catalog']),'catalog_version'=>$verified['state']['catalog_version'],'active'=>false];
     }
 
     /** Immediately before switching: verify the same bytes under current trust, not a remembered green check. */
