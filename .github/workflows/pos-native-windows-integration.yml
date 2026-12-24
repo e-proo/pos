@@ -2,6 +2,11 @@ name: POS native Windows integration lab
 on:
   push:
     paths:
+      - 'gulpfile.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tools/assets/**'
+      - 'tools/acceptance/pos-offline-theme-fonts.mjs'
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-recovery.ps1'
@@ -37,6 +42,8 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'npm ci failed'}
           npm run build
           if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
+          node tools/acceptance/pos-offline-theme-fonts.mjs
+          if($LASTEXITCODE -ne 0){throw 'Offline theme asset acceptance failed'}
       - name: Assemble pinned offline Windows runtime
         shell: powershell
         run: |

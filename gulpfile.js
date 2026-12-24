@@ -11,10 +11,13 @@ import zip from 'gulp-zip';
 
 import { exec } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { PassThrough, Readable } from 'node:stream';
+import { PassThrough, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { patchBootstrap3 } from './tools/security/bootstrap3-backports.mjs';
+import { offlineThemeCss, stageThemeFonts, verifyOfflineThemeAssets } from './tools/assets/offline-theme-css.mjs';
+
+let themeFontCatalog;
 
 const execAsync = promisify(exec);
 
@@ -97,7 +100,10 @@ const streamSeries = (...streams) => {
 // =============================================================================
 
 // Remove compiled public resources directory before a fresh build
-gulp.task('clean', () => fs.rm('public/resources', { recursive: true, force: true }));
+gulp.task('clean', () => {
+    themeFontCatalog = undefined;
+    return fs.rm('public/resources', { recursive: true, force: true });
+});
 
 // Generate Composer and npm production/development license reports in public/license/
 gulp.task('update-licenses', async function() {
@@ -116,6 +122,19 @@ gulp.task('update-licenses', async function() {
 // Group 2: Vendor Themes & Static Asset Copies
 // =============================================================================
 
+// Transform only the copied theme CSS; leave node_modules and local fonts untouched.
+const offlineThemeAssets = () => new Transform({
+    objectMode: true,
+    transform(file, _encoding, callback) {
+        if (!file.isBuffer() || file.extname !== '.css') return callback(null, file);
+        themeFontCatalog ??= stageThemeFonts();
+        themeFontCatalog.then(catalog => {
+            file.contents = Buffer.from(offlineThemeCss(file.contents.toString('utf8'), catalog, file.relative));
+            callback(null, file);
+        }).catch(callback);
+    }
+});
+
 // Copy all Bootswatch 3 theme stylesheets and fonts to public/resources/bootswatch/
 gulp.task('copy-bootswatch', function() {
     return pipeline(
@@ -123,6 +142,7 @@ gulp.task('copy-bootswatch', function() {
             './node_modules/bootswatch/*/*.min.css',
             './node_modules/bootswatch/fonts/*.*'
         ], { base: './node_modules/bootswatch', encoding: false }),
+        offlineThemeAssets(),
         gulp.dest('public/resources/bootswatch')
     );
 });
@@ -135,6 +155,7 @@ gulp.task('copy-bootswatch5', function() {
             './node_modules/bootswatch5/dist/*/*.min.css',
             `!./node_modules/bootswatch5/dist/{${BOOTSWATCH5_EXCLUDED_THEMES.join(',')}}/**`
         ], { base: './node_modules/bootswatch5/dist', encoding: false }),
+        offlineThemeAssets(),
         gulp.dest('public/resources/bootswatch5')
     );
 });
@@ -279,6 +300,7 @@ async function verifyBootstrap3Runtime() {
 }
 
 gulp.task('verify-bootstrap3-security', verifyBootstrap3Runtime);
+gulp.task('verify-offline-theme-assets', async () => console.log(await verifyOfflineThemeAssets()));
 
 // Development mode: Revisions and injects individual core and deferred scripts into app/Views/partial/header.php
 gulp.task('debug-js', async function() {
@@ -556,12 +578,14 @@ gulp.task('default',
                 )
             )
         ),
-        'verify-bootstrap3-security'
+        'verify-bootstrap3-security',
+        'verify-offline-theme-assets'
     ));
 
 // Archive project sources and assets into distributable tar and zip packages in dist/
 gulp.task('compress', async function() {
     await verifyBootstrap3Runtime();
+    await verifyOfflineThemeAssets();
     const sources = [
         'app/**/*',
         'public/**/*',
