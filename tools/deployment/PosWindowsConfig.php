@@ -7,21 +7,15 @@ final class PosWindowsConfig
 {
     private static function fail(string $message): never { throw new InvalidArgumentException($message); }
 
-    public static function render(string $root, string $releaseId, int $httpPort, int $dbPort, string $pipe, string $database, array $secrets): array
+    /** Canonical local-only Apache template. LAN activation must verify this original. */
+    public static function apacheLocal(string $root, string $releaseId, int $httpPort): string
     {
         $root = str_replace('\\', '/', $root);
-        if (!preg_match('~\A[A-Za-z]:/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z~D', $root) || strlen($root) > 90) self::fail('Use a short, dedicated, local Windows installation path without spaces.');
-        if (!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D', $releaseId) || strlen($releaseId) > 105) self::fail('Invalid release ID.');
-        if ($httpPort < 1024 || $httpPort > 65535 || $dbPort < 1024 || $dbPort > 65535 || $httpPort === $dbPort) self::fail('Use distinct local ports between 1024 and 65535.');
-        if (!preg_match('/\APOS_[a-f0-9]{24}\z/D', $pipe) || !preg_match('/\Apos_initial_[a-f0-9]{12}\z/D', $database)) self::fail('Invalid isolated database or pipe identity.');
-        foreach (['bootstrap', 'root', 'runtime', 'migration', 'encryption', 'throttle'] as $key) {
-            if (!is_string($secrets[$key] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/D', $secrets[$key])) self::fail('Fresh random secrets are required.');
-        }
-        if (count(array_unique($secrets)) !== count($secrets)) self::fail('Fresh credentials must be independent.');
+        if (!preg_match('~\A[A-Za-z]:/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z~D', $root) || strlen($root) > 90) self::fail('Invalid Windows installation root.');
+        if (!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D', $releaseId) || strlen($releaseId) > 105 || $httpPort < 1024 || $httpPort > 65535) self::fail('Invalid local release or port.');
         $app = "$root/releases/$releaseId";
         $php = "$root/runtime/php";
         $apache = "$root/runtime/apache";
-        $db = "$root/runtime/mariadb";
         $apacheConf = <<<CONF
 # POS loopback-only initial setup. HTTPS/LAN is a separate explicitly verified configuration.
 ServerRoot "$apache"
@@ -95,6 +89,25 @@ RewriteRule ^ - [F,L]
 Header always set X-Content-Type-Options "nosniff"
 Header always set X-Frame-Options "DENY"
 CONF;
+        return $apacheConf . "\n";
+    }
+
+    public static function render(string $root, string $releaseId, int $httpPort, int $dbPort, string $pipe, string $database, array $secrets): array
+    {
+        $root = str_replace('\\', '/', $root);
+        if (!preg_match('~\A[A-Za-z]:/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z~D', $root) || strlen($root) > 90) self::fail('Use a short, dedicated, local Windows installation path without spaces.');
+        if (!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D', $releaseId) || strlen($releaseId) > 105) self::fail('Invalid release ID.');
+        if ($httpPort < 1024 || $httpPort > 65535 || $dbPort < 1024 || $dbPort > 65535 || $httpPort === $dbPort) self::fail('Use distinct local ports between 1024 and 65535.');
+        if (!preg_match('/\APOS_[a-f0-9]{24}\z/D', $pipe) || !preg_match('/\Apos_initial_[a-f0-9]{12}\z/D', $database)) self::fail('Invalid isolated database or pipe identity.');
+        foreach (['bootstrap', 'root', 'runtime', 'migration', 'encryption', 'throttle'] as $key) {
+            if (!is_string($secrets[$key] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/D', $secrets[$key])) self::fail('Fresh random secrets are required.');
+        }
+        if (count(array_unique($secrets)) !== count($secrets)) self::fail('Fresh credentials must be independent.');
+        $app = "$root/releases/$releaseId";
+        $php = "$root/runtime/php";
+        $apache = "$root/runtime/apache";
+        $db = "$root/runtime/mariadb";
+        $apacheConf = self::apacheLocal($root, $releaseId, $httpPort);
         $phpIni = <<<INI
 [PHP]
 engine=On
@@ -183,7 +196,7 @@ app.db_log_enabled=false
 ENV;
         };
         return [
-            'config/apache/httpd.conf' => $apacheConf . "\n", 'config/php/php.ini' => $phpIni . "\n",
+            'config/apache/httpd.conf' => $apacheConf, 'config/php/php.ini' => $phpIni . "\n",
             'config/db/my.ini' => $dbCommon . "\n", 'config/admin/bootstrap.ini' => $dbBootstrap,
             'config/admin/bootstrap.sql' => $bootstrapSql . "\n", 'config/admin/bootstrap-client.ini' => $bootstrapClient,
             'config/admin/root-client.ini' => $rootClient, 'config/app/.env' => $environment('pos_migrate', $migration) . "\n",

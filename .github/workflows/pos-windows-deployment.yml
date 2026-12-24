@@ -8,6 +8,9 @@ on:
       - 'tools/acceptance/pos-snapshot-verify.php'
       - 'tools/acceptance/pos-windows-config.php'
       - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-lan-certificate.php'
+      - 'tools/acceptance/pos-windows-lan-config.php'
+      - 'tools/acceptance/pos-lan-windows.ps1'
       - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   pull_request:
@@ -18,6 +21,9 @@ on:
       - 'tools/acceptance/pos-snapshot-verify.php'
       - 'tools/acceptance/pos-windows-config.php'
       - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-lan-certificate.php'
+      - 'tools/acceptance/pos-windows-lan-config.php'
+      - 'tools/acceptance/pos-lan-windows.ps1'
       - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   workflow_dispatch:
@@ -44,6 +50,10 @@ jobs:
         run: php tools/acceptance/pos-snapshot-verify.php
       - name: Verify Windows service configuration templates
         run: php tools/acceptance/pos-windows-config.php
+      - name: Verify offline CA and LAN server certificates
+        run: php tools/acceptance/pos-lan-certificate.php
+      - name: Verify LAN configuration and HTTPS boundaries
+        run: php tools/acceptance/pos-windows-lan-config.php
       - name: Parse native Windows management scripts
         if: runner.os == 'Windows'
         shell: powershell
@@ -59,3 +69,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tools/acceptance/pos-native-windows.ps1
+      - name: Exercise Windows LAN atomic configuration operations
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/acceptance/pos-lan-windows.ps1
