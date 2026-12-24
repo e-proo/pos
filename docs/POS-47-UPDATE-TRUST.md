@@ -53,3 +53,25 @@
 - 84 حالة اختبار محلية PHP 8.4.29/Linux، offline synthetic keys فقط: threshold/role/key forgery, canonical duplicates, key material, wrong product/channel/platform/component, downgrade and replay, visibility binding, expired/future/backward clock, root dual threshold ورفض root rollover غير المتتابع والمفاتيح الملغاة، real signed archive وبيان الملفات ودليل رفض path/hash/zip تغير، حفظ high-water عبر عدة عمليات، journal gap/tail/checkpoint/busy rejection، CLI مستقل بالعملية، encrypted key ceremony ونسخة recovery مستقلة.
 - الاختبار المرجعي لآلية PosRelease v1 نجح 27/27 محليًا بما فيه signature/extraction/staging. أدوات POS الحالية لم تُغير ثقتها ولم يتم تنشيط أي تحديث حقيقي، ولا توجد مفاتيح أو سجلات مالية.
 - فحص CI على Ubuntu وWindows في workflow foundation يشمل النواة وwrapper ACL/key recovery على Windows Server hosted، وnative integration يبقى للتحقق من عدم كسر المثبت القديم. النجاح الميداني المستقر/الخاص ودمج الاستيراد وإزاحة root القديمة عبر عملية موثقة في POS-48–56؛ لا يعد اجتياز هذه الاختبارات نشرًا أو قبولًا للعميل.
+
+
+## 6. نتيجة القبول الهندسي النهائي — 25 ديسمبر 2026
+
+**PASS — نواة POS-47 مقبولة هندسيًا.** المصدر المختبر النهائي على `pos/development`: `96be01d5d4d534c2de1c1bf0c7b8f265500500fd`.
+
+| فحص | النتيجة والدليل |
+|---|---|
+| POS update trust + PosRelease v1 | [Foundation CI](https://github.com/e-proo/pos/actions/runs/51675732798): Windows وUbuntu نجحا؛ 84 حالة نواة + 27 حالة legacy لكل نظام، وكل فحوص journal/snapshot/config/certificates/backup/candidate السابقة نجحت. |
+| Windows offline publisher key | [Windows job](https://github.com/e-proo/pos/actions/runs/51675732798/job/159738728029): تشفير PKCS#8، ACL محصور في المستخدم وSYSTEM، رفض grants إضافية على المجلد والملف، مطابقة fingerprint عند verify وعدم الكتابة فوق المفتاح، اختبارات disposable فقط. |
+| Native Windows integration | [Native lab](https://github.com/e-proo/pos/actions/runs/51675732770): تثبيت منفصل، حماية Apache الموجود، النسخ المشفر، تحديث side-by-side، استعادة مستقلة مطابقة لـ82 جدولًا غير مؤقت و4 triggers والوسائط، rollback مقصود قبل commit مع حفظ البيانات، backup تحت SYSTEM، إزالة المختبر وحده. |
+| Build/Docker | [Build and Release](https://github.com/e-proo/pos/actions/runs/51675732788): بناء التطبيق وصورة Docker دون نشر registry، النشر التجاري ومسودة الإصدار القديم لم يُشغّلا. |
+| PHP lint/Rector | [CI](https://github.com/e-proo/pos/actions/runs/51675732840): نجح. |
+| PHPUnit + Coding Standards | [16 DB/PHP jobs](https://github.com/e-proo/pos/actions/runs/51673790748) و[Style ratchet](https://github.com/e-proo/pos/actions/runs/51673790859): نجحت جميع مصفوفات PHP 8.2–8.5 × MySQL 8.0/8.4 وMariaDB 10.6/10.11، وفحص عدم تفاقم دين الستايل التاريخي. هذه النتائج على commit `b71fea4795f88e3ad3651a5bc82d94b2fa6160b1` الذي يحتوي جميع تغييرات PHP؛ التعديلات اللاحقة حتى المصدر النهائي حصرت نفسها في PowerShell وأداة اختبارها، لذلك لم تُفعّل هذه workflows تلقائيًا مجددًا. |
+
+### إصلاحات فحص Windows
+
+- فشل [المحاولة الأولى](https://github.com/e-proo/pos/actions/runs/51673790716) بسبب ACL غير مقبولة. عولج في `2bc02c75323cbac359f42dd5b76298dcdc6833fc` باستبدال DACL على المجلد الفارغ بدل تعديل grants لأسماء محددة، فحص المالك/الـSID ووراثة صلاحيات ملف probe قبل توليد المفتاح، ورفض ACL غير المتوقعة قبل التحقق. ملكية الملفات الافتراضية لـBUILTIN Administrators مسموحة عند التشغيل المرتفع ضمن حد الثقة المحلي (ليست grant قراءة؛ الأعضاء الإداريون المحليون خارج حد مقاومة التلاعب). لا allow ACL إلا المستخدم وSYSTEM.
+- بعد تجاوز ACL ظهر رفض PHP لعبارة الحماية لأن PowerShell أرسل الحرفين \n بدل سطر جديد. [تشخيص CI](https://github.com/e-proo/pos/actions/runs/51675518179) بعد إصلاح صياغة نمط التشخيص، ثم `96be01d5` أرسل سطرين UTF-8 صحيحين باستخدام PowerShell backtick-n. يظل تشخيص الإخفاق في CI التجريبي فقط؛ لا passphrase ولا private key حقيقية في سجل أو مخرجات.
+- اجتاز المصدر النهائي جميع اختبارات الأساس والمختبر على Windows بعد الإصلاحين، دون تخفيف شرط ACL أو التوقيع.
+
+**حدود القبول:** لا مفتاح إنتاج منشأ، لا تغيير لجذر الثقة في تثبيت العميل القديم، لا بوابة إنتاج أو إصدار تجاري، لا ادعاء TUF كامل، ولا اختبار ميداني على كمبيوتر المحل. حزمة التطبيق الجديدة الموقعة ومسار تفعيلها والتراجع والمدير الدائم مسؤولية POS-48–50. يبدأ POS-48 من هذه النواة المقبولة.
