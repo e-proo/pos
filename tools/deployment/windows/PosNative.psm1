@@ -28,7 +28,15 @@ function Invoke-PosNative {
     if ($WorkingDirectory) { $start.WorkingDirectory = $WorkingDirectory }
     $process = New-Object Diagnostics.Process; $process.StartInfo = $start
     try {
-        if (-not $process.Start()) { throw 'Native program could not start.' }
+        # .NET Framework initializes redirected stdin from Console.InputEncoding and
+        # auto-flushes its preamble during Start(). Use UTF-8 without BOM so SQL and
+        # file streams are transmitted byte-for-byte, then restore the host setting.
+        $oldInputEncoding=[Console]::InputEncoding
+        try {
+            [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+            if($start.PSObject.Properties['StandardInputEncoding']){$start.StandardInputEncoding=[Text.UTF8Encoding]::new($false)}
+            if (-not $process.Start()) { throw 'Native program could not start.' }
+        }finally{[Console]::InputEncoding=$oldInputEncoding}
         $outTask = $process.StandardOutput.ReadToEndAsync(); $errTask = $process.StandardError.ReadToEndAsync()
         if($InputFile -and $InputText.Length -gt 0){throw 'Specify only one native stdin source.'}
         if($InputFile){
