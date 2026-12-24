@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
-Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
 function Get-PosLanInterface([string]$Ip){
     if($Ip -notmatch '^\d{1,3}(?:\.\d{1,3}){3}$'){throw 'Explicit IPv4 address required.'}
     $parts=@($Ip.Split('.')|ForEach-Object{[int]$_});if(@($parts|Where-Object{$_ -lt 0 -or $_ -gt 255}).Count -or -not ($parts[0] -eq 10 -or ($parts[0] -eq 172 -and $parts[1] -ge 16 -and $parts[1] -le 31) -or ($parts[0] -eq 192 -and $parts[1] -eq 168))){throw 'RFC1918 private IPv4 required.'}

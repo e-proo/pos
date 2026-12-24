@@ -3,7 +3,7 @@
 [CmdletBinding()]param([string]$InstallRoot='C:\ProgramData\POS',[switch]$ConfirmMaintenance,[switch]$Scheduled,[switch]$ResumeInterruptedBackup)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if(-not($ConfirmMaintenance -or $Scheduled -or $ResumeInterruptedBackup)){throw 'Confirm closed-shift maintenance or run the approved scheduled task.'}
-Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force;Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1') -Force;Import-Module (Join-Path $PSScriptRoot 'PosMaintenanceNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1');Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1');Import-Module (Join-Path $PSScriptRoot 'PosMaintenanceNative.psm1')
 $i=Get-PosMaintenanceInstall $InstallRoot;$lock=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);$manager=Split-Path -Parent $PSScriptRoot
 $pending=Join-Path $i.root 'control\backup-pending.json';$owned=$false;$oldPath=$env:PATH
 try{

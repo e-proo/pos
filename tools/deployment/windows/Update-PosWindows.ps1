@@ -4,7 +4,7 @@
 [CmdletBinding()]param([string]$InstallRoot='C:\ProgramData\POS',[string]$PackageDirectory,[ValidateRange(1024,65535)][int]$ProbePort=18123,[switch]$ConfirmMaintenance,[ValidatePattern('^[a-f0-9]{32}$')][string]$RecoverTransaction,[switch]$ResumeCommitted)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if(-not $ConfirmMaintenance){throw 'Confirm closed-shift maintenance first.'}
-foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $PSScriptRoot $module) -Force}
+foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
 $i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$([bool]$RecoverTransaction)
 $lease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $manager=Split-Path -Parent $PSScriptRoot;$journal=Join-Path $manager 'pos-update-journal.php';$candidateTool=Join-Path $manager 'pos-candidate.php';$releaseTool=Join-Path $manager 'pos-release.php';$transaction=$RecoverTransaction;$work=$null;$probeProcess=$null;$committed=$false;$meta=$null;$oldPath=$env:PATH;$oldEnv=$env:OSPOS_ENV_DIR

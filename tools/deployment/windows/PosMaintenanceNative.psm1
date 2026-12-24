@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
-Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
+Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1')
 function Get-PosMaintenanceInstall([string]$InstallRoot,[switch]$AllowPendingUpdate){
     $i=Get-PosLanInstall $InstallRoot -AllowPendingUpdate:$AllowPendingUpdate
     # Gate is admin-writable, read-only to Apache. Never restart an interrupted update blindly.

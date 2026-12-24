@@ -8,6 +8,12 @@ $root=Join-Path ([IO.Path]::GetTempPath()) ('pos-native-test-'+[Guid]::NewGuid()
 function Check([bool]$Pass,[string]$Name){if(-not $Pass){throw "FAIL $Name"};$script:count++;Write-Host "PASS $($script:count): $Name"}
 function Reject([scriptblock]$Operation,[string]$Name){$rejected=$false;try{&$Operation|Out-Null}catch{$rejected=$true};Check $rejected $Name}
 try{
+    $deployment=Join-Path (Split-Path -Parent $PSScriptRoot) 'deployment\windows'
+    Import-Module (Join-Path $deployment 'PosLanNative.psm1')
+    Import-Module (Join-Path $deployment 'PosMaintenanceNative.psm1')
+    $proof=Join-Path $root 'scope-proof.json'
+    Write-PosLanRecord $proof @{fixture='module-scope'}
+    Check ((([IO.File]::ReadAllText($proof)|ConvertFrom-Json).fixture -eq 'module-scope') -and [bool](Get-Command Invoke-PosNative -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-PosOpenShiftCount -ErrorAction SilentlyContinue)) 'native, LAN and maintenance commands remain visible together'
     $php=(Get-Command php -ErrorAction Stop).Source
     $arg=@('a b','','C:\some folder\','quote"inside')
     $probe=Invoke-PosNative -Exe $php -Arguments (@('-r','echo json_encode(array_slice($argv,1), JSON_THROW_ON_ERROR);','--')+$arg)
