@@ -9,6 +9,12 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
+    inputs:
+      prepare_legacy_preview_draft:
+        description: 'Prepare a separate legacy preview draft (never the commercial POS update channel)'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -143,7 +149,7 @@ jobs:
           retention-days: 1
 
   docker:
-    name: Build Docker Image
+    name: Validate Docker Image (no registry publication)
     runs-on: ubuntu-22.04
     needs: build
 
@@ -160,49 +166,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Login to Docker Hub
-        if: github.event_name == 'push'
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Determine Docker tags
-        id: tags
-        if: github.event_name == 'push'
-        run: |
-          REGISTRY="${{ secrets.DOCKER_USERNAME }}/opensourcepos"
-          SHA="${{ needs.build.outputs.short-sha }}"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/}"
-            echo "tags=${REGISTRY}:${VERSION},${REGISTRY}:latest" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/heads/master ]]; then
-            echo "tags=${REGISTRY}:master,${REGISTRY}:${SHA}" >> "$GITHUB_OUTPUT"
-          else
-            BRANCH="${GITHUB_REF#refs/heads/}"
-            BRANCH="$(printf '%s' "$BRANCH" | LC_ALL=C tr -c 'A-Za-z0-9_.-' '_')"
-            BRANCH="${BRANCH:0:$((128 - ${#SHA} - 1))}"
-            [[ "$BRANCH" == [-.]* ]] && BRANCH="_${BRANCH:1}"
-            echo "tags=${REGISTRY}:${BRANCH}-${SHA}" >> "$GITHUB_OUTPUT"
-          fi
-        env:
-          GITHUB_REF: ${{ github.ref }}
-
-      - name: Build and push Docker images
+      # Native POS release approval is separate (POS-45). A source push must
+      # only validate the legacy Docker image, never require registry write
+      # credentials or publish an image to a client channel.
+      - name: Build Docker image without pushing
         uses: docker/build-push-action@v7
         with:
           context: .
           target: ospos
-          platforms: ${{ github.event_name == 'push' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          platforms: linux/amd64
           pull: true
-          push: ${{ github.event_name == 'push' }}
-          tags: ${{ steps.tags.outputs.tags || format('opensourcepos:pr-{0}', needs.build.outputs.short-sha) }}
+          push: false
+          tags: opensourcepos:ci-${{ needs.build.outputs.short-sha }}
 
   unstable-release:
-    name: Create Unstable Release
+    name: Prepare Legacy Preview Draft
     needs: build
     runs-on: ubuntu-22.04
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && inputs.prepare_legacy_preview_draft && github.ref == 'refs/heads/master'
     permissions:
       contents: write
 
@@ -224,18 +205,18 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "short-sha=$SHORT_SHA" >> $GITHUB_OUTPUT
 
-      - name: Create/Update unstable release
+      - name: Prepare separate legacy preview draft
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: unstable
-          name: Unstable OpenSourcePOS
+          tag_name: legacy-preview-${{ steps.version.outputs.short-sha }}
+          name: Legacy OpenSourcePOS preview (draft)
           body: |
-            This is a build of the latest master which might contain bugs. Use at your own risk.
-            Check the releases section for the latest official release.
+            This unsigned legacy archive is not a signed POS customer update.
+            Commercial POS releases follow the separate approved POS release process.
           files: |
             dist/opensourcepos.${{ steps.version.outputs.version }}.${{ steps.version.outputs.short-sha }}.zip
           prerelease: true
-          draft: false
+          draft: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -275,14 +256,9 @@ jobs:
           {
             echo "## Upgrade instructions"
             echo ""
-            echo "**Docker:**"
-            echo ""
-            echo '```bash'
-            echo "docker pull ${{ secrets.DOCKER_USERNAME }}/opensourcepos:${VERSION}"
-            echo "docker compose -f docker-compose.nginx.yml up -d"
-            echo '```'
-            echo ""
-            echo "**Existing installation:** download one of the archives below, extract it over your current install, and run any new database migrations."
+            echo "**Legacy unsigned archive (draft):** this is not a signed native POS customer update."
+            echo "Do not extract it over an installed native POS store. Use its verified maintenance updater."
+            echo "Docker publication is separate from CI validation."
             echo ""
             echo "---"
             echo ""

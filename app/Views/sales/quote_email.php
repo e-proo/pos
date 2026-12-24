@@ -1,9 +1,5 @@
 <?php
 /**
- * @var string $customer_info
- * @var string $company_info
- * @var string $quote_number
- * @var string $transaction_date
  * @var float $amount_due
  * @var float $total
  * @var float $discount

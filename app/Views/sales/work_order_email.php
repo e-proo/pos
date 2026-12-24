@@ -1,10 +1,5 @@
 <?php
 /**
- * @var string $customer_info
- * @var string $company_info
- * @var string $work_order_number
- * @var string $transaction_date
- * @var string $amount_due
  * @var float $total
  * @var array $cart
  * @var float $tax_exclusive_subtotal

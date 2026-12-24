@@ -57,13 +57,16 @@ jobs:
 
       - name: Start database
         run: |
+          # Disposable, standalone database fixture: match the native POS server
+          # (no replication/backing binlog). Do not grant global SUPER or change
+          # log_bin_trust_function_creators, and never apply this to a live DB.
           docker run -d --name mysql \
              -e MYSQL_ROOT_PASSWORD=root \
              -e MYSQL_DATABASE=ospos_test \
             -e MYSQL_USER=admin \
             -e MYSQL_PASSWORD=pointofsale \
-            -p 3306:3306 \
-            ${{ matrix.db-image }}
+            -p 127.0.0.1:3306:3306 \
+            ${{ matrix.db-image }} --skip-log-bin
           # Wait for database to be ready (max 60 attempts)
           retries=0
           until docker exec mysql mysqladmin ping -h 127.0.0.1 -u root -proot --silent; do
@@ -83,6 +86,26 @@ jobs:
           # test process cannot alter or drop unrelated schemas.
           docker exec mysql mysql -u root -proot \
             --execute="GRANT CREATE, DROP ON ospos_test.* TO 'admin'@'%'; FLUSH PRIVILEGES;"
+
+          # Fail before running migrations if this isolated fixture still has
+          # binary logging or a broader-than-schema test account. A failing
+          # CREATE TRIGGER can otherwise leave committed DDL without history.
+          binlog=$(docker exec mysql mysql -u root -proot -Nse 'SELECT @@GLOBAL.log_bin;')
+          if [ "$binlog" != '0' ]; then
+            echo '::error::Disposable test DB unexpectedly has binary logging enabled.'
+            exit 1
+          fi
+          grants=$(docker exec mysql mysql -u root -proot -Nse "SHOW GRANTS FOR 'admin'@'%';")
+          if grep -F ' ON *.* ' <<< "$grants" | grep -Eqv '^GRANT USAGE ON \*\.\* TO '; then
+            echo '::error::Test account has a global privilege; refusing to run.'
+            exit 1
+          fi
+          probe=$(docker exec mysql mysql -u admin -ppointofsale -D ospos_test -Nse "CREATE TABLE pos_ci_trigger_probe (probe_result INT NOT NULL); CREATE TRIGGER pos_ci_trigger_probe_insert BEFORE INSERT ON pos_ci_trigger_probe FOR EACH ROW SET NEW.probe_result=1; INSERT INTO pos_ci_trigger_probe (probe_result) VALUES (0); SELECT probe_result FROM pos_ci_trigger_probe; DROP TABLE pos_ci_trigger_probe;")
+          if [ "$probe" != '1' ]; then
+            echo '::error::Schema-scoped trigger creation or execution probe failed.'
+            exit 1
+          fi
+          echo 'PASS: isolated schema-scoped account created and executed a trigger; no global privileges or binary logging.'
 
       - name: Get composer cache directory
         run: echo "COMPOSER_CACHE_FILES_DIR=$(composer config cache-files-dir)" >> $GITHUB_ENV

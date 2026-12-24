@@ -5,12 +5,18 @@ on:
     paths:
       - '**.php'
       - 'spark'
-      - '.github/workflows/test-coding-standards.yml'
+      - '.github/workflows/main.yml'
+      - 'tools/quality/**'
+      - 'tools/acceptance/pos-style-gate-test.py'
+      - 'composer.lock'
   pull_request:
     paths:
       - '**.php'
       - 'spark'
-      - '.github/workflows/test-coding-standards.yml'
+      - '.github/workflows/main.yml'
+      - 'tools/quality/**'
+      - 'tools/acceptance/pos-style-gate-test.py'
+      - 'composer.lock'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -21,7 +27,7 @@ permissions:
 
 jobs:
   lint:
-    name: PHP ${{ matrix.php-version }} Lint with PHP CS Fixer
+    name: PHP ${{ matrix.php-version }} Style (no new legacy debt)
     runs-on: ubuntu-22.04
 
     strategy:
@@ -36,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -57,7 +65,36 @@ jobs:
             ${{ runner.os }}-
 
       - name: Install dependencies
-        run: composer update --ansi --no-interaction
+        run: composer install --ansi --no-interaction --no-progress
 
-      - name: Run lint on `app/`, `public/`
-        run: vendor/bin/php-cs-fixer fix --verbose --ansi --dry-run --config=.php-cs-fixer.no-header.php --using-cache=no --diff
+      - name: Test the style regression gate
+        run: python3 tools/acceptance/pos-style-gate-test.py
+
+      - name: Report full style findings and enforce no new debt
+        env:
+          # Exact, audited POS-46 source; do not move this ref just to pass a build.
+          STYLE_BASELINE: 329e1cc257b0ad0324c8ebf857ec416c45216c16
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pos-style-report"
+          git worktree add --detach "$RUNNER_TEMP/pos-style-baseline" "$STYLE_BASELINE"
+          ln -s "$GITHUB_WORKSPACE/vendor" "$RUNNER_TEMP/pos-style-baseline/vendor"
+          run_fixer() {
+            local source=$1 report=$2 rc=0
+            (cd "$source"; php vendor/bin/php-cs-fixer fix --dry-run --config=.php-cs-fixer.no-header.php --using-cache=no --format=json --diff --show-progress=none) > "$report" || rc=$?
+            if [ "$rc" != '0' ] && [ "$rc" != '8' ]; then
+              echo "::error::PHP-CS-Fixer exited unexpectedly (code $rc)."
+              exit "$rc"
+            fi
+          }
+          run_fixer "$RUNNER_TEMP/pos-style-baseline" "$RUNNER_TEMP/pos-style-report/baseline.json"
+          run_fixer "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pos-style-report/current.json"
+          python3 tools/quality/check-style-regression.py "$RUNNER_TEMP/pos-style-report/baseline.json" "$RUNNER_TEMP/pos-style-report/current.json" "$RUNNER_TEMP/pos-style-report/summary.json"
+
+      - name: Retain complete legacy and current findings
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pos-style-report-php-${{ matrix.php-version }}
+          path: ${{ runner.temp }}/pos-style-report/
+          retention-days: 30

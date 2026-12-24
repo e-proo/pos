@@ -1,6 +1,5 @@
 <?php
 /**
- * @var string $sale_id_num
  * @var bool $print_after_sale
  * @var string $customer_info
  * @var string $company_info

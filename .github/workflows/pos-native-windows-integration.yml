@@ -2,6 +2,10 @@ name: POS native Windows integration lab
 on:
   push:
     paths:
+      - '.github/workflows/phpunit.yml'
+      - 'app/Database/**'
+      - 'composer.json'
+      - 'composer.lock'
       - 'gulpfile.js'
       - 'package.json'
       - 'package-lock.json'
