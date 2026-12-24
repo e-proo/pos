@@ -108,6 +108,12 @@ try{
     $webSid="NT SERVICE\$($i.state.apache_service)";$icacls=Join-Path $env:SystemRoot 'System32\icacls.exe';[void](Invoke-PosNative -Exe $icacls -Arguments @($app,'/grant:r',"${webSid}:(RX)") -LogFile $i.log)
     foreach($p in @('app','vendor')){[void](Invoke-PosNative -Exe $icacls -Arguments @((Join-Path $app $p),'/grant:r',"${webSid}:(OI)(CI)(RX)") -LogFile $i.log)}
     $public=Join-Path $app 'public';[void](Invoke-PosNative -Exe $icacls -Arguments @($public,'/grant:r',"${webSid}:(RX)") -LogFile $i.log);foreach($entry in Get-ChildItem -LiteralPath $public -Force){if($entry.Attributes-band [IO.FileAttributes]::ReparsePoint){continue};$rights=if($entry.PSIsContainer){'(OI)(CI)(RX)'}else{'(RX)'};[void](Invoke-PosNative -Exe $icacls -Arguments @($entry.FullName,'/grant:r',"${webSid}:$rights") -LogFile $i.log)}
+    # The new release junction objects need their own traverse ACL even though
+    # the persistent targets already have the service's Modify permission.
+    foreach($junctionPath in @((Join-Path $app 'writable'),(Join-Path $app 'public\uploads'))){
+        if(((Get-Item -LiteralPath $junctionPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0){throw 'Expected managed data junction missing.'}
+        [void](Invoke-PosNative -Exe $icacls -Arguments @($junctionPath,'/L','/grant:r',"${webSid}:(RX)") -LogFile $i.log)
+    }
     $mainConf=Join-Path $work 'candidate-httpd.conf';$httpPort=([uri]$i.state.url).Port;[void](Php @($candidateTool,'apache',$i.root,$verified.id,[string]$httpPort,$mainConf));$runtimeEnv=Join-Path $work 'runtime.env';$newState=Join-Path $work 'candidate -in stalled.json';$current=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json;$current.release=$verified.id;$current.sequence=[int]$verified.sequence;$current.database=$candidate;Write-PosLanRecord $newState $current
     $oldRuntime=([regex]::Match([IO.File]::ReadAllText((Join-Path $work 'original.env')),'(?m)^database\.default\.username\s*=\s*[''"]?(pos_app|pos_run_[a-f0-9]{12})[''"]?\s*$')).Groups[1].Value;if($oldRuntime -notmatch '^(pos_app|pos_run_[a-f0-9]{12})$'){throw 'Original runtime identity unverified.'}
     Write-PosLanRecord (Join-Path $work 'candidate-target.json') @{old_runtime_user=$oldRuntime;apache_sha=(Get-FileHash -LiteralPath $mainConf).Hash;env_sha=(Get-FileHash -LiteralPath $runtimeEnv).Hash;state_sha=(Get-FileHash -LiteralPath $newState).Hash}

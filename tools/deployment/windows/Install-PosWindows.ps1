@@ -175,6 +175,14 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     }
     foreach($p in @((Join-Path $root 'runtime\apache'),(Join-Path $root 'runtime\php'),(Join-Path $root 'config\apache'),(Join-Path $root 'config\php'),(Join-Path $root 'config\app'))){Grant-Pos $p $webSid '(OI)(CI)(RX)'}
     foreach($p in @((Join-Path $root 'writable'),(Join-Path $root 'media'),(Join-Path $root 'logs\apache'))){Grant-Pos $p $webSid '(OI)(CI)(M)'}
+    # A junction has its own ACL, separate from the target directory. On fresh
+    # installs the inherited permissions are administrator/SYSTEM-only. Grant
+    # read/traverse on just the two known junctions, never recursive access to
+    # an arbitrary reparse point. The target directories retain Modify.
+    foreach($junctionPath in @((Join-Path $app 'writable'),(Join-Path $app 'public\uploads'))){
+        if(((Get-Item -LiteralPath $junctionPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0){throw 'Expected managed data junction was not created.'}
+        [void](Native "$env:SystemRoot\System32\icacls.exe" @($junctionPath,'/L','/grant:r',("${webSid}:(RX)")))
+    }
     $serviceRegistry="HKLM:\SYSTEM\CurrentControlSet\Services\$webService"
     $servicePath=(Join-Path $root 'runtime\php')+';'+(Join-Path $root 'runtime\apache\bin')+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot
     [void](New-ItemProperty -LiteralPath $serviceRegistry -Name 'Environment' -PropertyType MultiString -Value @("PATH=$servicePath","OSPOS_ENV_DIR=$($env:OSPOS_ENV_DIR)") -Force)
