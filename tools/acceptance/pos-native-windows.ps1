@@ -16,6 +16,7 @@ try{
     Check (($returned.Count -eq $arg.Count) -and (($returned -join '|') -ceq ($arg -join '|'))) 'native arguments preserve spaces, quotes, trailing slash and empty argument'
     $stream=Join-Path $root 'stdin-fixture.txt';[IO.File]::WriteAllText($stream,('synthetic-payload-'*90000),[Text.UTF8Encoding]::new($false))
     $streamResult=Invoke-PosNative -Exe $php -Arguments @('-r','echo hash_file("sha256","php://stdin");') -InputFile $stream
+    Write-Host ("Synthetic stdin expected={0} actual={1}" -f (Get-FileHash -LiteralPath $stream).Hash,$streamResult.Output)
     Check ($streamResult.Output.Trim() -ieq (Get-FileHash -LiteralPath $stream).Hash) 'native stdin file streamed without command-line contents'
 
     $bundle=Join-Path $root 'bundle';[void](New-Item -ItemType Directory -Path $bundle)

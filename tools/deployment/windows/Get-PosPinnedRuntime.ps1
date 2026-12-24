@@ -20,7 +20,9 @@ try{
     $bundle=Join-Path $staging 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
     foreach($c in $components){
         $zip=Join-Path $staging ($c.name+'.zip');Write-Host "Downloading reviewed $($c.name) $($c.version)"
-        Invoke-WebRequest -UseBasicParsing -Uri $c.url -OutFile $zip -TimeoutSec 300
+        # Windows PowerShell 5.1 does not follow HTTP 308; curl follows only HTTPS redirects.
+        & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --retry 2 --output $zip $c.url
+        if($LASTEXITCODE -ne 0){throw "Reviewed $($c.name) archive could not be downloaded."}
         if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $c.sha){throw "$($c.name) vendor archive checksum mismatch."}
         $expanded=Join-Path $staging ('expanded-'+$c.name);Expand-Archive -LiteralPath $zip -DestinationPath $expanded
         $source=if($c.folder){Join-Path $expanded $c.folder}else{$expanded}

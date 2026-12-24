@@ -40,7 +40,9 @@ function Invoke-PosNative {
             try { $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length); $process.StandardInput.BaseStream.Flush() }
             finally { [Array]::Clear($bytes,0,$bytes.Length) }
         }
-        $process.StandardInput.Close()
+        # Close the binary pipe, not StreamWriter: Windows .NET Framework can emit
+        # its encoding preamble when the writer is closed after raw byte writes.
+        $process.StandardInput.BaseStream.Close()
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { $process.Kill(); $process.WaitForExit(); throw 'Native program timed out.' }
         $out = $outTask.GetAwaiter().GetResult(); $err = $errTask.GetAwaiter().GetResult(); $code = $process.ExitCode
         if ($LogFile) {
