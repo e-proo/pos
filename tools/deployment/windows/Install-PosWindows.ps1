@@ -129,8 +129,10 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     foreach($file in @($bootSql,$bootClient,$bootIni)){Remove-Item -LiteralPath $file -Force}
     $step='register MariaDB service (manual until accepted)';[void](Native $mariadbd @('--install-manual',$dbService,"--defaults-file=$dbIni"));$created.Add($dbService)
     $sc=Join-Path $env:SystemRoot 'System32\sc.exe'
-    [void](Native $sc @('config',$dbService,'start=','demand','obj=',"NT SERVICE\$dbService",'password=',''))
+    # A virtual service account requires a NULL password pointer, not an empty
+    # password string (Microsoft ChangeServiceConfigW contract). Omit password=.
     [void](Native $sc @('sidtype',$dbService,'unrestricted'))
+    [void](Native $sc @('config',$dbService,'start=','demand','type=','own','obj=',"NT SERVICE\$dbService"))
     $dbSid="NT SERVICE\$dbService"
     foreach($p in @($root,(Join-Path $root 'runtime'),(Join-Path $root 'config'),(Join-Path $root 'data'),(Join-Path $root 'logs'))){Grant-Pos $p $dbSid '(RX)'}
     foreach($p in @((Join-Path $root 'runtime\mariadb'),(Join-Path $root 'config\db'))){Grant-Pos $p $dbSid '(OI)(CI)(RX)'}
@@ -150,8 +152,8 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     [void](LocalSql $client $rootClient $definerSql)
     # External config is now read-only to web service, no web-based schema migration account available.
     $step='register Apache service (manual until accepted)';[void](Native $httpd @('-k','install','-n',$webService,'-f',$httpdConf));$created.Add($webService)
-    [void](Native $sc @('config',$webService,'start=','demand','obj=',"NT SERVICE\$webService",'password=','','depend=',$dbService))
     [void](Native $sc @('sidtype',$webService,'unrestricted'))
+    [void](Native $sc @('config',$webService,'start=','demand','type=','own','obj=',"NT SERVICE\$webService",'depend=',$dbService))
     $webSid="NT SERVICE\$webService"
     foreach($p in @($root,(Join-Path $root 'runtime'),(Join-Path $root 'config'),(Join-Path $root 'logs'),(Join-Path $root 'releases'))){Grant-Pos $p $webSid '(RX)'}
     # Do NOT grant an inherited read right over the release junctions or admin data.
