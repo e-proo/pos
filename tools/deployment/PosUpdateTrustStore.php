@@ -231,4 +231,29 @@ final class PosUpdateTrustStore
         });
     }
 
+    /** Only the fixed bootstrap authorizes manager payloads. */
+    public static function prepareManager(string $directory,string $anchor,string $catalog,string $package,array $installed,string $archive,string $manifest,string $managers,int $now):array
+    {
+        require_once __DIR__.'/PosManagerRelease.php';
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$archive,$manifest,$managers,$now):array{
+            $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'manager',$now);
+            PosUpdateTrust::verifyPayloadFiles($result['package'],$archive,$manifest);
+            $candidate=PosManagerRelease::stage($managers,$archive,$manifest,$package,$result['package']);
+            return ['state'=>$result['state'],'candidate'=>$candidate];
+        });
+    }
+
+    /** Check latest trust again immediately before manager pointer commit. */
+    public static function recheckManager(string $directory,string $anchor,string $catalog,string $package,array $installed,string $managers,int $now):array
+    {
+        require_once __DIR__.'/PosManagerRelease.php';
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$managers,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'manager',$now);
+            $p=$result['package'];
+            $candidate=PosManagerRelease::verifyTree($managers.DIRECTORY_SEPARATOR.$p['release_id'],$p['file_manifest_sha256'],hash('sha256',$package));
+            return ['state'=>$result['state'],'candidate'=>$candidate];
+        });
+    }
+
 }

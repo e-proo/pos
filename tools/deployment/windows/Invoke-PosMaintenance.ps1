@@ -1,0 +1,145 @@
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+<# Fixed protected bootstrap entry point. The app cannot replace this launcher. #>
+[CmdletBinding()]param(
+    [string]$InstallRoot='C:\ProgramData\POS',
+    [ValidateSet('Status','Check','Download','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
+    [string]$PackageDirectory,
+    [string]$TrustRootFile,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRootSha256,
+    [ValidateSet('beta','stable')][string]$TrustDomain='beta',
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$RecoverTransaction,
+    [switch]$ResumeCommitted,[switch]$ConfirmMaintenance,[switch]$ConfirmInitialize,[switch]$Scheduled,
+    [switch]$ConfirmOfflineRecoveryKey,[switch]$ConfirmMaintenanceWindow,[string]$DailyTime='03:00',
+    [switch]$ConfirmRemoveLab,[switch]$DiscardTrialData,[string]$ExpectedServicePrefix
+)
+Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+$bootstrap=Split-Path -Parent $PSScriptRoot
+foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
+$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -eq 'Recover' -or $Action -eq 'Status')
+if((Resolve-Path -LiteralPath $bootstrap).ProviderPath -cne (Join-Path $i.root 'bootstrap')){throw 'Run fixed launcher from the protected installation bootstrap.'}
+function Assert-Protected([string]$Path){
+    $item=Get-Item -LiteralPath $Path -Force
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Protected manager path is a link or junction.'}
+    foreach($rule in (Get-Acl -LiteralPath $item.FullName).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+        if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Manager/bootstrap writes are not restricted to administrators and SYSTEM.'}
+    }
+}
+foreach($path in @($i.root,(Join-Path $i.root 'control'),$bootstrap,$PSScriptRoot)){if($path -cne $i.root){Assert-Protected $path}}
+$tool=Join-Path $bootstrap 'pos-manager.php'
+$lock=[IO.File]::Open((Join-Path $i.root 'control\.manager-launch.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$maintenance=$null
+$oldPath=$env:PATH;$env:PATH=(Join-Path $i.root 'runtime\php')+';'+(Join-Path $i.root 'runtime\apache\bin')+';'+$oldPath
+function Php([string[]]$ArgsList,[string]$InputText='', [int]$Timeout=120){
+    (Invoke-PosNative -Exe $i.php -Arguments (@('-c',$i.php_ini,$tool)+$ArgsList) -InputText $InputText -TimeoutSeconds $Timeout).Output|ConvertFrom-Json
+}
+function Schema{
+    $live=Get-Content -LiteralPath (Join-Path $i.root 'control\installed.json') -Raw|ConvertFrom-Json
+    $versions=Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $live.database 120
+    [string](Php @('schema') ($versions+"`n")).schema_version
+}
+function HealthProof([object]$Prepared){
+    $path=[string]$Prepared.candidate.path;Assert-Protected $path
+    foreach($entry in Get-ChildItem -LiteralPath $path -Recurse -Force){
+        Assert-Protected $entry.FullName
+        if($entry.PSIsContainer){continue}
+        if($entry.Extension -eq '.php'){[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,'-l',$entry.FullName))}
+        elseif($entry.Extension -in @('.ps1','.psm1')){
+            $tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($entry.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw 'Candidate manager PowerShell syntax validation failed.'}
+        }
+    }
+    $statusScript=Join-Path $path 'windows\Get-PosWindowsStatus.ps1'
+    $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $result=Invoke-PosNative -Exe $ps -Arguments @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$statusScript,'-InstallRoot',$i.root) -TimeoutSeconds 30
+    $status=$result.Output|ConvertFrom-Json
+    if(-not $status.http_ready){throw 'Candidate manager failed read-only installed POS health probe.'}
+    $work=Join-Path $i.root ('control\manager-work-'+$Prepared.transaction)
+    Assert-Protected $work
+    # Canonical keys in sorted order. Fixed bootstrap checks exact hash and
+    # signed candidate tree again before atomic pointer commit.
+    $proof='{"manifest_sha256":"'+$Prepared.candidate.manifest_sha256+'","verified":true}'
+    $file=[IO.File]::Open((Join-Path $work 'health.json'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$bytes=[Text.UTF8Encoding]::new($false).GetBytes($proof);$file.Write($bytes,0,$bytes.Length);$file.Flush($true)}finally{$file.Dispose()}
+}
+function ProtectedRuntimeContext{
+    $apache=(Invoke-PosNative -Exe $i.httpd -Arguments @('-v')).Output
+    $php=(Invoke-PosNative -Exe $i.php -Arguments @('-v')).Output
+    $db=(Invoke-PosNative -Exe $i.client -Arguments @('--version')).Output
+    $av=[regex]::Match($apache,'Apache/(\d+\.\d+\.\d+)').Groups[1].Value
+    $pv=[regex]::Match($php,'PHP (\d+\.\d+\.\d+)').Groups[1].Value
+    $dv=[regex]::Match($db,'Distrib (\d+\.\d+\.\d+)-MariaDB').Groups[1].Value
+    if(-not $dv){$dv=[regex]::Match($db,'from (\d+\.\d+\.\d+)-MariaDB').Groups[1].Value}
+    $vc=Get-PosVcInstalledVersion
+    if(-not $av -or -not $pv -or -not $dv -or -not $vc){throw 'Cannot measure actual native runtime versions.'}
+    [ordered]@{apache=$av;mariadb=$dv;php=$pv;vc=$vc.ToString()}
+}
+try{
+    $descriptor=Join-Path $i.root 'control\update-trust.json'
+    if($Action -in @('Initialize','ManagerUpdate','RecoverManager')){
+        $maintenance=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+        if($Action -eq 'RecoverManager'){Php @('recover',$i.root)|ConvertTo-Json -Depth 6;return}
+        if(-not $PackageDirectory){throw 'A signed manager delivery folder is required.'}
+        $schema=Schema
+        if($Action -eq 'Initialize'){
+            if(-not $ConfirmInitialize -or -not $TrustRootFile -or -not $ExpectedRootSha256){throw 'Initial root independently pinned and explicitly confirmed required.'}
+            $ctx=Join-Path $i.root 'control\manager-runtime-context.json'
+            $raw=(ProtectedRuntimeContext)|ConvertTo-Json -Compress
+            if(Test-Path -LiteralPath $ctx){if([IO.File]::ReadAllText($ctx) -cne $raw){throw 'Interrupted initial runtime context changed.'}}
+            else{[IO.File]::WriteAllText($ctx,$raw,[Text.UTF8Encoding]::new($false))}
+            $prepared=Php @('bootstrap',$i.root,$TrustRootFile,$ExpectedRootSha256,$TrustDomain,$ctx,$schema,$PackageDirectory) '' 600
+        }else{
+            Assert-Protected $descriptor
+            $prepared=Php @('prepare',$i.root,$PackageDirectory,$schema) '' 600
+        }
+        try{HealthProof $prepared;Php @('commit',$i.root,$prepared.transaction,$schema) '' 600|ConvertTo-Json -Depth 8}
+        catch{try{[void](Php @('recover',$i.root))}catch{};throw}
+        return
+    }
+    Assert-Protected $descriptor
+    $current=Php @('current',$i.root)
+    Assert-Protected $current.path
+    $managerWindows=Join-Path $current.path 'windows'
+    function ManagerScript([string]$Name,[hashtable]$Arguments){$script=Join-Path $managerWindows $Name;& $script @Arguments}
+    switch($Action){
+        'Status'{
+            [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=$false;manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
+        }
+        'Check'{
+            # Gateway check will be connected in POS-51/52. Local delivery
+            # checks are optional and never claim online availability.
+            if($PackageDirectory){& $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Local inspection failed.'}}
+            else{[pscustomobject]@{state='not_connected';message='Update gateway is not configured. Import an approved signed package from offline media.'}|ConvertTo-Json}
+        }
+        'Download'{throw 'Online update gateway is not configured. Import an approved signed package from offline media.'}
+        'Inspect'{
+            if(-not $PackageDirectory){throw 'Provide delivery folder.'}
+            & $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Inspection failed.'}
+        }
+        'Import'{
+            if(-not $PackageDirectory){throw 'Provide approved signed delivery folder.'}
+            $schema=Schema;$plan=Join-Path $current.path 'pos-application-plan.php'
+            $result=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$PackageDirectory,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
+            # The future gateway will use this same validated offline path.
+            $cacheRoot=Join-Path $i.root 'control\delivery-cache';if(-not(Test-Path -LiteralPath $cacheRoot)){[void](New-Item -ItemType Directory -Path $cacheRoot)}
+            Assert-Protected $cacheRoot
+            $target=Join-Path $cacheRoot $result.id
+            if(-not(Test-Path -LiteralPath $target)){
+                $tmp=Join-Path $cacheRoot ('.copy-'+[Guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $tmp)
+                try{
+                    foreach($name in @('release.zip','manifest.json','package.json','catalog.json')){Copy-Item -LiteralPath (Join-Path $PackageDirectory $name) -Destination $tmp}
+                    $again=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$tmp,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
+                    if($again.package_sha256 -cne $result.package_sha256){throw 'Delivery changed during import.'}
+                    Move-Item -LiteralPath $tmp -Destination $target
+                }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
+            }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
+            [pscustomobject]@{state='verified_import';delivery=$target;id=$result.id;active=$false}|ConvertTo-Json
+        }
+        'Apply'{ManagerScript 'Update-PosApplication.ps1' @{InstallRoot=$i.root;PackageDirectory=$PackageDirectory;ConfirmMaintenance=$ConfirmMaintenance}}
+        'Recover'{if(-not $RecoverTransaction){throw 'Provide exact recovery transaction.'};ManagerScript 'Update-PosWindows.ps1' @{InstallRoot=$i.root;RecoverTransaction=$RecoverTransaction;ResumeCommitted=$ResumeCommitted;ConfirmMaintenance=$ConfirmMaintenance}}
+        'ResumeLan'{ManagerScript 'Update-PosApplication.ps1' @{InstallRoot=$i.root;ResumeLan=$true;ConfirmMaintenance=$ConfirmMaintenance}}
+        'Backup'{ManagerScript 'Invoke-PosFullBackup.ps1' @{InstallRoot=$i.root;ConfirmMaintenance=$ConfirmMaintenance;Scheduled=$Scheduled}}
+        'ScheduleBackup'{ManagerScript 'Register-PosBackupSchedule.ps1' @{InstallRoot=$i.root;DailyTime=$DailyTime;ConfirmOfflineRecoveryKey=$ConfirmOfflineRecoveryKey;ConfirmMaintenanceWindow=$ConfirmMaintenanceWindow}}
+        'RemoveLab'{ $lock.Dispose();$lock=$null;ManagerScript 'Remove-PosLab.ps1' @{InstallRoot=$i.root;ExpectedServicePrefix=$ExpectedServicePrefix;ConfirmRemoveLab=$ConfirmRemoveLab;DiscardTrialData=$DiscardTrialData}}
+    }
+}finally{if($maintenance){$maintenance.Dispose()};$env:PATH=$oldPath;if($lock){$lock.Dispose()}}

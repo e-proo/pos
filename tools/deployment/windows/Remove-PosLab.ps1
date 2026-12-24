@@ -40,7 +40,7 @@ $db = "$ExpectedServicePrefix-MariaDB"
 if ($state.format -ne 1 -or $state.state -ne 'ready_local_only' -or $state.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9.-]+-[a-f0-9]{40}$' -or $state.release -cnotmatch '(?:^|-)lab(?:-|$)' -or $state.apache_service -cne $web -or $state.mariadb_service -cne $db -or $state.url -notmatch '^http://127\.0\.0\.1:[0-9]+/$') {
     throw 'Installation is not a verified disposable local POS lab.'
 }
-foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','control\update-lan-continuation.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
+foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','control\update-lan-continuation.json','control\manager-pending.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
     if (Test-Path -LiteralPath (Join-Path $root $flag)) {
         throw 'Finish or recover pending maintenance and disable LAN with the supported tools before removal.'
     }
@@ -90,6 +90,8 @@ function Get-OwnedServices {
 }
 $taskName = "$web-FullBackup"
 $expectedScript = Join-Path $root 'management\windows\Invoke-PosFullBackup.ps1'
+$expectedLauncher = Join-Path $root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
+$expectedArguments=@(('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$expectedScript+'" -InstallRoot "'+$root+'" -Scheduled'),('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$expectedLauncher+'" -InstallRoot "'+$root+'" -Action Backup -Scheduled'))
 function Get-OwnedBackupTask {
     $rootReference = [regex]::Escape($root) + '(?:\\|["''\s]|$)'
     foreach ($task in Get-ScheduledTask) {
@@ -97,7 +99,7 @@ function Get-OwnedBackupTask {
         $referencesRoot = @($actions | Where-Object { $_.Arguments -match $rootReference -or $_.Execute -match $rootReference }).Count -ne 0
         $nameMatches = $task.TaskName -eq $taskName -and $task.TaskPath -eq '\'
         if ($nameMatches) {
-            if ($actions.Count -ne 1 -or $actions[0].Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or $actions[0].Arguments -cne ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$expectedScript+'" -InstallRoot "'+$root+'" -Scheduled')) {
+            if ($actions.Count -ne 1 -or $actions[0].Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or $actions[0].Arguments -cnotin $expectedArguments) {
                 throw 'Scheduled backup action is not the expected isolated POS task.'
             }
             if ($task.State -eq 'Running') { throw 'Wait for the running backup to finish before removal.' }

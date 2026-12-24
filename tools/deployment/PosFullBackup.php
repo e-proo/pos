@@ -35,7 +35,7 @@ final class PosFullBackup
             $rel=substr($p,8);if(in_array($rel,['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig','.pos-file-manifest.json','.pos-package-envelope.json'],true))return true;
             return (bool)preg_match('~^(?:app|vendor|public)/~D',$rel)&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$))~i',$rel)&&!str_starts_with($rel,'public/uploads/');
         }
-        return preg_match('~^(?:media|writable/uploads|management)/~D',$p)===1&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$)|ca-key\.pem|backup\.key)(?:/|$)~i',$p);
+        return preg_match('~^(?:media|writable/uploads|management|bootstrap|manager)/~D',$p)===1&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$)|ca-key\.pem|backup\.key)(?:/|$)~i',$p);
     }
     private static function file(string $root,string $path):string{
         $full=$root.'/'.str_replace('\\','/',$path);$real=realpath($full);
@@ -65,6 +65,14 @@ final class PosFullBackup
         foreach(['config/app/.env','config/apache/httpd.conf','config/php/php.ini','config/db/my.ini','config/admin/root-client.ini','control/installed.json','trust/release-public.pem'] as $p)$files[$p]=self::file($root,$p);
         foreach(['control/lan-state.json','control/update-trust.json','config/apache/lan-enabled.flag','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'] as $p)if(is_file($root.'/'.$p))$files[$p]=self::file($root,$p);
         foreach(['media','writable/uploads','management'] as $p)self::directoryFiles($root,$p,$p,$files);
+        if(isset($files['control/update-trust.json'])){
+            $pointer=json_decode(file_get_contents($files['control/update-trust.json']),true,16,JSON_THROW_ON_ERROR);
+            if(isset($pointer['manager_release'])){
+                if(!is_string($pointer['manager_release'])||!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{40}\z/D',$pointer['manager_release']))self::fail('Invalid backup manager pointer.');
+                self::directoryFiles($root,'bootstrap','bootstrap',$files);
+                self::directoryFiles($root,'managers/'.$pointer['manager_release'],'manager',$files);
+            }
+        }
         $rel='releases/'.$state['release'];$generation=realpath($root.'/'.$rel)?:self::fail('Active release missing.');if(is_link($root.'/'.$rel)||!str_starts_with(str_replace('\\','/',$generation),str_replace('\\','/',$root).'/releases/'))self::fail('Active release outside installation.');
         foreach(['app','public','vendor'] as $p)self::directoryFiles($generation,$p,'release/'.$p,$files);
         foreach(['spark','composer.json','composer.lock','LICENSE','.env.example'] as $p)$files['release/'.$p]=self::file($generation,$p);

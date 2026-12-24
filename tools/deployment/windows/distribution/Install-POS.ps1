@@ -9,6 +9,11 @@
     [ValidateRange(1024,65535)][int]$DatabasePort=3307,
     [string]$ServicePrefix='',
     [Security.SecureString]$AdminPassword,
+    [string]$TrustRootFile,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRootSha256,
+    [ValidateSet('beta','stable')][string]$TrustDomain='beta',
+    [string]$ManagerPackageDirectory,
+    [switch]$ConfirmInitializeManager,
     [switch]$ConfirmFreshInstall,
     [switch]$ConfirmLabUse
 )
@@ -28,4 +33,12 @@ if($meta.lab_only -eq $true){
 $runtime=Join-Path $PSScriptRoot 'runtime';$package=Join-Path $PSScriptRoot 'application';$key=Join-Path $PSScriptRoot 'publisher-public.pem';$install=Join-Path $PSScriptRoot 'deployment\windows\Install-PosWindows.ps1'
 $params=@{RuntimeBundle=$runtime;RuntimeManifestSha256=$ExpectedRuntimeManifestSha256;PackageDirectory=$package;PublisherPublicKey=$key;PublisherKeySha256=$ExpectedPublisherKeySha256;InstallRoot=$InstallRoot;HttpPort=$HttpPort;DatabasePort=$DatabasePort;ServicePrefix=$ServicePrefix;ConfirmFreshInstall=$true}
 if($AdminPassword){$params.AdminPassword=$AdminPassword}
+if($TrustRootFile -or $ExpectedRootSha256 -or $ManagerPackageDirectory -or $ConfirmInitializeManager){
+    if(-not($TrustRootFile -and $ExpectedRootSha256 -and $ManagerPackageDirectory -and $ConfirmInitializeManager)){throw 'Independent manager initialization needs root, independent fingerprint, signed manager and explicit confirmation.'}
+    if($meta.lab_only -eq $true -and $TrustDomain -ne 'beta'){throw 'Disposable installer cannot initialize Stable trust.'}
+    if((Get-FileHash -LiteralPath $TrustRootFile -Algorithm SHA256).Hash -ine $ExpectedRootSha256){throw 'Initial root does not match the independently trusted fingerprint.'}
+}
 & $install @params
+if($ConfirmInitializeManager){
+    & (Join-Path $InstallRoot 'management\windows\Initialize-PosMaintenance.ps1') -InstallRoot $InstallRoot -TrustRootFile $TrustRootFile -ExpectedRootSha256 $ExpectedRootSha256 -TrustDomain $TrustDomain -ManagerPackageDirectory $ManagerPackageDirectory -ConfirmInitialize
+}

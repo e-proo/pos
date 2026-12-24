@@ -1,0 +1,60 @@
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+[CmdletBinding()]param([Parameter(Mandatory)][string]$Lab)
+Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true'){throw 'Disposable GitHub runner only.'}
+$root='C:\POSLabMgr'+$env:GITHUB_RUN_ID;$prefix=Split-Path -Leaf $root
+$epoch=(git show -s --format=%ct $env:GITHUB_SHA).Trim()
+$fixture=(Join-Path $PSScriptRoot 'pos-native-manager-publisher.php')
+$source=(Get-Location).Path
+$metadata=& php $fixture $source $Lab $env:GITHUB_SHA $epoch|ConvertFrom-Json
+if($LASTEXITCODE -ne 0){throw 'Manager publisher fixture failed.'}
+$delivery=Join-Path $Lab 'manager-fixtures';$dist=Join-Path $Lab 'distribution'
+$pass=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
+& (Join-Path $dist 'Install-POS.ps1') -ExpectedRuntimeManifestSha256 ((Get-Content (Join-Path $Lab 'runtime-sha.txt') -Raw).Trim()) -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $Lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $pass -ConfirmFreshInstall -ConfirmLabUse -TrustRootFile (Join-Path $delivery 'root.json') -ExpectedRootSha256 $metadata.root_sha256 -TrustDomain beta -ManagerPackageDirectory (Join-Path $delivery 'manager-1') -ConfirmInitializeManager |Out-Null
+$launcher=Join-Path $root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
+function Status{& $launcher -InstallRoot $root -Action Status|ConvertFrom-Json}
+$state=Status
+if($state.manager -cne '1.0.0' -or $state.application_sequence -ne 1){throw 'Initial independently trusted manager not committed.'}
+Write-Host 'PASS fresh installer provisions independently pinned Beta manager 1.'
+$statePath=Join-Path $root 'control\installed.json'
+$hashPaths=@($statePath,(Join-Path $root 'config\app\.env'),(Join-Path $root 'config\apache\httpd.conf'),(Join-Path $root 'runtime\php\php.exe'),(Join-Path $root 'runtime\apache\bin\httpd.exe'),(Join-Path $root 'runtime\mariadb\bin\mariadbd.exe'),(Join-Path $root 'trust\release-public.pem'))
+$before=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
+$svc=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
+$denied=$false;try{& $launcher -InstallRoot $root -Action Import -PackageDirectory (Join-Path $delivery 'app-2')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Manager 1 accepted application requiring 2.'}
+Write-Host 'PASS application requiring manager 2 rejected by manager 1.'
+$bad=Join-Path $delivery 'bad-manager';Copy-Item -LiteralPath (Join-Path $delivery 'manager-2') -Destination $bad -Recurse;[IO.File]::AppendAllText((Join-Path $bad 'release.zip'),'x')
+$denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory $bad|Out-Null}catch{$denied=$true};if(-not $denied -or (Status).manager -cne '1.0.0'){throw 'Corrupt manager update accepted.'}
+$php=Join-Path $root 'runtime\php\php.exe';$ini=Join-Path $root 'config\php\php.ini';$tool=Join-Path $root 'bootstrap\pos-manager.php'
+& $php -c $ini $tool prepare $root (Join-Path $delivery 'manager-2') ([string]$metadata.schema)|Out-Null
+if($LASTEXITCODE -ne 0){throw 'Preparation for interruption fixture failed.'}
+& $launcher -InstallRoot $root -Action RecoverManager|Out-Null
+if((Status).manager -cne '1.0.0'){throw 'Precommit interrupted manager pointer not retained.'}
+Write-Host 'PASS interrupted manager preparation leaves committed version 1.'
+& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-2')|Out-Null
+if((Status).manager -cne '2.0.0'){throw 'Manager 2 not committed.'}
+$after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
+$svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
+if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAfter -join ',')){throw 'Manager update changed app, database config, runtime or running service identity.'}
+Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
+$denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}
+$import=& $launcher -InstallRoot $root -Action Import -PackageDirectory (Join-Path $delivery 'app-2')|ConvertFrom-Json
+if($import.state -cne 'verified_import' -or $import.active){throw 'Manager 2 offline application import failed.'}
+& $launcher -InstallRoot $root -Action Apply -PackageDirectory $import.delivery -ConfirmMaintenance|Out-Null
+$state=Status
+if($state.application_sequence -ne 2 -or $state.manager -cne '2.0.0'){throw 'Application requiring new manager not committed.'}
+Write-Host 'PASS same fixed launcher imported and applied application requiring manager 2.'
+& $launcher -InstallRoot $root -Action Backup -ConfirmMaintenance|Out-Null
+$backup=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -Raw|ConvertFrom-Json
+if(-not $backup.integrity_verified){throw 'Manager backup did not verify.'}
+& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime '03:00'|Out-Null
+$taskName="$prefix-Apache-FullBackup";$task=Get-ScheduledTask -TaskName $taskName
+if($task.Actions.Arguments -notlike "*$launcher*"){throw 'Scheduled task does not use fixed bootstrap.'}
+Start-ScheduledTask -TaskName $taskName
+$ok=$false
+for($n=0;$n -lt 90;$n++){Start-Sleep -Seconds 2;$latest=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -Raw|ConvertFrom-Json;if($latest.sha256 -ne $backup.sha256 -and $latest.integrity_verified -and (Get-ScheduledTask -TaskName $taskName).State -ne 'Running'){$ok=$true;break}}
+if(-not $ok){throw 'Fixed launcher scheduled backup failed.'}
+Write-Host 'PASS future scheduled backup follows committed manager through stable launcher.'
+& (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
+if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
+[IO.File]::WriteAllText((Join-Path $Lab 'pos50-evidence.json'),(@{initial_manager=1;updated_manager=2;manager_1_archive_bytes=$metadata.manager_1_bytes;manager_2_archive_bytes=$metadata.manager_2_bytes;manager_corrupt_denied=$true;interrupted_manager_retained=$true;application_requires_manager_2=$true;scheduled_backup_fixed_launcher=$true;isolated_uninstall=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

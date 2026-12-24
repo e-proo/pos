@@ -87,7 +87,7 @@ try{
     $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
     $descriptor=Join-Path $i.root 'control\update-trust.json'
     $signedNew=Test-Path -LiteralPath $descriptor -PathType Leaf
-    if(-not $signedNew -and ($i.state.PSObject.Properties['trust_domain'] -or $i.state.PSObject.Properties['schema_version'])){throw 'Missing protected independent trust descriptor; legacy fallback forbidden.'}
+    if(-not $signedNew -and ($i.state.PSObject.Properties['trust_domain'] -or $i.state.PSObject.Properties['schema_version'] -or (Test-Path -LiteralPath (Join-Path $i.root 'control\manager-bootstrap.json')))){throw 'Missing protected independent trust descriptor; legacy fallback forbidden.'}
     if($signedNew){
         foreach($p in @($descriptor,(Join-Path $i.root 'control\update-trust'),(Join-Path $i.root 'control\update-candidates'))){Assert-UpdateProtectedPath $p}
         $schema=Get-SchemaVersion $i.state.database

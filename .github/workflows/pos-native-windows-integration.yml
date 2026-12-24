@@ -16,6 +16,8 @@ on:
       - 'tools/acceptance/pos-native-app-package.php'
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
+      - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-manager-publisher.php'
       - 'tools/acceptance/pos-native-postcommit-sale.py'
       - 'tools/acceptance/pos-native-app-package.ps1'
       - 'tools/acceptance/pos-app-build-audit.mjs'
@@ -32,7 +34,7 @@ permissions:
 jobs:
   native-install:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
@@ -166,6 +168,13 @@ jobs:
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-uninstall.ps1 -Root $root -Lab $lab
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Fresh independent manager install, self-update, required app and fixed scheduled backup
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-manager.ps1 -Lab $lab
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
       - name: Stop isolated old Apache fixture
         if: always()
         shell: powershell
@@ -208,4 +217,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/uninstall-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos48-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
           retention-days: 5
