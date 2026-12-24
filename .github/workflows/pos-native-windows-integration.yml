@@ -2,7 +2,10 @@ name: POS native Windows integration lab
 on:
   push:
     paths:
-      - 'tools/deployment/windows/Get-PosPinnedRuntime.ps1'
+      - 'tools/deployment/**'
+      - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-full-backup.php'
+      - 'tools/acceptance/pos-candidate-database.php'
       - '.github/workflows/pos-native-windows-integration.yml'
   workflow_dispatch:
 permissions:
