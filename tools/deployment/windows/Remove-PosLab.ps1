@@ -1,0 +1,195 @@
+#Requires -RunAsAdministrator
+#Requires -Version 5.1
+<#
+  Read-only by default. Only removes completed, loopback-only disposable
+  POSLab installations explicitly selected by the administrator.
+  Never removes shared VC++, unrelated services, or other POS installations.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$InstallRoot,
+    [Parameter(Mandatory)][string]$ExpectedServicePrefix,
+    [switch]$ConfirmRemoveLab,
+    [switch]$DiscardTrialData
+)
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Native Windows is required.' }
+$root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd([char]'\')
+if ($root -cnotmatch '^[A-Za-z]:\\POSLab[A-Za-z0-9_-]{1,19}$' -or $ExpectedServicePrefix -cne (Split-Path -Leaf $root)) {
+    throw 'Only an explicitly selected POSLab root with matching service prefix is supported.'
+}
+if ([bool]$ConfirmRemoveLab -ne [bool]$DiscardTrialData) {
+    throw 'Both -ConfirmRemoveLab and -DiscardTrialData are required to delete disposable data. Otherwise omit both for a plan.'
+}
+$entry = Get-Item -LiteralPath $root -Force
+if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Unsafe installation root.'
+}
+if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root)).DriveType -ne [IO.DriveType]::Fixed) {
+    throw 'Only a fixed local disk is supported.'
+}
+$control = Join-Path $root 'control'
+$statePath = Join-Path $control 'installed.json'
+foreach ($path in @($control, $statePath)) {
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe installation state path.' }
+}
+$state = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+$web = "$ExpectedServicePrefix-Apache"
+$db = "$ExpectedServicePrefix-MariaDB"
+if ($state.format -ne 1 -or $state.state -ne 'ready_local_only' -or $state.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9.-]+-[a-f0-9]{40}$' -or $state.release -cnotmatch '(?:^|-)lab(?:-|$)' -or $state.apache_service -cne $web -or $state.mariadb_service -cne $db -or $state.url -notmatch '^http://127\.0\.0\.1:[0-9]+/$') {
+    throw 'Installation is not a verified disposable local POS lab.'
+}
+foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
+    if (Test-Path -LiteralPath (Join-Path $root $flag)) {
+        throw 'Finish or recover pending maintenance and disable LAN with the supported tools before removal.'
+    }
+}
+foreach ($dir in Get-ChildItem -LiteralPath $control -Directory -Force) {
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe control subdirectory.' }
+    if ($dir.Name -cmatch '^[a-f0-9]{32}$') {
+        $events = @(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File | Sort-Object Name)
+        if (-not $events.Count -or $events[-1].Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Incomplete update journal.' }
+        $last = [IO.File]::ReadAllText($events[-1].FullName) | ConvertFrom-Json
+        if ($last.state -notin @('committed','aborted')) { throw 'Recover unfinished update first.' }
+    }
+}
+$marker = Join-Path $control 'lab-removal.json'
+$resuming = Test-Path -LiteralPath $marker
+if ($resuming) {
+    if ((Get-Item -LiteralPath $marker -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe removal record.' }
+    $previous = [IO.File]::ReadAllText($marker) | ConvertFrom-Json
+    if ($previous.root -cne $root -or $previous.prefix -cne $ExpectedServicePrefix -or $previous.release -cne $state.release -or -not $previous.discard) {
+        throw 'Removal record does not match selected lab.'
+    }
+}
+function Get-OwnedServices {
+    $all = @(Get-CimInstance Win32_Service)
+    foreach ($other in $all) {
+        if ($other.Name -notin @($web,$db) -and $other.PathName -like "*$root\*") { throw 'An unexpected service references this root.' }
+    }
+    foreach ($pair in @(@($web,'runtime\apache\bin\httpd.exe'),@($db,'runtime\mariadb\bin\mariadbd.exe'))) {
+        $name = $pair[0]
+        $svc = $all | Where-Object Name -eq $name
+        if (-not $svc) {
+            if (-not $resuming) { throw "Service $name is missing; no removal attempted." }
+            continue
+        }
+        $expected = Join-Path $root $pair[1]
+        $image = $svc.PathName.Trim()
+        $starts = $image.StartsWith('"' + $expected + '"',[StringComparison]::OrdinalIgnoreCase) -or $image.Equals($expected,[StringComparison]::OrdinalIgnoreCase) -or $image.StartsWith($expected + ' ',[StringComparison]::OrdinalIgnoreCase)
+        if (-not $starts -or $svc.StartName -ine "NT SERVICE\$name" -or ($name -eq $db -and $image -notlike "*$root\config\db\my.ini*")) {
+            throw "Service $name does not belong to the selected isolated root."
+        }
+        $handle = Get-Service -Name $name
+        try {
+            if (@($handle.DependentServices | Where-Object Name -notin @($web,$db)).Count) { throw 'An unrelated service depends on this lab.' }
+        } finally { $handle.Dispose() }
+        $name
+    }
+}
+$taskName = "$web-FullBackup"
+$expectedScript = Join-Path $root 'management\windows\Invoke-PosFullBackup.ps1'
+function Get-OwnedBackupTask {
+    $rootReference = [regex]::Escape($root) + '(?:\\|["''\s]|$)'
+    foreach ($task in Get-ScheduledTask) {
+        $actions = @($task.Actions)
+        $referencesRoot = @($actions | Where-Object { $_.Arguments -match $rootReference -or $_.Execute -match $rootReference }).Count -ne 0
+        $nameMatches = $task.TaskName -eq $taskName -and $task.TaskPath -eq '\'
+        if ($nameMatches) {
+            if ($actions.Count -ne 1 -or $actions[0].Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or $actions[0].Arguments -cne ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$expectedScript+'" -InstallRoot "'+$root+'" -Scheduled')) {
+                throw 'Scheduled backup action is not the expected isolated POS task.'
+            }
+            if ($task.State -eq 'Running') { throw 'Wait for the running backup to finish before removal.' }
+            $task
+        } elseif ($referencesRoot) { throw 'An unexpected scheduled task references the selected root.' }
+    }
+}
+$shortcut = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) "$ExpectedServicePrefix.url"
+function Test-OwnedShortcut {
+    if (-not (Test-Path -LiteralPath $shortcut)) { return $false }
+    $file = Get-Item -LiteralPath $shortcut -Force
+    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.PSIsContainer -or [IO.File]::ReadAllText($shortcut).Trim() -cne ("[InternetShortcut]"+[Environment]::NewLine+"URL="+$state.url)) {
+        throw 'Shortcut is not the one created by this installation.'
+    }
+    return $true
+}
+# No recursive Windows enumeration can traverse a link; only the two
+# internally targeted release junctions per generation are permitted.
+function Get-SafeTreePlan {
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($root)
+    $junctions = [Collections.Generic.List[string]]::new()
+    [long]$bytes = 0
+    while ($pending.Count) {
+        foreach ($item in Get-ChildItem -LiteralPath ($pending.Pop()) -Force) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                $relative = $item.FullName.Substring($root.Length+1)
+                if ($relative -cmatch '^releases\\[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.-]*\\writable$') { $target = Join-Path $root 'writable' }
+                elseif ($relative -cmatch '^releases\\[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.-]*\\public\\uploads$') { $target = Join-Path $root 'media' }
+                else { throw "Unknown reparse point in lab: $relative" }
+                $actual = @($item.Target)
+                if ($item.LinkType -ne 'Junction' -or $actual.Count -ne 1 -or [IO.Path]::GetFullPath([string]$actual[0]).TrimEnd([char]'\') -ine $target) { throw 'Unexpected managed junction target.' }
+                $junctions.Add($item.FullName)
+            } elseif ($item.PSIsContainer) { $pending.Push($item.FullName) }
+            else { $bytes += $item.Length }
+        }
+    }
+    [pscustomobject]@{junctions=$junctions.ToArray();bytes=$bytes}
+}
+$services = @(Get-OwnedServices)
+$tasks = @(Get-OwnedBackupTask)
+$hasShortcut = Test-OwnedShortcut
+$tree = Get-SafeTreePlan
+if (-not $ConfirmRemoveLab) {
+    [pscustomobject]@{state='plan_only';root=$root;services=$services;scheduled_tasks=@($tasks.TaskName);desktop_shortcut=$hasShortcut;estimated_bytes=$tree.bytes;shared_vc_runtime_retained=$true;data_will_be_deleted=$false} | ConvertTo-Json -Depth 4
+    return
+}
+if ((Get-Location).ProviderPath.StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase) -or (Get-Location).ProviderPath -ieq $root) { throw 'Change to a directory outside the lab before removing it.' }
+$lock = [IO.File]::Open((Join-Path $control '.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+try {
+    $services = @(Get-OwnedServices); $tasks = @(Get-OwnedBackupTask); $hasShortcut = Test-OwnedShortcut; $tree = Get-SafeTreePlan
+    if (-not $resuming) {
+        $record = @{root=$root;prefix=$ExpectedServicePrefix;release=$state.release;discard=$true;utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json
+        $stream = [IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $data = [Text.Encoding]::UTF8.GetBytes($record); $stream.Write($data,0,$data.Length);$stream.Flush($true) } finally { $stream.Dispose() }
+    }
+    foreach ($task in $tasks) {
+        Disable-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath | Out-Null
+        if ((Get-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath).State -eq 'Running') { throw 'Backup started during removal; wait and retry.' }
+    }
+    foreach ($name in @($web,$db)) {
+        if ($name -in $services) {
+            Set-Service -Name $name -StartupType Disabled
+            Stop-Service -Name $name
+            $handle = Get-Service -Name $name
+            try { $handle.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped,[TimeSpan]::FromSeconds(60)) } finally { $handle.Dispose() }
+        }
+    }
+    if (@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$root\*" }).Count) { throw 'A process still uses this lab; data retained.' }
+    foreach ($task in $tasks) { Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false }
+    foreach ($name in @($web,$db)) {
+        if ($name -in $services) {
+            & "$env:SystemRoot\System32\sc.exe" delete $name | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not unregister service $name; data retained." }
+        }
+    }
+    for ($attempt=0;$attempt -lt 20;$attempt++) {
+        if (-not @(Get-CimInstance Win32_Service | Where-Object Name -in @($web,$db)).Count) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (@(Get-CimInstance Win32_Service | Where-Object Name -in @($web,$db)).Count) { throw 'Service removal pending. Close Services console, retry after reboot; lab data retained.' }
+    if (Test-OwnedShortcut) { Remove-Item -LiteralPath $shortcut -Force }
+    $tree = Get-SafeTreePlan
+    foreach ($junction in $tree.junctions) { [IO.Directory]::Delete($junction,$false) }
+    if ((Get-SafeTreePlan).junctions.Count) { throw 'Lab link cleanup incomplete.' }
+} finally { $lock.Dispose() }
+# Rename first so an interrupted file delete cannot leave a root resembling an
+# active installation. No unrelated sibling directory is ever targeted.
+$quarantine = $root + '.removing-' + [Guid]::NewGuid().ToString('N')
+[IO.Directory]::Move($root,$quarantine)
+try {
+    Remove-Item -LiteralPath $quarantine -Recurse -Force
+    if (Test-Path -LiteralPath $quarantine) { throw 'Residual files remain.' }
+} catch { throw "Lab services removed; isolated residue retained at $quarantine. Contact administrator." }
+[pscustomobject]@{state='lab_removed';root=$root;approximate_bytes_reclaimed=$tree.bytes;shared_vc_runtime_retained=$true;data_discarded=$true} | ConvertTo-Json -Depth 3

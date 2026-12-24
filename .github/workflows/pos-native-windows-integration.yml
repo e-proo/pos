@@ -11,6 +11,7 @@ on:
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-recovery.ps1'
       - 'tools/acceptance/pos-native-schedule.ps1'
+      - 'tools/acceptance/pos-native-uninstall.ps1'
       - 'tools/acceptance/pos-native-existing-apache.ps1'
       - 'tools/acceptance/pos-full-backup.php'
       - 'tools/acceptance/pos-candidate-database.php'
@@ -127,6 +128,14 @@ jobs:
           $ErrorActionPreference='Stop'
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Remove only the isolated test installation and recheck unrelated Apache
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-uninstall.ps1 -Root $root -Lab $lab
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
       - name: Stop isolated old Apache fixture
         if: always()
         shell: powershell
@@ -166,4 +175,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/lab-public.pem
             ${{ runner.temp }}/pos-native-lab/recovery-evidence.json
             ${{ runner.temp }}/pos-native-lab/schedule-evidence.json
+            ${{ runner.temp }}/pos-native-lab/uninstall-evidence.json
           retention-days: 5
