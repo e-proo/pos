@@ -91,6 +91,10 @@ jobs:
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           if(Test-Path "$root\control\FAILED.json"){Get-Content "$root\control\FAILED.json"}
           if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 75}
+          if(Test-Path "$root\logs\installer\maintenance.log"){
+            Get-Content "$root\logs\installer\maintenance.log" -Tail 35 | ForEach-Object {$_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]'}
+          }
+          Get-ChildItem "$root\control" -Filter 'failed-*.log' -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {Get-Content -LiteralPath $_.FullName -Tail 5 | ForEach-Object {$_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]'}}
           if(Test-Path "$root\logs\apache\error.log"){Get-Content "$root\logs\apache\error.log" -Tail 15}
           if(Test-Path "$root\logs\apache\access.log"){Get-Content "$root\logs\apache\access.log" -Tail 8}
           # Disposable fixture only. Show exception locations, with credential-like hex and quoted values masked.

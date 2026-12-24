@@ -19,6 +19,8 @@ try{
     $last=Join-Path $i.root 'control\last-backup.json';$lastTemp=Join-Path $work 'last-backup.json';Write-PosLanRecord $lastTemp @{created_utc=[DateTime]::UtcNow.ToString('o');backup=$result.backup.backup;sha256=$result.backup.sha256;integrity_verified=$true;restore_verified=$false};if(Test-Path -LiteralPath $last){Replace-PosLanFile $lastTemp $last}else{Move-Item -LiteralPath $lastTemp -Destination $last}
     $result.backup|ConvertTo-Json -Depth 4
 }catch{
+    # Private diagnostic stays outside the public site; never include SQL input or credentials.
+    try{[IO.File]::AppendAllText($i.log,("Backup stage error: "+$_.Exception.GetType().Name+": "+($_.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]')+"`r`n"),[Text.UTF8Encoding]::new($false))}catch{}
     if($owned){try{Open-PosAfterMaintenance $i;Move-Item -LiteralPath $pending -Destination (Join-Path $work 'failed.json');$owned=$false}catch{}}
     throw 'Backup could not complete. No original database restore was attempted. Inspect protected log; recover interrupted service only with ResumeInterruptedBackup.'
 }finally{$env:PATH=$oldPath;$lock.Dispose()}
