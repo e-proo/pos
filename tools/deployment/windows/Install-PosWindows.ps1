@@ -111,9 +111,19 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     Wait-Db $client $bootClient
     $step='rotate bootstrap credentials and create least-privilege DB users';[void](LocalSql $client $bootClient ([IO.File]::ReadAllText($bootSql)))
     Wait-Db $client $rootClient
+    # Windows vendor initializer may add root or anonymous accounts for the actual
+    # machine hostname. Remove only those unwanted accounts on this fresh, isolated
+    # server before enabling TCP; do not relax the zero-unsafe-accounts invariant.
+    $step='remove extra vendor bootstrap accounts'
+    $extraAccounts=LocalSql $client $rootClient "SELECT CONCAT('DROP USER IF EXISTS ',QUOTE(User),'@',QUOTE(Host),';') FROM mysql.user WHERE (User='root' AND Host<>'localhost') OR User='';"
+    foreach($statement in ($extraAccounts.Output -split '\r?\n')){
+        if(-not $statement.Trim()){continue}
+        if($statement -cnotmatch "^DROP USER IF EXISTS '(?:root|)'@'[A-Za-z0-9_.:%-]+';$"){throw 'Unrecognized fresh bootstrap account; database remains closed.'}
+        [void](LocalSql $client $rootClient $statement)
+    }
     $unsafeAccounts=LocalSql $client $rootClient "SELECT COUNT(*) FROM mysql.user WHERE (User='root' AND Host<>'localhost') OR User='';"
     if($unsafeAccounts.Output.Trim() -ne '0'){throw 'Unexpected anonymous or non-local root account; database remains closed.'}
-    [void](Native $dbAdmin @("--defaults-file=$rootClient",'shutdown') '' '' 45)
+    $step='stop private bootstrap database';[void](Native $dbAdmin @("--defaults-file=$rootClient",'shutdown') '' '' 45)
     if(-not $bootstrapProcess.WaitForExit(45000)){throw 'Private bootstrap instance did not stop gracefully.'};$bootShutdown=$true
     # Temporary root and SQL files are no longer valid; they are not retained in the persistent root configuration.
     foreach($file in @($bootSql,$bootClient,$bootIni)){Remove-Item -LiteralPath $file -Force}
