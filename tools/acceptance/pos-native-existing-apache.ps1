@@ -65,9 +65,7 @@ if($Action -eq 'Check'){
 if($Action -eq 'Stop' -and (Test-Path -LiteralPath $record)){
     $f=[IO.File]::ReadAllText($record)|ConvertFrom-Json
     $service=Get-CimInstance Win32_Service -Filter "Name='$($f.service)'" -ErrorAction SilentlyContinue
-    if($service -and $f.service -match '^POSExistingApache[0-9]+
-}
- -and $service.PathName -like "*$($f.exe)*"){
+    if($service -and $f.service -match '^POSExistingApache[0-9]+$' -and $service.PathName -like "*$($f.exe)*"){
         Stop-Service -Name $f.service -ErrorAction SilentlyContinue
         Import-Module (Join-Path $Lab 'distribution\deployment\windows\PosNative.psm1')
         [void](Invoke-PosNative -Exe $f.exe -Arguments @('-k','uninstall','-n',$f.service))
