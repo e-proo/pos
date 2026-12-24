@@ -1,6 +1,6 @@
 # POS-46 — خط أساس الجودة قبل منظومة التحديث الإنتاجية
 
-**الحالة:** معالجة الأسباب جارية؛ الإغلاق بعد CI الإلزامي على commit الإصلاح وأدلة المختبر. لا نشر تجاري أو تغيير قاعدة عميل.
+**الحالة:** القبول الهندسي لبوابات POS-46 نجح على commit الإصلاح `651d03652b6bfc86afe0293764389218e814274f` في 25 ديسمبر 2026، مع بقاء القبول الميداني وPOS-44 منفصلين. لا نشر تجاري أو تغيير قاعدة عميل.
 
 ## الفحص المرجعي
 
@@ -29,4 +29,42 @@
 
 - اختبار مقارن ملاحظات PHP-CS-Fixer: أربع حالات ناجحة؛ تحقق من تقرير baseline/after للواجهات الثلاث ولا مقترحات جديدة.
 - YAML وبناء shell syntax للـworkflows المعنية، وPHP lint للواجهات الثلاث ناجحة في بيئة الاختبار.
-- سجل CI النهائي والنتائج المقاسة تضاف بعد اختبار نفس commit؛ لا تقدم حالة pending على أنها success.
+- Rector dry-run بالكامل نجح محليًا على PHP 8.4.29. النتائج التالية تحققت أيضًا على نفس commit في CI.
+
+
+## القبول النهائي في GitHub CI — 25 ديسمبر 2026، 00:40 تقريبًا بتوقيت اليمن
+
+جميع التشغيلات أدناه على commit الإصلاح `651d03652b6bfc86afe0293764389218e814274f`، لا مجرد نجاح قديم على رأس مختلف.
+
+| بوابة | النتيجة |
+|---|---|
+| [PHPUnit 51670404281](https://github.com/e-proo/pos/actions/runs/51670404281) | **16/16** على PHP 8.2–8.5 × MySQL 8.0/8.4 وMariaDB 10.6/10.11؛ كل job شغّل 8,210 اختبارًا؛ 131,360 تشغيل اختبار عبر المصفوفة (ليست اختبارات فريدة)، 216,474 assertions مجمعة. لا Errors/Failures؛ تحذير PHPUnit Deprecation واحد في كل job غير حاجب. |
+| [PHP Lint/Rector 51670404294](https://github.com/e-proo/pos/actions/runs/51670404294) | 5/5 jobs: lint PHP 8.2/8.3/8.4/8.5 وRector. |
+| [Coding Standards 51670404365](https://github.com/e-proo/pos/actions/runs/51670404365) | 4/4 PHP versions؛ baseline_files_with_findings = current_files_with_findings = 1264؛ new_or_worsened_files فارغ. تقارير كاملة متاحة في artifacts؛ لا ندّعي إزالة الدين القديم. |
+| [Build and Release 51670404319](https://github.com/e-proo/pos/actions/runs/51670404319) | Build وDocker validation ناجحان، بدون نشر registry؛ legacy preview/official draft متخطيان كما هو مقصود (ليس إصدارًا منشورًا). |
+| [Windows native 51670404275](https://github.com/e-proo/pos/actions/runs/51670404275) | بناء الأصول، تجميع الحزمة الموقعة المختبرية، تثبيت الخدمات، عزل Apache آخر، تحديث side-by-side، النسخ المشفر، استعادة مستقلة، تراجع مرشح فاشل، مهمة backup تحت SYSTEM، إزالة المختبر دون مساس بfixture الآخر؛ كل الخطوات ناجحة. |
+
+### تفاصيل مصفوفة قواعد البيانات
+
+| البيئة | الاختبارات | التأكيدات | فحص المشغل بصلاحيات محدودة |
+|---|---:|---:|---|
+| [PHP 8.2 / mysql:8.4 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111677) | 8210 | 13543 | نجح |
+| [PHP 8.3 / mysql:8.0 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111911) | 8210 | 13529 | نجح |
+| [PHP 8.4 / mysql:8.0 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111925) | 8210 | 13524 | نجح |
+| [PHP 8.2 / mariadb:10.11 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111932) | 8210 | 13529 | نجح |
+| [PHP 8.3 / mariadb:10.11 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111933) | 8210 | 13519 | نجح |
+| [PHP 8.4 / mysql:8.4 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721111990) | 8210 | 13525 | نجح |
+| [PHP 8.5 / mysql:8.0 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112003) | 8210 | 13529 | نجح |
+| [PHP 8.4 / mariadb:10.6 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112027) | 8210 | 13534 | نجح |
+| [PHP 8.3 / mariadb:10.6 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112062) | 8210 | 13525 | نجح |
+| [PHP 8.2 / mariadb:10.6 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112086) | 8210 | 13521 | نجح |
+| [PHP 8.5 / mariadb:10.6 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112108) | 8210 | 13522 | نجح |
+| [PHP 8.5 / mysql:8.4 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112128) | 8210 | 13542 | نجح |
+| [PHP 8.2 / mysql:8.0 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112151) | 8210 | 13532 | نجح |
+| [PHP 8.5 / mariadb:10.11 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112185) | 8210 | 13540 | نجح |
+| [PHP 8.3 / mysql:8.4 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112195) | 8210 | 13532 | نجح |
+| [PHP 8.4 / mariadb:10.11 Tests](https://github.com/e-proo/pos/actions/runs/51670404281/job/159721112206) | 8210 | 13528 | نجح |
+
+### قرار الإغلاق الهندسي
+
+أُعيدت بوابات الاختبار والتجميع إلى النجاح دون صلاحية SUPER، دون تعطيل فحوص المخزون، ودون حذف بيانات أو دفع صورة Docker. ما يزال أسلوب التنسيق القديم دينًا منفصلًا موثقًا؛ يسجل gate أي زيادة. هذه النتيجة تثبت جاهزية **خط أساس التطوير** للانتقال إلى POS-47، وليست إذنًا للتسليم التجاري أو ادعاء قبول أجهزة Windows 10/11 الفعلية. المختبر استعمل مفتاح نشر مؤقتًا ولم يُنشر تحديث لعميل. القبول الميداني، مفاتيح الناشر الدائمة، والبوابة الخاصة تبقى مراحل منفصلة.\n
