@@ -294,8 +294,12 @@
                     <?= form_input([
                         'name'  => 'gcaptcha_secret_key',
                         'id'    => 'gcaptcha_secret_key',
-                        'class' => 'form-control input-sm required',
-                        'value' => $config['gcaptcha_secret_key']
+                        'type'  => 'password',
+                        'class' => 'form-control input-sm',
+                        'autocomplete' => 'new-password',
+                        'value' => '',
+                        'placeholder' => !empty($config['gcaptcha_secret_key']) ? '••••••••' : '',
+                        'data-secret-set' => empty($config['gcaptcha_secret_key']) ? '0' : '1'
                     ]) ?>
                 </div>
             </div>
@@ -486,7 +490,9 @@
                     required: "#gcaptcha_enable:checked"
                 },
                 gcaptcha_secret_key: {
-                    required: "#gcaptcha_enable:checked"
+                    required: function() {
+                        return $('#gcaptcha_enable').is(':checked') && $('#gcaptcha_secret_key').attr('data-secret-set') !== '1';
+                    }
                 }
             },
 

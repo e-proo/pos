@@ -42,7 +42,7 @@ class Attributes extends Secure_Controller
         $limit  = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort   = $this->sanitizeSortColumn(attribute_definition_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'definition_id');
-        $order  = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order  = $this->sanitizeSortOrder($this->request->getGet('order'));
 
         $attributes = $this->attribute->search($search, $limit, $offset, $sort, $order);
         $total_rows = $this->attribute->get_found_rows($search);

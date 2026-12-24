@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\SafeCsvUpload;
+
 use App\Models\Customer;
 use App\Models\Customer_opening_balance;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -48,7 +50,8 @@ class Opening_balances extends Secure_Controller
             $amount = $this->field('amount');
             $due = $this->field('due_date');
             if ($upload && $upload->getError() !== UPLOAD_ERR_NO_FILE) {
-                if (implode('', [$customer, $reference, $amount, $due]) !== '' || !$upload->isValid() || $upload->getSize() > 131072) {
+                if (implode('', [$customer, $reference, $amount, $due]) !== '' || !$upload->isValid() || strtolower($upload->getClientExtension()) !== 'csv'
+                    || !SafeCsvUpload::validPath($upload->getTempName(), 131072)) {
                     throw new DomainException('csv');
                 }
                 $lines = $this->readCsv($upload->getTempName());

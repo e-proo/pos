@@ -32,7 +32,7 @@ class Employees extends Persons
         $limit  = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort   = $this->sanitizeSortColumn(person_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'people.person_id');
-        $order  = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order  = $this->sanitizeSortOrder($this->request->getGet('order'));
 
         $employees = $this->employee->search($search, $limit, $offset, $sort, $order);
         $total_rows = $this->employee->get_found_rows($search);
@@ -43,6 +43,17 @@ class Employees extends Persons
         }
 
         return $this->response->setJSON(['total' => $total_rows, 'rows' => $data_rows]);
+    }
+
+    /** The inherited Persons handler could return any customer/supplier by ID. */
+    public function getRow(int $row_id): ResponseInterface
+    {
+        $person = $this->employee->getInfo($row_id);
+        if ((int) ($person->person_id ?? 0) !== $row_id || $row_id < 1 || (int) ($person->deleted ?? 1) !== 0) {
+            return $this->response->setStatusCode(404);
+        }
+        return $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setJSON(get_person_data_row($person));
     }
 
     /**

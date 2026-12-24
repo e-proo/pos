@@ -11,6 +11,7 @@
  * @var array $taxes
  * @var array $config
  */
+$safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_logo'] ?? ''));
 ?>
 
 <!doctype html>
@@ -35,8 +36,8 @@
         <table id="info">
             <tr>
                 <td id="logo">
-                    <?php if ($config['company_logo'] != '') { ?>
-                        <img id="image" src="<?= esc('uploads/' . $config['company_logo'], 'url') ?>" alt="company_logo">
+                    <?php if ($safeLogoName != '') { ?>
+                        <img id="image" src="<?= esc('uploads/' . $safeLogoName, 'url') ?>" alt="company_logo">
                     <?php } ?>
                 </td>
                 <td id="customer-title">

@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\SafeCsvUpload;
+
 use App\Libraries\CollectionFollowupInput;
 use App\Libraries\CustomerActivityReport;
 use App\Libraries\CustomerStatementExport;
@@ -701,7 +703,7 @@ class Customers extends Persons
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort = $this->sanitizeSortColumn(customer_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'people.person_id');
-        $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order = $this->sanitizeSortOrder($this->request->getGet('order'));
 
         $people = $this->customer->search($search, $limit, $offset, $sort, $order)->getResult();
         $totalRows = $this->customer->get_found_rows($search);
@@ -975,8 +977,7 @@ class Customers extends Persons
      */
     public function postImportCsvFile(): ResponseInterface
     {
-        if (($_FILES['file_path']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
-            || !is_string($_FILES['file_path']['tmp_name'] ?? null)) {
+        if (!SafeCsvUpload::validFileArray($_FILES['file_path'] ?? null)) {
             return $this->response->setJSON(['success' => false, 'message' => lang('Customers.csv_import_failed')]);
         } else {
             if (($handle = fopen($_FILES['file_path']['tmp_name'], 'r')) !== false) {

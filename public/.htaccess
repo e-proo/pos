@@ -11,6 +11,12 @@ Options All -Indexes
     Options +SymLinksIfOwnerMatch
     RewriteEngine On
 
+    # Never serve private files, hidden metadata, backups or arbitrary PHP.
+    RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
+    RewriteRule ^(?:app|vendor|writable|tests|tools|docs|docker|node_modules)(?:/|$) - [F,L,NC]
+    RewriteRule \.(?:env|ini|sql|log|bak|backup|dump|sqlite3?|pem|key|pfx|p12|phar|phtml|phps)(?:$|/) - [F,L,NC]
+    RewriteRule ^(?!index\.php(?:/|$)).*\.php[0-9]*(?:$|/) - [F,L,NC]
+
     # If you installed CodeIgniter in a subfolder, you will need to
     # change the following line to match the subfolder you need.
     # http://httpd.apache.org/docs/current/mod/mod_rewrite.html#rewritebase

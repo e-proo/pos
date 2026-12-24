@@ -16,6 +16,7 @@ use App\Libraries\PurchasePrint;
  * @var string $barcode
  * @var array $config
  */
+$safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_logo'] ?? ''));
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
@@ -51,9 +52,9 @@ if (isset($error_message)) {
 
 <div id="receipt_wrapper" class="pw-panel">
     <div id="receipt_header">
-        <?php if ($config['company_logo'] != '') { ?>
+        <?php if ($safeLogoName != '') { ?>
             <div id="company_name">
-                <img id="image" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="company_logo">
+                <img id="image" src="<?= base_url('uploads/' . esc($safeLogoName, 'url')) ?>" alt="company_logo">
             </div>
         <?php } ?>
 

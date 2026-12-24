@@ -946,40 +946,25 @@ class Item extends Model
         return $this->db->transStatus();
     }
 
-    public function get_search_suggestion_format(?string $seed = null): string
+    public function get_search_suggestion_format(?string $seed = null, bool $includeCost = true): string
     {
-        $config = config(OSPOS::class)->settings;
-
-        $suggestionsFirstColumn = $this->suggestionColumnIsAllowed($config['suggestions_first_column'])
-            ? $config['suggestions_first_column']
-            : 'name';
-        $seed .= ',' . $suggestionsFirstColumn;
-
-        if ($config['suggestions_second_column'] !== '' && $this->suggestionColumnIsAllowed($config['suggestions_second_column'])) {
-            $seed .= ',' . $config['suggestions_second_column'];
-        }
-
-        if ($config['suggestions_third_column'] !== '' && $this->suggestionColumnIsAllowed($config['suggestions_third_column'])) {
-            $seed .= ',' . $config['suggestions_third_column'];
+        [$first, $second, $third] = $this->suggestionColumns($includeCost);
+        $seed .= ',' . $first;
+        foreach ([$second, $third] as $column) {
+            if ($column !== '') {
+                $seed .= ',' . $column;
+            }
         }
 
         return $seed;
     }
 
-    public function get_search_suggestion_label(object $result_row): string
+    public function get_search_suggestion_label(object $result_row, bool $includeCost = true): string
     {
         $config = config(OSPOS::class)->settings;
 
         $label = '';
-        $label1 = $this->suggestionColumnIsAllowed($config['suggestions_first_column'])
-            ? $config['suggestions_first_column']
-            : 'name';
-        $label2 = $this->suggestionColumnIsAllowed($config['suggestions_second_column'])
-            ? $config['suggestions_second_column']
-            : '';
-        $label3 = $this->suggestionColumnIsAllowed($config['suggestions_third_column'])
-            ? $config['suggestions_third_column']
-            : '';
+        [$label1, $label2, $label3] = $this->suggestionColumns($includeCost);
 
         $this->format_result_numbers($result_row);
 
@@ -1001,6 +986,18 @@ class Item extends Model
         }
 
         return $label;
+    }
+
+    private function suggestionColumns(bool $includeCost): array
+    {
+        $config = config(OSPOS::class)->settings;
+        $columns = [];
+        foreach (['first', 'second', 'third'] as $position) {
+            $column = $config['suggestions_' . $position . '_column'];
+            $allowed = $this->suggestionColumnIsAllowed($column) && ($includeCost || $column !== 'cost_price');
+            $columns[] = $allowed ? $column : ($position === 'first' ? 'name' : '');
+        }
+        return $columns;
     }
 
     /**
@@ -1043,31 +1040,31 @@ class Item extends Model
         }
     }
 
-    public function get_search_suggestions(string $search, array $filters = ['is_deleted' => false, 'search_custom' => false], bool $unique = false, int $limit = 25): array
+    public function get_search_suggestions(string $search, array $filters = ['is_deleted' => false, 'search_custom' => false], bool $unique = false, int $limit = 25, bool $includeCost = true): array
     {
         $suggestions = [];
         $nonKit = [ITEM, ITEM_AMOUNT_ENTRY];
 
         $builder = $this->db->table('items');
-        $builder->select($this->get_search_suggestion_format('item_id, name, pack_name'));
+        $builder->select($this->get_search_suggestion_format('item_id, name, pack_name', $includeCost));
         $builder->where('deleted', $filters['is_deleted']);
         $builder->whereIn('item_type', $nonKit); // Standard, exclude kit items since kits will be picked up later
         $builder->like('name', $search);
         $builder->orderBy('name', 'asc');
 
         foreach ($builder->get()->getResult() as $row) {
-            $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
+            $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row, $includeCost)];
         }
 
         $builder = $this->db->table('items');
-        $builder->select($this->get_search_suggestion_format('item_id, item_number, pack_name'));
+        $builder->select($this->get_search_suggestion_format('item_id, item_number, pack_name', $includeCost));
         $builder->where('deleted', $filters['is_deleted']);
         $builder->whereIn('item_type', $nonKit); // Standard, exclude kit items since kits will be picked up later
         $builder->like('item_number', $search);
         $builder->orderBy('item_number', 'asc');
 
         foreach ($builder->get()->getResult() as $row) {
-            $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
+            $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row, $includeCost)];
         }
 
         if (!$unique) {
@@ -1100,13 +1097,13 @@ class Item extends Model
 
             // Search by description
             $builder = $this->db->table('items');
-            $builder->select($this->get_search_suggestion_format('item_id, name, pack_name, description'));
+            $builder->select($this->get_search_suggestion_format('item_id, name, pack_name, description', $includeCost));
             $builder->where('deleted', $filters['is_deleted']);
             $builder->like('description', $search);
             $builder->orderBy('description', 'asc');
 
             foreach ($builder->get()->getResult() as $row) {
-                $entry = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
+                $entry = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row, $includeCost)];
 
                 if (!array_walk($suggestions, function ($value, $label) use ($entry) {
                     return $entry['label'] != $label;
@@ -1126,7 +1123,7 @@ class Item extends Model
                 $builder->whereIn('item_type', $nonKit); // Standard, exclude kit items since kits will be picked up later
 
                 foreach ($builder->get()->getResult() as $row) {
-                    $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
+                    $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row, $includeCost)];
                 }
             }
         }

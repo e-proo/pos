@@ -14,8 +14,8 @@ function generateStockLocationHeaders(array $locations): string
 {
     $locationHeaders = '';
 
-    foreach ($locations as $locationName) {
-        $locationHeaders .= ',"location_' . $locationName . '"';
+    foreach (array_unique($locations) as $locationName) {
+        $locationHeaders .= ',"location_' . str_replace('"', '""', $locationName) . '"';
     }
 
     return $locationHeaders;
@@ -26,8 +26,8 @@ function generateAttributeHeaders(array $attributeNames): string
     $attributeHeaders = '';
     unset($attributeNames[-1]);
 
-    foreach ($attributeNames as $attributeName) {
-        $attributeHeaders .= ',"attribute_' . $attributeName . '"';
+    foreach (array_unique($attributeNames) as $attributeName) {
+        $attributeHeaders .= ',"attribute_' . str_replace('"', '""', $attributeName) . '"';
     }
 
     return $attributeHeaders;
@@ -49,9 +49,11 @@ function getCsvFile(string $fileName, array &$failedLines = [], array &$headers 
             fseek($csvFile, 3);
         }
 
-        $parsedHeaders = fgetcsv($csvFile);
+        $parsedHeaders = fgetcsv($csvFile, 0, ',', '"', '');
 
-        if (!is_array($parsedHeaders) || $parsedHeaders === [null]) {
+        if (!is_array($parsedHeaders) || $parsedHeaders === [null]
+            || count($parsedHeaders) > \App\Libraries\SafeCsvUpload::MAX_COLUMNS
+            || count(array_unique($parsedHeaders)) !== count($parsedHeaders)) {
             fclose($csvFile);
 
             return $csvRows;
@@ -60,7 +62,11 @@ function getCsvFile(string $fileName, array &$failedLines = [], array &$headers 
         $headers = $parsedHeaders;
         $rowIndex = 0;
 
-        while (($row = fgetcsv($csvFile)) !== false) {
+        while (($row = fgetcsv($csvFile, 0, ',', '"', '')) !== false) {
+            if ($rowIndex >= \App\Libraries\SafeCsvUpload::MAX_ROWS) {
+                $failedLines[] = $rowIndex + 2;
+                break;
+            }
             if ($row !== [null]) {
                 if (is_array($row) && count($headers) === count($row)) {
                     $csvRows[$rowIndex] = array_combine($headers, $row);

@@ -20,6 +20,7 @@ $storeName = trim((string) ($config['company'] ?? ''));
 $loginLabel = lang('Login.login');
 $pageTitle = $storeName === '' ? $loginLabel : $storeName . ' | ' . $loginLabel;
 $welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName]);
+$safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_logo'] ?? ''));
 ?>
 
 <!doctype html>
@@ -51,8 +52,8 @@ $welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName])
     <main class="d-flex justify-content-around align-items-center flex-grow-1">
         <div class="container-login container-fluid d-flex flex-column flex-md-row bg-body shadow rounded m-3 p-4 p-md-0">
             <div class="box-logo d-flex flex-column justify-content-center align-items-center border-end border-secondary-subtle px-4 pb-3 p-md-4">
-                <?php if (isset($config['company_logo']) && !empty($config['company_logo'])): ?>
-                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
+                <?php if ($safeLogoName !== ''): ?>
+                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($safeLogoName, 'url')) ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
                 <?php else: ?>
                     <img class="logo pos-store-logo" src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>"
                          width="144" height="144" alt="">

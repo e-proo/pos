@@ -90,14 +90,8 @@ class Email_lib
      */
     public function getLogoMimeType(): string
     {
-        $logoPath = FCPATH . 'uploads/' . $this->config['company_logo'];
-
-        if (!empty($this->config['company_logo']) && file_exists($logoPath)) {
-            $mimeType = mime_content_type($logoPath);
-            return $mimeType !== false ? $mimeType : '';
-        }
-
-        return '';
+        $path = SafeMedia::resolve(FCPATH . 'uploads', (string)$this->config['company_logo']);
+        return $path === null ? '' : ((@getimagesize($path)['mime'] ?? ''));
     }
 
     /**
@@ -107,15 +101,7 @@ class Email_lib
      */
     public function buildLogoImgTag(): string
     {
-        $mimeType = $this->getLogoMimeType();
-
-        if ($mimeType === '') {
-            return '';
-        }
-
-        $logoPath = FCPATH . 'uploads/' . $this->config['company_logo'];
-        $logoData = base64_encode(file_get_contents($logoPath));
-
-        return '<img id="image" src="data:' . $mimeType . ';base64,' . $logoData . '" alt="company_logo">';
+        $uri = SafeMedia::logoDataUri((string)$this->config['company_logo']);
+        return $uri === '' ? '' : '<img id="image" src="' . esc($uri, 'attr') . '" alt="company_logo">';
     }
 }

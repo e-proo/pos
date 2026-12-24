@@ -165,7 +165,7 @@ class Sales extends Secure_Controller
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort = $this->sanitizeSortColumn(array_filter(salesHeaders(), static fn (array $column): bool => $column['sortable'] ?? true), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'sale_id');
-        $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order = $this->sanitizeSortOrder($this->request->getGet('order'));
 
         $filters = [
             'sale_type'         => 'all',
@@ -188,7 +188,7 @@ class Sales extends Secure_Controller
         $rawFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
         if ($pdf) {
             if (!is_array($rawFilters) || array_filter($rawFilters, static fn($value) => !is_string($value) ||
-                $value === 'is_valid_receipt' || !array_key_exists($value, $filters) || !is_bool($filters[$value]))) {
+                $value === 'is_valid_receipt' || !in_array($value, ['only_cash', 'only_due', 'only_check', 'selected_customer', 'only_creditcard', 'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices'], true))) {
                 return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
             }
             foreach (['start_date','end_date'] as $key) {
@@ -200,7 +200,10 @@ class Sales extends Secure_Controller
             $limit = FinancialPrint::LIMIT + 1;
             $offset = 0;
         }
-        $requestFilters = array_fill_keys($rawFilters, true);
+        $requestFilters = $this->safeTableFilters($rawFilters, ['only_cash', 'only_due', 'only_check', 'selected_customer', 'only_creditcard', 'only_debit', 'only_bank_transfer', 'only_wallet', 'only_invoices']);
+        if ($requestFilters === null) {
+            return $this->response->setStatusCode(422)->setJSON(['error' => FinancialPrint::label('invalid')]);
+        }
         $filters = array_merge($filters, $requestFilters);
 
         $sales = $this->sale->search($search, $filters, $limit, $offset, $sort, $order);
@@ -302,7 +305,13 @@ class Sales extends Secure_Controller
                 $suggestions[] = $receipt;
             }
         }
-        $suggestions = array_merge($suggestions, $this->item->get_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true));
+        $actor = (int)$this->session->get('person_id');
+        $canReadCost = $this->employee->has_module_grant('items', $actor)
+            || $this->employee->has_module_grant('receivings', $actor)
+            || $this->employee->has_grant('reports_sales', $actor);
+        $suggestions = array_merge($suggestions, $this->item->get_search_suggestions(
+            $search ?? '', ['search_custom' => false, 'is_deleted' => false], true, includeCost: $canReadCost
+        ));
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);

@@ -64,8 +64,11 @@ abstract class Secure_Controller extends BaseController
             'allowed_modules' => $allowedModules
         ];
 
+        // Views do not need the stored password hash or its hash version.
+        $viewUser = clone $loggedInEmployeeInfo;
+        unset($viewUser->password, $viewUser->hash_version);
         $this->global_view_data += [
-            'user_info'       => $loggedInEmployeeInfo,
+            'user_info'       => $viewUser,
             'controller_name' => $module_id,
             'config'          => $config
         ];
@@ -74,7 +77,7 @@ abstract class Secure_Controller extends BaseController
 
     public function sanitizeSortColumn($headers, $field, $default): string
     {
-        if ($field === null) {
+        if (!is_string($field)) {
             return $default;
         }
 
@@ -85,6 +88,27 @@ abstract class Secure_Controller extends BaseController
         }
 
         return in_array((string) $field, $validColumns, true) ? $field : $default;
+    }
+
+    protected function sanitizeSortOrder(mixed $order): string
+    {
+        return is_string($order) && strtolower($order) === 'desc' ? 'desc' : 'asc';
+    }
+
+    /** Request filters can enable only named boolean selectors, never replace scope/date/location. */
+    protected function safeTableFilters(mixed $input, array $allowed): ?array
+    {
+        if (!is_array($input)) {
+            return null;
+        }
+        $result = [];
+        foreach ($input as $key) {
+            if (!is_string($key) || !in_array($key, $allowed, true)) {
+                return null;
+            }
+            $result[$key] = true;
+        }
+        return $result;
     }
 
     /**

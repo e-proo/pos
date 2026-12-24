@@ -55,11 +55,22 @@ server {
         try_files $uri $uri/ /index.php?$query_string;
     }
 
-    location ~ \.php$ {
+    location ~ /\.(?!well-known/) { return 404; }
+    location ~* \.(?:env|ini|sql|log|bak|backup|dump|sqlite3?|pem|key|pfx|p12|phar|phtml|phps)$ { return 404; }
+
+    location ^~ /uploads/ {
+        if ($uri !~* "^/uploads/(?:item_pics/)?[a-z0-9_][a-z0-9_.-]*\.(?:png|jpe?g|gif|webp)$") { return 404; }
+        if ($uri ~* "\.(?:php[0-9]*|phtml|phar|cgi|pl|asp|aspx|shtml)(?:\.|$)") { return 404; }
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    location = /index.php {
         include fastcgi_params;
         fastcgi_pass unix:/run/php/php8.3-fpm.sock;   # adjust for your PHP version
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param SCRIPT_FILENAME $document_root/index.php;
     }
+    location ~* \.php(?:/|$) { return 404; }
 }
 ```
 

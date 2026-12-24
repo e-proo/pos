@@ -14,6 +14,15 @@
  | make sure they don't make it to production. And save us hours of
  | painful debugging.
  */
+// This environment disables some application security checks for PHPUnit.
+if (!in_array(PHP_SAPI, ['cli', 'phpdbg'], true)) {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('Cache-Control: no-store');
+    echo 'Service unavailable.';
+    exit(1);
+}
+
 error_reporting(E_ALL);
 ini_set('display_errors', '1');
 

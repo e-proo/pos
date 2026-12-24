@@ -2,6 +2,9 @@
 
 namespace App\Controllers;
 
+use App\Libraries\SafeMedia;
+use App\Libraries\SafeCsvUpload;
+
 use App\Libraries\Barcode_lib;
 use App\Libraries\Item_lib;
 use App\Libraries\GridDocument;
@@ -198,10 +201,14 @@ class Items extends Secure_Controller
      **/
     public function getSearch(): ResponseInterface
     {
-        $search = $this->request->getGet('search', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $rawSearch = $this->request->getGet('search') ?? '';
+        if (!is_string($rawSearch) || strlen($rawSearch) > 2048) {
+            return $this->response->setStatusCode(422)->setJSON(['success' => false]);
+        }
+        $search = $this->request->getGet('search', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? '';
         $limit = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
-        $order = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order = $this->sanitizeSortOrder($this->request->getGet('order'));
 
         $stockLocation = $this->resolveSearchStockLocation($this->request->getGet('stock_location'));
 
@@ -269,7 +276,7 @@ class Items extends Secure_Controller
         $requestFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
         if (is_array($requestFilters)) {
             foreach ($requestFilters as $key => $value) {
-                $filterName = is_numeric($key) ? (string) $value : (string) $key;
+                $filterName = is_numeric($key) ? (is_string($value) ? $value : '') : (string) $key;
                 if (in_array($filterName, $allowedFilters, true)) {
                     $filters[$filterName] = true;
                 }
@@ -351,44 +358,14 @@ class Items extends Secure_Controller
      */
     public function getPicThumb(string $picFilename): ResponseInterface
     {
-        helper('file');
-
-        // Security: Sanitize filename to prevent path traversal
-        // Use basename() to strip directory components and prevent '../' attacks
-        $picFilename = basename(rawurldecode($picFilename));
-        $fileExtension = strtolower(pathinfo($picFilename, PATHINFO_EXTENSION));
-
-        // Validate file extension against system-configured allowed image types
-        // Handle both legacy pipe-separated and current comma-separated formats
-        // Fallback to types that GD library can process for thumbnail generation
-        $allowedTypes = $this->config['image_allowed_types'] ?? 'jpg,jpeg,gif,png,webp,bmp,tif,tiff';
-        $allowedExtensions = strpos($allowedTypes, '|') !== false
-            ? explode('|', $allowedTypes)
-            : explode(',', $allowedTypes);
-
-        if (!in_array($fileExtension, $allowedExtensions, true)) {
-            return $this->response->setStatusCode(400)->setBody('Invalid file type');
+        $name = rawurldecode($picFilename);
+        if (!SafeMedia::validReference($name)) {
+            return $this->response->setStatusCode(400);
         }
-
-        $images = glob("./uploads/item_pics/$picFilename");
-        $basePath = './uploads/item_pics/' . pathinfo($picFilename, PATHINFO_FILENAME);
-
-        if (sizeof($images) > 0) {
-            $imagePath = $images[0];
-            $thumbPath = $basePath . "_thumb.$fileExtension";
-
-            if (sizeof($images) < 2 && !file_exists($thumbPath)) {
-                $image = Services::image('gd2');
-                $image->withFile($imagePath)
-                    ->resize(52, 32, true, 'height')
-                    ->save($thumbPath);
-            }
-
-            $this->response->setContentType(mime_content_type($thumbPath));
-            $this->response->setBody(file_get_contents($thumbPath));
-        }
-
-        return $this->response;
+        $path = SafeMedia::resolve(FCPATH . 'uploads/item_pics', $name);
+        $thumbnail = $path === null ? null : SafeMedia::thumbnail($path);
+        return $thumbnail === null ? $this->response->setStatusCode(404)
+            : $this->response->setContentType('image/png')->setHeader('X-Content-Type-Options', 'nosniff')->setHeader('Cache-Control', 'private, max-age=3600')->setBody($thumbnail);
     }
 
     /**
@@ -633,17 +610,8 @@ class Items extends Secure_Controller
         }
 
         $data['logo_exists'] = $item_info->pic_filename !== null;
-        if ($item_info->pic_filename != null) {
-            $fileExtension = pathinfo($item_info->pic_filename, PATHINFO_EXTENSION);
-            if (empty($fileExtension)) {
-                $images = glob("./uploads/item_pics/$item_info->pic_filename.*");
-            } else {
-                $images = glob("./uploads/item_pics/$item_info->pic_filename");
-            }
-            $data['image_path']    = sizeof($images) > 0 ? base_url(implode('/', array_map('rawurlencode', explode('/', ltrim($images[0], './'))))) : '';
-        } else {
-            $data['image_path']    = '';
-        }
+        $image = SafeMedia::resolve(FCPATH . 'uploads/item_pics', (string)$item_info->pic_filename, true);
+        $data['image_path'] = $image === null ? '' : base_url('uploads/item_pics/' . rawurlencode(basename($image)));
 
         $stock_locations = $this->stock_location->getUndeletedAll()->getResultArray();
 
@@ -982,204 +950,215 @@ class Items extends Secure_Controller
 
         $uploadData = $this->upload_image();
         $uploadSuccess = empty($uploadData['error']);
-
-        $rawReceivingQuantity = $this->request->getPost('receiving_quantity');
-
-        $receivingQuantity = parse_quantity($rawReceivingQuantity);
-        $itemType = $this->request->getPost('item_type') === null ? ITEM : intval($this->request->getPost('item_type'));
-
-        if ($receivingQuantity === 0.0 && $itemType !== ITEM_TEMP) {
-            $receivingQuantity = 1;
+        if (!$uploadSuccess) {
+            return $this->response->setJSON(['success' => false, 'message' => $uploadData['error'], 'id' => $itemId]);
         }
 
-        $defaultPackName = lang('Items.default_pack_name');
+        $keepUpload = false;
+        try {
+            $rawReceivingQuantity = $this->request->getPost('receiving_quantity');
 
-        $costPrice = parse_decimals($this->request->getPost('cost_price'));
-        $unitPrice = parse_decimals($this->request->getPost('unit_price'));
-        $reorderLevel = parse_quantity($this->request->getPost('reorder_level'));
-        $quantityPerPack = parse_quantity($this->request->getPost('qty_per_pack') ?? '');
+            $receivingQuantity = parse_quantity($rawReceivingQuantity);
+            $itemType = $this->request->getPost('item_type') === null ? ITEM : intval($this->request->getPost('item_type'));
 
-        // Save item data
-        $itemData = [
-            'name'                  => $this->request->getPost('name'),
-            'description'           => $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-            'category'              => $this->request->getPost('category'),
-            'item_type'             => $itemType,
-            'stock_type'            => $this->request->getPost('stock_type') === null ? HAS_STOCK : intval($this->request->getPost('stock_type')),
-            'supplier_id'           => empty($this->request->getPost('supplier_id')) ? null : intval($this->request->getPost('supplier_id')),
-            'item_number'           => empty($this->request->getPost('item_number')) ? null : $this->request->getPost('item_number'),
-            'cost_price'            => $costPrice,
-            'unit_price'            => $unitPrice,
-            'reorder_level'         => $reorderLevel,
-            'receiving_quantity'    => $receivingQuantity,
-            'allow_alt_description' => $this->request->getPost('allow_alt_description') != null,
-            'is_serialized'         => $this->request->getPost('is_serialized') != null,
-            'qty_per_pack'          => $this->request->getPost('qty_per_pack') == null ? 1 : parse_quantity($quantityPerPack),
-            'pack_name'             => $this->request->getPost('pack_name') == null ? $defaultPackName : $this->request->getPost('pack_name'),
-            'low_sell_item_id'      => $this->request->getPost('low_sell_item_id') === null ? $itemId : intval($this->request->getPost('low_sell_item_id')),
-            'deleted'               => $this->request->getPost('is_deleted') != null,
-            'hsn_code'              => $this->request->getPost('hsn_code') === null ? '' : $this->request->getPost('hsn_code')
-        ];
-
-        if ($itemData['item_type'] == ITEM_TEMP) {
-            $itemData['stock_type'] = HAS_NO_STOCK;
-            $itemData['receiving_quantity'] = 0;
-            $itemData['reorder_level'] = 0;
-        }
-
-        $taxCategoryId = $this->request->getPost('tax_category_id');
-
-        if (!isset($taxCategoryId)) {
-            $itemData['tax_category_id'] = null;
-        } else {
-            $itemData['tax_category_id'] = empty($this->request->getPost('tax_category_id')) ? null : intval($this->request->getPost('tax_category_id'));
-        }
-
-        if (!empty($uploadData['orig_name']) && $uploadData['raw_name']) {
-            $itemData['pic_filename'] = $uploadData['raw_name'] . '.' . $uploadData['file_ext'];
-        }
-
-        $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
-
-        // Wrap the entire save sequence in a single transaction for atomicity
-        $db = db_connect();
-        $db->transBegin();
-        $fx = $fxInput === null ? null : model(FxRetail::class);
-        if ($fx !== null) {
-            // Use the same lock order as invoice tracking and retail repricing.
-            $fx->settings(true);
-            if ($itemId !== NEW_ENTRY && !$this->item->exists($itemId, true)) {
-                $db->transRollback();
-                return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.excluded'), 'id' => $itemId]);
-            }
-        }
-
-
-        $success = $this->item->save_value($itemData, $itemId);
-        $newItem = false;
-
-        if ($success) {
-            if ($itemId === NEW_ENTRY) {
-                $itemId = $itemData['item_id'];
-                $newItem = true;
+            if ($receivingQuantity === 0.0 && $itemType !== ITEM_TEMP) {
+                $receivingQuantity = 1;
             }
 
-            $useDestinationBasedTax = (bool)$this->config['use_destination_based_tax'];
+            $defaultPackName = lang('Items.default_pack_name');
 
-            if (!$useDestinationBasedTax) {
-                $itemsTaxesData = [];
-                $taxNames = $this->request->getPost('tax_names');
-                $taxPercents = $this->request->getPost('tax_percents');
+            $costPrice = parse_decimals($this->request->getPost('cost_price'));
+            $unitPrice = parse_decimals($this->request->getPost('unit_price'));
+            $reorderLevel = parse_quantity($this->request->getPost('reorder_level'));
+            $quantityPerPack = parse_quantity($this->request->getPost('qty_per_pack') ?? '');
 
-                $taxNameIndex = 0;
+            // Save item data
+            $itemData = [
+                'name'                  => $this->request->getPost('name'),
+                'description'           => $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                'category'              => $this->request->getPost('category'),
+                'item_type'             => $itemType,
+                'stock_type'            => $this->request->getPost('stock_type') === null ? HAS_STOCK : intval($this->request->getPost('stock_type')),
+                'supplier_id'           => empty($this->request->getPost('supplier_id')) ? null : intval($this->request->getPost('supplier_id')),
+                'item_number'           => empty($this->request->getPost('item_number')) ? null : $this->request->getPost('item_number'),
+                'cost_price'            => $costPrice,
+                'unit_price'            => $unitPrice,
+                'reorder_level'         => $reorderLevel,
+                'receiving_quantity'    => $receivingQuantity,
+                'allow_alt_description' => $this->request->getPost('allow_alt_description') != null,
+                'is_serialized'         => $this->request->getPost('is_serialized') != null,
+                'qty_per_pack'          => $this->request->getPost('qty_per_pack') == null ? 1 : parse_quantity($quantityPerPack),
+                'pack_name'             => $this->request->getPost('pack_name') == null ? $defaultPackName : $this->request->getPost('pack_name'),
+                'low_sell_item_id'      => $this->request->getPost('low_sell_item_id') === null ? $itemId : intval($this->request->getPost('low_sell_item_id')),
+                'deleted'               => $this->request->getPost('is_deleted') != null,
+                'hsn_code'              => $this->request->getPost('hsn_code') === null ? '' : $this->request->getPost('hsn_code')
+            ];
 
-                foreach ($taxPercents as $taxPercent) {
-                    $taxPercentage = parse_tax($taxPercent);
+            if ($itemData['item_type'] == ITEM_TEMP) {
+                $itemData['stock_type'] = HAS_NO_STOCK;
+                $itemData['receiving_quantity'] = 0;
+                $itemData['reorder_level'] = 0;
+            }
 
-                    if (isset($taxNames[$taxNameIndex]) && trim((string) $taxNames[$taxNameIndex]) !== '' && is_numeric($taxPercentage)) {
-                        $itemsTaxesData[] = ['name' => $taxNames[$taxNameIndex], 'percent' => $taxPercentage];
-                    }
+            $taxCategoryId = $this->request->getPost('tax_category_id');
 
-                    $taxNameIndex++;
+            if (!isset($taxCategoryId)) {
+                $itemData['tax_category_id'] = null;
+            } else {
+                $itemData['tax_category_id'] = empty($this->request->getPost('tax_category_id')) ? null : intval($this->request->getPost('tax_category_id'));
+            }
+
+            if (!empty($uploadData['orig_name']) && $uploadData['raw_name']) {
+                $itemData['pic_filename'] = $uploadData['raw_name'] . '.' . $uploadData['file_ext'];
+            }
+
+            $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
+
+            // Wrap the entire save sequence in a single transaction for atomicity
+            $db = db_connect();
+            $db->transBegin();
+            $fx = $fxInput === null ? null : model(FxRetail::class);
+            if ($fx !== null) {
+                // Use the same lock order as invoice tracking and retail repricing.
+                $fx->settings(true);
+                if ($itemId !== NEW_ENTRY && !$this->item->exists($itemId, true)) {
+                    $db->transRollback();
+                    return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.excluded'), 'id' => $itemId]);
                 }
-                $success = $success && $this->item_taxes->save_value($itemsTaxesData, $itemId);
             }
 
-            // Save item quantity
-            $stockLocations = $this->stock_location->getUndeletedAll()->getResultArray();
-            $submittedQuantities = $this->request->getPost() ?? [];
-            $quantityError = null;
 
-            foreach ($stockLocations as $location) {
-                $quantityField = 'quantity_' . $location['location_id'];
+            $success = $this->item->save_value($itemData, $itemId);
+            $newItem = false;
 
-                if ($itemData['item_type'] == ITEM_TEMP) {
-                    $updatedQuantity = 0;
-                } elseif (!array_key_exists($quantityField, $submittedQuantities)) {
-                    if ($newItem) {
+            if ($success) {
+                if ($itemId === NEW_ENTRY) {
+                    $itemId = $itemData['item_id'];
+                    $newItem = true;
+                }
+
+                $useDestinationBasedTax = (bool)$this->config['use_destination_based_tax'];
+
+                if (!$useDestinationBasedTax) {
+                    $itemsTaxesData = [];
+                    $taxNames = $this->request->getPost('tax_names');
+                    $taxPercents = $this->request->getPost('tax_percents');
+
+                    $taxNameIndex = 0;
+
+                    foreach ($taxPercents as $taxPercent) {
+                        $taxPercentage = parse_tax($taxPercent);
+
+                        if (isset($taxNames[$taxNameIndex]) && trim((string) $taxNames[$taxNameIndex]) !== '' && is_numeric($taxPercentage)) {
+                            $itemsTaxesData[] = ['name' => $taxNames[$taxNameIndex], 'percent' => $taxPercentage];
+                        }
+
+                        $taxNameIndex++;
+                    }
+                    $success = $success && $this->item_taxes->save_value($itemsTaxesData, $itemId);
+                }
+
+                // Save item quantity
+                $stockLocations = $this->stock_location->getUndeletedAll()->getResultArray();
+                $submittedQuantities = $this->request->getPost() ?? [];
+                $quantityError = null;
+
+                foreach ($stockLocations as $location) {
+                    $quantityField = 'quantity_' . $location['location_id'];
+
+                    if ($itemData['item_type'] == ITEM_TEMP) {
                         $updatedQuantity = 0;
+                    } elseif (!array_key_exists($quantityField, $submittedQuantities)) {
+                        if ($newItem) {
+                            $updatedQuantity = 0;
+                        } else {
+                            continue;
+                        }
                     } else {
-                        continue;
+                        $rawQuantity = $submittedQuantities[$quantityField];
+
+                        if (!is_int($rawQuantity) && !is_string($rawQuantity)) {
+                            $quantityError = lang('Items.quantity_number');
+                            break;
+                        }
+
+                        $updatedQuantity = parse_quantity((string) $rawQuantity);
+
+                        if ($updatedQuantity === false || $updatedQuantity === '' || $updatedQuantity === null) {
+                            $quantityError = lang('Items.quantity_number');
+                            break;
+                        }
                     }
-                } else {
-                    $rawQuantity = $submittedQuantities[$quantityField];
 
-                    if (!is_int($rawQuantity) && !is_string($rawQuantity)) {
-                        $quantityError = lang('Items.quantity_number');
-                        break;
-                    }
-
-                    $updatedQuantity = parse_quantity((string) $rawQuantity);
-
-                    if ($updatedQuantity === false || $updatedQuantity === '' || $updatedQuantity === null) {
-                        $quantityError = lang('Items.quantity_number');
-                        break;
-                    }
-                }
-
-                $locationDetail = [
-                    'item_id'     => $itemId,
-                    'location_id' => $location['location_id'],
-                    'quantity'    => $updatedQuantity
-                ];
-
-                $itemQuantity = $this->item_quantity->get_item_quantity($itemId, $location['location_id']);
-
-                if ($itemQuantity->quantity != $updatedQuantity || $newItem) {
-                    $success = $success && $this->item_quantity->save_value($locationDetail, $itemId, $location['location_id']);
-
-                    $invData = [
-                        'trans_date'      => date('Y-m-d H:i:s'),
-                        'trans_items'     => $itemId,
-                        'trans_user'      => $employeeId,
-                        'trans_location'  => $location['location_id'],
-                        'trans_comment'   => lang('Items.manually_editing_of_quantity'),
-                        'trans_inventory' => $updatedQuantity - $itemQuantity->quantity
+                    $locationDetail = [
+                        'item_id'     => $itemId,
+                        'location_id' => $location['location_id'],
+                        'quantity'    => $updatedQuantity
                     ];
 
-                    $success = $success && $this->inventory->insert($invData, false);
+                    $itemQuantity = $this->item_quantity->get_item_quantity($itemId, $location['location_id']);
+
+                    if ($itemQuantity->quantity != $updatedQuantity || $newItem) {
+                        $success = $success && $this->item_quantity->save_value($locationDetail, $itemId, $location['location_id']);
+
+                        $invData = [
+                            'trans_date'      => date('Y-m-d H:i:s'),
+                            'trans_items'     => $itemId,
+                            'trans_user'      => $employeeId,
+                            'trans_location'  => $location['location_id'],
+                            'trans_comment'   => lang('Items.manually_editing_of_quantity'),
+                            'trans_inventory' => $updatedQuantity - $itemQuantity->quantity
+                        ];
+
+                        $success = $success && $this->inventory->insert($invData, false);
+                    }
+                }
+
+                if ($quantityError !== null) {
+                    $db->transRollback();
+
+                    return $this->response->setJSON(['success' => false, 'message' => $quantityError, 'id' => $itemId]);
+                }
+
+                $success = $success && $this->saveItemAttributes($itemId);
+            }
+
+            if ($success && $uploadSuccess && $fx !== null) {
+                try {
+                    $fx->saveItemCardSource($itemId, $fxInput[0], $fxInput[1], $fxInput[2], (int) $employeeId);
+                } catch (DomainException|InvalidArgumentException $error) {
+                    $db->transRollback();
+                    return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.' . $error->getMessage()), 'id' => $itemId]);
+                } catch (Throwable $error) {
+                    $db->transRollback();
+                    log_message('error', 'Unable to save the replacement cost with item {id}: {error}', ['id' => $itemId, 'error' => $error->getMessage()]);
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Items.error_adding_updating'), 'id' => $itemId]);
                 }
             }
 
-            if ($quantityError !== null) {
-                $db->transRollback();
+            // Check all success conditions before committing
+            if ($success && $uploadSuccess && $db->transStatus() && $db->transCommit()) {
+                $keepUpload = true;
 
-                return $this->response->setJSON(['success' => false, 'message' => $quantityError, 'id' => $itemId]);
+                $pluginData = decodePluginData($this->request->getPost('plugin_data'));
+                triggerPluginEvent('item_saved', [$itemId], $pluginData, ['source' => 'form', 'new_item_ids' => $newItem ? [$itemId] : []]);
+
+                $message = lang('Items.successful_' . ($newItem ? 'adding' : 'updating')) . ' ' . $itemData['name'];
+
+                return $this->response->setJSON(['success' => true, 'message' => $message, 'id' => $itemId]);
+            } else {
+                $message = lang('Items.error_adding_updating') . ' ' . $itemData['name'];
+
+                // Rollback on failure
+                $db->transRollback();
+                $message = $uploadSuccess ? lang('Items.error_adding_updating') . ' ' . $itemData['name'] : strip_tags($uploadData['error']);
+
+                return $this->response->setJSON(['success' => false, 'message' => $message, 'id' => $itemId ?? NEW_ENTRY]);
             }
-
-            $success = $success && $this->saveItemAttributes($itemId);
-        }
-
-        if ($success && $uploadSuccess && $fx !== null) {
-            try {
-                $fx->saveItemCardSource($itemId, $fxInput[0], $fxInput[1], $fxInput[2], (int) $employeeId);
-            } catch (DomainException|InvalidArgumentException $error) {
-                $db->transRollback();
-                return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.' . $error->getMessage()), 'id' => $itemId]);
-            } catch (Throwable $error) {
-                $db->transRollback();
-                log_message('error', 'Unable to save the replacement cost with item {id}: {error}', ['id' => $itemId, 'error' => $error->getMessage()]);
-                return $this->response->setJSON(['success' => false, 'message' => lang('Items.error_adding_updating'), 'id' => $itemId]);
+        } finally {
+            if (!$keepUpload && !empty($uploadData['orig_name'])) {
+                SafeMedia::discardGenerated(FCPATH . 'uploads/item_pics', $uploadData['orig_name']);
             }
-        }
-
-        // Check all success conditions before committing
-        if ($success && $uploadSuccess && $db->transStatus() && $db->transCommit()) {
-
-            $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-            triggerPluginEvent('item_saved', [$itemId], $pluginData, ['source' => 'form', 'new_item_ids' => $newItem ? [$itemId] : []]);
-
-            $message = lang('Items.successful_' . ($newItem ? 'adding' : 'updating')) . ' ' . $itemData['name'];
-
-            return $this->response->setJSON(['success' => true, 'message' => $message, 'id' => $itemId]);
-        } else {
-            $message = lang('Items.error_adding_updating') . ' ' . $itemData['name'];
-
-            // Rollback on failure
-            $db->transRollback();
-            $message = $uploadSuccess ? lang('Items.error_adding_updating') . ' ' . $itemData['name'] : strip_tags($uploadData['error']);
-
-            return $this->response->setJSON(['success' => false, 'message' => $message, 'id' => $itemId ?? NEW_ENTRY]);
         }
     }
 
@@ -1189,45 +1168,21 @@ class Items extends Secure_Controller
     private function upload_image(): array
     {
         $file = $this->request->getFile('items_image');
-        if (!$file) {
+        if (!$file || $file->getError() === UPLOAD_ERR_NO_FILE) {
             return [];
         }
-
-        helper(['form']);
-        $validationRule = [
-            'items_image' => [
-                'label' => 'Item Image',
-                'rules' => [
-                    'uploaded[items_image]',
-                    'is_image[items_image]',
-                    'max_size[items_image,' . $this->config['image_max_size'] . ']',
-                    'mime_in[items_image,image/png,image/jpg,image/jpeg,image/gif]',
-                    'ext_in[items_image,' . $this->config['image_allowed_types'] . ']',
-                    'max_dims[items_image,' . $this->config['image_max_width'] . ',' . $this->config['image_max_height'] . ']'
-                ]
-            ]
-        ];
-
-        if (!$this->validate($validationRule)) {
-            return (['error' => $this->validator->getError('items_image')]);
+        try {
+            $allowed = SafeMedia::allowedExtensions((string)$this->config['image_allowed_types']);
+            $name = SafeMedia::store($file, FCPATH . 'uploads/item_pics', $allowed,
+                max(1, (int)$this->config['image_max_size']) * 1024,
+                max(1, (int)$this->config['image_max_width']), max(1, (int)$this->config['image_max_height']));
+            return ['orig_name' => $name, 'raw_name' => pathinfo($name, PATHINFO_FILENAME),
+                'file_ext' => pathinfo($name, PATHINFO_EXTENSION)];
+        } catch (Throwable $error) {
+            log_message('warning', 'Item image rejected ({type}).', ['type' => $error::class]);
+            return ['error' => SafeMedia::rejectionMessage()];
         }
-
-        $filename = $file->getClientName();
-        $info = pathinfo($filename);
-
-        // Sanitize filename to remove problematic characters like spaces
-        $sanitizedName = preg_replace('/[^a-zA-Z0-9_\-\.]/', '_', $info['filename']);
-
-        $fileInfo = [
-            'orig_name' => $filename,
-            'raw_name'  => $sanitizedName,
-            'file_ext'  => $file->guessExtension()
-        ];
-
-        $file->move(FCPATH . 'uploads/item_pics/', $fileInfo['raw_name'] . '.' . $fileInfo['file_ext'], true);
-        return ($fileInfo);
     }
-
 
     /**
      * Ajax call to check to see if the item number, a.k.a. barcode, is already used by another item
@@ -1389,8 +1344,10 @@ class Items extends Secure_Controller
     public function postImportCsvFile(): ResponseInterface
     {
         helper('importfile');
+        $db = null;
+        $committed = false;
         try {
-            if ($_FILES['file_path']['error'] !== UPLOAD_ERR_OK) {
+            if (!SafeCsvUpload::validFileArray($_FILES['file_path'] ?? null)) {
                 return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
             } else {
                 if (file_exists($_FILES['file_path']['tmp_name'])) {
@@ -1428,7 +1385,9 @@ class Items extends Secure_Controller
                     $itemIds = [];
                     $newItemIds = [];
                     foreach ($csvRows as $key => $row) {
-                        $isFailedRow = false;
+                        // CSV image references are names of existing catalog files,
+                        // never paths, URLs or glob patterns.
+                        $isFailedRow = !empty($row['Image']) && !SafeMedia::validReference((string)$row['Image'], true);
                         $itemId = (int)$row['Id'];
                         $isUpdate = ($itemId > 0);
                         $itemData = [
@@ -1458,7 +1417,7 @@ class Items extends Secure_Controller
 
                         if (!empty($row['Barcode'])) {
                             $itemData['item_number'] = $row['Barcode'];
-                            $isFailedRow = $this->item->item_number_exists($itemData['item_number'], $itemId);
+                            $isFailedRow = $isFailedRow || $this->item->item_number_exists($itemData['item_number'], $itemId);
                         }
 
                         if (!$isFailedRow) {
@@ -1523,6 +1482,7 @@ class Items extends Secure_Controller
                         return $this->response->setJSON(['success' => false, 'message' => $message]);
                     } else {
                         $db->transCommit();
+                        $committed = true;
                         $this->attribute->deleteOrphanedValues();
 
                         $pluginData = decodePluginData($this->request->getPost('plugin_data'));
@@ -1534,8 +1494,12 @@ class Items extends Secure_Controller
                     return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
                 }
             }
-        } catch (Exception $e) {
-            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            if ($db !== null && !$committed) {
+                $db->transRollback();
+            }
+            log_message('error', 'Item CSV import failed ({type}).', ['type' => $e::class]);
+            return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
         }
 
     }
@@ -1770,18 +1734,11 @@ class Items extends Secure_Controller
      */
     private function update_pic_filename(object $item): void
     {
-        $filename = pathinfo($item->pic_filename, PATHINFO_FILENAME);
-
-        // If the field is empty there's nothing to check
-        if (!empty($filename)) {
-            $ext = pathinfo($item->pic_filename, PATHINFO_EXTENSION);
-            if (empty($ext)) {
-                $images = glob(FCPATH . "uploads/item_pics/$item->pic_filename.*");
-                if (sizeof($images) > 0) {
-                    $new_pic_filename = pathinfo($images[0], PATHINFO_BASENAME);
-                    $item_data = ['pic_filename' => $new_pic_filename];
-                    $this->item->save_value($item_data, $item->item_id);
-                }
+        $name = (string)$item->pic_filename;
+        if (pathinfo($name, PATHINFO_EXTENSION) === '') {
+            $image = SafeMedia::resolve(FCPATH . 'uploads/item_pics', $name, true);
+            if ($image !== null) {
+                $this->item->save_value(['pic_filename' => basename($image)], $item->item_id);
             }
         }
     }

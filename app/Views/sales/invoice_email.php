@@ -38,8 +38,9 @@
             <table id="info">
                 <tr>
                     <td id="logo">
-                        <?php if ($config['company_logo'] != '') { ?>
-                            <img id="image" src="data:<?= esc($mimetype, 'attr') ?>;base64,<?= base64_encode(file_get_contents('uploads/' . esc($config['company_logo']))) ?>" alt="company_logo">
+                        <?php $logoUri = \App\Libraries\SafeMedia::logoDataUri((string)($config['company_logo'] ?? '')); ?>
+                        <?php if ($logoUri !== '') { ?>
+                            <img id="image" src="<?= esc($logoUri, 'attr') ?>" alt="company_logo">
                         <?php } ?>
                     </td>
                     <td id="customer-title" id="customer">

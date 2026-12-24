@@ -118,7 +118,7 @@ final class Purchase_supplier_reports extends Secure_Controller
         }
         fwrite($stream, "\xEF\xBB\xBF");
         // Strings originating outside the system must not become spreadsheet formulas.
-        $safe = static fn (?string $value): string => preg_match('/^\s*[=+\-@]|^[\t\r\n]/u', $value ?? '') === 1 ? "'" . $value : ($value ?? '');
+        $safe = static fn (?string $value): string => preg_match('/\A[\p{Z}\p{C}]*[=+@-]|\A[\t\r\n]/u', $value ?? '') === 1 ? "'" . $value : ($value ?? '');
         $write = static function (array $row) use ($stream): void {
             fputcsv($stream, $row, ',', '"', '');
         };

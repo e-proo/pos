@@ -11,7 +11,12 @@
  | If you set 'display_errors' to '1', CI4's detailed error report will show.
  */
 error_reporting(E_ALL);
-ini_set('display_errors', '1');
+// Development on a shop's LAN is still a web-facing application. Keep full
+// diagnostics in CLI and logs; never serve the debug toolbar or exception
+// variables to a browser (including unauthenticated login requests).
+$cliDiagnostics = in_array(PHP_SAPI, ['cli', 'phpdbg'], true);
+ini_set('display_errors', $cliDiagnostics ? '1' : '0');
+ini_set('display_startup_errors', '0');
 
 /*
  |--------------------------------------------------------------------------
@@ -21,7 +26,7 @@ ini_set('display_errors', '1');
  | backtraces along with the other error information. If you would
  | prefer to not see this, set this value to false.
  */
-defined('SHOW_DEBUG_BACKTRACE') || define('SHOW_DEBUG_BACKTRACE', true);
+defined('SHOW_DEBUG_BACKTRACE') || define('SHOW_DEBUG_BACKTRACE', $cliDiagnostics);
 
 /*
  |--------------------------------------------------------------------------
@@ -31,4 +36,4 @@ defined('SHOW_DEBUG_BACKTRACE') || define('SHOW_DEBUG_BACKTRACE', true);
  | the system. This will control whether Kint is loaded, and a few other
  | items. It can always be used within your own application too.
  */
-defined('CI_DEBUG') || define('CI_DEBUG', true);
+defined('CI_DEBUG') || define('CI_DEBUG', $cliDiagnostics);

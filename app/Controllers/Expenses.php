@@ -51,7 +51,7 @@ class Expenses extends Secure_Controller
         $limit    = $this->request->getGet('limit', FILTER_SANITIZE_NUMBER_INT);
         $offset   = $this->request->getGet('offset', FILTER_SANITIZE_NUMBER_INT);
         $sort     = $this->sanitizeSortColumn(expense_headers(), $this->request->getGet('sort', FILTER_SANITIZE_FULL_SPECIAL_CHARS), 'expense_id');
-        $order    = $this->request->getGet('order', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $order    = $this->sanitizeSortOrder($this->request->getGet('order'));
         $filters  = [
             'start_date'  => $this->request->getGet('start_date', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
             'end_date'    => $this->request->getGet('end_date', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
@@ -67,7 +67,7 @@ class Expenses extends Secure_Controller
         $rawFilters = $this->request->getGet('filters', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? [];
         if ($pdf) {
             if (!is_array($rawFilters) || array_filter($rawFilters, static fn($value) => !is_string($value) ||
-                !array_key_exists($value, $filters) || !is_bool($filters[$value]))) {
+                !in_array($value, ['only_cash', 'only_due', 'only_check', 'only_credit', 'only_debit', 'is_deleted'], true))) {
                 return $this->response->setStatusCode(422)->setJSON(['error'=>FinancialPrint::label('invalid')]);
             }
             foreach (['start_date','end_date'] as $key) {
@@ -79,7 +79,10 @@ class Expenses extends Secure_Controller
             $limit = FinancialPrint::LIMIT + 1;
             $offset = 0;
         }
-        $request_filters = array_fill_keys($rawFilters, true);
+        $request_filters = $this->safeTableFilters($rawFilters, ['only_cash', 'only_due', 'only_check', 'only_credit', 'only_debit', 'is_deleted']);
+        if ($request_filters === null) {
+            return $this->response->setStatusCode(422)->setJSON(['error' => FinancialPrint::label('invalid')]);
+        }
         $filters = array_merge($filters, $request_filters);
         $expenses = $this->expense->search($search, $filters, $limit, $offset, $sort, $order);
         $total_rows = $this->expense->get_found_rows($search, $filters);

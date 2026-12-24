@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\SafeMedia;
+
 use App\Libraries\Barcode_lib;
 use App\Libraries\Receiving_lib;
 use App\Libraries\Sale_lib;
@@ -237,8 +239,9 @@ class Config extends Secure_Controller
         $data['customer_rewards'] = $this->customer_rewards->get_all()->getResultArray();
         $data['support_barcode'] = $this->barcode_lib->get_list_barcodes();
         $data['barcode_fonts'] = $this->barcode_lib->listfonts('fonts');
-        $data['logo_exists'] = $this->config['company_logo'] != '';
-        $data['logo_src'] = !empty($this->config['company_logo']) ? base_url('uploads/' . $this->config['company_logo']) : '';
+        $logoName = SafeMedia::logoName((string)$this->config['company_logo']);
+        $data['logo_exists'] = $logoName !== '';
+        $data['logo_src'] = $logoName !== '' ? base_url('uploads/' . rawurlencode($logoName)) : '';
         $data['line_sequence_options'] = $this->sale_lib->get_line_sequence_options();
         $data['register_mode_options'] = $this->sale_lib->get_register_mode_options();
         $data['invoice_type_options'] = $this->sale_lib->get_invoice_type_options();
@@ -259,9 +262,9 @@ class Config extends Secure_Controller
         $data['themes'] = $this->_themes();
 
         // General related fields
-        $image_allowed_types = ['jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'png', 'tif', 'tiff'];
+        $image_allowed_types = SafeMedia::EXTENSIONS;
         $data['image_allowed_types'] = array_combine($image_allowed_types, $image_allowed_types);
-        $data['selected_image_allowed_types'] = explode(',', $this->config['image_allowed_types']);
+        $data['selected_image_allowed_types'] = SafeMedia::allowedExtensions((string)$this->config['image_allowed_types']);
 
         // Integrations Related fields
         $data['smtp_pass_set'] = !empty($this->config['smtp_pass']);
@@ -379,6 +382,9 @@ class Config extends Secure_Controller
     {
         $upload_data = $this->upload_logo();
         $upload_success = empty($upload_data['error']);
+        if (!$upload_success) {
+            return $this->response->setJSON(['success' => false, 'message' => $upload_data['error']]);
+        }
 
         $batchSaveData = [
             'company'       => $this->request->getPost('company'),
@@ -394,7 +400,14 @@ class Config extends Secure_Controller
             $batchSaveData['company_logo'] = $upload_data['raw_name'] . '.' . $upload_data['file_ext'];
         }
 
-        $result = $this->appconfig->batch_save($batchSaveData);
+        $result = false;
+        try {
+            $result = $this->appconfig->batch_save($batchSaveData);
+        } finally {
+            if (!$result && !empty($upload_data['orig_name'])) {
+                SafeMedia::discardGenerated(FCPATH . 'uploads', $upload_data['orig_name']);
+            }
+        }
         $success = $upload_success && $result;
         $message = lang('Config.saved_' . ($success ? '' : 'un') . 'successfully');
         $message = $upload_success ? $message : strip_tags($upload_data['error']);
@@ -406,43 +419,17 @@ class Config extends Secure_Controller
     private function upload_logo(): array
     {
         $file = $this->request->getFile('company_logo');
-        if (!$file) {
+        if (!$file || $file->getError() === UPLOAD_ERR_NO_FILE) {
             return [];
         }
-
-        helper(['form']);
-        $validationRule = [
-            'company_logo' => [
-                'label' => 'Company logo',
-                'rules' => [
-                    'uploaded[company_logo]',
-                    'is_image[company_logo]',
-                    'max_size[company_logo,1024]',
-                    'mime_in[company_logo,image/png,image/jpg,image/jpeg,image/gif]',
-                    'ext_in[company_logo,png,jpg,gif]',
-                    'max_dims[company_logo,800,680]',
-                ]
-            ]
-        ];
-
-        if (!$this->validate($validationRule)) {
-            return (['error' => $this->validator->getError('company_logo')]);
+        try {
+            $name = SafeMedia::store($file, FCPATH . 'uploads', ['png', 'jpg', 'jpeg', 'gif'], 1048576, 800, 680);
+            return ['orig_name' => $name, 'raw_name' => pathinfo($name, PATHINFO_FILENAME),
+                'file_ext' => pathinfo($name, PATHINFO_EXTENSION)];
+        } catch (\Throwable $error) {
+            log_message('warning', 'Company logo rejected ({type}).', ['type' => $error::class]);
+            return ['error' => SafeMedia::rejectionMessage()];
         }
-
-
-        $filename = $file->getClientName();
-        $info = pathinfo($filename);
-        helper('security');
-
-        $fileInfo = [
-            'orig_name' => $filename,
-            'raw_name'  => sanitize_filename($info['filename']),
-            'file_ext'  => $file->guessExtension()
-        ];
-
-        $file->move(FCPATH . 'uploads/', $fileInfo['raw_name'] . '.' . $fileInfo['file_ext'], true);
-
-        return ($fileInfo);
     }
 
     /**
@@ -476,9 +463,9 @@ class Config extends Secure_Controller
             'image_max_width'                   => $this->request->getPost('image_max_width', FILTER_SANITIZE_NUMBER_INT),
             'image_max_height'                  => $this->request->getPost('image_max_height', FILTER_SANITIZE_NUMBER_INT),
             'image_max_size'                    => $this->request->getPost('image_max_size', FILTER_SANITIZE_NUMBER_INT),
-            'image_allowed_types'               => implode(',', $this->request->getPost('image_allowed_types')),
+            'image_allowed_types'               => implode(',', SafeMedia::allowedExtensions(implode(',', (array)$this->request->getPost('image_allowed_types')))),
             'gcaptcha_enable'                   => $this->request->getPost('gcaptcha_enable') != null,
-            'gcaptcha_secret_key'               => $this->request->getPost('gcaptcha_secret_key'),
+            'gcaptcha_secret_key'               => $this->request->getPost('gcaptcha_secret_key') ?: ($this->config['gcaptcha_secret_key'] ?? ''),
             'gcaptcha_site_key'                 => $this->request->getPost('gcaptcha_site_key'),
             'suggestions_first_column'          => $this->validateSuggestionsColumn($this->request->getPost('suggestions_first_column'), 'first'),
             'suggestions_second_column'         => $this->validateSuggestionsColumn($this->request->getPost('suggestions_second_column'), 'other'),

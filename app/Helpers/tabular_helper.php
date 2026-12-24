@@ -493,15 +493,11 @@ function getItemDataRow(object $item, array $definitionNames, array $taxPercents
 
     $image = null;
     if (!empty($item->pic_filename)) {
-        $ext = pathinfo($item->pic_filename, PATHINFO_EXTENSION);
-
-        $images = $ext == ''
-            ? glob("./uploads/item_pics/$item->pic_filename.*")
-            : glob("./uploads/item_pics/$item->pic_filename");
-
-        if (sizeof($images) > 0) {
-            $imagePath = ltrim($images[0], './');
-            $image .= '<a class="rollover" href="' . base_url(implode('/', array_map('rawurlencode', explode('/', $imagePath)))) . '"><img alt="Image thumbnail" src="' . site_url('items/PicThumb/' . rawurlencode(pathinfo($images[0], PATHINFO_BASENAME))) . '"></a>';
+        $path = \App\Libraries\SafeMedia::resolve(FCPATH . 'uploads/item_pics', (string)$item->pic_filename, true);
+        if ($path !== null) {
+            $name = rawurlencode(basename($path));
+            $image = '<a class="rollover" href="' . esc(base_url('uploads/item_pics/' . $name), 'attr')
+                . '"><img alt="Image thumbnail" src="' . esc(site_url('items/PicThumb/' . $name), 'attr') . '"></a>';
         }
     }
 
