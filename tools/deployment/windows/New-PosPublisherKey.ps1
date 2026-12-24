@@ -99,7 +99,7 @@ try{
     if($FixturePassphrase){
         $fixtureLog=Join-Path $env:RUNNER_TEMP ('pos-key-fixture-log-'+[Guid]::NewGuid().ToString('N')+'.txt')
         try{
-            $result=Invoke-PosNative -Exe $php -Arguments $arguments -InputText ($first+"\n"+$second+"\n") -TimeoutSeconds 120 -AllowFailure -LogFile $fixtureLog
+            $result=Invoke-PosNative -Exe $php -Arguments $arguments -InputText ($first+"`n"+$second+"`n") -TimeoutSeconds 120 -AllowFailure -LogFile $fixtureLog
             if($result.ExitCode -ne 0){
                 $diagnostic=Get-Content -LiteralPath $fixtureLog | Where-Object {$_ -match '^POS signing key operation rejected: [A-Za-z0-9 .,;:()_/-]+$'} | Select-Object -First 1
                 if($diagnostic){throw $diagnostic}
@@ -107,7 +107,7 @@ try{
             }
         }finally{if(Test-Path -LiteralPath $fixtureLog){Remove-Item -LiteralPath $fixtureLog -Force}}
     }else{
-        $result=Invoke-PosNative -Exe $php -Arguments $arguments -InputText ($first+"\n"+$second+"\n") -TimeoutSeconds 120
+        $result=Invoke-PosNative -Exe $php -Arguments $arguments -InputText ($first+"`n"+$second+"`n") -TimeoutSeconds 120
     }
     foreach($name in @('private.pem','public.pem','key-id.txt')){Assert-Protected (Join-Path $dir $name)}
     $result.Output
