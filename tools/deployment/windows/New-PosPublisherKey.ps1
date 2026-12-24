@@ -25,7 +25,13 @@ $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($dir))
 if($drive.DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'Network storage is not accepted.'}
 $parent=Get-Item -LiteralPath (Split-Path -Parent $dir) -Force
 while($parent){if($parent.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Key directory cannot traverse a reparse point.'};$parent=$parent.Parent}
-$user=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$ownerSid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+$systemSid=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$allowed=@($ownerSid.Value,$systemSid.Value)
+# Elevated Windows processes can assign BUILTIN Administrators as the owner
+# of child files. Ownership is not a read grant; local administrators are
+# already outside the threat boundary. Never allow it as an ACL trustee.
+$allowedOwners=@($allowed)+@('S-1-5-32-544')
 $script=Join-Path (Split-Path -Parent $PSScriptRoot) 'pos-update-key.php'
 if($VerifyExisting){
     $item=Get-Item -LiteralPath $dir -Force
@@ -33,22 +39,51 @@ if($VerifyExisting){
 }else{
     if(Test-Path -LiteralPath $dir){throw 'Select a new key directory; existing key files are never overwritten.'}
     [void](New-Item -ItemType Directory -Path $dir)
-    [void](Invoke-PosNative -Exe "$env:SystemRoot\System32\icacls.exe" -Arguments @($dir,'/inheritance:r','/grant:r',("*{0}:(OI)(CI)(F)" -f $user),'*S-1-5-18:(OI)(CI)(F)'))
+    # Replace the whole DACL on this newly created, still empty directory.
+    # icacls /grant:r replaces grants only for the named trustees, not
+    # other explicit ACEs supplied by a host or inherited creator policy.
+    $security=[Security.AccessControl.DirectorySecurity]::new()
+    $security.SetOwner($ownerSid)
+    $security.SetAccessRuleProtection($true,$false)
+    foreach($identity in @($ownerSid,$systemSid)){
+        $rule=[Security.AccessControl.FileSystemAccessRule]::new(
+            $identity,[Security.AccessControl.FileSystemRights]::FullControl,
+            ([Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit),
+            [Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow)
+        $security.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $dir -AclObject $security
 }
 function Assert-Protected([string]$Path){
+    $item=Get-Item -LiteralPath $Path -Force
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe key path.'}
     $acl=Get-Acl -LiteralPath $Path
-    $rights=@($acl.Access | Where-Object {$_.AccessControlType -eq 'Allow'})
-    $allowed=@($user,'S-1-5-18')
+    if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $allowedOwners){throw 'Unexpected owner on protected key path.'}
+    if($item.PSIsContainer -and -not $acl.AreAccessRulesProtected){throw 'Key directory must have an independent protected DACL.'}
+    $rights=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $full=@()
     foreach($rule in $rights){
-        $sid=$rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-        if($sid -notin $allowed){throw 'Key directory or file has an unexpected allow ACL.'}
+        $sid=$rule.IdentityReference.Value
+        if($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or $sid -notin $allowed){
+            throw "Unexpected ACL trustee or deny rule on $($item.Name): $sid."
+        }
+        if(($rule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::FullControl) -eq [Security.AccessControl.FileSystemRights]::FullControl -and
+           (-not $item.PSIsContainer -or (($rule.InheritanceFlags -band [Security.AccessControl.InheritanceFlags]::ObjectInherit) -and ($rule.InheritanceFlags -band [Security.AccessControl.InheritanceFlags]::ContainerInherit))) -and
+           $rule.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::None){$full+=$sid}
     }
-    if(-not $rights.Count){throw 'Cannot confirm protected storage permissions.'}
-    if((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe key path.'}
+    foreach($sid in $allowed){if($sid -notin $full){throw 'Required owner/SYSTEM full control is missing.'}}
 }
 Assert-Protected $dir
 if($VerifyExisting){
     foreach($name in @('private.pem','public.pem','key-id.txt')){Assert-Protected (Join-Path $dir $name)}
+}else{
+    # Confirm NTFS child ACL inheritance before generating any private material.
+    $probe=Join-Path $dir ('acl-probe-'+[Guid]::NewGuid().ToString('N'))
+    try{
+        $stream=[IO.File]::Open($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $stream.Dispose()
+        Assert-Protected $probe
+    }finally{if(Test-Path -LiteralPath $probe){Remove-Item -LiteralPath $probe -Force}}
 }
 if($FixturePassphrase){$one=$FixturePassphrase;$two=$FixturePassphrase}
 else{$one=Read-Host 'Publisher key passphrase (at least 16 UTF-8 bytes)' -AsSecureString;$two=Read-Host 'Confirm publisher key passphrase' -AsSecureString}

@@ -13,6 +13,22 @@ try{
     if($verified.state -ne 'encrypted_pair_verified' -or $verified.public_key_id -ne $created.public_key_id){throw 'Key recovery verification mismatch.'}
     $denied=$false;try{& $script -PhpExe $php -KeyDirectory $dir -ConfirmOfflineProtectedStorage -FixturePassphrase $phrase|Out-Null}catch{$denied=$true}
     if(-not $denied){throw 'Existing protected key could be overwritten.'}
+    # A broad explicit grant must fail closed for both the directory and a key file.
+    foreach($path in @($dir,(Join-Path $dir 'private.pem'))){
+        $original=Get-Acl -LiteralPath $path
+        try{
+            $modified=Get-Acl -LiteralPath $path
+            $everyone=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+            $modified.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($everyone,[Security.AccessControl.FileSystemRights]::Read,[Security.AccessControl.AccessControlType]::Allow))
+            Set-Acl -LiteralPath $path -AclObject $modified
+            $denied=$false
+            try{& $script -PhpExe $php -KeyDirectory $dir -ConfirmOfflineProtectedStorage -VerifyExisting -FixturePassphrase $phrase|Out-Null}catch{$denied=$true}
+            if(-not $denied){throw 'Unexpected ACL trustee was accepted.'}
+        }finally{Set-Acl -LiteralPath $path -AclObject $original}
+    }
+    $again=& $script -PhpExe $php -KeyDirectory $dir -ConfirmOfflineProtectedStorage -VerifyExisting -FixturePassphrase $phrase|ConvertFrom-Json
+    if($again.public_key_id -ne $created.public_key_id){throw 'Protected key changed during denial tests.'}
+    Write-Host 'PASS extra ACL grants denied before verification.'
     Write-Host 'PASS Windows publisher key ceremony: restricted ACL, encrypted private key, identical public fingerprint and no overwrite.'
 }finally{
     $phrase=$null
