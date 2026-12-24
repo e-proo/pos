@@ -95,12 +95,15 @@ final class PosUpdateJournal
             $event = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
             if (!is_array($event) || ($event['event'] ?? null) !== $index || !array_key_exists('previous_sha256', $event) || $event['previous_sha256'] !== $lastHash
                 || !is_string($event['state'] ?? null)) self::fail('Journal chain mismatch; remain in maintenance.');
-            $candidate = self::generation($event['candidate'] ?? [], true);
+            $mode = $event['mode'] ?? 'comprehensive';
+            if (!in_array($mode, ['comprehensive','fast'], true)) self::fail('Invalid update journal mode.');
+            $candidate = self::generation($event['candidate'] ?? [], $mode === 'comprehensive');
             $original = self::generation($event['original'] ?? [], false);
-            if ($candidate['database'] === $original['database'] || $candidate['sequence'] <= $original['sequence']) self::fail('Journal generation mismatch.');
+            $probe = $event['probe_database'] ?? $candidate['database'];
+            self::validateOperation($original,$candidate,$mode,$probe);
             if ($previous === null) {
                 if ($event['state'] !== 'prepared') self::fail('Invalid initial journal state.');
-            } elseif (!self::allowed($previous['state'], $event['state']) || $previous['candidate'] !== $candidate || $previous['original'] !== $original
+            } elseif (!self::allowed($previous['state'], $event['state']) || $previous['candidate'] !== $candidate || $previous['original'] !== $original || ($previous['mode'] ?? 'comprehensive') !== $mode || ($previous['probe_database'] ?? $previous['candidate']['database']) !== $probe
                 || !is_string($event['evidence_sha256'] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/D', $event['evidence_sha256'])) {
                 self::fail('Invalid journal transition; remain in maintenance.');
             }
@@ -111,13 +114,22 @@ final class PosUpdateJournal
     }
 
     /** The native adapter must close service traffic before recording maintenance_closed. */
-    public static function begin(string $installation, array $original, array $candidate): array
+    private static function validateOperation(array $original,array $candidate,string $mode,string $probe): void
+    {
+        if (!in_array($mode,['fast','comprehensive'],true)||$candidate['sequence']<=$original['sequence']||$candidate['id']===$original['id']
+            ||!preg_match('/\Apos_candidate_[a-z0-9_]{1,41}\z/D',$probe)||$probe===$original['database']
+            ||($mode==='fast'&&$candidate['database']!==$original['database'])
+            ||($mode==='comprehensive'&&($candidate['database']===$original['database']||$probe!==$candidate['database']))) self::fail('Upgrade requires a newer generation and separately isolated probe database.');
+    }
+
+    public static function begin(string $installation, array $original, array $candidate,string $mode='comprehensive',?string $probe=null): array
     {
         $original = self::generation($original, false);
-        $candidate = self::generation($candidate, true);
-        if ($original['database'] === $candidate['database'] || $candidate['sequence'] <= $original['sequence'] || $candidate['id'] === $original['id']) self::fail('Upgrade requires a newer release and a separate candidate database.');
+        $candidate = self::generation($candidate, $mode==='comprehensive');
+        $probe ??= $candidate['database'];
+        self::validateOperation($original,$candidate,$mode,$probe);
         $control = self::root($installation);
-        return self::locked($control, static function () use ($control, $original, $candidate): array {
+        return self::locked($control, static function () use ($control, $original, $candidate,$mode,$probe): array {
             $latest = null;
             foreach (scandir($control) ?: [] as $entry) {
                 if (!preg_match('/\A[a-f0-9]{32}\z/D', $entry)) continue;
@@ -130,6 +142,7 @@ final class PosUpdateJournal
             $directory = $control . DIRECTORY_SEPARATOR . $id;
             if (!mkdir($directory, 0700)) self::fail('Cannot create maintenance transaction.');
             $event = ['event' => 1, 'state' => 'prepared', 'previous_sha256' => null, 'original' => $original, 'candidate' => $candidate, 'time_utc' => gmdate('c')];
+            if($mode==='fast'){$event['mode']=$mode;$event['probe_database']=$probe;}
             self::append($directory, $event);
             return ['transaction' => $id, 'state' => $event['state']];
         });
@@ -145,6 +158,7 @@ final class PosUpdateJournal
             $read = self::read($directory); $last = $read['event'];
             if (!self::allowed($last['state'], $state)) self::fail('Illegal maintenance transition; do not open sales traffic.');
             $event = ['event' => $last['event'] + 1, 'state' => $state, 'previous_sha256' => $read['sha256'], 'original' => $last['original'], 'candidate' => $last['candidate'], 'evidence_sha256' => $evidenceSha256, 'time_utc' => gmdate('c')];
+            if(isset($last['mode'])){$event['mode']=$last['mode'];$event['probe_database']=$last['probe_database'];}
             self::append($directory, $event);
             return ['transaction' => $transaction, 'state' => $state];
         });
@@ -163,7 +177,7 @@ final class PosUpdateJournal
                 'rollback_pending', 'rolled_back_locked' => 'keep_closed_verify_original_before_abort',
                 default => 'keep_closed_resume_verified_step_or_prepare_rollback',
             };
-            return ['transaction' => $transaction, 'state' => $state, 'original' => $last['original'], 'candidate' => $last['candidate'], 'recovery_action' => $action, 'may_reopen' => in_array($state, self::TERMINAL, true)];
+            return ['transaction' => $transaction, 'state' => $state, 'original' => $last['original'], 'candidate' => $last['candidate'], 'mode'=>$last['mode']??'comprehensive','probe_database'=>$last['probe_database']??$last['candidate']['database'], 'recovery_action' => $action, 'may_reopen' => in_array($state, self::TERMINAL, true)];
         });
     }
 }

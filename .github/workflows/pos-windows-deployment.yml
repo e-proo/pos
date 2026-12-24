@@ -6,6 +6,7 @@ on:
       - 'tools/acceptance/pos-release-package.php'
       - 'tools/acceptance/pos-update-trust.php'
       - 'tools/acceptance/pos-application-package.php'
+      - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -24,6 +25,7 @@ on:
       - 'tools/acceptance/pos-release-package.php'
       - 'tools/acceptance/pos-update-trust.php'
       - 'tools/acceptance/pos-application-package.php'
+      - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -58,6 +60,8 @@ jobs:
         run: php tools/acceptance/pos-update-trust.php
       - name: Verify independent signed application packaging and offline staging
         run: php tools/acceptance/pos-application-package.php
+      - name: Verify trusted update plan and fast/full journal transitions
+        run: php tools/acceptance/pos-application-plan.php
       - name: Verify offline Windows publisher key ceremony
         if: runner.os == 'Windows'
         shell: powershell

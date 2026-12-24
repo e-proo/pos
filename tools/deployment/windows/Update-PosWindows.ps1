@@ -7,10 +7,26 @@ if(-not $ConfirmMaintenance){throw 'Confirm closed-shift maintenance first.'}
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
 $i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$([bool]$RecoverTransaction)
 $lease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-$manager=Split-Path -Parent $PSScriptRoot;$journal=Join-Path $manager 'pos-update-journal.php';$candidateTool=Join-Path $manager 'pos-candidate.php';$releaseTool=Join-Path $manager 'pos-release.php';$transaction=$RecoverTransaction;$work=$null;$probeProcess=$null;$committed=$false;$meta=$null;$oldPath=$env:PATH;$oldEnv=$env:OSPOS_ENV_DIR
+$manager=Split-Path -Parent $PSScriptRoot;$journal=Join-Path $manager 'pos-update-journal.php';$candidateTool=Join-Path $manager 'pos-candidate.php';$releaseTool=Join-Path $manager 'pos-release.php';$planTool=Join-Path $manager 'pos-application-plan.php';$transaction=$RecoverTransaction;$work=$null;$probeProcess=$null;$committed=$false;$meta=$null;$oldPath=$env:PATH;$oldEnv=$env:OSPOS_ENV_DIR;$plan=$null;$fast=$false;$schema=$null
 function Php([string[]]$Arg,[string]$InputText='', [string]$Cwd='', [int]$Timeout=120){Invoke-PosNative -Exe $i.php -Arguments (@('-c',$i.php_ini)+$Arg) -InputText $InputText -WorkingDirectory $Cwd -TimeoutSeconds $Timeout -LogFile $i.log}
 function Journal([string]$State,[object]$Evidence){$path=Join-Path $work ('proof-'+$State+'-'+[Guid]::NewGuid().ToString('N')+'.json');Write-PosLanRecord $path $Evidence;$hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant();[void](Php @($journal,'advance',$i.root,$transaction,$State,$hash))}
 function Inspect-Journal{(Php @($journal,'inspect',$i.root,$transaction)).Output|ConvertFrom-Json}
+function Get-SchemaVersion([string]$Database){
+    $versions=Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $Database 120
+    $parsed=(Php @($planTool,'schema') ($versions+"`n")).Output|ConvertFrom-Json;return [long]$parsed.schema_version
+}
+function Assert-UpdateProtectedPath([string]$Path){
+    $item=Get-Item -LiteralPath $Path -Force
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe protected update path.'}
+    $acl=Get-Acl -LiteralPath $item.FullName
+    foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+        if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Update trust/storage is not restricted to administrators and SYSTEM.'}
+    }
+}
+function Lock-ProbeRuntime([string]$Database){
+    if($Database -notmatch '^pos_candidate_([a-f0-9]{12})$'){throw 'Invalid isolated probe database identity.'}
+    $suffix=$Matches[1];[void](Invoke-PosSql $i "ALTER USER IF EXISTS 'pos_mig_$suffix'@'127.0.0.1' ACCOUNT LOCK; ALTER USER IF EXISTS 'pos_run_$suffix'@'127.0.0.1' ACCOUNT LOCK;")
+}
 function Get-TableChecksums([string]$Database){
     $namesText=Invoke-PosSql $i 'SHOW FULL TABLES WHERE Table_type="BASE TABLE";' '' $Database 120
     $map=@{};foreach($line in ($namesText -split "`r?`n")){if(-not $line){continue};$name=($line -split "`t")[0];if($name -cnotmatch '^ospos_[a-zA-Z0-9_]+$'){throw 'Unexpected source table name.'};$r=Invoke-PosSql $i "CHECKSUM TABLE ``$name`` EXTENDED;" '' $Database 300;$value=($r -split "`t")[-1];if($value -notmatch '^\d+$'){throw 'Unable to verify table checksum.'};$map[$name]=$value};if($map.Count -lt 20){throw 'Incomplete database inventory.'};return $map
@@ -21,6 +37,7 @@ function Compare-Tables([hashtable]$Before,[hashtable]$After,[switch]$AfterMigra
 }
 function Read-Meta{[IO.File]::ReadAllText((Join-Path $work 'transaction.json'))|ConvertFrom-Json}
 function Lock-OldRuntime{
+    if((Inspect-Journal).mode -eq 'fast'){return}
     $record=[IO.File]::ReadAllText((Join-Path $work 'candidate-target.json'))|ConvertFrom-Json;$old=[string]$record.old_runtime_user
     if($old -notmatch '^(pos_app|pos_run_[a-f0-9]{12})$'){throw 'Cannot verify original runtime account; keep committed generation closed.'}
     [void](Invoke-PosSql $i "ALTER USER '$old'@'127.0.0.1' ACCOUNT LOCK;")
@@ -50,7 +67,7 @@ function Recover-Original{
     Set-Service -Name $i.state.apache_service -StartupType Manual;Stop-Service -Name $i.state.apache_service -ErrorAction SilentlyContinue
     $targetPath=Join-Path $work 'candidate-target.json';$target=$null;if(Test-Path -LiteralPath $targetPath){$target=[IO.File]::ReadAllText($targetPath)|ConvertFrom-Json}
     foreach($file in @(@($i.apache_config,$meta.original_apache_sha,'apache_sha'),@($i.env_file,$meta.original_env_sha,'env_sha'),@((Join-Path $i.root 'control\installed.json'),$meta.original_state_sha,'state_sha'))){$actual=(Get-FileHash -LiteralPath $file[0]).Hash;$allowed=@($file[1]);if($target){$allowed+=@($target.($file[2]))};if($actual -notin $allowed){throw 'Live configuration changed outside this update; keep closed for reconciliation.'}}
-    if($j.candidate.database -match '^pos_candidate_([a-f0-9]{12})$'){$suffix=$Matches[1];[void](Invoke-PosSql $i "ALTER USER IF EXISTS 'pos_mig_$suffix'@'127.0.0.1' ACCOUNT LOCK; ALTER USER IF EXISTS 'pos_run_$suffix'@'127.0.0.1' ACCOUNT LOCK;")}
+    Lock-ProbeRuntime $j.probe_database
     foreach($pair in @(@('original-httpd.conf',$i.apache_config,$meta.original_apache_sha),@('original.env',$i.env_file,$meta.original_env_sha),@('original -in stalled.json',(Join-Path $i.root 'control\installed.json'),$meta.original_state_sha))){$source=Join-Path $work $pair[0];if((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ine $pair[2]){throw 'Original recovery file hash mismatch; keep service closed.'};Replace-PosLanFile $source $pair[1]}
     [void](Invoke-PosNative -Exe $i.httpd -Arguments @('-f',$i.apache_config,'-t') -LogFile $i.log)
     Start-Service -Name $i.state.apache_service;if((Get-Service $i.state.apache_service).Status -ne 'Running'){throw 'Original Apache did not restart.'}
@@ -65,17 +82,45 @@ try{
     if(-not $PackageDirectory){throw 'Approved signed package directory required.'}
     if((Get-PosOpenShiftCount $i) -ne 0 -or (Test-Path -LiteralPath $i.gate)){throw 'Close all shifts and finish previous maintenance first.'}
     if(@(Get-NetTCPConnection -State Listen -LocalPort $ProbePort -ErrorAction SilentlyContinue).Count){throw 'Probe port occupied.'}
-    $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath;$archive=Join-Path $package 'release.zip';$manifest=Join-Path $package 'manifest.json';$sig=Join-Path $package 'manifest.sig';$trust=Join-Path $i.root 'trust\release-public.pem'
-    $verified=(Php @($releaseTool,'verify',$archive,$manifest,$sig,$trust)).Output|ConvertFrom-Json
+    if(Test-Path -LiteralPath (Join-Path $i.root 'control\backup-pending.json')){throw 'Recover interrupted backup before updating.'}
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($i.root));if($drive.AvailableFreeSpace -lt 2GB){throw 'Insufficient free disk space for maintenance staging and encrypted backup.'}
+    $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
+    $descriptor=Join-Path $i.root 'control\update-trust.json'
+    $signedNew=Test-Path -LiteralPath $descriptor -PathType Leaf
+    if($signedNew){
+        foreach($p in @($descriptor,(Join-Path $i.root 'control\update-trust'),(Join-Path $i.root 'control\update-candidates'))){Assert-UpdateProtectedPath $p}
+        $schema=Get-SchemaVersion $i.state.database
+        $plan=(Php @($planTool,'prepare',$i.root,$package,[string]$schema) '' '' 600).Output|ConvertFrom-Json
+        $verified=$plan;$fast=$plan.mode -eq 'fast'
+        $stagedPath=Join-Path (Join-Path $i.root 'releases') $verified.id
+        if(Test-Path -LiteralPath $stagedPath){throw 'Inactive release already exists after previous attempt; use recovery or a new approved sequence.'}
+        Move-Item -LiteralPath $plan.candidate_path -Destination $stagedPath
+    }else{
+        if((Test-Path -LiteralPath (Join-Path $package 'package.json')) -or (Test-Path -LiteralPath (Join-Path $package 'catalog.json'))){throw 'Independent trust has not been provisioned. Do not substitute the legacy key.'}
+        $archive=Join-Path $package 'release.zip';$manifest=Join-Path $package 'manifest.json';$sig=Join-Path $package 'manifest.sig';$trust=Join-Path $i.root 'trust\release-public.pem'
+        $verified=(Php @($releaseTool,'verify',$archive,$manifest,$sig,$trust)).Output|ConvertFrom-Json
+        $stagedPath=Join-Path (Join-Path $i.root 'releases') $verified.id;if(-not(Test-Path -LiteralPath $stagedPath)){[void](Php @($releaseTool,'stage',$i.root,$archive,$manifest,$sig))};[void](Php @($releaseTool,'verify-staged',$i.root,$verified.id))
+    }
     if([int]$verified.sequence -le [int]$i.state.sequence){throw 'Release must have a newer signed sequence.'}
-    $stagedPath=Join-Path (Join-Path $i.root 'releases') $verified.id;if(-not(Test-Path -LiteralPath $stagedPath)){[void](Php @($releaseTool,'stage',$i.root,$archive,$manifest,$sig))};[void](Php @($releaseTool,'verify-staged',$i.root,$verified.id))
-    $candidate='pos_candidate-'+[Guid]::NewGuid().ToString('N').Substring(0,12);$candidate=$candidate.Replace('-','_')
-    $original=@{id=$i.state.release;sequence=[int]$i.state.sequence;database=$i.state.database};$new=@{id=$verified.id;sequence=[int]$verified.sequence;database=$candidate}
-    $transaction=((Php @($journal,'begin',$i.root) (@{original=$original;candidate=$new}|ConvertTo-Json -Depth 4 -Compress)).Output|ConvertFrom-Json).transaction
+    $candidate='pos_candidate_'+[Guid]::NewGuid().ToString('N').Substring(0,12)
+    $targetDb=if($fast){[string]$i.state.database}else{$candidate}
+    $original=@{id=$i.state.release;sequence=[int]$i.state.sequence;database=$i.state.database};$new=@{id=$verified.id;sequence=[int]$verified.sequence;database=$targetDb}
+    $mode=if($fast){'fast'}else{'comprehensive'}
+    $transaction=((Php @($journal,'begin',$i.root) (@{original=$original;candidate=$new;mode=$mode;probe_database=$candidate}|ConvertTo-Json -Depth 4 -Compress)).Output|ConvertFrom-Json).transaction
     $work=Join-Path $i.root ('control\updatework-'+$transaction);[void](New-Item -ItemType Directory -Path $work)
     $statePath=Join-Path $i.root 'control\installed.json';Copy-Item -LiteralPath $i.apache_config -Destination (Join-Path $work 'original-httpd.conf');Copy-Item -LiteralPath $i.env_file -Destination (Join-Path $work 'original.env');Copy-Item -LiteralPath $statePath -Destination (Join-Path $work 'original -in stalled.json')
     $meta=@{transaction=$transaction;original_apache_sha=(Get-FileHash -LiteralPath (Join-Path $work 'original-httpd.conf')).Hash;original_env_sha=(Get-FileHash -LiteralPath (Join-Path $work 'original.env')).Hash;original_state_sha=(Get-FileHash -LiteralPath (Join-Path $work 'original -in stalled.json')).Hash};Write-PosLanRecord (Join-Path $work 'transaction.json') $meta
+    if($signedNew){
+        Copy-Item -LiteralPath (Join-Path $package 'catalog.json') -Destination (Join-Path $work 'signed-catalog.json')
+        Copy-Item -LiteralPath (Join-Path $package 'package.json') -Destination (Join-Path $work 'signed-package.json')
+        if((Get-FileHash -LiteralPath (Join-Path $work 'signed-catalog.json')).Hash -ine $plan.catalog_sha256 -or (Get-FileHash -LiteralPath (Join-Path $work 'signed-package.json')).Hash -ine $plan.package_sha256){throw 'Signed metadata changed after preparation.'}
+        $recheck=(Php @($planTool,'recheck',$i.root,(Join-Path $work 'signed-catalog.json'),(Join-Path $work 'signed-package.json'),[string]$schema) '' '' 600).Output|ConvertFrom-Json
+        if(-not $recheck.verified -or $recheck.mode -cne $mode -or $recheck.id -cne $plan.id){throw 'Application authorization changed before maintenance.'}
+        Write-PosLanRecord (Join-Path $work 'signed-plan.json') $plan
+    }
     $expectedLocal=Join-Path $work 'canonical-original-httpd.conf';[void](Php @($candidateTool,'apache',$i.root,$original.id,[string]([uri]$i.state.url).Port,$expectedLocal));if(([IO.File]::ReadAllText($expectedLocal).Replace("`r`n","`n")) -cne ([IO.File]::ReadAllText($i.apache_config).Replace("`r`n","`n"))){throw 'Unexpected original web configuration; review before overwriting.'}
+    $dbBytes=[long](Invoke-PosSql $i "SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$($i.state.database)';")
+    if($drive.AvailableFreeSpace -lt ([Math]::Max(2GB,($dbBytes*4+512MB)))){throw 'Insufficient space for verified snapshot and isolated DB probe.'}
     Close-PosForMaintenance $i $transaction;Journal 'maintenance_closed' @{apache='stopped';shifts=0}
     $backup=New-PosMaintenanceBackup $i $work $manager -KeepRestoreStage;Journal 'backup_verified' @{encrypted_sha256=$backup.backup.sha256;recovery_stage_verified=$true}
     $sourceDb=$i.state.database;$before=Get-TableChecksums $sourceDb
@@ -90,18 +135,40 @@ try{
     $restored=Get-TableChecksums $candidate;Compare-Tables $before $restored
     $rebound=[int](Invoke-PosSql $i "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='$candidate' AND DEFINER='$($candidateMeta.migration_user)@127.0.0.1';");if($rebound -ne $triggerCount){throw 'Candidate trigger definer inventory differs.'}
     Journal 'candidate_restored' @{tables=$before.Count;triggers=$rebound;source=$sourceDb;candidate=$candidate}
-    $app=Join-Path (Join-Path $i.root 'releases') $verified.id;$candidateConfig=Join-Path $work 'candidate-config';[void](New-Item -ItemType Directory -Path $candidateConfig);Copy-Item -LiteralPath (Join-Path $work 'migrate.env') -Destination (Join-Path $candidateConfig '.env');$env:OSPOS_ENV_DIR=$candidateConfig
-    $migration=Php @('spark','migrate','-n','App') '' $app 600;if($migration.Output -match 'DatabaseException|\[Error\]|\[RuntimeException\]|Backtrace:' -or $migration.Output -notmatch 'Migrations complete\.|Nothing to migrate|No migrations'){throw 'Candidate migration completion not confirmed.'}
+    $app=Join-Path (Join-Path $i.root 'releases') $verified.id
+    if($signedNew){
+        foreach($pair in @(@('writable','signed-writable-template'),@('public\uploads','signed-media-template'))){
+            $actual=Join-Path $app $pair[0];$saved=Join-Path $work $pair[1]
+            Move-Item -LiteralPath $actual -Destination $saved;Copy-Item -LiteralPath $saved -Destination $actual -Recurse
+        }
+    }
+    $candidateConfig=Join-Path $work 'candidate-config';[void](New-Item -ItemType Directory -Path $candidateConfig);Copy-Item -LiteralPath (Join-Path $work 'migrate.env') -Destination (Join-Path $candidateConfig '.env');$env:OSPOS_ENV_DIR=$candidateConfig
+    if(-not $fast){
+        $migration=Php @('spark','migrate','-n','App') '' $app 600;if($migration.Output -match 'DatabaseException|\[Error\]|\[RuntimeException\]|Backtrace:' -or $migration.Output -notmatch 'Migrations complete\.|Nothing to migrate|No migrations'){throw 'Candidate migration completion not confirmed.'}
+    }
     [void](Invoke-PosSql $i ([IO.File]::ReadAllText((Join-Path $work 'lock.sql'))))
-    $after=Get-TableChecksums $candidate;Compare-Tables $before $after -AfterMigration;Compare-Tables $before (Get-TableChecksums $sourceDb)
-    Journal 'candidate_migrated' @{protected_tables_verified=$true;source_unchanged=$true;candidate_definer_locked=$true}
+    $after=Get-TableChecksums $candidate
+    if($fast){Compare-Tables $before $after}else{Compare-Tables $before $after -AfterMigration}
+    Compare-Tables $before (Get-TableChecksums $sourceDb)
+    if($signedNew -and (Get-SchemaVersion $candidate) -ne $plan.schema_to){throw 'Candidate migration ledger differs from signed target schema.'}
+    Journal 'candidate_migrated' @{mode=$mode;migration_executed=(-not $fast);protected_tables_verified=$true;source_unchanged=$true;candidate_definer_locked=$true}
     $probeConfig=Join-Path $work 'probe-config';[void](New-Item -ItemType Directory -Path $probeConfig);Copy-Item -LiteralPath (Join-Path $work 'probe.env') -Destination (Join-Path $probeConfig '.env');$probeConf=Join-Path $work 'probe-httpd.conf'
     [void](Php @($candidateTool,'probe-apache',$i.root,$verified.id,[string]$ProbePort,$probeConf,$work))
     $env:OSPOS_ENV_DIR=$probeConfig;[void](Invoke-PosNative -Exe $i.httpd -Arguments @('-f',$probeConf,'-t') -LogFile $i.log)
     $probeProcess=Start-Process -FilePath $i.httpd -ArgumentList @('-f',$probeConf,'-X') -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work 'probe-out.log') -RedirectStandardError (Join-Path $work 'probe-stderr.log')
     $healthy=$false;for($n=0;$n -lt 30;$n++){try{$r=Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$ProbePort/login" -TimeoutSec 4;if($r.StatusCode -eq 200 -and $r.Content -match 'login-form'){$healthy=$true;break}}catch{};Start-Sleep 1};if(-not $healthy){throw 'Isolated candidate HTTP startup failed.'}
     Stop-Process -Id $probeProcess.Id -Force;$probeProcess.WaitForExit();$probeProcess=$null
-    Compare-Tables $before (Get-TableChecksums $candidate) -AfterMigration;Journal 'candidate_healthy' @{loopback_probe=$true;finance_checksums=$true}
+    Compare-Tables $before (Get-TableChecksums $candidate) -AfterMigration;Compare-Tables $before (Get-TableChecksums $sourceDb)
+    if($fast){Lock-ProbeRuntime $candidate}
+    if($signedNew){
+        foreach($pair in @(@('writable','signed-writable-template','probe-writable'),@('public\uploads','signed-media-template','probe-media'))){
+            Move-Item -LiteralPath (Join-Path $app $pair[0]) -Destination (Join-Path $work $pair[2])
+            Move-Item -LiteralPath (Join-Path $work $pair[1]) -Destination (Join-Path $app $pair[0])
+        }
+        $finalPlan=(Php @($planTool,'recheck',$i.root,(Join-Path $work 'signed-catalog.json'),(Join-Path $work 'signed-package.json'),[string]$schema) '' '' 600).Output|ConvertFrom-Json
+        if(-not $finalPlan.verified -or $finalPlan.mode -cne $mode -or $finalPlan.package_sha256 -cne $plan.package_sha256 -or $finalPlan.catalog_sha256 -cne $plan.catalog_sha256){throw 'Candidate authorization changed during preparation.'}
+    }
+    Journal 'candidate_healthy' @{loopback_probe=$true;finance_checksums=$true;mode=$mode}
     # Preserve the original live media/writable and never publish the probe configuration.
     Move-Item -LiteralPath (Join-Path $app 'writable') -Destination (Join-Path $work 'candidate-writable-template');Move-Item -LiteralPath (Join-Path $app 'public\uploads') -Destination (Join-Path $work 'candidate-media-template')
     [void](New-Item -ItemType Junction -Path (Join-Path $app 'writable') -Target (Join-Path $i.root 'writable'));[void](New-Item -ItemType Junction -Path (Join-Path $app 'public\uploads') -Target (Join-Path $i.root 'media'))
@@ -114,19 +181,19 @@ try{
         if(((Get-Item -LiteralPath $junctionPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0){throw 'Expected managed data junction missing.'}
         [void](Invoke-PosNative -Exe $icacls -Arguments @($junctionPath,'/L','/grant:r',"${webSid}:(RX)") -LogFile $i.log)
     }
-    $mainConf=Join-Path $work 'candidate-httpd.conf';$httpPort=([uri]$i.state.url).Port;[void](Php @($candidateTool,'apache',$i.root,$verified.id,[string]$httpPort,$mainConf));$runtimeEnv=Join-Path $work 'runtime.env';$newState=Join-Path $work 'candidate -in stalled.json';$current=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json;$current.release=$verified.id;$current.sequence=[int]$verified.sequence;$current.database=$candidate;Write-PosLanRecord $newState $current
+    $mainConf=Join-Path $work 'candidate-httpd.conf';$httpPort=([uri]$i.state.url).Port;[void](Php @($candidateTool,'apache',$i.root,$verified.id,[string]$httpPort,$mainConf));$runtimeEnv=Join-Path $work 'runtime.env';if($fast){$runtimeEnv=Join-Path $work 'original.env'};$newState=Join-Path $work 'candidate -in stalled.json';$current=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json;$current.release=$verified.id;$current.sequence=[int]$verified.sequence;$current.database=$targetDb;if($signedNew){$current|Add-Member -NotePropertyName schema_version -NotePropertyValue ([long]$plan.schema_to) -Force};Write-PosLanRecord $newState $current
     $oldRuntime=([regex]::Match([IO.File]::ReadAllText((Join-Path $work 'original.env')),'(?m)^database\.default\.username\s*=\s*[''"]?(pos_app|pos_run_[a-f0-9]{12})[''"]?\s*$')).Groups[1].Value;if($oldRuntime -notmatch '^(pos_app|pos_run_[a-f0-9]{12})$'){throw 'Original runtime identity unverified.'}
     Write-PosLanRecord (Join-Path $work 'candidate-target.json') @{old_runtime_user=$oldRuntime;apache_sha=(Get-FileHash -LiteralPath $mainConf).Hash;env_sha=(Get-FileHash -LiteralPath $runtimeEnv).Hash;state_sha=(Get-FileHash -LiteralPath $newState).Hash}
-    Journal 'switching' @{candidate=$candidate;maintenance_gate=$true};Replace-PosLanFile $mainConf $i.apache_config;Replace-PosLanFile $runtimeEnv $i.env_file;Replace-PosLanFile $newState $statePath
+    Journal 'switching' @{candidate=$targetDb;probe_database=$candidate;mode=$mode;maintenance_gate=$true};Replace-PosLanFile $mainConf $i.apache_config;Replace-PosLanFile $runtimeEnv $i.env_file;Replace-PosLanFile $newState $statePath
     $env:OSPOS_ENV_DIR=Join-Path $i.root 'config\app';[void](Invoke-PosNative -Exe $i.httpd -Arguments @('-f',$i.apache_config,'-t') -LogFile $i.log);Start-Service -Name $i.state.apache_service
     $status=0;for($n=0;$n -lt 20;$n++){try{$r=Invoke-WebRequest -UseBasicParsing -Uri ($i.state.url+'login') -TimeoutSec 5;$status=[int]$r.StatusCode}catch{if($_.Exception.Response){$status=[int]$_.Exception.Response.StatusCode}};if($status -eq 503){break};Start-Sleep 1};if($status -ne 503){throw 'Switched main service is not demonstrably closed to sales.'}
-    Journal 'switched_locked' @{main_service_running=$true;http_status=$status;candidate=$candidate}
-    Journal 'committed' @{release=$verified.id;database=$candidate;backup_sha256=$backup.backup.sha256};$committed=$true
+    Journal 'switched_locked' @{main_service_running=$true;http_status=$status;candidate=$targetDb}
+    Journal 'committed' @{release=$verified.id;database=$targetDb;mode=$mode;backup_sha256=$backup.backup.sha256};$committed=$true
     Lock-OldRuntime
     Set-Service -Name $i.state.apache_service -StartupType Automatic;Remove-Item -LiteralPath $i.gate -Force
     $ready=Invoke-WebRequest -UseBasicParsing -Uri ($i.state.url+'login') -TimeoutSec 15;if($ready.StatusCode -ne 200 -or $ready.Content -notmatch 'login-form'){throw 'Committed candidate did not become healthy; keep closed, repair forward.'}
     Clear-PlaintextWork
-    [pscustomobject]@{state='committed';release=$verified.id;database=$candidate;backup=$backup.backup.backup;original_database_retained=$sourceDb;lan_reenable_required=$true}|ConvertTo-Json -Depth 4
+    [pscustomobject]@{state='committed';release=$verified.id;database=$targetDb;mode=$mode;backup=$backup.backup.backup;original_database_retained=$sourceDb;lan_reenable_required=$true}|ConvertTo-Json -Depth 4
 }catch{
     if($probeProcess -and -not $probeProcess.HasExited){try{$probeProcess.Kill();$probeProcess.WaitForExit()}catch{}}
     if($transaction -and $work -and $meta -and -not $committed -and -not $RecoverTransaction){try{Recover-Original;Clear-PlaintextWork}catch{throw 'Update interrupted; keep Apache closed and run explicit recovery using the pending journal.'}}

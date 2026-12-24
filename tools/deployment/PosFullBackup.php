@@ -26,13 +26,13 @@ final class PosFullBackup
         foreach(explode('/',$p) as $part)if($part===''||$part==='.'||$part==='..'||preg_match('/[. ]$/',$part)||preg_match('/\A(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i',$part))self::fail('Unsafe backup path component.');
     }
     private static function allowed(string $p):bool{
-        if(in_array($p,['database/database.sql','database/manifest.json','control/installed.json','control/lan-state.json','trust/release-public.pem'],true))return true;
+        if(in_array($p,['database/database.sql','database/manifest.json','control/installed.json','control/lan-state.json','control/update-trust.json','trust/release-public.pem'],true))return true;
         if(str_starts_with($p,'config/')){
             $allowed=['config/app/.env','config/apache/httpd.conf','config/apache/lan-enabled.flag','config/php/php.ini','config/db/my.ini','config/admin/root-client.ini','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'];
             return in_array($p,$allowed,true);
         }
         if(str_starts_with($p,'release/')){
-            $rel=substr($p,8);if(in_array($rel,['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig'],true))return true;
+            $rel=substr($p,8);if(in_array($rel,['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig','.pos-file-manifest.json','.pos-package-envelope.json'],true))return true;
             return (bool)preg_match('~^(?:app|vendor|public)/~D',$rel)&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$))~i',$rel)&&!str_starts_with($rel,'public/uploads/');
         }
         return preg_match('~^(?:media|writable/uploads|management)/~D',$p)===1&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$)|ca-key\.pem|backup\.key)(?:/|$)~i',$p);
@@ -63,11 +63,19 @@ final class PosFullBackup
         if($db['database']!==$state['database'])self::fail('DB snapshot belongs to another generation.');
         $files=['database/database.sql'=>self::file($snapshot,'database.sql'),'database/manifest.json'=>self::file($snapshot,'manifest.json')];
         foreach(['config/app/.env','config/apache/httpd.conf','config/php/php.ini','config/db/my.ini','config/admin/root-client.ini','control/installed.json','trust/release-public.pem'] as $p)$files[$p]=self::file($root,$p);
-        foreach(['control/lan-state.json','config/apache/lan-enabled.flag','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'] as $p)if(is_file($root.'/'.$p))$files[$p]=self::file($root,$p);
+        foreach(['control/lan-state.json','control/update-trust.json','config/apache/lan-enabled.flag','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'] as $p)if(is_file($root.'/'.$p))$files[$p]=self::file($root,$p);
         foreach(['media','writable/uploads','management'] as $p)self::directoryFiles($root,$p,$p,$files);
         $rel='releases/'.$state['release'];$generation=realpath($root.'/'.$rel)?:self::fail('Active release missing.');if(is_link($root.'/'.$rel)||!str_starts_with(str_replace('\\','/',$generation),str_replace('\\','/',$root).'/releases/'))self::fail('Active release outside installation.');
         foreach(['app','public','vendor'] as $p)self::directoryFiles($generation,$p,'release/'.$p,$files);
-        foreach(['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig'] as $p)$files['release/'.$p]=self::file($generation,$p);
+        foreach(['spark','composer.json','composer.lock','LICENSE','.env.example'] as $p)$files['release/'.$p]=self::file($generation,$p);
+        $v2=is_file($generation.'/.pos-package-envelope.json')||is_file($generation.'/.pos-file-manifest.json');
+        if($v2&&!isset($files['control/update-trust.json']))self::fail('Missing protected update trust descriptor for active application.');
+        if($v2&&(is_file($generation.'/.release-manifest.json')||is_file($generation.'/.release-manifest.sig')))self::fail('Mixed legacy and independent release markers.');
+        $markers=$v2?['.pos-file-manifest.json','.pos-package-envelope.json']:['.release-manifest.json','.release-manifest.sig'];
+        foreach($markers as $p)$files['release/'.$p]=self::file($generation,$p);
+        // The protected monotonic trust journal is NOT restored from an app
+        // backup. Active signed envelope/manifest and anchor descriptor are
+        // encrypted evidence for an independent forward recovery procedure.
         if(count($files)>self::MAX_FILES)self::fail('Excessive backup file count.');ksort($files,SORT_STRING);
         $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(8));$tmp=$out.'/.backup-'.$id;$target=$out.'/'.$id.'.posbackup';if(!mkdir($tmp,0700))self::fail('Cannot create private backup staging.');
         $zip=new ZipArchive();$open=false;

@@ -1,0 +1,50 @@
+"""Disposable native Windows CI: actual POS cash sale after signed update commit."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlsplit
+from decimal import Decimal
+
+root = Path(os.environ["POS49_FIXTURE_ROOT"])
+url = os.environ["POS49_FIXTURE_HTTP"]
+database = os.environ["POS49_FIXTURE_DB"]
+assert os.environ.get("GITHUB_ACTIONS") == "true" and os.name == "nt"
+assert str(root) == "C:\\POSLab" + os.environ["GITHUB_RUN_ID"]
+assert urlsplit(url).hostname == "127.0.0.1" and urlsplit(url).port == 18091
+assert re.fullmatch(r"pos_candidate_[a-f0-9]{12}", database)
+state = json.loads((root / "control" / "installed.json").read_text(encoding="utf-8"))
+assert state["sequence"] == 4 and state["database"] == database
+os.environ["POS_URL"] = url
+spec = importlib.util.spec_from_file_location("phase1", Path(__file__).with_name("pos-phase1.py"))
+h = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(h)
+
+def db(q):
+    assert q.lstrip().upper().startswith("SELECT "), "read-only SQL assertions"
+    command = [str(root / "runtime" / "mariadb" / "bin" / "mariadb.exe"),
+               "--defaults-file=" + str(root / "config" / "admin" / "root-client.ini"),
+               "--database=" + database, "--batch", "--skip-column-names", "--execute=" + q.replace("T_", "ospos_")]
+    return [line.split("\t") for line in subprocess.check_output(command, encoding="utf-8").splitlines()]
+h.db = db
+assert db("SELECT DATABASE()") == [[database]]
+assert db("SELECT COUNT(*) FROM T_sales") == [["0"]]
+loc = db("SELECT location_id FROM T_stock_locations WHERE deleted=0")[0][0]
+login = h.request("login")
+auth = h.post("login", {"username": "admin", "password": "Fixture-Admin-Only-2026!"}, login)
+assert 'id="login-form"' not in auth
+barcode = "2000000000015"
+h.json_ok(h.post("items/save", {"name":"POS49 Fixture milk","category":"Fixture","item_number":barcode,"description":"",
+                               "tax_names[]":[""],"tax_percents[]":[""],"receiving_quantity":1,"qty_per_pack":1,
+                               "unit_price":200,"cost_price":150,"reorder_level":0,"pack_name":"piece",f"quantity_{loc}":5},
+                  h.request("items")), "created fixture item after commit")
+page = h.post("sales/add", {"item":barcode}, h.request("sales"))
+form = h.fdata(page, "buttons_form")
+form.update({"checkout_amount":"200","checkout_method":"cash","checkout_intent":"pay"})
+h.post("sales/complete", form, page)
+assert db("SELECT COUNT(*) FROM T_sales") == [["1"]]
+assert Decimal(db("SELECT SUM(payment_amount-cash_refund) FROM T_sales_payments")[0][0]) == Decimal("200")
+assert Decimal(db("SELECT q.quantity FROM T_items i JOIN T_item_quantities q USING(item_id) WHERE i.item_number='"+barcode+"'")[0][0]) == Decimal("4")
+print("PASS real post-commit sale: one sale, 200 cash, stock 5 to 4.")

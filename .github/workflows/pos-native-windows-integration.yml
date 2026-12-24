@@ -14,6 +14,9 @@ on:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-app-package.php'
+      - 'tools/acceptance/pos-native-update-publisher.php'
+      - 'tools/acceptance/pos-native-signed-apply.ps1'
+      - 'tools/acceptance/pos-native-postcommit-sale.py'
       - 'tools/acceptance/pos-native-app-package.ps1'
       - 'tools/acceptance/pos-app-build-audit.mjs'
       - 'tools/acceptance/pos-native-recovery.ps1'
@@ -29,7 +32,7 @@ permissions:
 jobs:
   native-install:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
@@ -135,6 +138,13 @@ jobs:
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-recovery.ps1 -Root $root -Lab $lab
+      - name: Apply independently signed fast and comprehensive updates; prove post-commit sale and rollback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-signed-apply.ps1 -Root $root -Lab $lab
       - name: Native scheduled backup under SYSTEM
         shell: powershell
         run: |
@@ -197,4 +207,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/schedule-evidence.json
             ${{ runner.temp }}/pos-native-lab/uninstall-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos48-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
           retention-days: 5

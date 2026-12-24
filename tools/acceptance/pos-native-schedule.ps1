@@ -5,7 +5,7 @@
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($Root -cnotmatch '^C:\\POSLab[0-9]+$' -or $env:GITHUB_ACTIONS -ne 'true' -or -not $Lab.StartsWith($env:RUNNER_TEMP+'\')){throw 'Disposable lab only.'}
 $state=[IO.File]::ReadAllText((Join-Path $Root 'control\installed.json'))|ConvertFrom-Json
-if($state.sequence -ne 2 -or $state.release -notmatch '^3\.4\.5-native-update-lab-'){throw 'Expected healthy lab generation.'}
+if($state.sequence -ne 4 -or $state.release -notmatch '^3\.4\.5-beta\.4-'){throw 'Expected healthy signed application generation 4.'}
 $management=Join-Path $Root 'management\windows';$taskName=$state.apache_service+'-FullBackup'
 $recent=Join-Path $Root 'control\last-backup.json';$previous=[IO.File]::ReadAllText($recent)|ConvertFrom-Json
 $copyDir=Join-Path $env:RUNNER_TEMP ('pos-key-test-'+[Guid]::NewGuid().ToString('N'))

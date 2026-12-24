@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+require dirname(__DIR__).'/deployment/PosApplicationPlan.php';
+require dirname(__DIR__).'/deployment/PosUpdateJournal.php';
+$r=sys_get_temp_dir().'/pos-plan-'.bin2hex(random_bytes(8));mkdir($r);
+register_shutdown_function(static function()use($r):void{$it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($r,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($it as $f){if($f->isDir()&&!$f->isLink())rmdir($f->getPathname());else unlink($f->getPathname());}rmdir($r);});
+$n=0;
+function check(bool $ok,string $s):void{global $n;if(!$ok)throw new RuntimeException('FAIL '.$s);echo 'PASS '.++$n.' '.$s.PHP_EOL;}
+function deny(callable $f,string $s):void{try{$f();}catch(Throwable){check(true,$s);return;}check(false,$s);}
+function put(string $p,string $s):void{if(!is_dir(dirname($p)))mkdir(dirname($p),0700,true);file_put_contents($p,$s);}
+$schema=20261224030000;
+check(PosApplicationPlan::migrationVersion(['20170501000000','2026-12-24-030000'])===$schema,'migration watermark from actual ledger syntax');
+deny(fn()=>PosApplicationPlan::migrationVersion([]),'missing migration ledger fails closed');
+deny(fn()=>PosApplicationPlan::migrationVersion(['invalid']),'malformed ledger refuses update');
+$a=$r.'/a';$b=$r.'/b';
+foreach([$a,$b] as $d){foreach(['.env.example','composer.lock','spark','public/.htaccess','app/Config/Paths.php','app/Database/Migrations/20261224030000_Test.php'] as $p)put($d.'/'.$p,'fixture '.$p);}
+put($b.'/app/Views/test.php','new view');
+$none=['compatibility'=>['migration'=>'none','schema_to'=>$schema]];
+check(PosApplicationPlan::choose($none,$a,$b,$schema)['mode']==='fast','view-only changes use fast qualified path');
+foreach(['app/Config/Paths.php','app/Database/Migrations/20261224030000_Test.php','composer.lock','public/.htaccess'] as $p){
+    $orig=file_get_contents($b.'/'.$p);put($b.'/'.$p,'modified');deny(fn()=>PosApplicationPlan::choose($none,$a,$b,$schema),'fast rejects changed '.$p);put($b.'/'.$p,$orig);
+}
+put($b.'/app/Database/Migrations/20261225010000_Test.php','new migration');
+deny(fn()=>PosApplicationPlan::choose($none,$a,$b,$schema),'unannounced migration cannot use fast path');
+check(PosApplicationPlan::choose(['compatibility'=>['migration'=>'schema','schema_to'=>20261225010000]],$a,$b,$schema)['mode']==='comprehensive','signed schema migration requires isolated comprehensive path');
+deny(fn()=>PosApplicationPlan::choose(['compatibility'=>['migration'=>'schema','schema_to'=>1]],$a,$b,$schema),'schema downgrade prohibited');
+$original=['id'=>'1.0.0-'.str_repeat('a',40),'sequence'=>1,'database'=>'pos_original'];
+$fast=['id'=>'1.0.1-'.str_repeat('b',40),'sequence'=>2,'database'=>'pos_original'];
+deny(fn()=>PosUpdateJournal::begin($r,$original,$fast),'legacy journal cannot switch same database');
+deny(fn()=>PosUpdateJournal::begin($r,$original,$fast,'fast','pos_original'),'same-source probe forbidden');
+deny(fn()=>PosUpdateJournal::begin($r,$original,['id'=>$fast['id'],'sequence'=>2,'database'=>'pos_candidate_new'],'fast','pos_candidate_new'),'fast cannot activate probe DB');
+$id=PosUpdateJournal::begin($r,$original,$fast,'fast','pos_candidate_probe')['transaction'];
+$proof=str_repeat('a',64);
+$j=PosUpdateJournal::inspect($r,$id);check($j['mode']==='fast'&&$j['probe_database']==='pos_candidate_probe'&&$j['candidate']['database']==='pos_original','fast journal binds isolated probe and unchanged live DB');
+deny(fn()=>PosUpdateJournal::advance($r,$id,'committed',$proof),'cannot bypass precommit proof');
+foreach(['maintenance_closed','backup_verified','candidate_restored','candidate_migrated','candidate_healthy','switching','switched_locked','committed'] as $step)PosUpdateJournal::advance($r,$id,$step,$proof);
+check(PosUpdateJournal::inspect($r,$id)['state']==='committed','fast commit durable');
+deny(fn()=>PosUpdateJournal::advance($r,$id,'rollback_pending',$proof),'fast cannot automatically roll back after commit');
+$full=['id'=>'1.0.2-'.str_repeat('c',40),'sequence'=>3,'database'=>'pos_candidate_full'];
+$next=PosUpdateJournal::begin($r,$fast,$full)['transaction'];
+check(PosUpdateJournal::inspect($r,$next)['original']===$fast,'following full update starts from committed fast generation');
+echo "Application plan acceptance: $n checks passed.".PHP_EOL;
