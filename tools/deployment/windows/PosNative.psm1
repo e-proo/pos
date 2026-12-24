@@ -19,7 +19,7 @@ function ConvertTo-PosNativeArgument {
 function Invoke-PosNative {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Exe,[string[]]$Arguments=@(),[AllowEmptyString()][string]$InputText='',
-          [string]$WorkingDirectory='', [string]$LogFile='', [int]$TimeoutSeconds=120, [switch]$AllowFailure)
+          [string]$WorkingDirectory='', [string]$LogFile='', [int]$TimeoutSeconds=120, [switch]$AllowFailure,[string]$InputFile='')
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $Exe
     $start.Arguments = (($Arguments | ForEach-Object { ConvertTo-PosNativeArgument $_ }) -join ' ')
@@ -30,7 +30,12 @@ function Invoke-PosNative {
     try {
         if (-not $process.Start()) { throw 'Native program could not start.' }
         $outTask = $process.StandardOutput.ReadToEndAsync(); $errTask = $process.StandardError.ReadToEndAsync()
-        if ($InputText.Length -gt 0) {
+        if($InputFile -and $InputText.Length -gt 0){throw 'Specify only one native stdin source.'}
+        if($InputFile){
+            $source=[IO.File]::OpenRead((Resolve-Path -LiteralPath $InputFile).ProviderPath)
+            try{$copy=$source.CopyToAsync($process.StandardInput.BaseStream);if(-not $copy.Wait($TimeoutSeconds*1000)){$process.Kill();$process.WaitForExit();throw 'Native stdin stream timed out.'};$copy.GetAwaiter().GetResult()|Out-Null}
+            finally{$source.Dispose()}
+        }elseif ($InputText.Length -gt 0) {
             $bytes = [Text.Encoding]::UTF8.GetBytes($InputText)
             try { $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length); $process.StandardInput.BaseStream.Flush() }
             finally { [Array]::Clear($bytes,0,$bytes.Length) }

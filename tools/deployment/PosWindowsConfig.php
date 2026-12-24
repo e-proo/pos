@@ -48,6 +48,9 @@ SetEnv OSPOS_ENV_DIR "$root/config/app"
 RewriteEngine On
 RewriteCond %{HTTP_HOST} !^(?:localhost|127\\.0\\.0\\.1):$httpPort$ [NC]
 RewriteRule ^ - [F,L]
+RewriteCond "$root/config/apache/update-block.flag" -f
+RewriteRule ^ - [R=503,L]
+ErrorDocument 503 "POS is in maintenance. Ask the administrator."
 <Directory />
     AllowOverride None
     Require all denied

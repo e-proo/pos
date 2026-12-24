@@ -7,7 +7,7 @@ if(-not $ConfirmMaintenance){throw 'Confirm a maintenance window before removing
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1') -Force
 $i=Get-PosLanInstall $InstallRoot
-$lease=[IO.File]::Open((Join-Path $i.root 'control\.update.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$lease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $oldPath=$env:PATH
 try{
     $i=Get-PosLanInstall $InstallRoot

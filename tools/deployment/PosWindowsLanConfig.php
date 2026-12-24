@@ -30,6 +30,9 @@ final class PosWindowsLanConfig
         $pattern="RewriteEngine On\nRewriteCond %{HTTP_HOST} !^(?:localhost|127\\.0\\.0\\.1):$httpPort$ [NC]\nRewriteRule ^ - [F,L]\n";
         if (substr_count($local,$pattern)!==1 || substr_count($local,'Require local')!==3) self::fail('Unexpected local configuration layout.');
         $local=str_replace($pattern,'',$local);
+        $maintenance="RewriteCond \"$root/config/apache/update-block.flag\" -f\nRewriteRule ^ - [R=503,L]\nErrorDocument 503 \"POS is in maintenance. Ask the administrator.\"\n";
+        if(substr_count($local,$maintenance)!==1)self::fail('Missing canonical maintenance gate.');
+        $local=str_replace($maintenance,'',$local);
         $local=str_replace("Listen 127.0.0.1:$httpPort", "Listen 127.0.0.1:$httpPort\nListen 127.0.0.1:$tlsPort https\nListen $ip:$tlsPort https",$local);
         $local=str_replace('LoadFile ',"LoadModule ssl_module modules/mod_ssl.so\nLoadModule alias_module modules/mod_alias.so\nLoadFile ",$local);
         $local=str_replace('Require local',"Require ip 127.0.0.1 $cidr",$local);
@@ -43,6 +46,8 @@ final class PosWindowsLanConfig
     RewriteEngine On
     RewriteCond %{HTTP_HOST} !^(?:localhost|127\\.0\\.0\\.1):$httpPort$ [NC]
     RewriteRule ^ - [F,L]
+    RewriteCond "$root/config/apache/update-block.flag" -f
+    RewriteRule ^ - [R=503,L]
     Redirect 302 / https://127.0.0.1:$tlsPort/
 </VirtualHost>
 <VirtualHost 127.0.0.1:$tlsPort $ip:$tlsPort>
@@ -54,6 +59,8 @@ final class PosWindowsLanConfig
     RewriteEngine On
     RewriteCond %{HTTP_HOST} !^(?:127\\.0\\.0\\.1|$escapedIp):$tlsPort$ [NC]
     RewriteRule ^ - [F,L]
+    RewriteCond "$root/config/apache/update-block.flag" -f
+    RewriteRule ^ - [R=503,L]
     # Before the marker exists only the cashier's loopback TLS probe can proceed.
     RewriteCond %{REMOTE_ADDR} !^127\\.0\\.0\\.1$
     RewriteCond "$root/config/apache/lan-enabled.flag" !-f

@@ -65,6 +65,22 @@ jobs:
           & ./tools/deployment/windows/Get-PosWindowsStatus.ps1 -InstallRoot $root
           if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
           if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
+      - name: Encrypted backup and side-by-side update in disposable Windows lab
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          & ./tools/deployment/windows/Invoke-PosFullBackup.ps1 -InstallRoot $root -ConfirmMaintenance
+          $out=Join-Path $lab 'updates';New-Item -ItemType Directory -Path $out | Out-Null
+          php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-update-lab $env:GITHUB_SHA 2 $out (Join-Path $lab 'lab-private.pem')
+          if($LASTEXITCODE -ne 0){throw 'Candidate package failed'}
+          $candidate=Get-ChildItem -LiteralPath $out -Directory | Select-Object -First 1
+          & ./tools/deployment/windows/Update-PosWindows.ps1 -InstallRoot $root -PackageDirectory $candidate.FullName -ProbePort 18123 -ConfirmMaintenance
+          & ./tools/deployment/windows/Get-PosWindowsStatus.ps1 -InstallRoot $root
+          if($LASTEXITCODE -ne 0){throw 'Updated native service is not healthy'}
+          $state=Get-Content "$root\control\installed.json" -Raw | ConvertFrom-Json
+          if($state.sequence -ne 2 -or $state.database -notmatch '^pos_candidate_'){throw 'Wrong committed generation'}
       - name: Inspect safe installation failure summary
         if: always()
         shell: powershell
@@ -81,5 +97,6 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/packages
             ${{ runner.temp }}/pos-native-lab/runtime
             ${{ runner.temp }}/pos-native-lab/runtime-sha.txt
+            ${{ runner.temp }}/pos-native-lab/updates
             ${{ runner.temp }}/pos-native-lab/lab-public.pem
           retention-days: 5

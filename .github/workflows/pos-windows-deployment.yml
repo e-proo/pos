@@ -11,6 +11,8 @@ on:
       - 'tools/acceptance/pos-lan-certificate.php'
       - 'tools/acceptance/pos-windows-lan-config.php'
       - 'tools/acceptance/pos-lan-windows.ps1'
+      - 'tools/acceptance/pos-full-backup.php'
+      - 'tools/acceptance/pos-candidate-database.php'
       - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   pull_request:
@@ -24,6 +26,8 @@ on:
       - 'tools/acceptance/pos-lan-certificate.php'
       - 'tools/acceptance/pos-windows-lan-config.php'
       - 'tools/acceptance/pos-lan-windows.ps1'
+      - 'tools/acceptance/pos-full-backup.php'
+      - 'tools/acceptance/pos-candidate-database.php'
       - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   workflow_dispatch:
@@ -40,7 +44,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: zip, openssl, mbstring
+          extensions: zip, openssl, mbstring, sodium
           coverage: none
       - name: Verify signed packages and extraction boundaries
         run: php tools/acceptance/pos-release-package.php
@@ -54,6 +58,10 @@ jobs:
         run: php tools/acceptance/pos-lan-certificate.php
       - name: Verify LAN configuration and HTTPS boundaries
         run: php tools/acceptance/pos-windows-lan-config.php
+      - name: Verify encrypted complete backup and recovery staging
+        run: php tools/acceptance/pos-full-backup.php
+      - name: Verify isolated candidate database and trigger rebinding
+        run: php tools/acceptance/pos-candidate-database.php
       - name: Parse native Windows management scripts
         if: runner.os == 'Windows'
         shell: powershell

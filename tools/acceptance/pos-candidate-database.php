@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+require dirname(__DIR__).'/deployment/PosCandidateDatabase.php';
+$root=sys_get_temp_dir().'/pos-candidate-fixture-'.bin2hex(random_bytes(8));mkdir($root,0700);register_shutdown_function(static function()use($root):void{$it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($it as $e){if($e->isDir()&&!$e->isLink())rmdir($e->getPathname());else unlink($e->getPathname());}rmdir($root);});
+$count=0;function check(bool $ok,string $n):void{global $count;if(!$ok)throw new RuntimeException('FAIL '.$n);echo 'PASS '.++$count.': '.$n.PHP_EOL;}
+function reject(callable $f,string $n):void{try{$f();}catch(Throwable){check(true,$n);return;}check(false,$n);}
+$env="CI_ENVIRONMENT=production\ndatabase.default.hostname='127.0.0.1'\ndatabase.default.database='pos_initial_fixture'\ndatabase.default.username='pos_app'\ndatabase.default.password='fixture-secret'\nencryption.key='unchanged-key'\n";file_put_contents($root.'/original.env',$env);mkdir($root.'/work');
+$meta=PosCandidateDatabase::prepare($root.'/original.env',$root.'/work','pos_candidate_abcdef123456',3307,18123);
+check($meta['database']!==$meta['previous_database']&&$meta['migration_user']!==$meta['runtime_user'],'separate candidate DB and users');
+$sql=file_get_contents($root.'/work/create.sql');$lock=file_get_contents($root.'/work/lock.sql');$run=file_get_contents($root.'/work/runtime.env');
+check(!str_contains($sql,'ON *.*')&&str_contains($sql,'pos\\_candidate\\_abcdef123456'),'grants limited to exact escaped candidate schema');
+check(str_contains($lock,'ACCOUNT LOCK')&&str_contains($lock,'TRIGGER')&&!str_contains($lock,'DROP USER'),'trigger definer locked and narrowed rather than dropped');
+check(str_contains($run,"encryption.key='unchanged-key'")&&!str_contains($run,'fixture-secret'),'encryption preserved and DB credentials replaced');
+check(str_contains(file_get_contents($root.'/work/probe.env'),"app.baseURL='http://127.0.0.1:18123/'"),'probe isolated to loopback port');
+reject(fn()=>PosCandidateDatabase::prepare($root.'/original.env',$root.'/work','pos_initial_fixture',3307,18123),'same original database is refused');
+function dump(string $folder,string $sql):void{mkdir($folder);file_put_contents($folder.'/database.sql',$sql);file_put_contents($folder.'/manifest.json',json_encode(['format'=>1,'database'=>'pos_initial_fixture','database_sql_bytes'=>strlen($sql),'database_sql_sha256'=>hash('sha256',$sql)]));}
+$line='/*!50003 CREATE*/ /*!50017 DEFINER=`pos_migrate`@`127.0.0.1`*/ /*!50003 TRIGGER `ospos_test` AFTER INSERT ON `ospos_items` FOR EACH ROW BEGIN';$data="INSERT INTO `ospos_items` VALUES ('example DEFINER = text');\n";
+dump($root.'/good',$data.$line."\nEND */;;\n");$result=PosCandidateDatabase::rewriteDump($root.'/good',$root.'/candidate.sql',1);$restored=file_get_contents($root.'/candidate.sql');
+check($result['rebound_triggers']===1&&!str_contains($restored,'DEFINER=`pos_migrate`')&&str_contains($restored,$data),'only vendor trigger definer rewritten, user data left intact');
+dump($root.'/bad',"USE `pos_initial_fixture`;\n");reject(fn()=>PosCandidateDatabase::rewriteDump($root.'/bad',$root.'/bad.sql',0),'cross-database USE refused');
+reject(fn()=>PosCandidateDatabase::rewriteDump($root.'/good',$root.'/bad-count.sql',2),'trigger inventory mismatch refused');
+check(!file_exists($root.'/bad.sql')&&!file_exists($root.'/bad-count.sql'),'failed candidate dump never retained');
+echo "Candidate database acceptance: $count checks passed.\n";

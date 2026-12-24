@@ -14,6 +14,10 @@ try{
     $returned=ConvertFrom-Json -InputObject $probe.Output
     Write-Host ("Synthetic argument check expected={0} actual={1}" -f (ConvertTo-Json -InputObject $arg -Compress),$probe.Output)
     Check (($returned.Count -eq $arg.Count) -and (($returned -join '|') -ceq ($arg -join '|'))) 'native arguments preserve spaces, quotes, trailing slash and empty argument'
+    $stream=Join-Path $root 'stdin-fixture.txt';[IO.File]::WriteAllText($stream,('synthetic-payload-'*90000),[Text.UTF8Encoding]::new($false))
+    $streamResult=Invoke-PosNative -Exe $php -Arguments @('-r','echo hash_file("sha256","php://stdin");') -InputFile $stream
+    Check ($streamResult.Output.Trim() -ieq (Get-FileHash -LiteralPath $stream).Hash) 'native stdin file streamed without command-line contents'
+
     $bundle=Join-Path $root 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
     foreach($name in @('apache/bin/httpd.exe','apache/conf/mime.types','php/php.exe','php/php8ts.dll','php/php8apache2_4.dll','mariadb/bin/mariadbd.exe','mariadb/bin/mariadb.exe','mariadb/bin/mariadb-admin.exe','mariadb/bin/mariadb-install-db.exe','mariadb/bin/mariadb-dump.exe')){
         $path=Join-Path $bundle $name;[void](New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force);[IO.File]::WriteAllText($path,'synthetic-not-executable')

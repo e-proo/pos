@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+require_once __DIR__.'/PosDatabaseSnapshot.php';
+
+/** Authenticated, encrypted portable backup. Restore only into a new staging directory. */
+final class PosFullBackup
+{
+    private const MAGIC="POSBACKUP1\n";
+    private const CHUNK=1048576;
+    private const MAX_BYTES=8*1024*1024*1024;
+    private const MAX_FILES=50000;
+    private static function fail(string $m):never{throw new RuntimeException($m);}
+    private static function writeAll($f,string $data):void{while($data!==''){$n=fwrite($f,$data);if($n===false||$n===0)self::fail('Backup write failed.');$data=substr($data,$n);}}
+    private static function readExactly($f,int $length):string{$data='';while(strlen($data)<$length&&!feof($f)){$x=fread($f,$length-strlen($data));if($x===false||($x===''&&!feof($f)))self::fail('Backup read failed.');$data.=$x;}if(strlen($data)!==$length)self::fail('Encrypted backup is truncated.');return $data;}
+    private static function sha(string $p):string{return hash_file('sha256',$p)?:self::fail('Cannot hash backup material.');}
+    private static function key(string $p):string{if(is_link($p)||!is_file($p)||filesize($p)!==SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_KEYBYTES)self::fail('Recovery key file missing or invalid.');$k=file_get_contents($p);return is_string($k)?$k:self::fail('Cannot read recovery key.');}
+    public static function generateKey(string $path):array{
+        if(file_exists($path)||is_link($path)||!is_dir(dirname($path)))self::fail('New protected recovery key path required.');
+        $f=@fopen($path,'xb');if(!$f)self::fail('Cannot create recovery key.');
+        try{if(PHP_OS_FAMILY!=='Windows'&&!chmod($path,0600))self::fail('Cannot protect recovery key.');self::writeAll($f,sodium_crypto_secretstream_xchacha20poly1305_keygen());if(!fflush($f))self::fail('Cannot persist recovery key.');}finally{fclose($f);}
+        return ['key_created'=>true,'key_fingerprint_sha256'=>self::sha($path),'keep_separate_offline_copy'=>true];
+    }
+    private static function path(string $p):void{
+        if($p===''||strlen($p)>300||!preg_match('//u',$p)||preg_match('/[<>:"\\\\|?*\x00-\x1f\x7f]/',$p))self::fail('Unsafe backup path.');
+        foreach(explode('/',$p) as $part)if($part===''||$part==='.'||$part==='..'||preg_match('/[. ]$/',$part)||preg_match('/\A(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i',$part))self::fail('Unsafe backup path component.');
+    }
+    private static function allowed(string $p):bool{
+        if(in_array($p,['database/database.sql','database/manifest.json','control/installed.json','control/lan-state.json','trust/release-public.pem'],true))return true;
+        if(str_starts_with($p,'config/')){
+            $allowed=['config/app/.env','config/apache/httpd.conf','config/apache/lan-enabled.flag','config/php/php.ini','config/db/my.ini','config/admin/root-client.ini','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'];
+            return in_array($p,$allowed,true);
+        }
+        if(str_starts_with($p,'release/')){
+            $rel=substr($p,8);if(in_array($rel,['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig'],true))return true;
+            return (bool)preg_match('~^(?:app|vendor|public)/~D',$rel)&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$))~i',$rel)&&!str_starts_with($rel,'public/uploads/');
+        }
+        return preg_match('~^(?:media|writable/uploads|management)/~D',$p)===1&&!preg_match('~(?:^|/)(?:\.env(?:\.|$)|\.git(?:/|$)|ca-key\.pem|backup\.key)(?:/|$)~i',$p);
+    }
+    private static function file(string $root,string $path):string{
+        $full=$root.'/'.str_replace('\\','/',$path);$real=realpath($full);
+        if($real===false||is_link($full)||!is_file($real)||!str_starts_with(str_replace('\\','/',$real),str_replace('\\','/',$root).'/'))self::fail('Unexpected backup file boundary.');return $real;
+    }
+    private static function directoryFiles(string $root,string $source,string $prefix,array &$files):void{
+        $dir=$root.'/'.$source;if(!is_dir($dir)||is_link($dir))self::fail('Expected backup directory unavailable.');$base=realpath($dir);if($base===false)self::fail('Backup directory unavailable.');
+        $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+        foreach($it as $e){$rel=str_replace(DIRECTORY_SEPARATOR,'/',substr($e->getPathname(),strlen($base)+1));$path=$prefix.'/'.$rel;
+            // The active release uploads junction is intentionally excluded; media is captured separately.
+            if(str_starts_with($path,'release/public/uploads/')||$path==='release/public/uploads')continue;
+            if($e->isLink())self::fail('Unexpected link in persistent backup directory.');if(!$e->isFile())continue;
+            if(!self::allowed($path))continue;self::path($path);$files[$path]=self::file($base,$rel);
+        }
+    }
+    private static function installed(string $root):array{
+        $state=json_decode(file_get_contents(self::file($root,'control/installed.json')),true,16,JSON_THROW_ON_ERROR);
+        if(!is_array($state)||!is_string($state['release']??null)||!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D',$state['release'])||!is_string($state['database']??null)||!preg_match('/\Apos_[a-z0-9_]{1,55}\z/D',$state['database']))self::fail('Invalid installed generation.');
+        if(file_exists($root.'/control/lan-pending.json'))self::fail('Unfinished LAN maintenance; do not back up a partially switched configuration.');return $state;
+    }
+    /** Caller has stopped writes and captured a validated database-only dump. */
+    public static function capture(string $installation,string $snapshot,string $output,string $keyPath):array{
+        $root=realpath($installation)?:self::fail('Installation unavailable.');$out=realpath($output)?:self::fail('Private backup directory must already exist.');$snapshot=realpath($snapshot)?:self::fail('DB snapshot unavailable.');
+        $key=self::key($keyPath);$state=self::installed($root);$db=PosDatabaseSnapshot::verify($snapshot);
+        if($db['database']!==$state['database'])self::fail('DB snapshot belongs to another generation.');
+        $files=['database/database.sql'=>self::file($snapshot,'database.sql'),'database/manifest.json'=>self::file($snapshot,'manifest.json')];
+        foreach(['config/app/.env','config/apache/httpd.conf','config/php/php.ini','config/db/my.ini','config/admin/root-client.ini','control/installed.json','trust/release-public.pem'] as $p)$files[$p]=self::file($root,$p);
+        foreach(['control/lan-state.json','config/apache/lan-enabled.flag','config/tls/active/ca.pem','config/tls/active/ca.crt','config/tls/active/server.pem','config/tls/active/server-key.pem','config/tls/active/server.csr'] as $p)if(is_file($root.'/'.$p))$files[$p]=self::file($root,$p);
+        foreach(['media','writable/uploads','management'] as $p)self::directoryFiles($root,$p,$p,$files);
+        $rel='releases/'.$state['release'];$generation=realpath($root.'/'.$rel)?:self::fail('Active release missing.');if(is_link($root.'/'.$rel)||!str_starts_with(str_replace('\\','/',$generation),str_replace('\\','/',$root).'/releases/'))self::fail('Active release outside installation.');
+        foreach(['app','public','vendor'] as $p)self::directoryFiles($generation,$p,'release/'.$p,$files);
+        foreach(['spark','composer.json','composer.lock','LICENSE','.env.example','.release-manifest.json','.release-manifest.sig'] as $p)$files['release/'.$p]=self::file($generation,$p);
+        if(count($files)>self::MAX_FILES)self::fail('Excessive backup file count.');ksort($files,SORT_STRING);
+        $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(8));$tmp=$out.'/.backup-'.$id;$target=$out.'/'.$id.'.posbackup';if(!mkdir($tmp,0700))self::fail('Cannot create private backup staging.');
+        $zip=new ZipArchive();$open=false;
+        try{
+            if($zip->open($tmp.'/payload.zip',ZipArchive::CREATE|ZipArchive::EXCL)!==true)self::fail('Cannot build backup archive.');$open=true;
+            $manifest=['format'=>1,'snapshot_id'=>$id,'database'=>$state['database'],'release'=>$state['release'],'created_utc'=>gmdate('c'),'files'=>[]];$total=0;$seen=[];
+            foreach($files as $path=>$file){self::path($path);if(!self::allowed($path)||isset($seen[strtolower($path)]))self::fail('Duplicate or forbidden backup path.');$seen[strtolower($path)]=true;$bytes=filesize($file);if($bytes===false||($total+=$bytes)>self::MAX_BYTES)self::fail('Backup size limit exceeded.');$manifest['files'][$path]=['bytes'=>$bytes,'sha256'=>self::sha($file)];if(!$zip->addFile($file,$path))self::fail('Cannot add backup file.');$zip->setExternalAttributesName($path,ZipArchive::OPSYS_UNIX,0100600<<16);}
+            if(!$zip->addFromString('backup-manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES))||!$zip->close())self::fail('Cannot finalize backup.');$open=false;
+            self::encrypt($tmp.'/payload.zip',$tmp.'/encrypted.posbackup',$key);
+            self::decrypt($tmp.'/encrypted.posbackup',$tmp.'/check.zip',$key);$verified=self::inspect($tmp.'/check.zip',null);
+            if(file_exists($target)||!rename($tmp.'/encrypted.posbackup',$target))self::fail('Cannot publish encrypted complete backup.');
+            return ['backup'=>$target,'sha256'=>self::sha($target),'database'=>$verified['database'],'release'=>$verified['release'],'files'=>count($verified['files']),'encrypted'=>true,'integrity_verified'=>true,'restore_verified'=>false];
+        }finally{if($open)$zip->close();foreach(['payload.zip','encrypted.posbackup','check.zip'] as $p)if(is_file($tmp.'/'.$p))@unlink($tmp.'/'.$p);@rmdir($tmp);sodium_memzero($key);}
+    }
+    private static function encrypt(string $src,string $dst,string $key):void{
+        $in=fopen($src,'rb');$out=fopen($dst,'xb');if(!$in||!$out)self::fail('Cannot open encryption streams.');
+        try{[$state,$header]=sodium_crypto_secretstream_xchacha20poly1305_init_push($key);self::writeAll($out,self::MAGIC.$header);
+            while(!feof($in)){$chunk=fread($in,self::CHUNK);if($chunk===false)self::fail('Cannot read archive.');if($chunk==='')break;$cipher=sodium_crypto_secretstream_xchacha20poly1305_push($state,$chunk);self::writeAll($out,pack('N',strlen($cipher)).$cipher);}
+            $final=sodium_crypto_secretstream_xchacha20poly1305_push($state,'','',SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL);self::writeAll($out,pack('N',strlen($final)).$final);if(!fflush($out))self::fail('Cannot persist encrypted backup.');
+        }finally{fclose($in);fclose($out);}
+    }
+    private static function decrypt(string $src,string $dst,string $key):void{
+        if(!is_file($src)||is_link($src)||filesize($src)>self::MAX_BYTES+1024*1024)self::fail('Invalid encrypted backup.');
+        $in=fopen($src,'rb');$out=fopen($dst,'xb');if(!$in||!$out)self::fail('Cannot open recovery streams.');
+        try{if(self::readExactly($in,strlen(self::MAGIC))!==self::MAGIC)self::fail('Unrecognized encrypted backup.');$state=sodium_crypto_secretstream_xchacha20poly1305_init_pull(self::readExactly($in,SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES),$key);$total=0;$final=false;
+            while(!$final){$size=unpack('N',self::readExactly($in,4))[1];if($size<SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES||$size>self::CHUNK+SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES)self::fail('Invalid encrypted frame.');$data=sodium_crypto_secretstream_xchacha20poly1305_pull($state,self::readExactly($in,$size));if($data===false)self::fail('Wrong recovery key or altered encrypted backup.');[$plain,$tag]=$data;if(($total+=strlen($plain))>self::MAX_BYTES)self::fail('Decrypted backup too large.');self::writeAll($out,$plain);if($tag===SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL)$final=true;}
+            if(fread($in,1)!=='')self::fail('Trailing encrypted backup bytes.');
+        }finally{fclose($in);fclose($out);}
+    }
+    private static function inspect(string $archive,?string $dest):array{
+        $zip=new ZipArchive();if($zip->open($archive,ZipArchive::RDONLY)!==true)self::fail('Invalid decrypted archive.');
+        try{$index=$zip->locateName('backup-manifest.json');$stat=$index===false?false:$zip->statIndex($index);if(!$stat||$stat['size']>20*1024*1024)self::fail('Invalid encrypted backup manifest.');$json=$zip->getFromIndex($index);if($json===false)self::fail('Cannot read manifest.');$m=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+            if(!is_array($m)||($m['format']??null)!==1||!is_array($m['files']??null)||count($m['files'])>self::MAX_FILES||$zip->numFiles!==count($m['files'])+1||!isset($m['files']['database/database.sql'],$m['files']['control/installed.json']))self::fail('Invalid backup inventory.');
+            $seen=[];$total=0;
+            for($i=0;$i<$zip->numFiles;$i++){$s=$zip->statIndex($i);$p=$s['name']??'';if($p==='backup-manifest.json')continue;self::path($p);if(!self::allowed($p)||isset($seen[strtolower($p)])||!isset($m['files'][$p]))self::fail('Unsafe or unexpected recovery path.');$seen[strtolower($p)]=true;$e=$m['files'][$p];if(!is_int($e['bytes']??null)||$e['bytes']<0||$e['bytes']!==$s['size']||($total+=$e['bytes'])>self::MAX_BYTES||!is_string($e['sha256']??null))self::fail('Invalid recovery file metadata.');
+                $z=$zip->getStream($p);if(!$z)self::fail('Cannot read recovery payload.');$o=null;$h=hash_init('sha256');$n=0;try{if($dest!==null){$target=$dest.'/'.$p;$parent=dirname($target);if(!is_dir($parent)&&!mkdir($parent,0700,true))self::fail('Cannot create recovery folder.');$o=fopen($target,'xb');if(!$o)self::fail('Refusing to overwrite recovery file.');}while(!feof($z)){$chunk=fread($z,65536);if($chunk===false)self::fail('Cannot read recovery file.');$n+=strlen($chunk);if($n>$e['bytes'])self::fail('Recovery file too large.');hash_update($h,$chunk);if(is_resource($o))self::writeAll($o,$chunk);}if($n!==$e['bytes']||!hash_equals($e['sha256'],hash_final($h)))self::fail('Recovery file checksum mismatch.');}finally{fclose($z);if(is_resource($o))fclose($o);}}
+            if(count($seen)!==count($m['files']))self::fail('Missing recovery files.');if($dest!==null)file_put_contents($dest.'/backup-manifest.json',$json);
+            return $m;
+        }finally{$zip->close();}
+    }
+    public static function restoreStage(string $backup,string $keyPath,string $destination):array{
+        if(file_exists($destination)||is_link($destination)||!is_dir(dirname($destination)))self::fail('Restore requires a new isolated directory.');$parent=realpath(dirname($destination))?:self::fail('Invalid recovery parent.');$tmp=$parent.'/.restore-'.bin2hex(random_bytes(10));if(!mkdir($tmp,0700))self::fail('Cannot create private recovery work directory.');$key=self::key($keyPath);
+        try{self::decrypt($backup,$tmp.'/payload.zip',$key);$payload=$tmp.'/payload';mkdir($payload,0700);$manifest=self::inspect($tmp.'/payload.zip',$payload);if(file_exists($destination)||!rename($payload,$destination))self::fail('Cannot publish isolated recovery files.');return ['stage'=>$destination,'database'=>$manifest['database'],'release'=>$manifest['release'],'files'=>count($manifest['files']),'active_changed'=>false];}
+        finally{sodium_memzero($key);self::removeTree($tmp);}
+    }
+    private static function removeTree(string $dir):void{if(!is_dir($dir)||is_link($dir))return;$it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($it as $p){if($p->isDir()&&!$p->isLink())@rmdir($p->getPathname());else @unlink($p->getPathname());}@rmdir($dir);}
+}

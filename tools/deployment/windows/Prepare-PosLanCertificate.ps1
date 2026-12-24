@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1') -Force
 $i=Get-PosLanInstall $InstallRoot
-$lease=[IO.File]::Open((Join-Path $i.root 'control\.update.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$lease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try{
 $i=Get-PosLanInstall $InstallRoot;[void](Get-PosLanInterface $Ip)
 if((Test-Path -LiteralPath $i.pending)-or(Test-Path -LiteralPath $i.active)-or(Test-Path -LiteralPath $i.gate)){throw 'Existing LAN setup must be recovered or disabled before preparing a new certificate.'}

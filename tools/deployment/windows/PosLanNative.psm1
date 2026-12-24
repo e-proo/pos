@@ -12,7 +12,7 @@ function Get-PosLanInterface([string]$Ip){
     foreach($firewall in Get-NetFirewallProfile -PolicyStore ActiveStore){if([string]$firewall.Enabled -ne 'True' -or [string]$firewall.DefaultInboundAction -ne 'Block'){throw 'All Windows Firewall profiles must be enabled with default inbound Block. No setting was changed.'}}
     [pscustomobject]@{ip=$Ip;prefix=[int]$address.PrefixLength;alias=[string]$address.InterfaceAlias}
 }
-function Get-PosLanInstall([string]$Root){
+function Get-PosLanInstall([string]$Root,[switch]$AllowPendingUpdate){
     $path=(Resolve-Path -LiteralPath $Root).ProviderPath
     if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe installation root.'}
     if(Test-Path -LiteralPath (Join-Path $path 'control\FAILED.json')){throw 'Installation failure marker exists; recover first.'}
@@ -22,7 +22,7 @@ function Get-PosLanInstall([string]$Root){
     if(-not $service -or $service.PathName -notlike "*$httpd*" -or $service.StartName -ine "NT SERVICE\$($state.apache_service)"){throw 'Apache service does not belong to this installation.'}
     # Do not change web configuration during an unfinished release maintenance transaction.
     foreach($dir in Get-ChildItem -LiteralPath (Join-Path $path 'control') -Directory -Force){
-        if($dir.Name -match '^[a-f0-9]{32}$'){$events=@(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File|Sort-Object Name);if(-not $events.Count){throw 'Incomplete update journal.'};$last=[IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json;if($last.state -notin @('committed','aborted')){throw 'Update is in progress; finish or recover it first.'}}
+        if($dir.Name -match '^[a-f0-9]{32}$'){$events=@(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File|Sort-Object Name);if(-not $events.Count){throw 'Incomplete update journal.'};$last=[IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json;if(-not $AllowPendingUpdate -and $last.state -notin @('committed','aborted')){throw 'Update is in progress; finish or recover it first.'}}
     }
     return [pscustomobject]@{root=$path;state=$state;httpd=$httpd;php=(Join-Path $path 'runtime\php\php.exe');php_ini=(Join-Path $path 'config\php\php.ini');apache_config=(Join-Path $path 'config\apache\httpd.conf');env_file=(Join-Path $path 'config\app\.env');gate=(Join-Path $path 'config\apache\lan-enabled.flag');pending=(Join-Path $path 'control\lan-pending.json');active=(Join-Path $path 'control\lan-state.json');log=(Join-Path $path 'logs\installer\lan.log')}
 }
