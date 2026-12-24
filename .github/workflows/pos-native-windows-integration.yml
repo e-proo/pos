@@ -1,0 +1,85 @@
+name: POS native Windows integration lab
+on:
+  push:
+    paths:
+      - 'tools/deployment/windows/Get-PosPinnedRuntime.ps1'
+      - '.github/workflows/pos-native-windows-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring, intl, mysqli, gd, bcmath, sodium
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build production application assets
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          composer install --no-dev --no-interaction --optimize-autoloader
+          if($LASTEXITCODE -ne 0){throw 'Composer failed'}
+          npm ci
+          if($LASTEXITCODE -ne 0){throw 'npm ci failed'}
+          npm run build
+          if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
+      - name: Assemble pinned offline Windows runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          New-Item -ItemType Directory -Path $lab | Out-Null
+          $runtime=Join-Path $lab 'runtime'
+          $result=& ./tools/deployment/windows/Get-PosPinnedRuntime.ps1 -OutputDirectory $runtime | Out-String | ConvertFrom-Json
+          $result.manifest_sha256 | Set-Content -LiteralPath (Join-Path $lab 'runtime-sha.txt') -Encoding ASCII
+      - name: Sign disposable lab package
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $env:POS_LAB_DIR=$lab
+          Import-Module ./tools/deployment/windows/PosNative.psm1 -Force
+          $keyCode='$d=getenv("POS_LAB_DIR");$k=openssl_pkey_new(["private_key_bits"=>3072,"private_key_type"=>OPENSSL_KEYTYPE_RSA]);if(!$k||!openssl_pkey_export($k,$p))exit(1);file_put_contents($d."/lab-private.pem",$p);file_put_contents($d."/lab-public.pem",openssl_pkey_get_details($k)["key"]);'
+          Invoke-PosNative -Exe (Get-Command php).Source -Arguments @('-r',$keyCode) | Out-Null
+          $out=Join-Path $lab 'packages';New-Item -ItemType Directory -Path $out | Out-Null
+          php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-lab $env:GITHUB_SHA 1 $out (Join-Path $lab 'lab-private.pem')
+          if($LASTEXITCODE -ne 0){throw 'Lab package failed'}
+      - name: Native services fresh-install smoke test (isolated runner only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $prefix='POSLab'+$env:GITHUB_RUN_ID
+          $password=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
+          & ./tools/deployment/windows/Install-PosWindows.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $password -ConfirmFreshInstall
+          & ./tools/deployment/windows/Get-PosWindowsStatus.ps1 -InstallRoot $root
+          if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
+          if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
+      - name: Inspect safe installation failure summary
+        if: always()
+        shell: powershell
+        run: |
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          if(Test-Path "$root\control\FAILED.json"){Get-Content "$root\control\FAILED.json"}
+          if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 50}
+      - name: Publish lab evidence (no private keys or DB credentials)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-native-lab-package-not-commercial
+          path: |
+            ${{ runner.temp }}/pos-native-lab/packages
+            ${{ runner.temp }}/pos-native-lab/runtime
+            ${{ runner.temp }}/pos-native-lab/runtime-sha.txt
+            ${{ runner.temp }}/pos-native-lab/lab-public.pem
+          retention-days: 5

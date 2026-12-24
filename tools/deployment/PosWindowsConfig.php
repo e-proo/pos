@@ -151,6 +151,7 @@ port=$dbPort
 bind-address=127.0.0.1
 skip-name-resolve
 local-infile=0
+skip-log-bin
 character-set-server=utf8mb4
 collation-server=utf8mb4_unicode_ci
 log-error="$root/logs/mariadb/error.log"

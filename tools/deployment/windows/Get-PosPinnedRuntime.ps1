@@ -1,0 +1,37 @@
+#Requires -Version 5.1
+<# Publisher/CI only: build an offline, checksum-pinned native Windows runtime. Never downloads at the store. #>
+[CmdletBinding()]param([Parameter(Mandatory)][string]$OutputDirectory)
+Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+if(Test-Path -LiteralPath $OutputDirectory){throw 'Choose a new runtime output directory.'}
+$root=[IO.Path]::GetFullPath($OutputDirectory);$parent=Split-Path -Parent $root
+if(-not(Test-Path -LiteralPath $parent -PathType Container)){throw 'Output parent must exist.'}
+$staging=Join-Path $parent ('.runtime-build-'+[Guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $staging)
+$components=@(
+    @{name='apache';version='2.4.72-261209 VS18 x64';url='https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip';sha='12940ba85884332b3cbf6c0e3b03dd74819087df6bc42032b4105b7d847c61a2';source='https://httpd.apache.org/download.cgi';folder='Apache24'},
+    @{name='php';version='8.4.29 VS17 x64 Thread Safe';url='https://downloads.php.net/~windows/releases/archives/php-8.4.29-Win32-vs17-x64.zip';sha='d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6';source='https://www.php.net/downloads.php?version=8.4';folder=''},
+    @{name='mariadb';version='11.8.9 winx64';url='https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/mariadb-11.8.9-winx64.zip';sha='830c46727d9278eae212ae3eca44eeb9e71b2a68704e95f344a64fba7b1963f5';source='https://archive.mariadb.org/mariadb-11.8.9/';folder='mariadb-11.8.9-winx64'}
+)
+try{
+    # Compare MariaDB's publisher-provided hash list as well as the independently pinned digest.
+    $checks=Invoke-WebRequest -UseBasicParsing -Uri 'https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/sha256sums.txt' -TimeoutSec 120
+    $line=[regex]::Match($checks.Content,'(?im)^([a-f0-9]{64})\s+\*?mariadb-11\.8\.9-winx64\.zip\s*$')
+    if(-not $line.Success -or $line.Groups[1].Value -ine $components[2].sha){throw 'MariaDB publisher checksum does not match the pin.'}
+    $bundle=Join-Path $staging 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
+    foreach($c in $components){
+        $zip=Join-Path $staging ($c.name+'.zip');Write-Host "Downloading reviewed $($c.name) $($c.version)"
+        Invoke-WebRequest -UseBasicParsing -Uri $c.url -OutFile $zip -TimeoutSec 300
+        if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $c.sha){throw "$($c.name) vendor archive checksum mismatch."}
+        $expanded=Join-Path $staging ('expanded-'+$c.name);Expand-Archive -LiteralPath $zip -DestinationPath $expanded
+        $source=if($c.folder){Join-Path $expanded $c.folder}else{$expanded}
+        if(-not(Test-Path -LiteralPath $source -PathType Container)){throw "Unexpected $($c.name) archive layout."}
+        $dest=Join-Path $bundle $c.name;Move-Item -LiteralPath $source -Destination $dest
+        # Preserve vendor notices shipped outside their runtime root too.
+        if($c.folder){$notice=Join-Path $dest 'vendor-notices';[void](New-Item -ItemType Directory -Path $notice -Force);foreach($file in Get-ChildItem -LiteralPath $expanded -File){Copy-Item -LiteralPath $file.FullName -Destination $notice}}
+        Remove-Item -LiteralPath $zip -Force
+    }
+    $noticeDir=Join-Path $bundle 'apache\vendor-notices';[void](New-Item -ItemType Directory -Path $noticeDir -Force)
+    [IO.File]::WriteAllText((Join-Path $noticeDir 'POS-runtime-sources.json'),($components|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+    $result=& (Join-Path $PSScriptRoot 'New-PosRuntimeManifest.ps1') -RuntimeBundle $bundle|ConvertFrom-Json
+    Move-Item -LiteralPath $bundle -Destination $root
+    [pscustomobject]@{runtime=$root;manifest_sha256=$result.sha256;components=$components;lab_only=$true}|ConvertTo-Json -Depth 5
+}finally{if(Test-Path -LiteralPath $staging){Remove-Item -LiteralPath $staging -Recurse -Force}}

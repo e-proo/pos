@@ -132,10 +132,12 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     [void](Native $php @('-c',$phpIni,'spark','env:provision') '' $app 120)
     $env:POS_INSTALL_NEW='yes';$env:POS_INSTALL_DATABASE=$database
     [void](Native $php @('-c',$phpIni,'spark','pos:initial-admin') ($plain+"`n") $app 120)
-    # No web service has been started. Switch to the DML-only runtime account then revoke the temporary migration login.
+    # No web service has been started. Switch to the DML-only runtime account then lock the trigger-definer account and remove persistent DDL privileges.
     $step='activate restricted application database account';$runtimeEnv=Join-Path $root 'config\admin\runtime.env';$appEnv=Join-Path $root 'config\app\.env'
     [IO.File]::Replace($runtimeEnv,$appEnv,[NullString]::Value)
-    [void](LocalSql $client $rootClient "DROP USER 'pos_migrate'@'127.0.0.1';")
+    $escapedDb=$database.Replace('_','\_')
+    $definerSql="ALTER USER 'pos_migrate'@'127.0.0.1' ACCOUNT LOCK; REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'pos_migrate'@'127.0.0.1'; GRANT SELECT, INSERT, UPDATE, DELETE, TRIGGER ON ``$escapedDb``.* TO 'pos_migrate'@'127.0.0.1';"
+    [void](LocalSql $client $rootClient $definerSql)
     # External config is now read-only to web service, no web-based schema migration account available.
     $step='register Apache service (manual until accepted)';[void](Native $httpd @('-k','install','-n',$webService,'-f',$httpdConf));$created.Add($webService)
     [void](Native $sc @('config',$webService,'start=','demand','obj=',"NT SERVICE\$webService",'password=','','depend=',$dbService))
