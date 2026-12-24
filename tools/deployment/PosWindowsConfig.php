@@ -29,6 +29,9 @@ KeepAlive On
 LoadModule authz_core_module modules/mod_authz_core.so
 LoadModule authz_host_module modules/mod_authz_host.so
 LoadModule dir_module modules/mod_dir.so
+# Required by the signed public/.htaccess (IndexIgnore), not permission to list.
+LoadModule autoindex_module modules/mod_autoindex.so
+LoadModule expires_module modules/mod_expires.so
 LoadModule env_module modules/mod_env.so
 LoadModule headers_module modules/mod_headers.so
 LoadModule mime_module modules/mod_mime.so

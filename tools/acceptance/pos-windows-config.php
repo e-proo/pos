@@ -10,6 +10,8 @@ $id='3.4.5-test-'.str_repeat('a',40);$pipe='POS_'.str_repeat('b',24);$db='pos_in
 $render=fn($root='C:/ProgramData/POS',$http=8091,$sqlPort=3307,$dbName=null,$s=null)=>PosWindowsConfig::render($root,$id,$http,$sqlPort,$pipe,$dbName??$db,$s??$secrets);
 $files=$render();$apache=$files['config/apache/httpd.conf'];$php=$files['config/php/php.ini'];$sql=$files['config/admin/bootstrap.sql'];$migrate=$files['config/app/.env'];$runtime=$files['config/admin/runtime.env'];
 check(count($files)===9,'nine fresh configuration files, not live changes');
+check(str_contains($apache,'LoadModule autoindex_module modules/mod_autoindex.so')&&str_contains($apache,'Options -Indexes +FollowSymLinks')&&!str_contains($apache,'Options +Indexes'),'signed htaccess IndexIgnore module loaded but browsing disabled');
+check(str_contains($apache,'LoadModule expires_module modules/mod_expires.so'),'local static cache module loaded');
 check(str_contains($apache,'Listen 127.0.0.1:8091')&&!str_contains($apache,'Listen 0.0.0.0'),'HTTP starts loopback only');
 check(str_contains($files['config/db/my.ini'],'bind-address=127.0.0.1')&&str_contains($files['config/admin/bootstrap.ini'],'skip-networking'),'MariaDB loopback and bootstrap without TCP');
 check(str_contains($apache,'DocumentRoot "C:/ProgramData/POS/releases/'.$id.'/public"')&&str_contains($apache,'<Directory />'),'only public document root');
