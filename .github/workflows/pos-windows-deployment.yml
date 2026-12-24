@@ -1,0 +1,49 @@
+name: POS Windows deployment foundation
+on:
+  push:
+    paths:
+      - 'tools/deployment/**'
+      - 'tools/acceptance/pos-release-package.php'
+      - 'tools/acceptance/pos-update-journal.php'
+      - 'tools/acceptance/pos-snapshot-verify.php'
+      - '.github/workflows/pos-windows-deployment.yml'
+  pull_request:
+    paths:
+      - 'tools/deployment/**'
+      - 'tools/acceptance/pos-release-package.php'
+      - 'tools/acceptance/pos-update-journal.php'
+      - 'tools/acceptance/pos-snapshot-verify.php'
+      - '.github/workflows/pos-windows-deployment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-and-journal:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring
+          coverage: none
+      - name: Verify signed packages and extraction boundaries
+        run: php tools/acceptance/pos-release-package.php
+      - name: Verify maintenance and recovery journal
+        run: php tools/acceptance/pos-update-journal.php
+      - name: Verify snapshot integrity controls
+        run: php tools/acceptance/pos-snapshot-verify.php
+      - name: Parse native Windows management scripts
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem tools/deployment/windows -Filter '*.ps1' | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+            Write-Host "PASS $($_.Name)"
+          }
