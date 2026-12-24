@@ -13,11 +13,11 @@ $work=Join-Path $Root ('control\recovery-lab-'+[Guid]::NewGuid().ToString('N'));
 function RunPhp([string[]]$ArgsList,[int]$Timeout=120){Invoke-PosNative -Exe $i.php -Arguments (@('-c',$i.php_ini)+$ArgsList) -LogFile $i.log -TimeoutSeconds $Timeout}
 function Checksums([string]$Db){
     $map=@{};foreach($line in ((Invoke-PosSql $i 'SHOW FULL TABLES WHERE Table_type="BASE TABLE";' '' $Db) -split '\r?\n')){
-        if(-not $line){continue};$table=($line -split "\x60t")[0]
+        if(-not $line){continue};$table=($line -split '\t')[0]
         if($table -notmatch '^ospos_[A-Za-z0-9_]+$'){throw 'Unexpected fixture table.'}
         if($table -eq 'ospos_sessions'){continue}
         $r=Invoke-PosSql $i ("CHECKSUM TABLE "+[char]96+$table+[char]96+" EXTENDED;") '' $Db 300
-        $value=($r -split "\x60t")[-1];if($value -notmatch '^\d+$'){throw 'Missing checksum.'};$map[$table]=$value
+        $value=($r -split '\t')[-1];if($value -notmatch '^\d+$'){throw 'Missing checksum.'};$map[$table]=$value
     }
     if($map.Count -lt 20){throw 'Incomplete table inventory.'};return $map
 }
