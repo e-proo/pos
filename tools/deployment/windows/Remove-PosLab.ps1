@@ -40,7 +40,7 @@ $db = "$ExpectedServicePrefix-MariaDB"
 if ($state.format -ne 1 -or $state.state -ne 'ready_local_only' -or $state.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9.-]+-[a-f0-9]{40}$' -or $state.release -cnotmatch '(?:^|-)lab(?:-|$)' -or $state.apache_service -cne $web -or $state.mariadb_service -cne $db -or $state.url -notmatch '^http://127\.0\.0\.1:[0-9]+/$') {
     throw 'Installation is not a verified disposable local POS lab.'
 }
-foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
+foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','control\update-lan-continuation.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
     if (Test-Path -LiteralPath (Join-Path $root $flag)) {
         throw 'Finish or recover pending maintenance and disable LAN with the supported tools before removal.'
     }

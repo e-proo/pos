@@ -63,6 +63,6 @@ CheckTables $posted (ChecksumMap $state.database)
 $after=@(foreach($p in @('apache\bin\httpd.exe','php\php.exe','mariadb\bin\mariadbd.exe')){(Get-FileHash (Join-Path $Root "runtime\$p")).Hash})
 if(($runtime -join ',') -cne ($after -join ',')){throw 'Runtime binaries changed.'}
 $j=@(foreach($dir in Get-ChildItem (Join-Path $Root 'control') -Directory|Where-Object {$_.Name -match '^[a-f0-9]{32}$'}){(Php @((Join-Path $deployment 'pos-update-journal.php'),'inspect',$Root,$dir.Name)).Output|ConvertFrom-Json})
-foreach($seq in @(3,4,5)){$expected=if($seq -eq 5){'aborted'}else{'committed'};if(-not($j|Where-Object {$_.candidate.sequence -eq $seq -and $_.candidate.id -match 'beta\.' -and $_.state -eq $expected})){throw "Missing accepted journal $seq"}}
+foreach($seq in @(3,4,5)){$expected=if($seq -eq 5){'aborted'}else{'committed'};if(-not($j|Where-Object {$_.candidate.sequence -eq $seq -and $_.candidate.id -match 'beta-lab-' -and $_.state -eq $expected})){throw "Missing accepted journal $seq"}}
 Write-Host 'PASS signed precommit failure retained post-commit sale and runtime.'
 [IO.File]::WriteAllText((Join-Path $Lab 'pos49-evidence.json'),(@{fast=$true;comprehensive=$true;post_commit_sale=$true;failed_update_recovered=$true;fast_elapsed_seconds=$fastTime;comprehensive_elapsed_seconds=$fullTime;runtime_unchanged=$true;active_sequence=4}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

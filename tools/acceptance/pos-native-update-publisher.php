@@ -24,7 +24,7 @@ put($control.'/update-trust.json',PosUpdateTrust::canonical(['format'=>1,'domain
     'runtime_versions'=>$rt,'manager_sequence'=>1,'runtime_sequence'=>1,'installer_sequence'=>1]));
 function makePackage(int $seq,string $migration,int $from,int $to):void{
     global $source,$out,$commit,$epoch,$now,$rt,$pk,$ck;
-    $p=PosApplicationPackage::build($source,'3.4.5-beta.'.$seq,$commit,$seq,$out,$epoch);
+    $p=PosApplicationPackage::build($source,'3.4.5-beta-lab-'.$seq,$commit,$seq,$out,$epoch);
     $dir=$p['directory'];$m=PosRelease::inspectUnsignedApplication($dir.'/release.zip',$dir.'/manifest.json');
     $approval=['format'=>1,'source_commit'=>$commit,'archive_sha256'=>$m['archive_sha256'],'file_manifest_sha256'=>h($dir.'/manifest.json'),'build_evidence_sha256'=>h($dir.'/build-evidence.json'),
         'sbom_sha256'=>h($dir.'/sbom.cdx.json'),'domain'=>'beta','root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'visibility'=>'private','notes'=>'Disposable apply fixture only; synthetic changes not a source release.',
