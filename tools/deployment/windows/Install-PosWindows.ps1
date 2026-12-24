@@ -182,8 +182,19 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     [void](Native $httpd @('-n',$webService,'-t'))
     [void](Native $httpd @('-f',$httpdConf,'-t'))
     $step='local-only HTTP readiness check';Start-Service -Name $webService
-    $url="http://127.0.0.1:$HttpPort/";$response=$null
-    for($i=0;$i -lt 30;$i++){try{$response=Invoke-WebRequest -UseBasicParsing -Uri ($url+'login') -TimeoutSec 5;if($response.StatusCode -eq 200 -and $response.Content -match 'login-form'){break}}catch{};Start-Sleep -Seconds 1}
+    $url="http://127.0.0.1:$HttpPort/";$response=$null;$lastProbe='no response'
+    for($i=0;$i -lt 30;$i++){
+        try{
+            $response=Invoke-WebRequest -UseBasicParsing -Uri ($url+'login') -TimeoutSec 5
+            $lastProbe="HTTP $($response.StatusCode); bytes=$($response.Content.Length); login-form=$($response.Content -match 'login-form')"
+            if($response.StatusCode -eq 200 -and $response.Content -match 'login-form'){break}
+        }catch{
+            $lastProbe="HTTP probe exception=$($_.Exception.GetType().Name)"
+            if($_.Exception.Response){$lastProbe+=" status=$([int]$_.Exception.Response.StatusCode)"}
+        }
+        Start-Sleep -Seconds 1
+    }
+    [IO.File]::AppendAllText($log,("Local readiness: "+$lastProbe+"`r`n"),[Text.UTF8Encoding]::new($false))
     if(-not $response -or $response.StatusCode -ne 200 -or $response.Content -notmatch 'login-form'){throw 'Local POS login did not pass readiness check.'}
     # Confirm the known seeded password is rejected before testing the new password.
     $negative=New-Object Microsoft.PowerShell.Commands.WebRequestSession
