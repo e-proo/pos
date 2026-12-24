@@ -30,8 +30,20 @@ DocumentRoot "$w"
 "@
     [IO.File]::WriteAllText($cfg,$conf,[Text.UTF8Encoding]::new($false))
     if(@(Get-NetTCPConnection -State Listen -LocalPort 18092 -ErrorAction SilentlyContinue).Count){throw 'Fixture port occupied.'}
-    $process=Start-Process -FilePath $exe -ArgumentList @('-f',('"'+$cfg+'"'),'-X') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $dir 'out.log') -RedirectStandardError (Join-Path $dir 'stderr.log')
-    [IO.File]::WriteAllText($record,(@{pid=$process.Id;exe=$exe;config=$cfg;config_sha=(Get-FileHash -LiteralPath $cfg).Hash;marker_sha=(Get-FileHash -LiteralPath $marker).Hash}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    # Use an actual independent Windows service. A child console process may
+    # be terminated between runner steps, which is not a POS service conflict.
+    $name='POSExistingApache'+$env:GITHUB_RUN_ID
+    if(Get-Service -Name $name -ErrorAction SilentlyContinue){throw 'Unexpected fixture service already exists.'}
+    Import-Module (Join-Path $Lab 'distribution\deployment\windows\PosNative.psm1')
+    [void](Invoke-PosNative -Exe $exe -Arguments @('-k','install','-n',$name,'-d',$apache,'-f',$cfg))
+    [IO.File]::WriteAllText($record,(@{service=$name;exe=$exe;config=$cfg;config_sha=(Get-FileHash -LiteralPath $cfg).Hash;marker_sha=(Get-FileHash -LiteralPath $marker).Hash}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    Set-Service -Name $name -StartupType Manual
+    Start-Service -Name $name
+    $service=Get-CimInstance Win32_Service -Filter "Name='$name'"
+    if($service.State -ne 'Running' -or $service.PathName -notlike "*$exe*"){throw 'Independent fixture service did not start.'}
+    $f=[IO.File]::ReadAllText($record)|ConvertFrom-Json
+    $f|Add-Member -NotePropertyName pid -NotePropertyValue ([int]$service.ProcessId)
+    [IO.File]::WriteAllText($record,($f|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     $ok=$false;for($n=0;$n -lt 20;$n++){try{$r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18092/marker.txt' -TimeoutSec 2;if($r.StatusCode -eq 200 -and $r.Content -match 'Independent preexisting Apache fixture'){$ok=$true;break}}catch{};Start-Sleep 1}
     if(-not $ok){throw 'Independent Apache fixture did not start.'}
     $conflict='C:\POSLab'+$env:GITHUB_RUN_ID+'Conflict';$prefix='POSConflict'+$env:GITHUB_RUN_ID
@@ -43,14 +55,21 @@ DocumentRoot "$w"
     Write-Host 'PASS existing Apache port conflict refused without making changes.'
 }
 if($Action -eq 'Check'){
-    $f=[IO.File]::ReadAllText($record)|ConvertFrom-Json;$process=Get-Process -Id $f.pid -ErrorAction Stop
-    if($process.Path -ine $f.exe -or (Get-FileHash -LiteralPath $f.config).Hash -ine $f.config_sha -or (Get-FileHash -LiteralPath (Join-Path $dir 'public\marker.txt')).Hash -ine $f.marker_sha){throw 'Independent Apache fixture changed.'}
+    $f=[IO.File]::ReadAllText($record)|ConvertFrom-Json
+    $service=Get-CimInstance Win32_Service -Filter "Name='$($f.service)'"
+    if($service.State -ne 'Running' -or $service.ProcessId -ne $f.pid -or $service.PathName -notlike "*$($f.exe)*" -or (Get-FileHash -LiteralPath $f.config).Hash -ine $f.config_sha -or (Get-FileHash -LiteralPath (Join-Path $dir 'public\marker.txt')).Hash -ine $f.marker_sha){throw 'Independent Apache service or site changed.'}
     $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18092/marker.txt' -TimeoutSec 5
     if($r.StatusCode -ne 200 -or $r.Content -notmatch 'Independent preexisting Apache fixture'){throw 'Independent Apache affected by POS install or update.'}
     Write-Host 'PASS preexisting Apache and its site remained unchanged while POS installed and updated separately.'
 }
 if($Action -eq 'Stop' -and (Test-Path -LiteralPath $record)){
     $f=[IO.File]::ReadAllText($record)|ConvertFrom-Json
-    $process=Get-CimInstance Win32_Process -Filter "ProcessId=$($f.pid)" -ErrorAction SilentlyContinue
-    if($process -and $process.ExecutablePath -ieq $f.exe -and $process.CommandLine -like "*$($f.config)*"){Stop-Process -Id $f.pid -Force}
+    $service=Get-CimInstance Win32_Service -Filter "Name='$($f.service)'" -ErrorAction SilentlyContinue
+    if($service -and $f.service -match '^POSExistingApache[0-9]+
+}
+ -and $service.PathName -like "*$($f.exe)*"){
+        Stop-Service -Name $f.service -ErrorAction SilentlyContinue
+        Import-Module (Join-Path $Lab 'distribution\deployment\windows\PosNative.psm1')
+        [void](Invoke-PosNative -Exe $f.exe -Arguments @('-k','uninstall','-n',$f.service))
+    }
 }

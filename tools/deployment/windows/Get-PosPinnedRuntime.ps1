@@ -42,6 +42,8 @@ try{
     & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --retry 2 --output $vc 'https://aka.ms/vc14/vc_redist.x64.exe'
     if($LASTEXITCODE -ne 0){throw 'Microsoft VC++ redistributable download failed.'}
     $review=Get-PosVcSignedInstaller $vc
+    # Microsoft permalink is mutable. Refresh this pin only after reviewing the newly signed installer.
+    if($review.version -cne '14.52.37025.0' -or $review.sha256 -cne '7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835'){throw 'Microsoft redistributable version/hash changed; review the new signed binary and update the pin deliberately.'}
     $vcMeta=@{format=1;architecture='x64';version=$review.version;sha256=$review.sha256;thumbprint=$review.thumbprint;source='https://aka.ms/vc14/vc_redist.x64.exe';license='https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files'}
     [IO.File]::WriteAllText((Join-Path $vcDir 'vc-redist.json'),($vcMeta|ConvertTo-Json -Depth 3),[Text.UTF8Encoding]::new($false))
     Write-Host ("Verified Microsoft VC++ "+$review.version+" sha256="+$review.sha256)
