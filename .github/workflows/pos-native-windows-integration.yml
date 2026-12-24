@@ -6,6 +6,7 @@ on:
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-recovery.ps1'
       - 'tools/acceptance/pos-native-schedule.ps1'
+      - 'tools/acceptance/pos-native-existing-apache.ps1'
       - 'tools/acceptance/pos-full-backup.php'
       - 'tools/acceptance/pos-candidate-database.php'
       - '.github/workflows/pos-native-windows-integration.yml'
@@ -64,6 +65,12 @@ jobs:
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
           & ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -OutputDirectory (Join-Path $lab 'distribution') -LabOnly
+      - name: Existing unrelated Apache and port collision fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Start
       - name: Native services fresh-install smoke test (isolated runner only)
         shell: powershell
         run: |
@@ -107,6 +114,18 @@ jobs:
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-schedule.ps1 -Root $root -Lab $lab
+      - name: Verify preexisting Apache untouched
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Stop isolated old Apache fixture
+        if: always()
+        shell: powershell
+        run: |
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Stop
       - name: Inspect safe installation failure summary
         if: always()
         shell: powershell
