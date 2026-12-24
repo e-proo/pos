@@ -1,0 +1,33 @@
+#Requires -Version 5.1
+<# Runtime integrity/argument tests only. No services, credentials or SQL are installed. #>
+Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+$repo=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'deployment\windows\PosNative.psm1') -Force
+$root=Join-Path ([IO.Path]::GetTempPath()) ('pos-native-test-'+[Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $root);$count=0
+function Check([bool]$Pass,[string]$Name){if(-not $Pass){throw "FAIL $Name"};$script:count++;Write-Host "PASS $($script:count): $Name"}
+function Reject([scriptblock]$Operation,[string]$Name){$rejected=$false;try{&$Operation|Out-Null}catch{$rejected=$true};Check $rejected $Name}
+try{
+    $php=(Get-Command php -ErrorAction Stop).Source
+    $arg=@('a b','','C:\some folder\','quote"inside')
+    $probe=Invoke-PosNative -Exe $php -Arguments (@('-r','echo json_encode(array_slice($argv,1), JSON_THROW_ON_ERROR);','--')+$arg)
+    $returned=@($probe.Output|ConvertFrom-Json)
+    Check (($returned.Count -eq $arg.Count) -and (($returned -join '|') -ceq ($arg -join '|'))) 'native arguments preserve spaces, quotes, trailing slash and empty argument'
+    $bundle=Join-Path $root 'bundle';[void](New-Item -ItemType Directory -Path $bundle)
+    foreach($name in @('apache/bin/httpd.exe','apache/conf/mime.types','php/php.exe','php/php8ts.dll','php/php8apache2_4.dll','mariadb/bin/mariadbd.exe','mariadb/bin/mariadb.exe','mariadb/bin/mariadb-admin.exe','mariadb/bin/mariadb-install-db.exe','mariadb/bin/mariadb-dump.exe')){
+        $path=Join-Path $bundle $name;[void](New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force);[IO.File]::WriteAllText($path,'synthetic-not-executable')
+    }
+    $files=@(Get-PosRuntimeEntries -Root $bundle|ForEach-Object{@{path=$_.Path;bytes=$_.Bytes;sha256=$_.Sha256}})
+    $manifest=Join-Path $bundle 'runtime-manifest.json';[IO.File]::WriteAllText($manifest,(@{format=1;files=$files}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false));$hash=(Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
+    $dest=Join-Path $root 'installed';$result=Copy-PosVerifiedRuntime -Bundle $bundle -Destination $dest -ExpectedManifestHash $hash
+    Check ($result.files -eq 10 -and (Test-Path -LiteralPath (Join-Path $dest 'php\php.exe'))) 'verified native runtime copied to new folder'
+    Reject {Copy-PosVerifiedRuntime -Bundle $bundle -Destination $dest -ExpectedManifestHash $hash} 'existing runtime folder not overwritten'
+    Reject {Copy-PosVerifiedRuntime -Bundle $bundle -Destination (Join-Path $root 'wrong-hash') -ExpectedManifestHash ('0'*64)} 'wrong publisher runtime manifest hash refused'
+    [IO.File]::AppendAllText((Join-Path $bundle 'php\php.exe'),'tampered')
+    Reject {Copy-PosVerifiedRuntime -Bundle $bundle -Destination (Join-Path $root 'tampered') -ExpectedManifestHash $hash} 'tampered runtime file refused before copy'
+    Check (-not(Test-Path -LiteralPath (Join-Path $root 'tampered'))) 'invalid bundle never creates destination'
+    [IO.File]::WriteAllText((Join-Path $bundle 'php\php.exe'),'synthetic-not-executable')
+    [IO.File]::WriteAllText((Join-Path $bundle 'php\unexpected.dll'),'unexpected')
+    Reject {Copy-PosVerifiedRuntime -Bundle $bundle -Destination (Join-Path $root 'extra') -ExpectedManifestHash $hash} 'unsigned extra runtime file refused'
+    Write-Host "Windows-native helper acceptance: $count checks passed."
+}finally{Remove-Item -LiteralPath $root -Recurse -Force}

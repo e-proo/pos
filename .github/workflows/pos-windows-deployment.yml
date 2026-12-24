@@ -6,6 +6,9 @@ on:
       - 'tools/acceptance/pos-release-package.php'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
+      - 'tools/acceptance/pos-windows-config.php'
+      - 'tools/acceptance/pos-native-windows.ps1'
+      - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   pull_request:
     paths:
@@ -13,6 +16,9 @@ on:
       - 'tools/acceptance/pos-release-package.php'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
+      - 'tools/acceptance/pos-windows-config.php'
+      - 'tools/acceptance/pos-native-windows.ps1'
+      - 'app/Commands/PosInitialAdmin.php'
       - '.github/workflows/pos-windows-deployment.yml'
   workflow_dispatch:
 permissions:
@@ -36,14 +42,20 @@ jobs:
         run: php tools/acceptance/pos-update-journal.php
       - name: Verify snapshot integrity controls
         run: php tools/acceptance/pos-snapshot-verify.php
+      - name: Verify Windows service configuration templates
+        run: php tools/acceptance/pos-windows-config.php
       - name: Parse native Windows management scripts
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Get-ChildItem tools/deployment/windows -Filter '*.ps1' | ForEach-Object {
+          Get-ChildItem tools/deployment/windows -File | Where-Object { $_.Extension -in @('.ps1','.psm1') } | ForEach-Object {
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) { throw ($errors | Out-String) }
             Write-Host "PASS $($_.Name)"
           }
+      - name: Exercise native Windows argument and runtime integrity helpers
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/acceptance/pos-native-windows.ps1
