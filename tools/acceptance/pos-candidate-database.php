@@ -34,4 +34,12 @@ reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,'../es
 reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,$transaction,['mariadb']),'database engine not a web probe component');
 reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,$transaction,['php','php']),'duplicate component selection denied');
 reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,80,$transaction,['php']),'privileged probe port denied');
+$engine=PosCandidateDatabase::runtimeProbeConfig($win,$release,18236,$transaction,[]);
+check($engine['php_root']===$win.'/runtime/php'&&$engine['apache_root']===$win.'/runtime/apache'&&!str_contains($engine['apache'],$win.'/releases/'),'engine probe uses unchanged web binaries and private copy');
+$input=$env."database.default.port=13307\n";
+$engineEnv=PosCandidateDatabase::renderEngineProbeEnvironment($input,'pos_initial_fixture',13308,18236);
+check(str_contains($engineEnv,"database.default.port=13308")&&!str_contains($engineEnv,'port=13307')&&str_contains($engineEnv,"database.default.username='pos_app'")&&str_contains($engineEnv,"app.baseURL='http://127.0.0.1:18236/'"),'same isolated engine schema on distinct loopback port with restricted user');
+reject(fn()=>PosCandidateDatabase::renderEngineProbeEnvironment($input,'pos_initial_fixture',13307,18236),'engine application cannot use original DB port');
+reject(fn()=>PosCandidateDatabase::renderEngineProbeEnvironment(str_replace("username='pos_app'","username='root'",$input),'pos_initial_fixture',13308,18236),'engine probe cannot use root credentials');
+reject(fn()=>PosCandidateDatabase::renderEngineProbeEnvironment($input,'pos_other',13308,18236),'engine probe cannot switch schema identity');
 echo "Candidate database acceptance: $count checks passed.\n";

@@ -70,4 +70,32 @@ unlink($gate);
 deny(fn()=>PosRuntimeControl::finish($install,$id,finishedProof($id,$rt)),'incorrect final measured runtime denied');
 check(PosRuntimeControl::finish($install,$id,finishedProof($id,$target))['state']==='committed','only final healthy reopened traffic clears marker');
 check(file_get_contents($install.'/data/marker')==='business unchanged'&&file_get_contents($install.'/runtime/marker')==='runtime unchanged','journal itself never edits runtime binaries or business data');
+
+// MariaDB cold datadir probe is permitted only after the owned gate and
+// verified financial/schema/grant snapshot; it cannot reuse the web order.
+$rt=$target;$mariaTarget=$rt;$mariaTarget['mariadb']='11.8.9';
+$mariaOut=$r.'/maria-out';mkdir($mariaOut);$mariaPkg=build($maria,$pin,$mariaOut,'2.0.3',3);
+$mariaManifest=file_get_contents($mariaPkg['directory'].'/manifest.json');
+$mm=PosRuntimePackage::inspect($mariaPkg['directory'].'/release.zip',$mariaPkg['directory'].'/manifest.json');
+[$mc,$mp]=signed($mm,$mariaManifest,3);
+$mariaDelivery=$r.'/maria-delivery';mkdir($mariaDelivery);
+copy($mariaPkg['directory'].'/release.zip',$mariaDelivery.'/release.zip');copy($mariaPkg['directory'].'/manifest.json',$mariaDelivery.'/manifest.json');put($mariaDelivery.'/catalog.json',$mc);put($mariaDelivery.'/package.json',$mp);
+$schemaDigest=str_repeat('d',64);$privDigest=str_repeat('e',64);
+$engine=PosRuntimeControl::begin($install,$mariaDelivery,$schema,$rt,$now);$id=$engine['transaction'];
+$engineProof=['manifest_sha256'=>$engine['candidate']['manifest_sha256'],'runtime_versions'=>$mariaTarget,'isolated'=>true,'http_ready'=>true,'candidate_clean_shutdown'=>true,'database_isolated'=>true,'financial_digest'=>$financial,'schema_digest'=>$schemaDigest,'privileges_digest'=>$privDigest];
+deny(fn()=>advanceRuntime($id,'probe_verified',$engineProof),'MariaDB cannot assert a cold clone before maintenance and backup');
+openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
+deny(fn()=>advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repeat('b',64),'financial_digest'=>$financial]),'engine backup requires logical schema and privilege proof');
+advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repeat('b',64),'financial_digest'=>$financial,'schema_digest'=>$schemaDigest,'privileges_digest'=>$privDigest]);
+$badEngine=$engineProof;$badEngine['privileges_digest']=str_repeat('f',64);deny(fn()=>advanceRuntime($id,'probe_verified',$badEngine),'changed candidate privileges deny engine probe');
+$badEngine=$engineProof;$badEngine['candidate_clean_shutdown']=false;deny(fn()=>advanceRuntime($id,'probe_verified',$badEngine),'unclean candidate shutdown denies engine probe');
+advanceRuntime($id,'probe_verified',$engineProof);
+$plan=$install.'/control/runtime-work-'.$id.'/native-swap.json';put($plan,can(['transaction'=>$id,'fixture'=>'engine']));
+advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true,'native_plan_sha256'=>hash_file('sha256',$plan)]);
+$engineHealth=['runtime_versions'=>$mariaTarget,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'service_identity_preserved'=>true,'financial_digest'=>$financial,'schema_digest'=>$schemaDigest,'privileges_digest'=>$privDigest];
+$badHealth=$engineHealth;$badHealth['schema_digest']=str_repeat('f',64);deny(fn()=>advanceRuntime($id,'switched_locked',$badHealth),'changed switched engine schema denies commit');
+advanceRuntime($id,'switched_locked',$engineHealth);
+check(PosRuntimeControl::commit($install,$id,$schema,$mariaTarget,$now)['state']==='committed','engine candidate only commits after cold clone and matching logical fingerprints');
+unlink($gate);
+check(PosRuntimeControl::finish($install,$id,finishedProof($id,$mariaTarget))['traffic_ready'],'engine committed pointer opens only after target service proof');
 echo 'Runtime control acceptance: '.($n-$baseChecks).' additional checks passed.'.PHP_EOL;

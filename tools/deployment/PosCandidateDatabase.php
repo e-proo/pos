@@ -50,7 +50,7 @@ final class PosCandidateDatabase
         $root=str_replace('\\','/',$root);
         if(!preg_match('/\A[a-f0-9]{32}\z/D',$transaction))self::fail('Invalid runtime probe transaction.');
         $components=array_values($components);sort($components,SORT_STRING);
-        if(!in_array($components,[['apache'],['php'],['apache','php']],true))self::fail('Invalid web runtime probe selection.');
+        if(!in_array($components,[[],['apache'],['php'],['apache','php']],true))self::fail('Invalid web runtime probe selection.');
         $conf=PosWindowsConfig::apacheLocal($root,$release,$port);
         $work=$root.'/control/runtime-work-'.$transaction;
         $scratch=$work.'/application-probe';
@@ -72,6 +72,31 @@ final class PosCandidateDatabase
         $ini="[PHP]\nengine=On\nexpose_php=Off\ndisplay_errors=Off\ndisplay_startup_errors=Off\nlog_errors=On\nerror_reporting=E_ALL\nerror_log=\"$scratch/php-error.log\"\ndate.timezone=Asia/Aden\nmemory_limit=256M\nmax_execution_time=120\nmax_input_time=60\npost_max_size=16M\nupload_max_filesize=10M\nupload_tmp_dir=\"$scratch/app/writable/temp\"\nsys_temp_dir=\"$scratch/app/writable/temp\"\nallow_url_include=Off\nsession.use_strict_mode=1\nsession.use_only_cookies=1\nsession.cookie_httponly=1\nsession.cookie_samesite=Lax\nextension_dir=\"$php/ext\"\n";
         foreach(['mysqli','mbstring','intl','gd','zip','openssl','sodium','curl','fileinfo','pdo_mysql'] as $extension)$ini.='extension=php_'.$extension.".dll\n";
         return ['apache'=>$conf,'php_ini'=>$ini,'scratch'=>$scratch,'php_root'=>$php,'apache_root'=>$apache,'loopback_port'=>$port];
+    }
+
+    /** Private copied application configuration against the cloned engine.
+     * No source credentials are printed. Native caller verifies the isolated
+     * server owns the distinct loopback port before executing this probe.
+     */
+    public static function engineProbeEnvironment(string $root,string $transaction,string $database,int $candidatePort,int $webPort):array{
+        $r=str_replace('\\','/',$root);
+        if(!preg_match('~\A[A-Za-z]:/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z~D',$r)||!preg_match('/\A[a-f0-9]{32}\z/D',$transaction)||!preg_match('/\Apos_[a-z0-9_]{1,55}\z/D',$database)||$candidatePort<1024||$candidatePort>65535||$webPort<1024||$webPort>65535||$webPort===$candidatePort)self::fail('Invalid engine application probe endpoints.');
+        $dir=$r.'/control/runtime-work-'.$transaction.'/application-probe/app-config';
+        foreach([$r.'/control',$r.'/control/runtime-work-'.$transaction,$r.'/control/runtime-work-'.$transaction.'/application-probe',$dir] as $path)if(!is_dir($path)||is_link($path))self::fail('Missing protected engine application probe directory.');
+        $source=$r.'/config/app/.env';if(!is_file($source)||is_link($source)||filesize($source)>1048576||($raw=file_get_contents($source))===false)self::fail('Installed application environment unavailable.');
+        $new=self::renderEngineProbeEnvironment($raw,$database,$candidatePort,$webPort);
+        self::write($dir.'/.env',$new);
+        return ['isolated'=>true,'database'=>$database,'database_port'=>$candidatePort,'web_port'=>$webPort];
+    }
+
+    /** Pure protected renderer; caller must persist the result only in private scratch. */
+    public static function renderEngineProbeEnvironment(string $raw,string $database,int $candidatePort,int $webPort):string{
+        if(strlen($raw)>1048576||!preg_match('/\Apos_[a-z0-9_]{1,55}\z/D',$database)||$candidatePort<1024||$candidatePort>65535||$webPort<1024||$webPort>65535||$candidatePort===$webPort)self::fail('Invalid engine probe ports or schema.');
+        if(!preg_match('/^database\.default\.username\s*=\s*[\'\"]?(pos_app|pos_run_[a-f0-9]{12})[\'\"]?\s*$/m',$raw))self::fail('Engine application probe must use restricted POS runtime account.');
+        if(!preg_match('/^database\.default\.port\s*=\s*(\d+)\s*$/m',$raw,$old)||(int)$old[1]===$candidatePort||!preg_match('/^database\.default\.database\s*=\s*[\'\"]?(pos_[a-z0-9_]{1,55})[\'\"]?\s*$/m',$raw,$db)||$db[1]!==$database)self::fail('Engine probe must use the exact database on a distinct port.');
+        $host="localhost,127.0.0.1,127.0.0.1:$webPort,localhost:$webPort";
+        $new=self::env($raw,['database.default.port'=>(string)$candidatePort,'app.baseURL'=>"'http://127.0.0.1:$webPort/'",'app.allowedHostnames'=>"'$host'",'ALLOWED_HOSTNAMES'=>"'$host'",'FORCE_HTTPS'=>'false','app.forceGlobalSecureRequests'=>'false','cookie.secure'=>'false']);
+        return $new;
     }
 
     /** Trusted MariaDB dump only. Rebind exactly vendor trigger definer directives; reject unsupported routines/views/events. */

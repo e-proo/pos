@@ -19,8 +19,8 @@ assert urlsplit(url).hostname == "127.0.0.1" and urlsplit(url).port == 18091
 assert re.fullmatch(r"pos_(?:initial|candidate)_[a-f0-9]{12}", database)
 assert state["sequence"] == 2
 mode = sys.argv[1]
-assert mode in ("before", "after")
-expected = 0 if mode == "before" else 1
+assert mode in ("before", "after", "engine-after")
+expected = {"before": 0, "after": 1, "engine-after": 2}[mode]
 os.environ["POS_URL"] = url
 spec = importlib.util.spec_from_file_location("phase1", Path(__file__).with_name("pos-phase1.py"))
 h = importlib.util.module_from_spec(spec)

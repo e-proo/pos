@@ -21,6 +21,8 @@ on:
       - 'tools/acceptance/pos-native-manager.ps1'
       - 'tools/acceptance/pos-native-runtime-sale.py'
       - 'tools/acceptance/pos-prior-php-windows.ps1'
+      - 'tools/acceptance/pos-prior-mariadb-windows.ps1'
+      - 'tools/acceptance/pos-db-logical-fingerprint.php'
       - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
       - 'update-gateway/**'
@@ -240,8 +242,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP runtime-only upgrade/recovery
-        timeout-minutes: 35
+      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP/MariaDB independent runtime upgrades/recovery
+        timeout-minutes: 50
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -298,5 +300,6 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-maria-runtime-evidence.json
             ${{ runner.temp }}/pos-native-lab/runtime-package-fixtures/vendor-package-evidence.json
           retention-days: 5

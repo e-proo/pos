@@ -24,10 +24,10 @@ function CopyFixed([string]$From,[string]$To){
     if(Test-Path -LiteralPath $To){if((Get-Item -LiteralPath $To -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or (Get-FileHash -LiteralPath $From).Hash -cne (Get-FileHash -LiteralPath $To).Hash){throw 'Fixed bootstrap already exists with different bytes; standalone upgrade required.'}}
     else{Copy-Item -LiteralPath $From -Destination $To}
 }
-foreach($name in @('PosManagerRelease.php','PosManagerControl.php','pos-manager.php','PosApplicationPackage.php','PosApplicationPlan.php','PosRelease.php','PosUpdateTrust.php','PosUpdateTrustStore.php','PosRuntimePackage.php','PosRuntimePlan.php','PosRuntimeControl.php','pos-runtime-control.php','pos-runtime-package.php')){
+foreach($name in @('PosManagerRelease.php','PosManagerControl.php','pos-manager.php','PosApplicationPackage.php','PosApplicationPlan.php','PosRelease.php','PosUpdateTrust.php','PosUpdateTrustStore.php','PosRuntimePackage.php','PosRuntimePlan.php','PosRuntimeControl.php','pos-runtime-control.php','pos-runtime-package.php','PosDatabaseLogicalFingerprint.php','pos-db-fingerprint.php')){
     CopyFixed (Join-Path $source $name) (Join-Path $bootstrap $name)
 }
-foreach($name in @('Invoke-PosMaintenance.ps1','PosNative.psm1','PosRuntimeNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){
+foreach($name in @('Invoke-PosMaintenance.ps1','PosNative.psm1','PosRuntimeNative.psm1','PosMariaRuntimeNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){
     CopyFixed (Join-Path $PSScriptRoot $name) (Join-Path $dest $name)
 }
 & (Join-Path $dest 'Invoke-PosMaintenance.ps1') -InstallRoot $i.root -Action Initialize -TrustRootFile $TrustRootFile -ExpectedRootSha256 $ExpectedRootSha256 -TrustDomain $TrustDomain -PackageDirectory $ManagerPackageDirectory -ConfirmInitialize

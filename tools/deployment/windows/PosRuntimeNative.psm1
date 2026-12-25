@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
 Import-Module (Join-Path $PSScriptRoot 'PosMaintenanceNative.psm1')
 Import-Module (Join-Path $PSScriptRoot 'PosVcRuntime.psm1')
+Import-Module (Join-Path $PSScriptRoot 'PosMariaRuntimeNative.psm1')
 
 # Private native primitive: never selects packages, writes the compatibility
 # pointer, opens traffic or touches a database. The outer runtime journal owns
@@ -383,14 +384,14 @@ function Get-PosRuntimeDirectoryBytes([string]$Directory,[switch]$SkipPublicUplo
     }
     $total
 }
-function Get-PosRuntimeSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$App,[long]$RecoveryPhp,[long]$Database,[long]$Media){
-    if(@($Free,$Expanded,$Download,$App,$RecoveryPhp,$Database,$Media|Where-Object{$_ -lt 0}).Count){throw 'Invalid runtime capacity input.'}
-    $total=[decimal]$Download+2*[decimal]$Expanded+$RecoveryPhp+$App+6*[decimal]$Database+3*[decimal]$Media+512MB
+function Get-PosRuntimeSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$App,[long]$RecoveryPhp,[long]$Database,[long]$Media,[long]$EngineData=0){
+    if(@($Free,$Expanded,$Download,$App,$RecoveryPhp,$Database,$Media,$EngineData|Where-Object{$_ -lt 0}).Count){throw 'Invalid runtime capacity input.'}
+    $total=[decimal]$Download+2*[decimal]$Expanded+$RecoveryPhp+$App+6*[decimal]$Database+3*[decimal]$Media+2*[decimal]$EngineData+512MB
     if($total -gt [long]::MaxValue){throw 'Runtime capacity estimate overflow.'}
     $need=[long][Math]::Max([decimal](2GB),$total)
     [pscustomobject]@{download_bytes=$Download;required_bytes=$need;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($need-$Free));sufficient=$Free -ge $need}
 }
-function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$DownloadBytes=0){
+function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$DownloadBytes=0,[switch]$Maria){
     if($ExpandedBytes -lt 0 -or $ExpandedBytes -gt 4GB -or $DownloadBytes -lt 0 -or $DownloadBytes -gt 1GB){throw 'Signed runtime payload size invalid.'}
     $db=[string]$I.state.database
     if($db -cnotmatch '^pos_[a-z0-9_]{1,55}$'){throw 'Invalid POS database identity.'}
@@ -405,7 +406,7 @@ function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$
     # recovery copy, app clone, DB snapshot/SQL rewrite/clone/backup and media.
     # The actual space is checked again before any maintenance gate.
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root))
-    $budget=Get-PosRuntimeSpaceBudget ([long]$drive.AvailableFreeSpace) $ExpandedBytes $DownloadBytes $appBytes $oldPhpBytes $dbBytes $mediaBytes
+    $budget=Get-PosRuntimeSpaceBudget ([long]$drive.AvailableFreeSpace) $ExpandedBytes $DownloadBytes $appBytes $oldPhpBytes $dbBytes $mediaBytes $(if($Maria){Get-PosRuntimeDirectoryBytes (Join-Path $I.root 'data\mariadb')}else{0})
     $budget|Add-Member -NotePropertyName drive -NotePropertyValue $drive.Name
     $budget
 }
@@ -520,7 +521,7 @@ function Invoke-PosRuntimeFixedPhp([object]$I,[string]$Transaction,[string]$Tool
     [void](Assert-PosRuntimeRegular $script)
     $exe=$I.php;$prefix=@('-c',$I.php_ini);$path=$env:PATH;$scan=$env:PHP_INI_SCAN_DIR;$phprc=$env:PHPRC
     try{
-        if($Transaction -and (Test-Path -LiteralPath (Join-Path $I.root ('control\runtime-work-'+$Transaction+'\native-swap.json')))){
+        if($Transaction -and (Test-Path -LiteralPath (Join-Path $I.root ('control\runtime-work-'+$Transaction+'\native-swap.json'))) -and -not (([IO.File]::ReadAllText((Join-Path $I.root 'control\runtime-pending.json'))|ConvertFrom-Json).components.PSObject.Properties['mariadb'])){
             $exe=Get-PosWebRuntimeRecoveryPhp $I.root $Transaction
             $dir=Split-Path -Parent $exe
             $env:PATH=$dir+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot;$env:PHPRC=$dir;$env:PHP_INI_SCAN_DIR=''
@@ -673,6 +674,7 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         if($Recover){
             $p=[IO.File]::ReadAllText($pending)|ConvertFrom-Json;$tx=[string]$p.transaction
             if($tx -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid pending runtime identity.'}
+            if($p.components.PSObject.Properties['mariadb']){return Repair-PosMariaRuntime $I $tx}
             return Repair-PosWebRuntime $I $tx
         }
         if(-not $Delivery){throw 'Provide an independently approved signed runtime delivery.'}
@@ -682,7 +684,12 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         $control=Join-Path $I.root 'control';$v=Write-PosRuntimeEvidenceFile $control $versions
         try{$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-package.php' @('preview',$I.root,(Join-Path $Delivery 'catalog.json'),(Join-Path $Delivery 'package.json'),(Join-Path $Delivery 'manifest.json'),[string]$schema,$v)}finally{Remove-Item -LiteralPath $v -Force}
         $components=@($offer.components.PSObject.Properties.Name|Sort-Object)
-        if(@($components|Where-Object{$_ -cnotin @('apache','php')}).Count){throw 'This native adapter handles Apache/PHP only; other components require their dedicated path.'}
+        if(($components -join ',') -ceq 'mariadb'){
+            $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$offer.expanded_bytes) 0 -Maria
+            if($Preview){return [pscustomobject]@{state='runtime_offer';version=$offer.version;components=$offer.components;archive_bytes=$offer.archive_bytes;expanded_bytes=$offer.expanded_bytes;space=$space;active=$false}}
+            return Invoke-PosMariaRuntimeApply $I $Manager $Delivery $offer $schema $versions
+        }
+        if(@($components|Where-Object{$_ -cnotin @('apache','php')}).Count){throw 'This native adapter handles Apache/PHP or MariaDB; other components require dedicated path.'}
         $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$offer.expanded_bytes) 0
         if($Preview){return [pscustomobject]@{state='runtime_offer';version=$offer.version;components=$offer.components;archive_bytes=$offer.archive_bytes;expanded_bytes=$offer.expanded_bytes;space=$space;active=$false}}
         if(-not $space.sufficient){throw "Insufficient disk space: required $($space.required_bytes), available $($space.available_bytes), shortfall $($space.shortfall_bytes) bytes."}
@@ -753,6 +760,199 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         }
         throw $failure
     }finally{$lease.Dispose()}
+}
+
+function Get-PosMariaLogicalProof([object]$I,[string]$Client=''){
+    if(-not $Client){$Client=$I.client}
+    $tool=Join-Path $I.root 'bootstrap\pos-db-fingerprint.php';[void](Assert-PosRuntimeRegular $tool)
+    $logical=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,$Client,$I.root_client,$I.state.database) -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
+    $grants=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,$Client,$I.root_client,$I.state.database,'privileges') -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
+    [pscustomobject]@{logical=$logical;privileges=$grants}
+}
+function Invoke-PosMariaCopiedApplicationProbe([object]$I,[string]$Manager,[string]$Transaction,[int]$CandidatePort){
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction);Assert-PosRuntimeAdminPath $work
+    $scratch=Join-Path $work 'application-probe'
+    if(Test-Path -LiteralPath $scratch){throw 'Existing private application probe needs recovery.'}
+    $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start();$port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
+    if($port -eq $CandidatePort){throw 'Engine probe ports overlap.'}
+    $tool=Join-Path $Manager 'pos-candidate.php'
+    $plan=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'runtime-probe-config',$I.root,$I.state.release,[string]$port,$Transaction,'') -LogFile $I.log).Output|ConvertFrom-Json
+    if($plan.scratch.Replace('/','\') -cne $scratch){throw 'Unexpected engine application probe root.'}
+    [void][IO.Directory]::CreateDirectory($scratch)
+    foreach($name in @('app-config','php-config','media')){[void][IO.Directory]::CreateDirectory((Join-Path $scratch $name))}
+    $process=$null;$oldPath=$env:PATH;$oldPhprc=$env:PHPRC;$oldScan=$env:PHP_INI_SCAN_DIR;$oldEnv=$env:OSPOS_ENV_DIR
+    try{
+        Copy-PosRuntimeProbeApplication (Join-Path $I.root ('releases\'+$I.state.release)) (Join-Path $scratch 'app')
+        $envProof=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'engine-probe-env',$I.root,$Transaction,$I.state.database,[string]$CandidatePort,[string]$port) -LogFile $I.log).Output|ConvertFrom-Json
+        if(-not $envProof.isolated -or $envProof.database_port -ne $CandidatePort -or $envProof.database -cne $I.state.database){throw 'Engine probe database endpoint differs.'}
+        [IO.File]::WriteAllText((Join-Path $scratch 'php-config\php.ini'),[string]$plan.php_ini,[Text.UTF8Encoding]::new($false))
+        $conf=Join-Path $scratch 'httpd.conf';[IO.File]::WriteAllText($conf,[string]$plan.apache,[Text.UTF8Encoding]::new($false))
+        $env:PATH=(Join-Path $I.root 'runtime\php')+';'+(Join-Path $I.root 'runtime\apache\bin')+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot
+        $env:PHPRC=Join-Path $scratch 'php-config';$env:PHP_INI_SCAN_DIR='';$env:OSPOS_ENV_DIR=Join-Path $scratch 'app-config'
+        [void](Invoke-PosNative -Exe $I.httpd -Arguments @('-f',$conf,'-t') -WorkingDirectory $scratch -LogFile $I.log)
+        $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$I.httpd;$start.Arguments=(@('-X','-f',$conf)|ForEach-Object{ConvertTo-PosNativeArgument $_}) -join ' ';$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WorkingDirectory=$scratch
+        $process=[Diagnostics.Process]::Start($start);$healthy=$false
+        for($n=0;$n -lt 45;$n++){
+            if($process.HasExited){throw 'Isolated engine POS process exited.'}
+            try{
+                $request=[Net.HttpWebRequest]::Create("http://127.0.0.1:$port/login");$request.Proxy=$null;$request.Timeout=3000;$request.ReadWriteTimeout=3000;$request.AllowAutoRedirect=$false
+                $res=$request.GetResponse()
+                try{$reader=[IO.StreamReader]::new($res.GetResponseStream());try{$body=$reader.ReadToEnd();$healthy=[int]$res.StatusCode -eq 200 -and $body -match 'login-form'}finally{$reader.Dispose()}}finally{$res.Dispose()}
+                if($healthy){break}
+            }catch{}
+            Start-Sleep -Milliseconds 500
+        }
+        if(-not $healthy){throw 'Copied POS cannot connect to upgraded isolated MariaDB.'}
+        $bound=@(Get-NetTCPConnection -State Listen -LocalPort $port)
+        if($bound.Count -ne 1 -or $bound[0].LocalAddress -cne '127.0.0.1' -or $bound[0].OwningProcess -ne $process.Id){throw 'Engine application probe listener differs.'}
+        [pscustomobject]@{isolated=$true;http_ready=$true}
+    }finally{
+        if($process){try{if(-not $process.HasExited){$process.Kill();[void]$process.WaitForExit(10000)}}finally{$process.Dispose()}}
+        $env:PATH=$oldPath;$env:PHPRC=$oldPhprc;$env:PHP_INI_SCAN_DIR=$oldScan;$env:OSPOS_ENV_DIR=$oldEnv
+        [void](Get-PosRuntimeDirectoryBytes $scratch);Remove-Item -LiteralPath $scratch -Recurse -Force
+    }
+}
+function Stop-PosMariaOwnedEngine([object]$I){
+    Assert-PosRuntimeOwnedServices $I
+    Set-Service -Name $I.state.mariadb_service -StartupType Manual
+    $svc=Get-Service -Name $I.state.mariadb_service
+    if($svc.Status -ne 'Stopped'){Stop-Service -Name $I.state.mariadb_service}
+    if((Get-Service -Name $I.state.mariadb_service).Status -ne 'Stopped'){throw 'Owned MariaDB did not stop.'}
+}
+function Start-PosMariaOwnedEngine([object]$I,[string]$ExpectedVersion){
+    Assert-PosRuntimeOwnedServices $I
+    if((Get-Service -Name $I.state.mariadb_service).Status -ne 'Running'){Start-Service -Name $I.state.mariadb_service}
+    $ready=$false
+    for($n=0;$n -lt 45;$n++){
+        try{$v=Invoke-PosSql $I 'SELECT VERSION();';if($v -match ('^'+[regex]::Escape($ExpectedVersion)+'-MariaDB')){$ready=$true;break}}catch{}
+        Start-Sleep -Milliseconds 500
+    }
+    if(-not $ready){throw 'Owned MariaDB server is not healthy at expected version.'}
+}
+function Stop-PosInterruptedMariaProbe([object]$I,[string]$Transaction){
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction)
+    $conf=Join-Path $work 'maria-probe\candidate.ini';$server=Join-Path $work 'native-candidates\mariadb\bin\mariadbd.exe'
+    $httpConf=Join-Path $work 'application-probe\httpd.conf'
+    # Only the exact transaction's executable and config are eligible.
+    foreach($p in Get-CimInstance Win32_Process -Filter "Name='httpd.exe'"){
+        if($p.ExecutablePath -ieq $I.httpd -and ([string]$p.CommandLine).Replace('/','\') -like "*$httpConf*"){Stop-Process -Id $p.ProcessId -Force;Wait-Process -Id $p.ProcessId -Timeout 30 -ErrorAction SilentlyContinue}
+    }
+    foreach($p in Get-CimInstance Win32_Process -Filter "Name='mariadbd.exe'"){
+        if($p.ExecutablePath -ieq $server -and ([string]$p.CommandLine).Replace('/','\') -like "*$conf*"){Stop-Process -Id $p.ProcessId -Force;Wait-Process -Id $p.ProcessId -Timeout 30 -ErrorAction SilentlyContinue}
+    }
+    $appScratch=Join-Path $work 'application-probe';if(Test-Path -LiteralPath $appScratch){[void](Get-PosRuntimeDirectoryBytes $appScratch);Remove-Item -LiteralPath $appScratch -Recurse -Force}
+    $cred=Join-Path $work 'maria-probe\candidate-client.ini';if(Test-Path -LiteralPath $cred){[void](Assert-PosRuntimeRegular $cred);Remove-Item -LiteralPath $cred -Force}
+}
+function Repair-PosMariaRuntime([object]$I,[string]$Transaction){
+    $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    if($status.transaction -cne $Transaction -or -not $status.components.PSObject.Properties['mariadb']){throw 'Unexpected engine recovery transaction.'}
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction)
+    Stop-PosInterruptedMariaProbe $I $Transaction
+    if($status.direction -eq 'postcommit'){
+        # The data may already contain new sales; never move old engine data.
+        Start-PosMariaOwnedEngine $I $status.target_versions.mariadb
+        if($status.state -ne 'committed'){
+            $tmp=Write-PosRuntimeEvidenceFile $work (Get-PosWebRuntimeVersions $I)
+            try{[void](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('commit',$I.root,$Transaction,[string](Get-PosRuntimeSchema $I $Transaction),$tmp))}finally{Remove-Item -LiteralPath $tmp -Force}
+            $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+        }
+        Set-Service -Name $I.state.mariadb_service -StartupType Automatic
+        return Complete-PosWebRuntimeTraffic $I $Transaction $status
+    }
+    if($status.state -eq 'aborted'){
+        Start-PosMariaOwnedEngine $I $status.original_versions.mariadb
+        Set-Service -Name $I.state.mariadb_service -StartupType Automatic
+        return Complete-PosWebRuntimeTraffic $I $Transaction $status
+    }
+    if($status.state -notin @('rollback_pending','rolled_back_locked')){
+        [void](Invoke-PosRuntimeAdvance $I $Transaction 'rollback_pending' ([ordered]@{reason='interrupted';transaction=$Transaction}))
+        $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    }
+    $gateExists=Test-Path -LiteralPath $I.gate
+    if($gateExists){
+        $gate=[IO.File]::ReadAllText($I.gate)|ConvertFrom-Json;if($gate.transaction -cne $Transaction){throw 'Engine recovery does not own gate.'}
+        Set-Service -Name $I.state.apache_service -StartupType Manual
+        Stop-Service -Name $I.state.apache_service
+        $originalStart=Join-Path $work 'native-db-original-starting.json'
+        if($status.state -ne 'rolled_back_locked' -and (Test-Path -LiteralPath (Join-Path $work 'evidence-switching.json')) -and -not(Test-Path -LiteralPath $originalStart)){
+            Stop-PosMariaOwnedEngine $I
+            Invoke-PosMariaRuntimeSwap $I $Transaction rollback
+            # Once the old database is about to run again, its mutable data
+            # cannot be swapped by any later recovery attempt.
+            Write-PosLanRecord $originalStart @{transaction=$Transaction;restored=$true}
+        }elseif(Test-Path -LiteralPath $originalStart){
+            $original=[IO.File]::ReadAllText($originalStart)|ConvertFrom-Json
+            if($original.transaction -cne $Transaction -or -not $original.restored){throw 'Original engine start proof differs.'}
+        }
+        Start-PosMariaOwnedEngine $I $status.original_versions.mariadb
+        [void](Invoke-PosNative -Exe $I.httpd -Arguments @('-f',$I.apache_config,'-t') -LogFile $I.log)
+        Start-Service -Name $I.state.apache_service
+        [void](Test-PosRuntimeHttp $I -Locked)
+    }else{Assert-PosRuntimeOwnedServices $I -Running;[void](Test-PosRuntimeHttp $I)}
+    $finance=Get-PosMariaLogicalProof $I
+    if($status.state -ne 'rolled_back_locked'){
+        [void](Invoke-PosRuntimeAdvance $I $Transaction 'rolled_back_locked' ([ordered]@{financial_digest=$finance.logical.sha256;http_ready=$true;privileges_digest=$finance.privileges.sha256;runtime_versions=(Get-PosWebRuntimeVersions $I);schema=(Get-PosRuntimeSchema $I $Transaction);schema_digest=$finance.logical.schema_sha256;services_ready=$true;transaction=$Transaction}))
+    }
+    [void](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('abort',$I.root,$Transaction))
+    $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    Set-Service -Name $I.state.mariadb_service -StartupType Automatic
+    Complete-PosWebRuntimeTraffic $I $Transaction $status
+}
+function Invoke-PosMariaRuntimeApply([object]$I,[string]$Manager,[string]$Delivery,[object]$Offer,[long]$Schema,[object]$Versions){
+    $tx='';$control=Join-Path $I.root 'control';$pending=Join-Path $control 'runtime-pending.json'
+    try{
+        $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$Offer.expanded_bytes) 0 -Maria
+        if(-not $space.sufficient){throw "Insufficient engine disk space: required $($space.required_bytes), available $($space.available_bytes), shortfall $($space.shortfall_bytes) bytes."}
+        if((Get-PosOpenShiftCount $I) -ne 0){throw 'Cash shifts are open; close all before database engine maintenance.'}
+        $tmp=Write-PosRuntimeEvidenceFile $control $Versions
+        try{$begin=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-control.php' @('begin',$I.root,$Delivery,[string]$Schema,$tmp)}finally{Remove-Item -LiteralPath $tmp -Force}
+        $tx=[string]$begin.transaction;$work=Join-Path $control ('runtime-work-'+$tx)
+        [void](Initialize-PosMariaRuntimeBinaries $I $tx)
+        $static=@(Get-PosRuntimeStaticIdentity $I)
+        $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$Offer.expanded_bytes) 0 -Maria
+        if(-not $space.sufficient){throw "Insufficient engine disk space before maintenance: $($space.shortfall_bytes) bytes."}
+        Close-PosForMaintenance $I $tx
+        [void](Invoke-PosRuntimeAdvance $I $tx 'maintenance_closed' ([ordered]@{open_shifts=0;transaction=$tx;web_stopped=$true}))
+        $finance=Get-PosMariaLogicalProof $I
+        $backup=New-PosMaintenanceBackup $I $work $Manager
+        if(-not $backup.backup.integrity_verified -or (Get-FileHash -LiteralPath $backup.backup.backup -Algorithm SHA256).Hash -ine $backup.backup.sha256){throw 'Engine encrypted backup failed verification.'}
+        $after=Get-PosMariaLogicalProof $I
+        if($finance.logical.sha256 -cne $after.logical.sha256 -or $finance.privileges.sha256 -cne $after.privileges.sha256){throw 'Source database changed during engine backup.'}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'backup_verified' ([ordered]@{backup_sha256=$backup.backup.sha256;financial_digest=$finance.logical.sha256;privileges_digest=$finance.privileges.sha256;schema_digest=$finance.logical.schema_sha256;transaction=$tx;verified=$true}))
+        Stop-PosMariaOwnedEngine $I
+        [void](New-PosMariaColdCandidate $I $tx)
+        $probe=Invoke-PosMariaIsolatedUpgrade $I $Manager $tx $begin.target_versions.mariadb $finance.logical $finance.privileges {param($probeI,$probeManager,$probeTx,$candidatePort) Invoke-PosMariaCopiedApplicationProbe $probeI $probeManager $probeTx $candidatePort}
+        $version=[ordered]@{apache=$Versions.apache;mariadb=$probe.version;php=$Versions.php;vc=$Versions.vc}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'probe_verified' ([ordered]@{candidate_clean_shutdown=$probe.clean_shutdown;database_isolated=$probe.isolated;financial_digest=$probe.logical_sha256;http_ready=$probe.http_ready;isolated=$true;manifest_sha256=$begin.candidate.manifest_sha256;privileges_digest=$probe.privileges_sha256;runtime_versions=$version;schema_digest=$probe.schema_sha256;transaction=$tx}))
+        [void](Initialize-PosMariaNativeSwapPlan $I $tx)
+        $tmp=Write-PosRuntimeEvidenceFile $work $Versions
+        try{$recheck=Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-package.php' @('recheck',$I.root,(Join-Path $work 'catalog.json'),(Join-Path $work 'package.json'),[string]$Schema,$tmp)}finally{Remove-Item -LiteralPath $tmp -Force}
+        if($recheck.candidate.id -cne $begin.candidate.id -or $recheck.candidate.manifest_sha256 -cne $begin.candidate.manifest_sha256 -or ($static -join '|') -cne (@(Get-PosRuntimeStaticIdentity $I) -join '|')){throw 'Engine candidate authorization or active configuration changed.'}
+        $planHash=(Get-FileHash -LiteralPath (Join-Path $work 'native-swap.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+        [void](Invoke-PosRuntimeAdvance $I $tx 'switching' ([ordered]@{candidate_rechecked=$true;native_plan_sha256=$planHash;rollback_material_ready=$true;transaction=$tx}))
+        Invoke-PosMariaRuntimeSwap $I $tx forward
+        Confirm-PosMariaNativeCandidateStart $I $tx
+        Start-PosMariaOwnedEngine $I $begin.target_versions.mariadb
+        Start-Service -Name $I.state.apache_service;Assert-PosRuntimeOwnedServices $I -Running
+        [void](Test-PosRuntimeHttp $I -Locked)
+        $oldClient=Join-Path $work 'native-retained\mariadb\bin\mariadb.exe'
+        $verify=Get-PosMariaLogicalProof $I $oldClient
+        $observed=Get-PosWebRuntimeVersions $I
+        if(($static -join '|') -cne (@(Get-PosRuntimeStaticIdentity $I) -join '|')){throw 'Engine configuration changed during activation.'}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'switched_locked' ([ordered]@{financial_digest=$verify.logical.sha256;http_ready=$true;privileges_digest=$verify.privileges.sha256;runtime_versions=$observed;schema=(Get-PosRuntimeSchema $I $tx);schema_digest=$verify.logical.schema_sha256;service_identity_preserved=$true;services_ready=$true;transaction=$tx}))
+        $tmp=Write-PosRuntimeEvidenceFile $work $observed
+        try{[void](Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-control.php' @('commit',$I.root,$tx,[string]$Schema,$tmp))}finally{Remove-Item -LiteralPath $tmp -Force}
+        $status=Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-control.php' @('status',$I.root)
+        Set-Service -Name $I.state.mariadb_service -StartupType Automatic
+        Complete-PosWebRuntimeTraffic $I $tx $status
+    }catch{
+        $failure=$_
+        if($tx -and (Test-Path -LiteralPath $pending)){
+            try{$recovered=Repair-PosMariaRuntime $I $tx;if($recovered.state -eq 'aborted'){throw "Engine update safely reverted: $($failure.Exception.Message)"};return $recovered}
+            catch{if(Test-Path -LiteralPath $pending){throw 'MariaDB runtime operation interrupted. Preserve gate and run RuntimeRecover; do not reinstall or restore over live data.'};throw}
+        }
+        throw $failure
+    }
 }
 
 Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate

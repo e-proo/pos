@@ -12,6 +12,8 @@ require_once __DIR__.'/PosRuntimePlan.php';
 final class PosRuntimeControl
 {
     private const NEXT=['prepared'=>'probe_verified','probe_verified'=>'maintenance_closed','maintenance_closed'=>'backup_verified','backup_verified'=>'switching','switching'=>'switched_locked','switched_locked'=>'committed','rollback_pending'=>'rolled_back_locked','rolled_back_locked'=>'aborted'];
+    // A cold engine candidate is cloned only after the owned web gate and backup.
+    private const NEXT_MARIA=['prepared'=>'maintenance_closed','maintenance_closed'=>'backup_verified','backup_verified'=>'probe_verified','probe_verified'=>'switching','switching'=>'switched_locked','switched_locked'=>'committed','rollback_pending'=>'rolled_back_locked','rolled_back_locked'=>'aborted'];
     private const TERMINAL=['committed','aborted'];
     private static function fail(string $why):never{throw new RuntimeException($why);}
     private static function hash(string $raw):string{return hash('sha256',$raw);}
@@ -33,8 +35,9 @@ final class PosRuntimeControl
         $lock=fopen($path,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))self::fail('Runtime transaction busy.');
         try{return $f();}finally{flock($lock,LOCK_UN);fclose($lock);}
     }
-    private static function allow(string $from,string $to):bool{
-        return !in_array($from,self::TERMINAL,true)&&((self::NEXT[$from]??null)===$to||($to==='rollback_pending'&&!in_array($from,['rollback_pending','rolled_back_locked'],true)));
+    private static function allow(array $pending,string $from,string $to):bool{
+        $next=isset($pending['components']['mariadb'])?self::NEXT_MARIA:self::NEXT;
+        return !in_array($from,self::TERMINAL,true)&&(($next[$from]??null)===$to||($to==='rollback_pending'&&!in_array($from,['rollback_pending','rolled_back_locked'],true)));
     }
     private static function pending(string $r):array{
         $p=self::object($r.'/control/runtime-pending.json');
@@ -65,7 +68,7 @@ final class PosRuntimeControl
             if(!self::exact($e,['event','transaction','state','previous_sha256','evidence_sha256'])||$e['event']!==$i+1||$e['transaction']!==$p['transaction']||$e['previous_sha256']!==$previous||!is_string($e['state']))self::fail('Invalid runtime journal chain.');
             if($i===0){if($e['state']!=='prepared'||$e['evidence_sha256']!==null)self::fail('Invalid runtime initial state.');}
             else{
-                if(!self::allow($last['state'],$e['state'])||!self::digest($e['evidence_sha256']))self::fail('Invalid runtime journal transition.');
+                if(!self::allow($p,$last['state'],$e['state'])||!self::digest($e['evidence_sha256']))self::fail('Invalid runtime journal transition.');
                 $proof=self::read($w.'/evidence-'.$e['state'].'.json');
                 if(self::hash($proof)!==$e['evidence_sha256'])self::fail('Runtime transition evidence changed.');
                 $all[$e['state']]=PosUpdateTrust::decodeCanonical($proof);
@@ -77,7 +80,7 @@ final class PosRuntimeControl
     }
     private static function append(string $w,array $p,?array $prev,string $state,?string $proof):void{
         $n=$prev===null?1:$prev['last']['event']+1;
-        if($prev!==null&&!self::allow($prev['last']['state'],$state))self::fail('Illegal runtime transition.');
+        if($prev!==null&&!self::allow($p,$prev['last']['state'],$state))self::fail('Illegal runtime transition.');
         $raw=PosUpdateTrust::canonical(['event'=>$n,'transaction'=>$p['transaction'],'state'=>$state,'previous_sha256'=>$prev['hash']??null,'evidence_sha256'=>$proof===null?null:self::hash($proof)]);
         $temp=$w.'/.runtime-event-'.bin2hex(random_bytes(8));$target=$w.'/'.sprintf('%06d.json',$n);
         self::write($temp,$raw);
@@ -129,27 +132,33 @@ final class PosRuntimeControl
     private static function same(mixed $a,mixed $b):bool{return is_array($a)&&is_array($b)&&PosUpdateTrust::canonical($a)===PosUpdateTrust::canonical($b);}
     private static function evidence(string $r,array $p,array $j,string $state,array $e):void{
         if(($e['transaction']??null)!==$p['transaction'])self::fail('Runtime evidence belongs to a different transaction.');
+        $maria=isset($p['components']['mariadb']);
+        $backup=$j['evidence']['backup_verified']??null;
         switch($state){
             case 'probe_verified':
                 if(($e['manifest_sha256']??null)!==$p['manifest_sha256']||!self::same($e['runtime_versions']??null,$p['target_versions'])||($e['isolated']??null)!==true||($e['http_ready']??null)!==true)self::fail('Isolated target runtime proof missing.');
+                if($maria&&(!self::gate($r,$p['transaction'])||!is_array($backup)||($e['candidate_clean_shutdown']??null)!==true||($e['database_isolated']??null)!==true||($e['financial_digest']??null)!==$backup['financial_digest']||($e['schema_digest']??null)!==$backup['schema_digest']||($e['privileges_digest']??null)!==$backup['privileges_digest']))self::fail('Isolated upgraded MariaDB data/schema/privilege proof missing.');
                 break;
             case 'maintenance_closed':
                 if(($e['open_shifts']??null)!==0||($e['web_stopped']??null)!==true||!self::gate($r,$p['transaction']))self::fail('Maintenance barrier or closed shift proof missing.');
                 break;
             case 'backup_verified':
                 if(($e['verified']??null)!==true||!self::digest($e['backup_sha256']??null)||!self::digest($e['financial_digest']??null)||!self::gate($r,$p['transaction']))self::fail('Verified runtime backup proof missing.');
+                if($maria&&(!self::digest($e['schema_digest']??null)||!self::digest($e['privileges_digest']??null)))self::fail('MariaDB backup requires logical schema and privilege fingerprints.');
                 break;
             case 'switching':
                 if(($e['rollback_material_ready']??null)!==true||($e['candidate_rechecked']??null)!==true||!self::gate($r,$p['transaction'])||!self::digest($e['native_plan_sha256']??null)||self::hash(self::read($r.'/control/runtime-work-'.$p['transaction'].'/native-swap.json'))!==$e['native_plan_sha256'])self::fail('Runtime rollback material missing or altered.');
                 break;
             case 'switched_locked':
                 if(!self::same($e['runtime_versions']??null,$p['target_versions'])||($e['schema']??null)!==$p['schema']||($e['http_ready']??null)!==true||($e['services_ready']??null)!==true||($e['service_identity_preserved']??null)!==true||($e['financial_digest']??null)!==($j['evidence']['backup_verified']['financial_digest']??null)||!self::gate($r,$p['transaction']))self::fail('New runtime health/financial reconciliation proof missing.');
+                if($maria&&(($e['schema_digest']??null)!==$backup['schema_digest']||($e['privileges_digest']??null)!==$backup['privileges_digest']))self::fail('Switched MariaDB schema or privileges differ.');
                 break;
             case 'rollback_pending':
                 if(!in_array($e['reason']??null,['failure','interrupted','operator_abort'],true))self::fail('Runtime rollback reason invalid.');
                 break;
             case 'rolled_back_locked':
                 if(!self::same($e['runtime_versions']??null,$p['original_versions'])||($e['schema']??null)!==$p['schema']||($e['services_ready']??null)!==true||($e['http_ready']??null)!==true||isset($j['evidence']['backup_verified'])&&($e['financial_digest']??null)!==$j['evidence']['backup_verified']['financial_digest']||isset($j['evidence']['maintenance_closed'])&&!self::gate($r,$p['transaction']))self::fail('Original runtime/financial rollback proof missing.');
+                if($maria&&is_array($backup)&&(($e['schema_digest']??null)!==$backup['schema_digest']||($e['privileges_digest']??null)!==$backup['privileges_digest']))self::fail('Rolled-back MariaDB schema or privileges differ.');
                 break;
             default:self::fail('Native transition not allowed.');
         }
@@ -159,7 +168,7 @@ final class PosRuntimeControl
         return self::locked($r,static function()use($r,$id,$state,$evidence):array{
             $p=self::pending($r);if($p['transaction']!==$id||self::direction($r,$p)!=='precommit')self::fail('Cannot change committed or different runtime transaction.');
             self::ensureApp($r,$p);$w=self::work($r,$p);$j=self::events($w,$p);
-            if(!self::allow($j['last']['state'],$state)||in_array($state,self::TERMINAL,true))self::fail('Illegal native runtime phase.');
+            if(!self::allow($p,$j['last']['state'],$state)||in_array($state,self::TERMINAL,true))self::fail('Illegal native runtime phase.');
             self::evidence($r,$p,$j,$state,$evidence);
             $raw=PosUpdateTrust::canonical($evidence);
             $file=$w.'/evidence-'.$state.'.json';if(file_exists($file)){if(self::read($file)!==$raw)self::fail('Interrupted runtime evidence differs.');}else self::write($file,$raw);self::append($w,$p,$j,$state,$raw);

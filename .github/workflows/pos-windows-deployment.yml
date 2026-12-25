@@ -13,6 +13,8 @@ on:
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
+      - 'tools/acceptance/pos-maria-runtime-config.php'
+      - 'tools/acceptance/pos-maria-runtime-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -39,6 +41,8 @@ on:
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
+      - 'tools/acceptance/pos-maria-runtime-config.php'
+      - 'tools/acceptance/pos-maria-runtime-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -121,6 +125,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tools/acceptance/pos-runtime-swap-windows.ps1
+      - name: Verify MariaDB isolated engine configuration
+        run: php tools/acceptance/pos-maria-runtime-config.php
+      - name: Verify cold MariaDB clone and interruption-safe data swap
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/acceptance/pos-maria-runtime-windows.ps1
       - name: Exercise Windows LAN atomic configuration operations
         if: runner.os == 'Windows'
         shell: powershell
