@@ -47,8 +47,15 @@ try{
     $status=& $launcher -InstallRoot $Root -Action Status|ConvertFrom-Json;if(-not $status.gateway_configured){throw 'Gateway status not configured.'}
     Write-Host 'GATEWAY: verifying signed catalog.'
     $checked=& $launcher -InstallRoot $Root -Action Check|ConvertFrom-Json
-    if($checked.state -cne 'verified_catalog' -or @($checked.packages).Count -ne 1){throw 'Native verified catalog not offered.'}
-    if(@($checked.offers).Count -ne 1 -or -not $checked.offers[0].compatible -or $checked.offers[0].notes -cne 'Disposable native manager fixture only' -or $checked.offers[0].archive_bytes -ne $meta.archive_bytes){throw 'Signed package preview failed.'}
+    if($checked.state -cne 'verified_catalog' -or @($checked.packages).Count -ne 2){throw 'Native verified catalog not offered.'}
+    if(@($checked.offers).Count -ne 2 -or -not $checked.offers[0].compatible -or $checked.offers[0].notes -cne 'Disposable native manager fixture only' -or $checked.offers[0].archive_bytes -ne $meta.archive_bytes){throw 'Signed package preview failed.'}
+    $runtimeOffer=@($checked.offers|Where-Object{$_.package_type -ceq 'runtime'})
+    if($runtimeOffer.Count -ne 1 -or -not $runtimeOffer[0].compatible -or -not $runtimeOffer[0].space.sufficient -or $runtimeOffer[0].components.php.to -cne '8.4.29' -or $runtimeOffer[0].space.download_bytes -ne $runtimeOffer[0].archive_bytes){throw 'Signed runtime metadata offer or capacity preview failed.'}
+    $runtimeOffer=$runtimeOffer[0]
+    $runtimeDescriptor=(Get-FileHash -LiteralPath (Join-Path $Root 'control\update-trust.json')).Hash
+    $runtimeCandidateCount=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\runtime-candidates') -Force).Count
+    $blob=Join-Path $Root ('control\gateway-cache\'+$runtimeOffer.archive_sha256+'.blob')
+    if(Test-Path -LiteralPath $blob){throw 'Runtime payload fetched before explicit selection.'}
     $wrongSelection=$false;try{& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 ('0'*64)|Out-Null}catch{$wrongSelection=$true}
     if(-not $wrongSelection){throw 'Changed selected package was not denied.'}
     Write-Host 'PASS verified release notes and compatibility, changed download selection denied.'
@@ -67,6 +74,59 @@ try{
     if($partialBytes -le 0 -or $download.state -cne 'verified_download' -or $download.active -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $meta.archive_sha256){throw 'Resumed native GUI download failed verification.'}
     $stats=Get-Content -LiteralPath (Join-Path $work 'stats.json') -Raw|ConvertFrom-Json
     if(-not $stats.cut -or $stats.ranges -lt 1){throw 'No actual resumed Range request.'}
+    # Lab-only simulation of a shrinking disk measurement, using the
+    # actual signed HTTPS offer and verified byte downloader. No OS volume
+    # filling, no product environment switch and no change to the fixture DB.
+    $native=Import-Module (Join-Path $Root 'management\windows\PosMaintenanceNative.psm1') -PassThru
+    $descriptorFile=Join-Path $Root 'control\update-trust.json'
+    function LabRuntimeObservation{
+        $records=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-trust') -File -Filter 'record-????????.json'|Sort-Object Name)
+        if(-not $records.Count){throw 'Missing protected trust journal in fixture.'}
+        $state=([IO.File]::ReadAllText($records[-1].FullName)|ConvertFrom-Json).state
+        if($state.observed.PSObject.Properties['runtime']){return ($state.observed.runtime|ConvertTo-Json -Compress)}
+        return 'unobserved'
+    }
+    $stateDigest=LabRuntimeObservation
+    $part=Join-Path $Root ('control\gateway-cache\'+$runtimeOffer.archive_sha256+'.part')
+    # Compute the real selected delivery path using the signed catalog bytes.
+    $catalogHash=(Get-FileHash -LiteralPath (Join-Path $download.delivery 'catalog.json')).Hash.ToLowerInvariant()
+    $deliveryCache=Join-Path $Root ('control\gateway-cache\delivery-'+$runtimeOffer.envelope_sha256+'-'+$catalogHash)
+    $tls=[Net.ServicePointManager]::SecurityProtocol
+    try{
+        [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+        foreach($faultAt in @(1,2)){
+            $blocked=$false
+            try{
+                & $native {
+                    param($root,$index,$digest,$failAt)
+                    $original=(Get-Command Get-PosReadOnlyRuntimeOffer -CommandType Function).ScriptBlock
+                    $script:labCapacityOriginal=$original;$script:labCapacityCount=0;$script:labCapacityFailAt=$failAt
+                    function script:Get-PosReadOnlyRuntimeOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+                        $real=& $script:labCapacityOriginal $I $Catalog $Package $Manifest $RemainingDownload $DeliveryCopy
+                        $script:labCapacityCount++
+                        if($script:labCapacityCount -eq $script:labCapacityFailAt){
+                            $real.space.available_bytes=[long]($real.space.required_bytes-1MB);$real.space.shortfall_bytes=1MB;$real.space.sufficient=$false
+                        }
+                        $real
+                    }
+                    try{
+                        $i=Get-PosMaintenanceInstall $root
+                        $dbSchema=Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $i.state.database
+                        $schema=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,(Join-Path $root 'bootstrap\pos-manager.php'),'schema') -InputText ($dbSchema+"`n")).Output|ConvertFrom-Json
+                        Invoke-PosGatewayMaintenance $i (Join-Path $root 'management') 'Download' $schema.schema_version '' $null $index $digest
+                    }finally{Set-Item Function:script:Get-PosReadOnlyRuntimeOffer $original;Remove-Variable labCapacityOriginal,labCapacityCount,labCapacityFailAt -Scope Script -ErrorAction SilentlyContinue}
+                } $Root $runtimeOffer.index $runtimeOffer.envelope_sha256 $faultAt|Out-Null
+            }catch{$blocked=$_.Exception.Message -like '*Insufficient disk space*'}
+            if(-not $blocked -or (Test-Path -LiteralPath (Join-Path $deliveryCache 'release.zip')) -or (Test-Path -LiteralPath (Join-Path $Root 'control\runtime-pending.json')) -or $runtimeDescriptor -cne (Get-FileHash -LiteralPath $descriptorFile).Hash -or $stateDigest -cne (LabRuntimeObservation)){throw 'Low-space simulation did not preserve update state and block delivery copy.'}
+            if($faultAt -eq 1 -and ((Test-Path -LiteralPath $blob) -or (Test-Path -LiteralPath $part))){throw 'Insufficient peak space downloaded runtime payload.'}
+            if($faultAt -eq 2 -and -not(Test-Path -LiteralPath $blob)){throw 'Post-download capacity simulation did not retain verified payload for retry.'}
+        }
+    }finally{[Net.ServicePointManager]::SecurityProtocol=$tls}
+    Write-Host 'PASS simulated insufficient peak capacity before payload and after real HTTPS payload, no observation/activation; cached bytes retained for retry.'
+    $runtimeDownload=& $launcher -InstallRoot $Root -Action Download -PackageIndex $runtimeOffer.index -ExpectedPackageSha256 $runtimeOffer.envelope_sha256|ConvertFrom-Json
+    if($runtimeDownload.state -cne 'verified_download' -or $runtimeDownload.package_type -cne 'runtime' -or $runtimeDownload.active -or (Get-FileHash -LiteralPath (Join-Path $runtimeDownload.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $runtimeOffer.archive_sha256 -or $runtimeDescriptor -cne (Get-FileHash -LiteralPath (Join-Path $Root 'control\update-trust.json')).Hash -or @((Get-ChildItem -LiteralPath (Join-Path $Root 'control\runtime-candidates') -Force)).Count -ne $runtimeCandidateCount){throw 'Runtime download changed installed compatibility or staged/activated payload.'}
+    if($stateDigest -cne (LabRuntimeObservation)){throw 'Verified runtime transfer unexpectedly observed package.'}
+    Write-Host 'PASS actual HTTPS runtime metadata preview, full capacity budget, signed download independent of application, no runtime observation/activation.'
     Write-Host 'GATEWAY: rotating and revoking credential.'
     $rotated=& $launcher -InstallRoot $Root -Action RotateCredential|ConvertFrom-Json
     if($rotated.state -cne 'rotated' -or $rotated.device -cne $meta.device){throw 'Native credential rotation failed.'}
@@ -81,7 +141,7 @@ try{
     $login=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18091/login' -TimeoutSec 10
     if($login.StatusCode -ne 200){throw 'POS stopped after revoked credential.'}
     Write-Host 'PASS real HTTPS interrupted download resumed with Range, independently verified application, credential rotation/revocation and healthy offline POS.'
-    [IO.File]::WriteAllText((Join-Path $Lab 'pos52-evidence.json'),(@{enrolled=$true;dpapi_tamper_denied=$true;archive_bytes=$meta.archive_bytes;partial_bytes=$partialBytes;range_requests=$stats.ranges;signed_verified=$true;real_gui_online_resume=$true;rotated=$true;revoked=$true;live_pids_preserved=$true;pos_login_ready=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $Lab 'pos52-evidence.json'),(@{enrolled=$true;dpapi_tamper_denied=$true;archive_bytes=$meta.archive_bytes;partial_bytes=$partialBytes;range_requests=$stats.ranges;signed_verified=$true;real_gui_online_resume=$true;rotated=$true;revoked=$true;live_pids_preserved=$true;pos_login_ready=$true;runtime_metadata_only=$true;runtime_verified_inactive=$true;runtime_low_space_simulation=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     # Preserve only path to independently verified delivery for existing Apply.
     $download.delivery
 }finally{

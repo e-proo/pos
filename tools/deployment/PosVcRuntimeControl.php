@@ -61,11 +61,14 @@ final class PosVcRuntimeControl
         return ['old'=>$old,'candidate'=>$verified];
     }
     public static function preview(string $install,string $delivery,int $schema,array $measured,int $now):array{
-        $r=self::root($install);$x=PosApplicationPlan::local($r,$schema);self::measured($x['context']['runtime_versions'],$measured);
         $b=PosApplicationPackage::bundle($delivery);
-        $p=PosUpdateTrustStore::previewRuntime($x['trust'],$x['anchor'],$b['catalog'],$b['package'],$x['context'],self::read($b['manifest']),$now);
+        return self::previewMetadata($install,$b['catalog'],$b['package'],$b['manifest'],$schema,$measured,$now);
+    }
+    public static function previewMetadata(string $install,string $catalog,string $package,string $manifest,int $schema,array $measured,int $now):array{
+        $r=self::root($install);$x=PosApplicationPlan::local($r,$schema);self::measured($x['context']['runtime_versions'],$measured);
+        $p=PosUpdateTrustStore::previewRuntime($x['trust'],$x['anchor'],$catalog,$package,$x['context'],self::read($manifest),$now);
         if(array_keys($p['components'])!==['vc'])self::fail('Only a signed VC prerequisite belongs to this path.');
-        return ['state'=>'runtime_offer','version'=>$p['package']['version'],'archive_bytes'=>$p['package']['archive_bytes'],'expanded_bytes'=>$p['expanded_bytes'],'components'=>$p['components'],'required'=>$p['components']['vc']['to'],'measured'=>$measured['vc'],'active'=>false];
+        return ['state'=>'runtime_offer','id'=>$p['package']['release_id'],'sequence'=>$p['package']['sequence'],'version'=>$p['package']['version'],'notes'=>$p['package']['notes'],'archive_bytes'=>$p['package']['archive_bytes'],'expanded_bytes'=>$p['expanded_bytes'],'components'=>$p['components'],'required'=>$p['components']['vc']['to'],'measured'=>$measured['vc'],'active'=>false];
     }
     public static function begin(string $install,string $delivery,int $schema,array $measured,string $boot,int $now):array{
         $r=self::root($install);

@@ -132,7 +132,7 @@ try{
             try{$path=Join-Path $i.root 'control\last-update-check.json';if(Test-Path -LiteralPath $path){Assert-Protected $path;$checked=([DateTimeOffset]::Parse((Get-Content -LiteralPath $path -Raw|ConvertFrom-Json).checked_utc)).UtcDateTime.ToString('o')}}catch{}
             try{$openShifts=Get-PosOpenShiftCount $i}catch{}
             try{$runtime=ProtectedRuntimeContext}catch{}
-            [pscustomobject]@{state='center_status';application=$i.state.release;application_sequence=$i.state.sequence;manager=$current.version;domain=$current.domain;runtime=$runtime;services=$services;http_ready=$httpReady;last_backup_utc=$backup;last_check_utc=$checked;open_shifts=$openShifts;pending=$pending;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'))}|ConvertTo-Json -Depth 5
+            [pscustomobject]@{state='center_status';application=$i.state.release;application_sequence=$i.state.sequence;manager=$current.version;domain=$current.domain;runtime=$runtime;services=$services;http_ready=$httpReady;last_backup_utc=$backup;last_check_utc=$checked;open_shifts=$openShifts;pending=$pending;runtime_pending=(Test-Path -LiteralPath (Join-Path $i.root 'control\runtime-pending.json'));gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'))}|ConvertTo-Json -Depth 5
         }
         'Center'{
             # Do not hold the command lock while the interactive manager launches child operations.
@@ -170,6 +170,17 @@ try{
         }
         'Import'{
             if(-not $PackageDirectory){throw 'Provide approved signed delivery folder.'}
+            $manifest=Get-Item -LiteralPath (Join-Path $PackageDirectory 'manifest.json') -Force
+            if($manifest.PSIsContainer -or ($manifest.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $manifest.Length -gt 16MB){throw 'Unsafe delivery manifest.'}
+            $header=[IO.File]::ReadAllText($manifest.FullName)|ConvertFrom-Json
+            # The claimed kind selects only a verifier. It never authorizes
+            # a payload and runtime import cannot activate it.
+            if($header.PSObject.Properties['kind'] -and $header.kind -ceq 'runtime'){
+                $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
+                $cmd=$mod.ExportedCommands['Import-PosRuntimeDelivery'];if(-not $cmd){throw 'Manager does not support runtime import.'}
+                & $cmd $i $current.path $PackageDirectory | ConvertTo-Json -Depth 10
+                return
+            }
             $schema=Schema;$plan=Join-Path $current.path 'pos-application-plan.php'
             $result=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$PackageDirectory,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
             # The future gateway will use this same validated offline path.
@@ -185,7 +196,7 @@ try{
                     Move-Item -LiteralPath $tmp -Destination $target
                 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
             }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
-            [pscustomobject]@{state='verified_import';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
+            [pscustomobject]@{state='verified_import';package_type='application';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
         }
         'RuntimePreview'{Invoke-PosWebRuntimeUpdate $i $current.path $PackageDirectory -Preview|ConvertTo-Json -Depth 8}
         'RuntimeApply'{

@@ -45,6 +45,10 @@ $rt=$actual;$next['vc']['from']=$rt['vc'];$next['vc']['to']='14.55.0.0';
 $delivery=vcDelivery($next,$pin,'2.0.5',5,6,$vcOut);
 $previewBefore=file_get_contents($descriptor);
 $offer=PosVcRuntimeControl::preview($install,$delivery,$schema,$rt,$now);
+$metadata=$r.'/metadata-only-vc';mkdir($metadata);copy($delivery.'/manifest.json',$metadata.'/manifest.json');
+$metadataOnly=PosVcRuntimeControl::previewMetadata($install,file_get_contents($delivery.'/catalog.json'),file_get_contents($delivery.'/package.json'),$metadata.'/manifest.json',$schema,$rt,$now);
+check($metadataOnly['id']===$offer['id']&&$metadataOnly['sequence']===$offer['sequence']&&$metadataOnly['archive_bytes']===$offer['archive_bytes']&&!file_exists($metadata.'/release.zip')&&file_get_contents($descriptor)===$previewBefore,'signed VC metadata is previewable before archive transfer without observation or maintenance');
+
 check($offer['active']===false&&$offer['required']==='14.55.0.0'&&file_get_contents($descriptor)===$previewBefore,'VC signed preview is read-only before installer execution');
 $p=PosVcRuntimeControl::begin($install,$delivery,$schema,$rt,$newBoot,$now);$id=$p['transaction'];
 PosVcRuntimeControl::installing($install,$id,$newBoot,$now);

@@ -68,4 +68,14 @@ if(count($vcCandidates)!==1||$vcCandidates[0][1]['sequence']!==5||$vcCandidates[
 delivery($vcCandidates[0][0],$vcCandidates[0][1],'runtime',7,'2.0.0','2.0.0','vc-runtime-5');
 
 
+// Aggregate preserves app sequence 2 while delivering independent runtime
+// sequence 2. Both publications share only the disposable lab trust root.
+$appEnvelope=file_get_contents($out.'/app-2/package.json');
+$phpEnvelope=file_get_contents($out.'/php-runtime-2/package.json');
+$entry=static fn(string $raw):array=>array_intersect_key(PosUpdateTrust::payload($raw),array_flip(['release_id','package_type','sequence','visibility','archive_bytes','archive_sha256']))+['envelope_sha256'=>hash('sha256',$raw)];
+$both=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>4,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'packages'=>[$entry($appEnvelope),$entry($phpEnvelope)]],$ck);
+put($out.'/aggregate-app-php.json',$both);
+// Native offline and online proofs must observe exactly the same catalog
+// identity; no different bytes under an already seen version.
+if(file_put_contents($out.'/php-runtime-2/catalog.json',$both)!==strlen($both))throw new RuntimeException('Cannot write exact aggregate runtime catalog.');
 echo json_encode(['root_sha256'=>hash('sha256',$root),'schema'=>$schema,'manager_1_bytes'=>$p['archive_bytes'],'manager_2_bytes'=>$p2['archive_bytes']],JSON_THROW_ON_ERROR),PHP_EOL;

@@ -8,6 +8,7 @@ try{
     $now=time();
     $r=match($argv[1]??''){
         'preview'=>$argc===6&&ctype_digit($argv[4])?PosVcRuntimeControl::preview($argv[2],$argv[3],(int)$argv[4],$json($argv[5]),$now):throw new RuntimeException('preview ROOT DELIVERY SCHEMA MEASURED'),
+        'preview-metadata'=>$argc===8&&ctype_digit($argv[6])?PosVcRuntimeControl::previewMetadata($argv[2],PosUpdateTrust::read($argv[3]),PosUpdateTrust::read($argv[4]),$argv[5],(int)$argv[6],$json($argv[7]),$now):throw new RuntimeException('preview-metadata ROOT CATALOG PACKAGE MANIFEST SCHEMA MEASURED'),
         'begin'=>$argc===7&&ctype_digit($argv[4])?PosVcRuntimeControl::begin($argv[2],$argv[3],(int)$argv[4],$json($argv[5]),$argv[6],$now):throw new RuntimeException('begin ROOT DELIVERY SCHEMA MEASURED BOOT_ID'),
         'status'=>$argc===3?PosVcRuntimeControl::status($argv[2],$now):throw new RuntimeException('status ROOT'),
         'installing'=>$argc===5?PosVcRuntimeControl::installing($argv[2],$argv[3],$argv[4],$now):throw new RuntimeException('installing ROOT TX BOOT_ID'),

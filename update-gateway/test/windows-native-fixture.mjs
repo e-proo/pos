@@ -22,8 +22,9 @@ const verifier=async(bytes,role,channel,now)=>{
 const db=new LocalD1(),bucket=new LocalR2(),store=new SqlStore(db),publisher=new TestPublisher(store,bucket,verifier,'isolated-test');
 const now=Math.floor(Date.now()/1000);
 const app=join(fixture,'app-2');
-const catalog=readFileSync(join(app,'catalog.json')),archive=readFileSync(join(app,'release.zip'));
-const draft=await publisher.draft({id:'native-app2',channel:'beta',visibility:'private',rollout:10000,catalog,packages:[{envelope:readFileSync(join(app,'package.json')),manifest:readFileSync(join(app,'manifest.json')),archive}],actor:{id:'builder',role:'builder'},now});
+const runtime=join(fixture,'php-runtime-2');
+const catalog=readFileSync(join(fixture,'aggregate-app-php.json')),archive=readFileSync(join(app,'release.zip'));
+const draft=await publisher.draft({id:'native-app2',channel:'beta',visibility:'private',rollout:10000,catalog,packages:[{envelope:readFileSync(join(app,'package.json')),manifest:readFileSync(join(app,'manifest.json')),archive},{envelope:readFileSync(join(runtime,'package.json')),manifest:readFileSync(join(runtime,'manifest.json')),archive:readFileSync(join(runtime,'release.zip'))}],actor:{id:'builder',role:'builder'},now});
 await publisher.approve('native-app2',draft,{id:'owner',role:'approver'},now);
 await publisher.publish('native-app2',{id:'publisher',role:'publisher'},now);
 const support=random();await store.run('INSERT INTO customers VALUES(?,?,?)','fixture-shop',1,'beta');

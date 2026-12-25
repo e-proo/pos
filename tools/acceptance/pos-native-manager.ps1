@@ -175,7 +175,15 @@ try{
 # Actual signed, independent PHP 8.4.28 -> 8.4.29 upgrade, same URLs,
 # application generation, DB and Apache service identities. A test-only
 # one-shot delayed failure is injected through module scope (not product flags).
-$runtimeDelivery=Join-Path $delivery 'php-runtime-2'
+$offlineRuntime=Join-Path $delivery 'php-runtime-2'
+$importRuntime=& $launcher -InstallRoot $root -Action Import -PackageDirectory $offlineRuntime|ConvertFrom-Json
+if($importRuntime.state -cne 'verified_import' -or $importRuntime.package_type -cne 'runtime' -or $importRuntime.active){throw 'Offline runtime import failed.'}
+$packageDigest=(Get-FileHash -LiteralPath (Join-Path $offlineRuntime 'package.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+$catalogDigest=(Get-FileHash -LiteralPath (Join-Path $offlineRuntime 'catalog.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+$runtimeDelivery=Join-Path $root ('control\gateway-cache\delivery-'+$packageDigest+'-'+$catalogDigest)
+if((Get-FileHash -LiteralPath (Join-Path $runtimeDelivery 'release.zip')).Hash -cne (Get-FileHash -LiteralPath (Join-Path $importRuntime.delivery 'release.zip')).Hash){throw 'Verified online and offline runtime bytes differ.'}
+Write-Host 'PASS offline runtime import and online verified runtime delivery match; activation uses downloaded bytes.'
+
 $preview=& $launcher -InstallRoot $root -Action RuntimePreview -PackageDirectory $runtimeDelivery|ConvertFrom-Json
 if($preview.state -cne 'runtime_offer' -or $preview.components.php.from -cne '8.4.28' -or $preview.components.php.to -cne '8.4.29' -or -not $preview.space.sufficient -or $preview.expanded_bytes -le $preview.archive_bytes){throw 'Signed actual runtime preview/space plan differs.'}
 $descriptorPath=Join-Path $root 'control\update-trust.json'

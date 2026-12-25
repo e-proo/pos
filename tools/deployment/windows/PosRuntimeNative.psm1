@@ -386,13 +386,14 @@ function Get-PosRuntimeDirectoryBytes([string]$Directory,[switch]$SkipPublicUplo
 }
 function Get-PosRuntimeSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$App,[long]$RecoveryPhp,[long]$Database,[long]$Media,[long]$EngineData=0){
     if(@($Free,$Expanded,$Download,$App,$RecoveryPhp,$Database,$Media,$EngineData|Where-Object{$_ -lt 0}).Count){throw 'Invalid runtime capacity input.'}
-    $total=[decimal]$Download+2*[decimal]$Expanded+$RecoveryPhp+$App+6*[decimal]$Database+3*[decimal]$Media+2*[decimal]$EngineData+512MB
+    $work=2*[decimal]$Expanded+$RecoveryPhp+$App+6*[decimal]$Database+3*[decimal]$Media+2*[decimal]$EngineData+512MB
+    $total=[Math]::Max([decimal](2GB),$work)+[decimal]$Download
     if($total -gt [long]::MaxValue){throw 'Runtime capacity estimate overflow.'}
-    $need=[long][Math]::Max([decimal](2GB),$total)
+    $need=[long]$total
     [pscustomobject]@{download_bytes=$Download;required_bytes=$need;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($need-$Free));sufficient=$Free -ge $need}
 }
 function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$DownloadBytes=0,[switch]$Maria){
-    if($ExpandedBytes -lt 0 -or $ExpandedBytes -gt 4GB -or $DownloadBytes -lt 0 -or $DownloadBytes -gt 1GB){throw 'Signed runtime payload size invalid.'}
+    if($ExpandedBytes -lt 0 -or $ExpandedBytes -gt 4GB -or $DownloadBytes -lt 0 -or $DownloadBytes -gt 2GB){throw 'Signed runtime payload size invalid.'}
     $db=[string]$I.state.database
     if($db -cnotmatch '^pos_[a-z0-9_]{1,55}$'){throw 'Invalid POS database identity.'}
     $raw=Invoke-PosSql $I "SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db';"
@@ -666,6 +667,33 @@ function Repair-PosWebRuntime([object]$I,[string]$Transaction){
     [void](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('abort',$I.root,$Transaction))
     $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
     Complete-PosWebRuntimeTraffic $I $Transaction $status
+}
+# A metadata preview is deliberately independent of payload download.
+# It authenticates the catalog, role and exact manifest, then measures disk
+# without opening the update gate or advancing package observations.
+function Get-PosRuntimeMetadataOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+    if($RemainingDownload -lt 0 -or $RemainingDownload -gt 1GB -or $DeliveryCopy -lt 0 -or $DeliveryCopy -gt 1GB){throw 'Invalid signed runtime transfer budget.'}
+    foreach($file in @($Catalog,$Package,$Manifest)){[void](Assert-PosRuntimeRegular $file)}
+    if((Get-Item -LiteralPath $Catalog).Length -gt 1MB -or (Get-Item -LiteralPath $Package).Length -gt 1MB -or (Get-Item -LiteralPath $Manifest).Length -gt 16MB){throw 'Signed runtime metadata too large.'}
+    Assert-PosRuntimeOwnedServices $I -Running
+    $header=[IO.File]::ReadAllText($Manifest)|ConvertFrom-Json
+    $isVc=$header.kind -ceq 'runtime' -and (@($header.components.PSObject.Properties.Name) -join ',') -ceq 'vc'
+    $versions=Get-PosWebRuntimeVersions $I -AllowMissingVc:$isVc
+    $schema=Get-PosRuntimeSchema $I;$file=Write-PosRuntimeEvidenceFile (Join-Path $I.root 'control') $versions
+    try{
+        $paths=@($I.root,$Catalog,$Package,$Manifest,[string]$schema,$file)
+        if($isVc){$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-vc-runtime-control.php' (@('preview-metadata')+$paths)}
+        else{$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-package.php' (@('preview')+$paths)}
+    }finally{Remove-Item -LiteralPath $file -Force}
+    $components=@($offer.components.PSObject.Properties.Name|Sort-Object)
+    if($isVc){$space=Get-PosVcCapacity $I ([long]$offer.expanded_bytes) ($RemainingDownload+$DeliveryCopy)}
+    else{
+        if(($components -join ',') -cne 'mariadb' -and @($components|Where-Object{$_ -cnotin @('apache','php')}).Count){throw 'Unsupported verified runtime component combination.'}
+        $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$offer.expanded_bytes) ($RemainingDownload+$DeliveryCopy) -Maria:(($components -join ',') -ceq 'mariadb')
+    }
+    $space|Add-Member -Force -NotePropertyName download_bytes -NotePropertyValue $RemainingDownload
+    $space|Add-Member -Force -NotePropertyName delivery_copy_bytes -NotePropertyValue $DeliveryCopy
+    [pscustomobject]@{state='runtime_offer';id=$offer.id;sequence=$offer.sequence;version=$offer.version;notes=$offer.notes;components=$offer.components;archive_bytes=$offer.archive_bytes;expanded_bytes=$offer.expanded_bytes;space=$space;active=$false}
 }
 function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Delivery,[switch]$Recover,[switch]$Preview){
     $lease=[IO.File]::Open((Join-Path $I.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
@@ -970,10 +998,10 @@ function Get-PosVcBootIdentity {
     $sha=[Security.Cryptography.SHA256]::Create()
     try{([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($boot.ToUniversalTime().ToString('o'))))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
 }
-function Get-PosVcCapacity([object]$I,[long]$ExpandedBytes){
-    if($ExpandedBytes -lt 1 -or $ExpandedBytes -gt 100MB){throw 'Reviewed prerequisite package size exceeds supported bound.'}
+function Get-PosVcCapacity([object]$I,[long]$ExpandedBytes,[long]$TransportBytes=0){
+    if($ExpandedBytes -lt 1 -or $ExpandedBytes -gt 100MB -or $TransportBytes -lt 0 -or $TransportBytes -gt 2GB){throw 'Reviewed prerequisite package size exceeds supported bound.'}
     $pos=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root));$system=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:SystemRoot))
-    $posNeed=[long](2*$ExpandedBytes+128MB);$osNeed=[long](512MB)
+    $posNeed=[long](2*$ExpandedBytes+128MB+$TransportBytes);$osNeed=[long](512MB)
     if($pos.Name -ieq $system.Name){$posNeed+=$osNeed;$osNeed=0}
     $posFree=[long]$pos.AvailableFreeSpace;$osFree=[long]$system.AvailableFreeSpace
     [pscustomobject]@{drive=$pos.Name;required_bytes=$posNeed;available_bytes=$posFree;shortfall_bytes=[long][Math]::Max([long]0,($posNeed-$posFree));system_drive=$system.Name;system_required_bytes=$osNeed;system_available_bytes=$osFree;system_shortfall_bytes=[long][Math]::Max([long]0,($osNeed-$osFree));sufficient=$posFree -ge $posNeed -and $osFree -ge $osNeed}
@@ -1024,4 +1052,4 @@ function Invoke-PosVcRuntimeAdapter([object]$I,[string]$Delivery,[switch]$Recove
     try{Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('complete',$I.root,$tx,$v,$boot,$(if(Test-PosVcDlls $prereq.required){'1'}else{'0'}),'1')}finally{Remove-Item -LiteralPath $v -Force}
 }
 
-Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate
+Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer

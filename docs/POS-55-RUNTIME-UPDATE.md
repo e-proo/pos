@@ -80,3 +80,11 @@ PosRuntimeControl يضيف سجلًا hash-linked ومؤشر pending محميً�
 ### Tranche 8: authenticated aggregate application/runtime catalog
 
 See [runtime catalog authority](POS-55-RUNTIME-GATEWAY-AUTHORITY.md) for independent package-role sequence tracking, reviewed exact signed package admission, immutable grants and pilot/Stable policy. Deployment to a real gateway and client runtime download/activation integration are separate from this isolated acceptance.
+
+**Verified integration (2026-12-25):** exact `bff93e0ce6185428499c6031bccf7f940584f8e5`, [gateway TEST](https://github.com/e-proo/pos/actions/runs/51780291002), [native Windows](https://github.com/e-proo/pos/actions/runs/51780290979): all seven workflows passed. Sixteen local gateway suites passed on isolated SQLite and emulated D1/R2. Native regression repeated real PHP/Apache/MariaDB signed upgrades, four reconciled sales and compatible VC skip. This does not deploy the gateway.
+
+### Tranche 9: signed runtime offers, transport and maintenance center (native acceptance pending)
+
+- A verified aggregate catalog can offer application and runtime updates independently; version, components, notes, archive length and capacity are verified before an explicit selection and before transfer. The runtime archive is not downloaded by a check.
+- The fixed protected bootstrap revalidates the signed runtime manifest; projected peak capacity includes remaining transfer and delivery copy, with another measurement after transfer and before activation. Verified cached bytes can be reused. The runtime preview/download and USB import paths never advance runtime package observation or stage/activate a candidate.
+- Native acceptance is prepared for actual HTTPS application/runtime selection, two simulated disk-measurement shortages during the actual signed transfer path, verified inactive runtime USB import, and subsequent real runtime-only update. This evidence is not a physical disk exhaustion test and is not yet a completed Windows run. Local PowerShell parsing, native primitives and VC 14 additional transaction checks pass.
