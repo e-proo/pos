@@ -15,6 +15,11 @@ import sys
 from decimal import Decimal as D
 from urllib.parse import urlsplit
 
+# Real Arabic assertions remain unchanged; a Windows redirected CP1252
+# console must not abort the test when displaying diagnostic text.
+sys.stdout.reconfigure(errors='backslashreplace')
+sys.stderr.reconfigure(errors='backslashreplace')
+
 assert len(sys.argv) == 2 and sys.argv[1] in ('before', 'after')
 mode = sys.argv[1]
 windows = os.name == 'nt'

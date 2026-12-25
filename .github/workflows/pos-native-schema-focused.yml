@@ -1,0 +1,95 @@
+name: POS focused Windows schema-finance regression
+on:
+  push:
+    paths:
+      - 'tools/acceptance/pos56-financial-rehearsal.py'
+      - 'tools/acceptance/pos-native-schema-acceptance.ps1'
+      - 'tools/acceptance/pos-native-schema-focused*'
+      - 'tools/acceptance/pos-native-schema-console-test.py'
+      - '.github/workflows/pos-native-schema-focused.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused-schema:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring, intl, mysqli, gd, bcmath, sodium
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build production application assets
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          composer install --no-dev --no-interaction --optimize-autoloader
+          if($LASTEXITCODE -ne 0){throw 'Composer failed'}
+          npm ci
+          if($LASTEXITCODE -ne 0){throw 'npm ci failed'}
+          npm run build
+          if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
+          node tools/acceptance/pos-offline-theme-fonts.mjs
+          if($LASTEXITCODE -ne 0){throw 'Offline theme asset acceptance failed'}
+      - name: Audit application production dependencies (do not suppress known backports)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          node tools/acceptance/pos-app-build-audit.mjs
+          if($LASTEXITCODE -ne 0){throw 'Application dependency audit requires review.'}
+      - name: Assemble pinned offline Windows runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          New-Item -ItemType Directory -Path $lab | Out-Null
+          $runtime=Join-Path $lab 'runtime'
+          $result=& ./tools/deployment/windows/Get-PosPinnedRuntime.ps1 -OutputDirectory $runtime | Out-String | ConvertFrom-Json
+          $result.manifest_sha256 | Set-Content -LiteralPath (Join-Path $lab 'runtime-sha.txt') -Encoding ASCII
+      - name: Sign disposable lab package
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $env:POS_LAB_DIR=$lab
+          Import-Module ./tools/deployment/windows/PosNative.psm1 -Force
+          $keyCode='$d=getenv("POS_LAB_DIR");$k=openssl_pkey_new(["private_key_bits"=>3072,"private_key_type"=>OPENSSL_KEYTYPE_RSA]);if(!$k||!openssl_pkey_export($k,$p))exit(1);file_put_contents($d."/lab-private.pem",$p);file_put_contents($d."/lab-public.pem",openssl_pkey_get_details($k)["key"]);'
+          Invoke-PosNative -Exe (Get-Command php).Source -Arguments @('-r',$keyCode) | Out-Null
+          $out=Join-Path $lab 'packages';New-Item -ItemType Directory -Path $out | Out-Null
+          php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-lab $env:GITHUB_SHA 1 $out (Join-Path $lab 'lab-private.pem')
+          if($LASTEXITCODE -ne 0){throw 'Lab package failed'}
+      - name: Assemble standalone offline distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
+          & ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -OutputDirectory (Join-Path $lab 'distribution') -LabOnly
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Regression of Arabic evidence on non-Unicode Windows console
+        shell: powershell
+        run: |
+          $env:PYTHONIOENCODING='cp1252'
+          python tools/acceptance/pos-native-schema-console-test.py
+          if($LASTEXITCODE -ne 0){throw 'Console regression failed.'}
+      - name: Focused actual HTTPS schema migration and financial reconciliation
+        shell: powershell
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/acceptance/pos-native-schema-focused.ps1 -Lab (Join-Path $env:RUNNER_TEMP 'pos-native-lab')
+      - name: Publish focused evidence only
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos56-focused-schema-finance-not-release-acceptance
+          path: ${{ runner.temp }}/pos-native-lab/pos56-schema-finance-evidence.json
+          if-no-files-found: error
+          retention-days: 5

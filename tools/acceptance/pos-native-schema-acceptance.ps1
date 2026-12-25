@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
-[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[Parameter(Mandatory)][long]$TargetSchema)
+[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[Parameter(Mandatory)][long]$TargetSchema,[switch]$Focused)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $Root -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID) -or $TargetSchema -ne 20261225020000){throw 'Disposable native schema fixture only.'}
 $launcher=Join-Path $Root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
@@ -39,9 +39,14 @@ $oldRuntime=@(foreach($path in @('runtime\apache\bin\httpd.exe','runtime\php\php
 # The previous disposable HTTPS fixture explicitly revoked its identity.
 # This cleanup is scoped to the exact CI-owned fresh installation only.
 $identity=Join-Path $Root 'control\gateway-identity.dpapi'
-if(-not(Test-Path -LiteralPath $identity -PathType Leaf)){throw 'Expected previous revoked disposable gateway identity.'}
-Remove-Item -LiteralPath $identity -Force
-$delivery=& (Join-Path $PSScriptRoot 'pos-native-gateway.ps1') -Root $Root -Lab $Lab -SchemaDelivery
+if($Focused){
+    if(Test-Path -LiteralPath $identity){throw 'Focused fresh installation must have no prior identity.'}
+    $delivery=& (Join-Path $PSScriptRoot 'pos-native-schema-focused-gateway.ps1') -Root $Root -Lab $Lab
+}else{
+    if(-not(Test-Path -LiteralPath $identity -PathType Leaf)){throw 'Expected previous revoked disposable gateway identity.'}
+    Remove-Item -LiteralPath $identity -Force
+    $delivery=& (Join-Path $PSScriptRoot 'pos-native-gateway.ps1') -Root $Root -Lab $Lab -SchemaDelivery
+}
 if(-not $delivery -or (Get-FileHash -LiteralPath (Join-Path $delivery 'release.zip') -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $Lab 'manager-fixtures\app-schema-3\release.zip') -Algorithm SHA256).Hash){throw 'Schema HTTPS delivery differs from signed source bytes.'}
 Same-Business $before (BusinessChecksums $oldDb)
 $result=& $launcher -InstallRoot $Root -Action Apply -PackageDirectory $delivery -ConfirmMaintenance|ConvertFrom-Json
@@ -59,7 +64,7 @@ $runtimeAfter=@(foreach($path in @('runtime\apache\bin\httpd.exe','runtime\php\p
 if(($oldRuntime -join ',') -cne ($runtimeAfter -join ',') -or (Invoke-PosSql $i 'SELECT COUNT(*) FROM ospos_sales;' '' $new.database) -ne '8' -or (Get-PosOpenShiftCount (Get-PosMaintenanceInstall $Root)) -ne 0){throw 'Updated app disturbed runtime or financial completion.'}
 Write-Host 'PASS new post-schema customer collections, linked return, sale and closed shift; old database unchanged, runtime bytes preserved.'
 [IO.File]::WriteAllText((Join-Path $Lab 'pos56-schema-finance-evidence.json'),([ordered]@{
-    commercial=$false;fixture='synthetic_additive_migration';commit=$env:GITHUB_SHA;native_run_id=[long]$env:GITHUB_RUN_ID
+    commercial=$false;focused=[bool]$Focused;fixture='synthetic_additive_migration';commit=$env:GITHUB_SHA;native_run_id=[long]$env:GITHUB_RUN_ID
     from_sequence=2;to_sequence=3;target_schema=$TargetSchema;archive_sha256=(Get-FileHash -LiteralPath (Join-Path $delivery 'release.zip') -Algorithm SHA256).Hash.ToLowerInvariant()
     actual_https_download=$true;post_transfer_low_space_simulated=$true;historical_table_count=$before.Count
     old_database_unchanged=$true;runtime_unchanged=$true;before_customer_debt=400;before_cash_counted=9200;after_customer_debt=0;after_cash_counted=1400;remaining_supplier_sar=6
