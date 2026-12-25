@@ -142,6 +142,17 @@ function Get-PosWebRuntimeRecoveryPhp([string]$Root,[string]$Transaction){
     if($plan.transaction -cne $Transaction -or $plan.manifest_sha256 -cne $x.pending.manifest_sha256 -or (Get-PosRuntimeTreeDigest $path) -cne $plan.recovery_php_sha256){throw 'Retained recovery PHP changed.'}
     Join-Path $path 'php.exe'
 }
+# Windows' native -Filter '?' can match zero characters (e.g. next.json).
+# Only the six-digit durable journal files are phase records.
+function Get-PosRuntimeJournalEvents([string]$Directory){
+    $events=@(Get-ChildItem -LiteralPath $Directory -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{6}\.json$'}|Sort-Object Name)
+    if(-not $events.Count -or $events.Count -gt 32){throw 'Missing or oversized runtime journal.'}
+    for($n=0;$n -lt $events.Count;$n++){
+        if($events[$n].Name -cne ('{0:D6}.json' -f ($n+1))){throw 'Runtime journal gap.'}
+        [void](Assert-PosRuntimeRegular $events[$n].FullName)
+    }
+    $events
+}
 function Invoke-PosWebRuntimeSwap([string]$Root,[string]$Transaction,[ValidateSet('forward','rollback')][string]$Direction){
     $x=Get-PosWebRuntimePaths $Root $Transaction
     $planPath=Join-Path $x.work 'native-swap.json';[void](Assert-PosRuntimeRegular $planPath)
@@ -157,7 +168,7 @@ function Invoke-PosWebRuntimeSwap([string]$Root,[string]$Transaction,[ValidateSe
     if(-not $service -or $service.PathName -notlike "*$httpd*" -or $service.StartName -ine "NT SERVICE\$name" -or $service.State -ne 'Stopped' -or $service.StartMode -ne 'Manual'){throw 'Owned Apache must be stopped and manual before runtime swap.'}
     $pointer=(Get-FileHash -LiteralPath (Join-Path $x.root 'control\update-trust.json') -Algorithm SHA256).Hash.ToLowerInvariant()
     if($pointer -cne $x.pending.old_sha256){throw 'Runtime pointer no longer precommit; recover forward without swapping.'}
-    $events=@(Get-ChildItem -LiteralPath $x.work -Filter '??????.json' -File|Sort-Object Name)
+    $events=@(Get-PosRuntimeJournalEvents $x.work)
     if(-not $events.Count){throw 'Missing runtime journal.'}
     $last=[IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json
     if($last.transaction -cne $Transaction -or ($Direction -eq 'forward' -and $last.state -ne 'switching') -or ($Direction -eq 'rollback' -and $last.state -ne 'rollback_pending')){throw 'Runtime journal does not authorize this direction.'}
@@ -721,7 +732,7 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         # journal tail. No arguments, credentials, rows or raw command output.
         try{
             $phase='before_begin'
-            if($tx){$events=@(Get-ChildItem -LiteralPath (Join-Path $I.root ('control\runtime-work-'+$tx)) -Filter '??????.json' -File|Sort-Object Name);if($events.Count){$phase=([IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json).state}}
+            if($tx){$events=@(Get-PosRuntimeJournalEvents (Join-Path $I.root ('control\runtime-work-'+$tx)));if($events.Count){$phase=([IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json).state}}
             $safe=([string]$failure.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
             [IO.File]::AppendAllText($I.log,([DateTime]::UtcNow.ToString('o')+" runtime failure phase=$phase message=$safe location=$($failure.InvocationInfo.ScriptLineNumber)" + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
         }catch{}

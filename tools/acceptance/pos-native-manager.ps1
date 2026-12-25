@@ -210,8 +210,19 @@ try{$oldFinanceMatches=(Get-PosRuntimeFinancialFingerprint $installation $instal
 $serviceStatus=(Get-Service -Name "$prefix-Apache").Status
 $gate=Test-Path -LiteralPath $installation.gate
 Write-Host "Runtime rollback checks: injected_fault_reverted=$failed pending=$pending pointer_exact=$oldPointerMatches binary_exact=$oldBinaryMatches finance_exact=$oldFinanceMatches apache=$serviceStatus gate=$gate"
+if(-not $failed -or $pending -or -not $oldPointerMatches -or -not $oldBinaryMatches -or -not $oldFinanceMatches -or $gate -or $serviceStatus -ne 'Running'){
+    # Test failure diagnostics only: report explicitly fixed error prefixes,
+    # never dump SQL, command arguments, paths containing credentials or rows.
+    if(Test-Path -LiteralPath $installation.log){
+        Get-Content -LiteralPath $installation.log | Where-Object {$_ -match 'runtime failure phase=|runtime automatic recovery failure|^POS runtime (transaction|package) rejected:|^POS backup rejected:|^POS full backup rejected:|^PHP (Fatal error|Warning):|php\.exe exit=[1-9]'} | Select-Object -Last 30 | ForEach-Object {
+            $safe=($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+            Write-Host "Runtime diagnostic: $safe"
+        }
+    }
+}
+
 foreach($journal in Get-ChildItem -LiteralPath (Join-Path $root 'control') -Directory -Filter 'runtime-work-*'){
-    $phases=@(Get-ChildItem -LiteralPath $journal.FullName -Filter '??????.json' -File|Sort-Object Name|ForEach-Object{([IO.File]::ReadAllText($_.FullName)|ConvertFrom-Json).state})
+    $phases=@(Get-ChildItem -LiteralPath $journal.FullName -File|Where-Object{$_.Name -cmatch '^[0-9]{6}\.json$'}|Sort-Object Name|ForEach-Object{([IO.File]::ReadAllText($_.FullName)|ConvertFrom-Json).state})
     if($phases.Count){Write-Host ('Runtime transaction phases: '+($phases -join ' -> '))}
 }
 if(-not $failed -or $pending -or -not $oldPointerMatches -or -not $oldBinaryMatches -or -not $oldFinanceMatches -or $gate -or $serviceStatus -ne 'Running'){throw 'Actual post-swap precommit runtime fault did not recover exact prior binary, pointer and finance.'}

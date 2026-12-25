@@ -9,6 +9,16 @@ try {
         param($work)
         function Assert($condition,[string]$message){if(-not $condition){throw $message};Write-Host "PASS $message"}
         function Deny([scriptblock]$operation,[string]$message){$denied=$false;try{& $operation|Out-Null}catch{$denied=$true};Assert $denied $message}
+        # Real Windows file filtering must not treat next.json as an event.
+        $journal=Join-Path $work 'journal';[void][IO.Directory]::CreateDirectory($journal)
+        foreach($f in @('next.json','original.json','000001.json','000002.json','state.json','backup.json')){
+            [IO.File]::WriteAllText((Join-Path $journal $f),'{}')
+        }
+        $events=@(Get-PosRuntimeJournalEvents $journal)
+        Assert ($events.Count -eq 2 -and $events[-1].Name -ceq '000002.json') 'Runtime event discovery excludes descriptor and evidence files'
+        [IO.File]::WriteAllText((Join-Path $journal '000004.json'),'{}')
+        Deny {Get-PosRuntimeJournalEvents $journal} 'Runtime journal gap fails closed'
+        Remove-Item -LiteralPath (Join-Path $journal '000004.json')
         $active=Join-Path $work 'live';$candidate=Join-Path $work 'candidate';$old=Join-Path $work 'retained'
         foreach($dir in @($active,$candidate)){[void][IO.Directory]::CreateDirectory((Join-Path $dir 'bin'))}
         [IO.File]::WriteAllText((Join-Path $active 'bin/version.txt'),'old')
