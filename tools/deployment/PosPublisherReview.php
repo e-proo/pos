@@ -136,12 +136,12 @@ final class PosPublisherReview
      * The minimum compatibility context is a signed-policy witness only, not
      * a claim about any installed client. Clients still verify their own state.
      */
-    public static function publication(array $review,string $rootRaw,string $rootPin,string $catalogRaw,string $packageRaw,string $build,int $now):array
+    public static function publication(array $review,string $rootRaw,string $rootPin,string $catalogRaw,string $packageRaw,string $build,int $now,int $catalogCount=1):array
     {
         $expected=$review['package'];$domain=$expected['domain'];
         $state=PosUpdateTrust::bootstrap($rootRaw,$rootPin,$domain,$now);
         $accepted=PosUpdateTrust::acceptCatalog($rootRaw,$catalogRaw,$state,$now);
-        if(count($accepted['catalog']['packages'])!==1)self::fail('One reviewed application per publication is required.');
+        if($catalogCount<1||$catalogCount>16||count($accepted['catalog']['packages'])!==$catalogCount)self::fail('Exact independently reviewed catalog inventory required.');
         $c=$expected['compatibility'];
         $context=['domain'=>$domain,'platform'=>'windows','architecture'=>'x64','manager_version'=>$c['manager_min'],
             'runtime_versions'=>$c['runtime_min'],'schema_version'=>$c['schema_from_min'],
@@ -155,11 +155,11 @@ final class PosPublisherReview
     }
 
     /** Scope-only expansion must not change a previously observed package envelope. */
-    public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $rootRaw,string $rootPin,string $priorCatalogRaw,string $catalogRaw,string $packageRaw,string $build,int $now):array
+    public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $rootRaw,string $rootPin,string $priorCatalogRaw,string $catalogRaw,string $packageRaw,string $build,int $now,int $catalogCount=1,int $priorCount=1):array
     {
         $v=self::verify($extensionRaw,$ownerPem,$ownerPin,'pos-scope-expansion');
-        $old=self::publication($review,$rootRaw,$rootPin,$priorCatalogRaw,$packageRaw,$build,$now);
-        $next=self::publication($review,$rootRaw,$rootPin,$catalogRaw,$packageRaw,$build,$now);
+        $old=self::publication($review,$rootRaw,$rootPin,$priorCatalogRaw,$packageRaw,$build,$now,$priorCount);
+        $next=self::publication($review,$rootRaw,$rootPin,$catalogRaw,$packageRaw,$build,$now,$catalogCount);
         if(!self::keys($v,['format','kind','package_release_id','original_decision_sha256','prior_catalog_sha256','new_catalog_sha256','package_envelope_sha256','scope','issued_at','expires_at'])
             ||$v['format']!==1||$review['rollout']['mode']!=='pilot'||$v['scope']!=='all'||$v['package_release_id']!==$old['package']['release_id']
             ||$v['original_decision_sha256']!==$review['decision_sha256']||$v['prior_catalog_sha256']!==$old['catalog_sha256']

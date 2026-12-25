@@ -126,27 +126,32 @@ CREATE TABLE publisher_policy (
 CREATE TRIGGER publisher_policy_no_update BEFORE UPDATE ON publisher_policy BEGIN SELECT RAISE(ABORT,'immutable pins'); END;
 CREATE TRIGGER publisher_policy_no_delete BEFORE DELETE ON publisher_policy BEGIN SELECT RAISE(ABORT,'immutable pins'); END;
 CREATE TABLE release_authority (
- release_id TEXT PRIMARY KEY REFERENCES releases(id),
+ release_id TEXT NOT NULL REFERENCES releases(id),
+ entry_index INTEGER NOT NULL CHECK(entry_index BETWEEN 0 AND 15),
+ package_type TEXT NOT NULL CHECK(package_type IN ('application','runtime','manager','installer')),
  package_release_id TEXT NOT NULL, package_sequence INTEGER NOT NULL CHECK(package_sequence>0),
  archive_sha TEXT NOT NULL REFERENCES blobs(sha), manifest_sha TEXT NOT NULL REFERENCES blobs(sha),
- ci_sha TEXT NOT NULL REFERENCES blobs(sha), decision_sha TEXT NOT NULL UNIQUE REFERENCES blobs(sha),
+ envelope_sha TEXT NOT NULL REFERENCES blobs(sha),
+ ci_sha TEXT NOT NULL REFERENCES blobs(sha), decision_sha TEXT NOT NULL REFERENCES blobs(sha),
  beta_acceptance_sha TEXT REFERENCES blobs(sha), artifact_sha TEXT NOT NULL REFERENCES blobs(sha),
- scope TEXT NOT NULL CHECK(scope IN ('pilot','all')), beta_release TEXT REFERENCES releases(id), beta_accepted_at INTEGER, parent_release TEXT REFERENCES release_authority(release_id),
+ scope TEXT NOT NULL CHECK(scope IN ('pilot','all')), beta_release TEXT REFERENCES releases(id), beta_accepted_at INTEGER, parent_release TEXT REFERENCES releases(id),
+ PRIMARY KEY(release_id,entry_index), UNIQUE(release_id,package_type,package_sequence),
  CHECK((beta_release IS NULL)=(beta_acceptance_sha IS NULL) AND (beta_release IS NULL)=(beta_accepted_at IS NULL))
 );
 CREATE TRIGGER authority_insert BEFORE INSERT ON release_authority WHEN
  (SELECT state FROM releases WHERE id=NEW.release_id)<>'draft'
  OR ((SELECT channel FROM releases WHERE id=NEW.release_id)='stable')<>(NEW.beta_release IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.release_id AND a.scope<>NEW.scope)
  BEGIN SELECT RAISE(ABORT,'invalid authority'); END;
 CREATE TRIGGER authority_no_update BEFORE UPDATE ON release_authority BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
 CREATE TRIGGER authority_no_delete BEFORE DELETE ON release_authority BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
 CREATE TABLE release_pilot (
- release_id TEXT NOT NULL REFERENCES release_authority(release_id),
+ release_id TEXT NOT NULL REFERENCES releases(id),
  customer_id TEXT NOT NULL REFERENCES customers(id), PRIMARY KEY(release_id,customer_id)
 );
 CREATE TRIGGER pilot_insert BEFORE INSERT ON release_pilot WHEN
  (SELECT state FROM releases WHERE id=NEW.release_id)<>'draft'
- OR (SELECT scope FROM release_authority WHERE release_id=NEW.release_id)<>'pilot'
+ OR NOT EXISTS(SELECT 1 FROM release_authority WHERE release_id=NEW.release_id AND scope='pilot')
  BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
 CREATE TRIGGER pilot_no_update BEFORE UPDATE ON release_pilot BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
 CREATE TRIGGER pilot_no_delete BEFORE DELETE ON release_pilot BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
@@ -156,31 +161,49 @@ BEGIN
  SELECT RAISE(ABORT,'invalid pilot scope') WHERE NOT EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND
  ((a.scope='all' AND NOT EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=a.release_id)) OR
  (a.scope='pilot' AND NEW.visibility='private' AND EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=a.release_id))));
- SELECT RAISE(ABORT,'beta not published for exact build') WHERE NEW.channel='stable' AND NOT EXISTS(
- SELECT 1 FROM release_authority a JOIN release_authority b ON b.release_id=a.beta_release
- JOIN releases r ON r.id=b.release_id JOIN channel_heads h ON h.release_id=r.id
- WHERE a.release_id=NEW.id AND r.channel='beta' AND r.state='published' AND r.visibility='private'
- AND a.package_release_id=b.package_release_id AND a.package_sequence=b.package_sequence
+ -- Every signed catalog entry must have its exact immutable file triple.
+ SELECT RAISE(ABORT,'incomplete authority inventory') WHERE
+ (SELECT COUNT(*) FROM release_files WHERE release_id=NEW.id)<>1+3*(SELECT COUNT(*) FROM release_authority WHERE release_id=NEW.id)
+ OR NOT EXISTS(SELECT 1 FROM release_files WHERE release_id=NEW.id AND name='catalog.json' AND sha=NEW.catalog_sha)
+ OR EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND
+  (a.entry_index >= (SELECT COUNT(*) FROM release_authority WHERE release_id=NEW.id)
+  OR NOT EXISTS(SELECT 1 FROM release_files f WHERE f.release_id=NEW.id AND f.name='p'||a.entry_index||'.package.json' AND f.sha=a.envelope_sha)
+  OR NOT EXISTS(SELECT 1 FROM release_files f WHERE f.release_id=NEW.id AND f.name='p'||a.entry_index||'.manifest.json' AND f.sha=a.manifest_sha)
+  OR NOT EXISTS(SELECT 1 FROM release_files f WHERE f.release_id=NEW.id AND f.name='p'||a.entry_index||'.zip' AND f.sha=a.archive_sha)));
+ SELECT RAISE(ABORT,'beta not published for exact build') WHERE NEW.channel='stable' AND EXISTS(
+ SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND NOT EXISTS(
+ SELECT 1 FROM release_authority b JOIN releases r ON r.id=b.release_id JOIN channel_heads h ON h.release_id=r.id
+ WHERE b.release_id=a.beta_release AND r.channel='beta' AND r.state='published' AND r.visibility='private'
+ AND a.package_type=b.package_type AND a.package_release_id=b.package_release_id AND a.package_sequence=b.package_sequence
  AND a.archive_sha=b.archive_sha AND a.manifest_sha=b.manifest_sha AND a.ci_sha=b.ci_sha AND a.artifact_sha=b.artifact_sha
- AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=b.release_id AND l.kind='authority_publish' AND l.at<=a.beta_accepted_at));
- -- Higher catalog versions may expand scope for identical package bytes;
- -- never serve a different payload under a previously published package sequence.
- SELECT RAISE(ABORT,'package sequence regression or changed envelope') WHERE EXISTS(SELECT 1 FROM release_authority a JOIN release_authority b ON a.release_id=NEW.id
+ AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=b.release_id AND l.kind='authority_publish' AND l.at<=a.beta_accepted_at)));
+ -- The package high-water belongs to its role, not to the catalog. Exact
+ -- lower-sequence entries can be carried continuously from the current
+ -- head for sequential upgrades; a withdrawn or dropped package cannot
+ -- be resurrected merely by signing a new catalog with old contents.
+ SELECT RAISE(ABORT,'package sequence regression or changed envelope') WHERE EXISTS(
+ SELECT 1 FROM release_authority a JOIN release_authority b ON a.release_id=NEW.id AND a.package_type=b.package_type
  JOIN releases r ON r.id=b.release_id WHERE r.channel=NEW.channel AND r.state IN ('published','withdrawn')
- AND (a.package_sequence<b.package_sequence OR (a.package_sequence=b.package_sequence AND
- (a.archive_sha<>b.archive_sha OR a.manifest_sha<>b.manifest_sha OR a.package_release_id<>b.package_release_id OR NOT EXISTS(SELECT 1 FROM release_files f JOIN release_files g ON f.sha=g.sha WHERE f.name='p0.package.json' AND g.name=f.name AND f.release_id=a.release_id AND g.release_id=b.release_id)))));
- SELECT RAISE(ABORT,'scope expansion requires current exact pilot') WHERE EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND a.parent_release IS NOT NULL)
- AND NOT EXISTS(SELECT 1 FROM release_authority a JOIN release_authority p ON p.release_id=a.parent_release
- JOIN releases r ON r.id=p.release_id JOIN channel_heads h ON h.release_id=r.id
- WHERE a.release_id=NEW.id AND a.scope='all' AND p.scope='pilot' AND r.state='published' AND r.channel=NEW.channel AND r.visibility=NEW.visibility
- AND a.package_sequence=p.package_sequence AND a.package_release_id=p.package_release_id AND a.archive_sha=p.archive_sha AND a.manifest_sha=p.manifest_sha
- AND a.ci_sha=p.ci_sha AND a.artifact_sha=p.artifact_sha);
+ AND ((a.package_sequence=b.package_sequence AND
+ (a.archive_sha<>b.archive_sha OR a.manifest_sha<>b.manifest_sha OR a.package_release_id<>b.package_release_id OR a.envelope_sha<>b.envelope_sha))
+ OR (a.package_sequence<=b.package_sequence AND NOT EXISTS(
+ SELECT 1 FROM release_authority c JOIN releases x ON x.id=c.release_id JOIN channel_heads h ON h.release_id=x.id
+ WHERE x.channel=NEW.channel AND x.visibility=NEW.visibility AND x.state='published'
+ AND a.package_type=c.package_type AND a.package_sequence=c.package_sequence AND a.envelope_sha=c.envelope_sha))));
+ SELECT RAISE(ABORT,'scope expansion requires current exact pilot') WHERE EXISTS(
+ SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND a.parent_release IS NOT NULL AND NOT EXISTS(
+ SELECT 1 FROM release_authority p JOIN releases r ON r.id=p.release_id JOIN channel_heads h ON h.release_id=r.id
+ WHERE p.release_id=a.parent_release AND a.scope='all' AND p.scope='pilot' AND r.state='published' AND r.channel=NEW.channel AND r.visibility=NEW.visibility
+ AND a.package_type=p.package_type AND a.package_sequence=p.package_sequence AND a.package_release_id=p.package_release_id AND a.archive_sha=p.archive_sha AND a.manifest_sha=p.manifest_sha
+ AND a.ci_sha=p.ci_sha AND a.artifact_sha=p.artifact_sha AND a.envelope_sha=p.envelope_sha));
+
 END;
 CREATE TABLE release_seals (
- release_id TEXT PRIMARY KEY REFERENCES release_authority(release_id), record_digest TEXT NOT NULL CHECK(length(record_digest)=64)
+ release_id TEXT PRIMARY KEY REFERENCES releases(id), record_digest TEXT NOT NULL CHECK(length(record_digest)=64)
 );
 CREATE TRIGGER seal_no_update BEFORE UPDATE ON release_seals BEGIN SELECT RAISE(ABORT,'immutable release seal'); END;
 CREATE TRIGGER seal_no_delete BEFORE DELETE ON release_seals BEGIN SELECT RAISE(ABORT,'immutable release seal'); END;
+CREATE TRIGGER sealed_authority_insert BEFORE INSERT ON release_authority WHEN EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.release_id) BEGIN SELECT RAISE(ABORT,'sealed authority inventory'); END;
 CREATE TRIGGER sealed_files_insert BEFORE INSERT ON release_files WHEN EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.release_id) BEGIN SELECT RAISE(ABORT,'sealed release files'); END;
 CREATE TRIGGER sealed_pilot_insert BEFORE INSERT ON release_pilot WHEN EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.release_id) BEGIN SELECT RAISE(ABORT,'sealed pilot scope'); END;
 CREATE TRIGGER sealed_approve BEFORE UPDATE ON releases WHEN NEW.state='approved'

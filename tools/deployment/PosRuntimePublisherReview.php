@@ -84,11 +84,11 @@ final class PosRuntimePublisherReview
         return ['package'=>$package,'rollout'=>$scope,'components'=>$m['components'],'ci_sha256'=>self::sha($ciRaw),'decision_sha256'=>self::sha($decisionRaw)];
     }
     private static function sha(string $raw):string{return hash('sha256',$raw);}
-    public static function publication(array $review,string $root,string $pin,string $catalog,string $package,string $folder,int $now):array{
+    public static function publication(array $review,string $root,string $pin,string $catalog,string $package,string $folder,int $now,int $catalogCount=1):array{
         $expected=$review['package'];$domain=$expected['domain'];$c=$expected['compatibility'];
         $state=PosUpdateTrust::bootstrap($root,$pin,$domain,$now);
         $accepted=PosUpdateTrust::acceptCatalog($root,$catalog,$state,$now);
-        if(count($accepted['catalog']['packages'])!==1)self::fail('One exact reviewed runtime package per publication.');
+        if($catalogCount<1||$catalogCount>16||count($accepted['catalog']['packages'])!==$catalogCount)self::fail('Exact independently reviewed runtime catalog inventory required.');
         $context=['domain'=>$domain,'platform'=>'windows','architecture'=>'x64','manager_version'=>$c['manager_min'],'runtime_versions'=>$c['runtime_min'],'schema_version'=>$c['schema_from_min'],'sequences'=>['application'=>0,'manager'=>0,'runtime'=>$c['from_sequence_min'],'installer'=>0]];
         $v=PosUpdateTrust::authorizePackage($root,$catalog,$package,$accepted['state'],$context,'runtime',$now);
         if(PosUpdateTrust::canonical($v['package'])!==PosUpdateTrust::canonical($expected))self::fail('Publisher runtime signature does not bind exact review.');
@@ -96,10 +96,10 @@ final class PosRuntimePublisherReview
         PosRuntimePackage::bound($raw,$v['package'],$context);PosRuntimePackage::inspect($folder.'/release.zip',$folder.'/manifest.json');
         return ['catalog'=>$accepted['catalog'],'package'=>$v['package'],'rollout'=>$review['rollout'],'decision_sha256'=>$review['decision_sha256'],'ci_sha256'=>$review['ci_sha256'],'catalog_sha256'=>self::sha($catalog),'envelope_sha256'=>self::sha($package)];
     }
-    public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $root,string $pin,string $priorCatalog,string $catalog,string $package,string $folder,int $now):array{
+    public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $root,string $pin,string $priorCatalog,string $catalog,string $package,string $folder,int $now,int $catalogCount=1,int $priorCount=1):array{
         $v=PosPublisherReview::verify($extensionRaw,$ownerPem,$ownerPin,'pos-scope-expansion');
-        $old=self::publication($review,$root,$pin,$priorCatalog,$package,$folder,$now);
-        $next=self::publication($review,$root,$pin,$catalog,$package,$folder,$now);
+        $old=self::publication($review,$root,$pin,$priorCatalog,$package,$folder,$now,$priorCount);
+        $next=self::publication($review,$root,$pin,$catalog,$package,$folder,$now,$catalogCount);
         if(!self::exact($v,['format','kind','package_release_id','original_decision_sha256','prior_catalog_sha256','new_catalog_sha256','package_envelope_sha256','scope','issued_at','expires_at'])
             ||$v['format']!==1||$review['rollout']['mode']!=='pilot'||$v['scope']!=='all'||$v['package_release_id']!==$old['package']['release_id']
             ||$v['original_decision_sha256']!==$review['decision_sha256']||$v['prior_catalog_sha256']!==$old['catalog_sha256']||$v['new_catalog_sha256']!==$next['catalog_sha256']
