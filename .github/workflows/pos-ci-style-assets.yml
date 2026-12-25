@@ -1,0 +1,31 @@
+name: POS focused style assets (static)
+on:
+  push:
+    paths:
+      - 'public/css/pos-*.css'
+      - 'public/fonts/**'
+      - 'tools/acceptance/pos-release-candidate.json'
+      - 'tools/acceptance/pos-ci-style-assets*.mjs'
+      - '.github/workflows/pos-ci-style-assets.yml'
+  pull_request:
+    paths:
+      - 'public/css/pos-*.css'
+      - 'public/fonts/**'
+      - 'tools/acceptance/pos-release-candidate.json'
+      - 'tools/acceptance/pos-ci-style-assets*.mjs'
+      - '.github/workflows/pos-ci-style-assets.yml'
+permissions:
+  contents: read
+jobs:
+  style-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Reject nonlocal and missing POS CSS assets (static only)
+        run: |
+          node --test tools/acceptance/pos-ci-style-assets-test.mjs
+          node tools/acceptance/pos-ci-style-assets.mjs

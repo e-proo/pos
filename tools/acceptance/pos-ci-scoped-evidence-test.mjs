@@ -18,3 +18,25 @@ test('only known focused paths, exact latest trusted push jobs; no release autho
  assert.equal((await collectScopedEvidence(provider([shadow],sj),sha,['impact'])).state,'focused_push_evidence_verified');
  await assert.rejects(collectScopedEvidence(provider([shadow],sj.map(j=>j.name==='shadow'?{...j,conclusion:'skipped'}:j)),sha,['impact']));
 });
+
+test('style-only requires both the actual static job and exact distribution build without publication',async()=>{
+ assert.deepEqual(scope(['public/css/pos-mobile-customers.css']),{profiles:['style-build','styles'],full_required:false});
+ assert.deepEqual(scope(['tools/acceptance/pos-ci-style-assets.mjs']),{profiles:['style-build','styles'],full_required:false});
+ assert.equal(scope(['public/css/pos-mobile-customers.css','app/Controllers/Sales.php']).full_required,true);
+ assert.equal(scope(['public/css/pos-mobile-customers.css','tools/acceptance/pos-release-candidate.json']).full_required,true);
+ const style={...run,path:'.github/workflows/pos-ci-style-assets.yml',id:10};
+ const build={...run,path:'.github/workflows/build-release.yml',id:20};
+ const step=name=>({name,status:'completed',conclusion:'success'});
+ const bj=[
+  {...job,id:21,run_id:20,name:'Build',steps:[step('Build frontend assets'),step('Create distribution archives')]},
+  {...job,id:22,run_id:20,name:'Validate Docker Image (no registry publication)',steps:[step('Build Docker image without pushing')]},
+  {...job,id:23,run_id:20,name:'Prepare Legacy Preview Draft',conclusion:'skipped'},
+  {...job,id:24,run_id:20,name:'Create Official Release (Draft)',conclusion:'skipped'}
+ ];
+ const sj=[{...job,id:11,run_id:10,name:'style-assets'}];
+ const p=(buildJobs=bj,styleJobs=sj)=>({runs:async()=>[style,build],jobs:async(id)=>id===20?buildJobs:styleJobs});
+ assert.equal((await collectScopedEvidence(p(),sha,['style-build','styles'])).state,'focused_push_evidence_verified');
+ await assert.rejects(collectScopedEvidence(p(bj.map(j=>j.id===21?{...j,steps:[{...j.steps[0],conclusion:'skipped'},j.steps[1]]}:j)),sha,['style-build','styles']));
+ await assert.rejects(collectScopedEvidence(p(bj.map(j=>j.id===23?{...j,conclusion:'success'}:j)),sha,['style-build','styles']));
+ await assert.rejects(collectScopedEvidence(p(bj,[]),sha,['style-build','styles']));
+});

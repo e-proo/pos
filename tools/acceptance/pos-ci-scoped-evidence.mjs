@@ -6,6 +6,8 @@ import {pathToFileURL} from 'node:url';
 import {GitHubEvidenceProvider} from '../../update-gateway/publisher-ci.mjs';
 const SHA=/^[a-f0-9]{40}$/,REPO='e-proo/pos',BRANCH='pos/development';
 const PROFILES=Object.freeze({
+  styles:{path:'.github/workflows/pos-ci-style-assets.yml',required:['style-assets'],skipped:[],match:/^(?:public\/css\/pos-[a-z0-9-]+\.css|tools\/acceptance\/pos-ci-style-assets(?:-test)?\.mjs|\.github\/workflows\/pos-ci-style-assets\.yml)$/},
+  'style-build':{path:'.github/workflows/build-release.yml',required:['Build','Validate Docker Image (no registry publication)'],skipped:['Prepare Legacy Preview Draft','Create Official Release (Draft)'],match:/$^/,steps:{Build:['Build frontend assets','Create distribution archives'],'Validate Docker Image (no registry publication)':['Build Docker image without pushing']}},
   schema:{path:'.github/workflows/pos-native-schema-focused.yml',required:['focused-schema'],skipped:[],match:/^(?:tools\/acceptance\/(?:pos56-financial-rehearsal\.py|pos-native-schema-acceptance\.ps1|pos-native-schema-console-test\.py|pos-native-schema-focused(?:-publisher|-gateway)?\.(?:ps1|php|mjs))|\.github\/workflows\/pos-native-schema-focused\.yml)$/},
   kit:{path:'.github/workflows/pos-provider-staging-kit.yml',required:['synthetic-kit'],skipped:[],match:/^(?:tools\/acceptance\/pos-provider-staging-kit(?:-test)?\.mjs|\.github\/workflows\/pos-provider-staging-kit\.yml)$/},
   impact:{path:'.github/workflows/pos-ci-impact-shadow.yml',required:['shadow','decision-gate-rehearsal'],skipped:['deliberately-skipped'],match:/^(?:tools\/acceptance\/pos-ci-(?:impact|impact-test|fingerprint|fingerprint-test|decision-rehearsal)\.py|tools\/acceptance\/pos-ci-scoped-evidence(?:-test)?\.mjs|\.github\/workflows\/pos-ci-(?:impact-shadow|scoped-evidence)\.yml)$/}
@@ -21,6 +23,7 @@ export function scope(paths){
     const matches=Object.keys(PROFILES).filter(k=>PROFILES[k].match.test(path));
     if(matches.length!==1)return {profiles:[],full_required:true};
     used.add(matches[0]);
+    if(matches[0]==='styles')used.add('style-build');
   }
   // No new proof is claimed for docs-only or no changes.
   return {profiles:[...used].sort(),full_required:false};
@@ -57,6 +60,10 @@ export async function collectScopedEvidence(provider,commit,profiles){
     for(const name of wanted){
       const j=map.get(name),expected=p.skipped.includes(name)?'skipped':'success';
       if(j.status!=='completed'||j.conclusion!==expected||j.run_id!==latest.id||!positive(j.id))throw Error('Required focused job not accepted: '+name);
+      for(const stepName of p.steps?.[name]??[]){
+        const matches=(j.steps??[]).filter(step=>step.name===stepName);
+        if(matches.length!==1||matches[0].status!=='completed'||matches[0].conclusion!=='success')throw Error('Required focused build step not accepted: '+stepName);
+      }
     }
     report.push({profile,run_id:latest.id,attempt:latest.run_attempt,jobs:wanted.map(name=>({name,job_id:map.get(name).id,conclusion:map.get(name).conclusion}))});
   }
