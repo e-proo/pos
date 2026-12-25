@@ -70,6 +70,9 @@ function signed(array $m,string $manifestRaw,int $catalogVersion=1,string $type=
 }
 [$cat,$pkg]=signed($m,$raw);
 [$wrongCat,$wrongPkg]=signed($m,$raw,1,'manager');deny(fn()=>PosUpdateTrustStore::prepareRuntime($trust,$anchor,$wrongCat,$wrongPkg,$installed,$archive,$manifest,$stage,$now),'runtime operation refuses manager role');
+$priorPreviewState=PosUpdateTrustStore::status($trust,$anchor,$now)['state'];
+$offlinePreview=PosUpdateTrustStore::previewRuntime($trust,$anchor,$cat,$pkg,$installed,$raw,$now);
+check($offlinePreview['components']['php']['to']==='8.4.29'&&PosUpdateTrust::canonical(PosUpdateTrustStore::status($trust,$anchor,$now)['state'])===PosUpdateTrust::canonical($priorPreviewState),'fresh offline runtime catalog can be previewed without advancing catalog/package high-water');
 PosUpdateTrustStore::acceptCatalog($trust,$anchor,$cat,$now);
 $preview=PosUpdateTrustStore::previewRuntime($trust,$anchor,$cat,$pkg,$installed,$raw,$now);
 check(!$preview['active']&&!$preview['payload_verified']&&$preview['components']['php']['to']==='8.4.29'&&$preview['expanded_bytes']===array_sum(array_column($m['files'],'bytes'))&&!isset(PosUpdateTrustStore::status($trust,$anchor,$now)['state']['observed']['runtime']),'signed metadata preview does not advance runtime observation');

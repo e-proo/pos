@@ -273,7 +273,11 @@ final class PosUpdateTrustStore
     {
         require_once __DIR__.'/PosRuntimePackage.php';
         return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$manifest,$now):array{
-            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'runtime',$now);
+            // Verify a new signed catalog in memory for preview. This lets an
+            // offline delivery expose size/compatibility before either the
+            // catalog or package high-water is advanced by actual prepare.
+            $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'runtime',$now);
             $m=PosRuntimePackage::bound($manifest,$result['package'],$installed);
             return ['state'=>$old['state'],'package'=>$result['package'],'components'=>$m['components'],'expanded_bytes'=>array_sum(array_column($m['files'],'bytes')),'payload_verified'=>false,'active'=>false];
         });
