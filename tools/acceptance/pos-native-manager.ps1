@@ -37,9 +37,12 @@ $after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
 if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAfter -join ',')){throw 'Manager update changed app, database config, runtime or running service identity.'}
 Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
+Write-Host 'MANAGER: rejecting replay of old version.'
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}
+Write-Host 'MANAGER: verifying independent offline application import.'
 $import=& $launcher -InstallRoot $root -Action Import -PackageDirectory (Join-Path $delivery 'app-2')|ConvertFrom-Json
 if($import.state -cne 'verified_import' -or $import.active){throw 'Manager 2 offline application import failed.'}
+Write-Host 'PASS manager 2 offline application import verified without activation.'
 $download=& (Join-Path $PSScriptRoot 'pos-native-gateway.ps1') -Root $root -Lab $Lab
 if((Invoke-WebRequest -Uri 'http://127.0.0.1:18091/login' -UseBasicParsing -TimeoutSec 10).StatusCode -ne 200){throw 'POS stopped after gateway shutdown.'}
 & $launcher -InstallRoot $root -Action Apply -PackageDirectory $download -ConfirmMaintenance|Out-Null

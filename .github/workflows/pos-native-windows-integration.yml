@@ -175,6 +175,7 @@ jobs:
         with:
           node-version: '24'
       - name: Fresh independent manager install, self-update, HTTPS enrollment and resumed verified app, fixed scheduled backup
+        timeout-minutes: 20
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
