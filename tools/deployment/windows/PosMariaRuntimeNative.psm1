@@ -94,6 +94,23 @@ function New-PosMariaColdCandidate([object]$I,[string]$Transaction){
     [void][IO.Directory]::CreateDirectory($data)
     Copy-PosMariaDataTree (Join-Path $I.root 'data\mariadb') (Join-Path $data 'mariadb')
 }
+# Batch mode escapes backslashes unless --raw is supplied. Accept exactly one
+# tab-delimited result with an unescaped native path, not an arbitrary equivalent path.
+function Assert-PosMariaCandidateIdentity([string]$Output,[string]$TargetVersion,[int]$Port,[string]$CandidateData,[string]$Pipe){
+    $row=$Output.TrimEnd([char[]]@("`r","`n"))
+    $fields=$row -split "`t"
+    $shape=$fields.Count -eq 4 -and $row -notmatch '[\r\n]'
+    $version=$false;$endpoint=$false;$data=$false;$pipeMatches=$false
+    if($shape){
+        $version=$fields[0] -cmatch ('^'+[regex]::Escape($TargetVersion)+'-MariaDB(?:$|[-\s])')
+        $endpoint=$fields[1] -ceq ([string]$Port)
+        $data=$fields[2].Replace('/','\').TrimEnd([char[]]@('\','/')) -ieq $CandidateData
+        $pipeMatches=$fields[3] -ceq $Pipe
+    }
+    if(-not ($shape -and $version -and $endpoint -and $data -and $pipeMatches)){
+        throw "Candidate server identity/port/datadir proof differs (shape=$shape version=$version port=$endpoint datadir=$data pipe=$pipeMatches)."
+    }
+}
 function Invoke-PosMariaIsolatedUpgrade([object]$I,[string]$Manager,[string]$Transaction,[string]$TargetVersion,[object]$SourceLogical,[object]$SourcePrivileges,[scriptblock]$ApplicationProbe){
     Assert-PosMariaOwnedStopped $I $Transaction
     if($TargetVersion -cnotmatch '^11\.8\.\d+$'){throw 'Unapproved MariaDB target family.'}
@@ -121,11 +138,12 @@ function Invoke-PosMariaIsolatedUpgrade([object]$I,[string]$Manager,[string]$Tra
         $identity=$null
         for($n=0;$n -lt 50;$n++){
             if($process.HasExited){throw 'Isolated MariaDB candidate exited during startup.'}
-            $r=Invoke-PosNative -Exe $client -Arguments @("--defaults-file=$($cfg.client_config)",'--batch','--skip-column-names','--connect-timeout=2','--execute=SELECT VERSION(),@@port,@@datadir;') -TimeoutSeconds 5 -AllowFailure
-            if($r.ExitCode -eq 0){$identity=$r.Output.Trim() -split "`t";break}
+            $r=Invoke-PosNative -Exe $client -Arguments @("--defaults-file=$($cfg.client_config)",'--batch','--raw','--skip-column-names','--connect-timeout=2','--execute=SELECT VERSION(),@@port,@@datadir,@@socket;') -TimeoutSeconds 5 -AllowFailure
+            if($r.ExitCode -eq 0){$identity=$r.Output;break}
             Start-Sleep -Milliseconds 500
         }
-        if(-not $identity -or $identity.Count -ne 3 -or $identity[0] -notmatch ('^'+[regex]::Escape($TargetVersion)+'-MariaDB') -or [int]$identity[1] -ne $port -or $identity[2].Replace('/','\').TrimEnd('\') -ine $candidateData){throw 'Candidate server identity/port/datadir proof differs.'}
+        if($null -eq $identity){throw 'Isolated MariaDB candidate did not answer the identity request.'}
+        Assert-PosMariaCandidateIdentity $identity $TargetVersion $port $candidateData $cfg.pipe
         $bound=@(Get-NetTCPConnection -State Listen -LocalPort $port)
         if($bound.Count -ne 1 -or $bound[0].LocalAddress -cne '127.0.0.1' -or $bound[0].OwningProcess -ne $process.Id){throw 'MariaDB candidate network listener is not owned loopback.'}
         # Force the actual vendor's compatibility/table upgrade even for

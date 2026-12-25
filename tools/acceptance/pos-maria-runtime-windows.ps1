@@ -9,6 +9,18 @@ try{
         param($work)
         function Assert($v,[string]$n){if(-not $v){throw $n};Write-Host "PASS $n"}
         function Deny([scriptblock]$op,[string]$n){$denied=$false;try{& $op|Out-Null}catch{$denied=$true};Assert $denied $n}
+        $dataPath='C:\POSLab\control\runtime-work-abcd\native-data\mariadb'
+        $pipe='POS_RT_0123456789abcdef01234567'
+        $identity="11.8.9-MariaDB`t13307`t$dataPath\`t$pipe`r`n"
+        Assert-PosMariaCandidateIdentity $identity '11.8.9' 13307 $dataPath $pipe
+        Assert-PosMariaCandidateIdentity ($identity.Replace('\','/')) '11.8.9' 13307 $dataPath $pipe
+        Write-Host 'PASS pure MariaDB raw Windows identity allows native separators and CRLF'
+        Deny {Assert-PosMariaCandidateIdentity ($identity.Replace('\','\\')) '11.8.9' 13307 $dataPath $pipe} 'Escaped batch-mode datadir refused'
+        Deny {Assert-PosMariaCandidateIdentity ($identity.Replace('13307','13308')) '11.8.9' 13307 $dataPath $pipe} 'Different engine port refused'
+        Deny {Assert-PosMariaCandidateIdentity ($identity.Replace($pipe,'POS_OTHER')) '11.8.9' 13307 $dataPath $pipe} 'Different engine pipe refused'
+        Deny {Assert-PosMariaCandidateIdentity ($identity.Replace('native-data','active-data')) '11.8.9' 13307 $dataPath $pipe} 'Different engine data directory refused'
+        Deny {Assert-PosMariaCandidateIdentity ($identity+$identity) '11.8.9' 13307 $dataPath $pipe} 'Multiple engine identity rows refused'
+        Deny {Assert-PosMariaCandidateIdentity ($identity.Replace('11.8.9-MariaDB','11.8.8-MariaDB')) '11.8.9' 13307 $dataPath $pipe} 'Different engine version refused'
         $source=Join-Path $work 'data';$target=Join-Path $work 'candidate'
         [void][IO.Directory]::CreateDirectory((Join-Path $source 'pos_fixture'))
         [IO.File]::WriteAllBytes((Join-Path $source 'ibdata1'),[byte[]]@(0,1,2,255))

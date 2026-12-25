@@ -265,7 +265,22 @@ try{
         }
         try{Invoke-PosWebRuntimeUpdate $I $manager $delivery}finally{Set-Item Function:script:Test-PosRuntimeHttp $original;Remove-Variable labEngineFaultOnce,labEngineOriginalHttp -Scope Script -ErrorAction SilentlyContinue}
     } $installation (Join-Path $root 'management') $mariaDelivery|Out-Null
-}catch{$engineFailed=$_.Exception.Message -like '*safely reverted*'}
+}catch{
+    $engineFailed=$_.Exception.Message -like '*safely reverted: Disposable engine post-start precommit health failure.*'
+    if(-not $engineFailed){
+        $safe=($_.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+        Write-Host "Engine fault diagnostic: $safe"
+        if(Test-Path -LiteralPath $installation.log){
+            Get-Content -LiteralPath $installation.log | Where-Object {$_ -match 'runtime failure phase=|runtime automatic recovery failure|Engine update safely reverted:|^POS runtime (transaction|package) rejected:|^php\.exe exit=[1-9]'} | Select-Object -Last 20 | ForEach-Object {
+                Write-Host ('Engine log: '+(($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'))
+            }
+        }
+    }
+}
+$engineGate=Test-Path -LiteralPath $installation.gate
+$engineServices=@(Get-Service $installation.state.apache_service,$installation.state.mariadb_service|Where-Object{$_.Status -eq 'Running'}).Count
+Write-Host "Engine rollback checkpoint: injected=$engineFailed gate=$engineGate runningServices=$engineServices"
+if(-not $engineFailed -or $engineGate -or $engineServices -ne 2){throw 'Actual disposable post-start engine fault was not recovered and verified.'}
 $engineRecovered=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
 if(-not $engineFailed -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')) -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $engineDescriptor -or (Get-FileHash -LiteralPath (Join-Path $root 'runtime\mariadb\bin\mariadbd.exe')).Hash -cne $engineBinary -or $engineRecovered.logical.sha256 -cne $engineBefore.logical.sha256 -or $engineRecovered.privileges.sha256 -cne $engineBefore.privileges.sha256){throw 'Engine post-start precommit rollback did not restore exact original data/grants/version.'}
 Write-Host 'PASS actual MariaDB post-start precommit failure restored MariaDB 11.8.8 and verified logical data/schema/grants.'
