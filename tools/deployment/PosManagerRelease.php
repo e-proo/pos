@@ -17,7 +17,7 @@ final class PosManagerRelease
         'pos-lan-cert.php','pos-lan-config.php','pos-lan-probe.php','pos-release.php','pos-runtime-control.php','pos-runtime-package.php','pos-update-journal.php','pos-windows-config.php',
         'windows/Disable-PosLanHttps.ps1','windows/Enable-PosLanHttps.ps1','windows/Export-PosRecoveryKey.ps1',
         'windows/Get-PosWindowsStatus.ps1','windows/Invoke-PosFullBackup.ps1','windows/Invoke-PosRelease.ps1',
-        'windows/PosLanNative.psm1','windows/PosLanUpdateNative.psm1','windows/PosMaintenanceNative.psm1','windows/PosNative.psm1','windows/PosVcRuntime.psm1',
+        'windows/PosLanNative.psm1','windows/PosLanUpdateNative.psm1','windows/PosMaintenanceNative.psm1','windows/PosNative.psm1','windows/PosRuntimeNative.psm1','windows/PosVcRuntime.psm1',
         'windows/Prepare-PosLanCertificate.ps1','windows/Register-PosBackupSchedule.ps1','windows/Remove-PosLab.ps1','windows/Test-PosWindows.ps1',
         'windows/Update-PosApplication.ps1','windows/Update-PosWindows.ps1',
     ];

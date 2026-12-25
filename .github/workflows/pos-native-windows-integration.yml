@@ -19,6 +19,7 @@ on:
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-prior-php-windows.ps1'
       - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
       - 'update-gateway/**'
@@ -120,6 +121,25 @@ jobs:
           $out=Join-Path $lab 'runtime-package-fixtures';New-Item -ItemType Directory -Path $out|Out-Null
           php tools/acceptance/pos-native-runtime-package.php (Join-Path $lab 'runtime') ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) $out $env:GITHUB_SHA
           if($LASTEXITCODE -ne 0){throw 'Actual vendor runtime component package failed.'}
+      - name: Run actual reviewed Apache and PHP x64 module on isolated loopback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $runtime=Join-Path $lab 'runtime'
+          $m=Import-Module ./tools/deployment/windows/PosRuntimeNative.psm1 -Force -PassThru
+          $evidence=& $m { param($runtime,$scratch)
+            Invoke-PosWebBinaryProbe (Join-Path $runtime 'apache') (Join-Path $runtime 'php') $scratch '2.4.72' '8.4.29'
+          } $runtime (Join-Path $lab 'web-runtime-smoke')
+          if(-not $evidence.loopback_http -or $evidence.database_tested){throw 'Unexpected native web runtime smoke evidence.'}
+          Write-Host 'PASS actual Apache/PHP x64 thread-safe module and ten required extensions over owned loopback HTTP; no app/database connected.'
+          $prior=Join-Path $lab 'prior-php-8.4.28'
+          & ./tools/acceptance/pos-prior-php-windows.ps1 -OutputDirectory $prior
+          $oldEvidence=& $m { param($apache,$php,$scratch)
+            Invoke-PosWebBinaryProbe $apache $php $scratch '2.4.72' '8.4.28'
+          } (Join-Path $runtime 'apache') $prior (Join-Path $lab 'prior-web-runtime-smoke')
+          if(-not $oldEvidence.loopback_http -or $oldEvidence.php -cne '8.4.28'){throw 'Prior PHP isolated module health failed.'}
+          Write-Host 'PASS actual earlier PHP 8.4.28 paired with Apache in isolated loopback HTTP; upgrade not yet executed.'
       - name: Sign disposable lab package
         shell: powershell
         run: |

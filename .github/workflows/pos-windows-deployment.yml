@@ -12,6 +12,7 @@ on:
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
+      - 'tools/acceptance/pos-runtime-swap-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -37,6 +38,7 @@ on:
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
+      - 'tools/acceptance/pos-runtime-swap-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -115,6 +117,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tools/acceptance/pos-native-windows.ps1
+      - name: Exercise native runtime directory swap and interruption recovery
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/acceptance/pos-runtime-swap-windows.ps1
       - name: Exercise Windows LAN atomic configuration operations
         if: runner.os == 'Windows'
         shell: powershell

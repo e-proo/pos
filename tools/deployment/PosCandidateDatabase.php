@@ -40,6 +40,40 @@ final class PosCandidateDatabase
         self::write($output,$conf);return ['configuration_sha256'=>hash('sha256',$conf),'probe'=>$probeDirectory!==null];
     }
 
+    /**
+     * Canonical isolated web-runtime probe configuration. Native orchestration
+     * supplies a copied release, independently restored DB credentials and
+     * private writable/media directories under this exact transaction.
+     * Never use the live Apache configuration or write into its release.
+     */
+    public static function runtimeProbeConfig(string $root,string $release,int $port,string $transaction,array $components):array{
+        $root=str_replace('\\','/',$root);
+        if(!preg_match('/\A[a-f0-9]{32}\z/D',$transaction))self::fail('Invalid runtime probe transaction.');
+        $components=array_values($components);sort($components,SORT_STRING);
+        if(!in_array($components,[['apache'],['php'],['apache','php']],true))self::fail('Invalid web runtime probe selection.');
+        $conf=PosWindowsConfig::apacheLocal($root,$release,$port);
+        $work=$root.'/control/runtime-work-'.$transaction;
+        $scratch=$work.'/application-probe';
+        $apache=in_array('apache',$components,true)?$work.'/native-candidates/apache':$root.'/runtime/apache';
+        $php=in_array('php',$components,true)?$work.'/native-candidates/php':$root.'/runtime/php';
+        $replacements=[
+            $root.'/runtime/apache'=>$apache,$root.'/runtime/php'=>$php,
+            $root.'/releases/'.$release=>$scratch.'/app',
+            $root.'/config/php'=>$scratch.'/php-config',
+            $root.'/config/app'=>$scratch.'/app-config',
+            $root.'/logs/apache/error.log'=>$scratch.'/error.log',
+            $root.'/logs/apache/access.log'=>$scratch.'/access.log',
+            $root.'/logs/apache/httpd.pid'=>$scratch.'/httpd.pid',
+            $root.'/config/apache/update-block.flag'=>$scratch.'/probe-block.flag',
+            $root.'/media'=>$scratch.'/media',
+        ];
+        $conf=strtr($conf,$replacements);
+        foreach([$root.'/releases/',$root.'/config/',$root.'/logs/',$root.'/media',$root.'/writable'] as $forbidden)if(str_contains($conf,$forbidden))self::fail('Isolated probe references live writable/configuration path.');
+        $ini="[PHP]\nengine=On\nexpose_php=Off\ndisplay_errors=Off\ndisplay_startup_errors=Off\nlog_errors=On\nerror_reporting=E_ALL\nerror_log=\"$scratch/php-error.log\"\ndate.timezone=Asia/Aden\nmemory_limit=256M\nmax_execution_time=120\nmax_input_time=60\npost_max_size=16M\nupload_max_filesize=10M\nupload_tmp_dir=\"$scratch/app/writable/temp\"\nsys_temp_dir=\"$scratch/app/writable/temp\"\nallow_url_include=Off\nsession.use_strict_mode=1\nsession.use_only_cookies=1\nsession.cookie_httponly=1\nsession.cookie_samesite=Lax\nextension_dir=\"$php/ext\"\n";
+        foreach(['mysqli','mbstring','intl','gd','zip','openssl','sodium','curl','fileinfo','pdo_mysql'] as $extension)$ini.='extension=php_'.$extension.".dll\n";
+        return ['apache'=>$conf,'php_ini'=>$ini,'scratch'=>$scratch,'php_root'=>$php,'apache_root'=>$apache,'loopback_port'=>$port];
+    }
+
     /** Trusted MariaDB dump only. Rebind exactly vendor trigger definer directives; reject unsupported routines/views/events. */
     public static function rewriteDump(string $snapshot,string $destination,int $expectedTriggers):array{
         if($expectedTriggers<0||$expectedTriggers>1000)self::fail('Invalid trigger inventory.');$db=PosDatabaseSnapshot::verify($snapshot);$source=$snapshot.'/database.sql';$input=fopen($source,'rb');$output=@fopen($destination,'xb');

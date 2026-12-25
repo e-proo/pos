@@ -27,7 +27,7 @@ function CopyFixed([string]$From,[string]$To){
 foreach($name in @('PosManagerRelease.php','PosManagerControl.php','pos-manager.php','PosApplicationPackage.php','PosApplicationPlan.php','PosRelease.php','PosUpdateTrust.php','PosUpdateTrustStore.php','PosRuntimePackage.php','PosRuntimePlan.php','PosRuntimeControl.php','pos-runtime-control.php')){
     CopyFixed (Join-Path $source $name) (Join-Path $bootstrap $name)
 }
-foreach($name in @('Invoke-PosMaintenance.ps1','PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){
+foreach($name in @('Invoke-PosMaintenance.ps1','PosNative.psm1','PosRuntimeNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){
     CopyFixed (Join-Path $PSScriptRoot $name) (Join-Path $dest $name)
 }
 & (Join-Path $dest 'Invoke-PosMaintenance.ps1') -InstallRoot $i.root -Action Initialize -TrustRootFile $TrustRootFile -ExpectedRootSha256 $ExpectedRootSha256 -TrustDomain $TrustDomain -PackageDirectory $ManagerPackageDirectory -ConfirmInitialize

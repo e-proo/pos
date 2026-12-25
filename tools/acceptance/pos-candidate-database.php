@@ -21,4 +21,17 @@ check($result['rebound_triggers']===1&&!str_contains($restored,'DEFINER=`pos_mig
 dump($root.'/bad',"USE `pos_initial_fixture`;\n");reject(fn()=>PosCandidateDatabase::rewriteDump($root.'/bad',$root.'/bad.sql',0),'cross-database USE refused');
 reject(fn()=>PosCandidateDatabase::rewriteDump($root.'/good',$root.'/bad-count.sql',2),'trigger inventory mismatch refused');
 check(!file_exists($root.'/bad.sql')&&!file_exists($root.'/bad-count.sql'),'failed candidate dump never retained');
+$win='C:/POSLab';$release='3.4.5-'.str_repeat('a',40);$transaction=str_repeat('b',32);
+$probe=PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,$transaction,['php']);
+check(str_contains($probe['apache'],'Listen 127.0.0.1:18234')&&str_contains($probe['apache'],'ServerRoot "C:/POSLab/runtime/apache"'),'isolated runtime probe preserves unchanged Apache and loopback only');
+check(str_contains($probe['apache'],$probe['scratch'].'/app/public')&&!str_contains($probe['apache'],'/releases/'),'probe document root is isolated app copy');
+check(!str_contains($probe['apache'],'C:/POSLab/config/')&&!str_contains($probe['apache'],'C:/POSLab/logs/')&&!str_contains($probe['apache'],'C:/POSLab/media'),'probe never references live config, log or media paths');
+check(str_contains($probe['apache'],$probe['php_root'].'/php8apache2_4.dll')&&str_contains($probe['php_ini'],$probe['php_root'].'/ext'),'selected PHP module and extensions point to same candidate');
+check(str_contains($probe['php_ini'],$probe['scratch'].'/app/writable/temp')&&!str_contains($probe['php_ini'],'C:/POSLab/writable/'),'PHP temporary and error paths isolated');
+$pair=PosCandidateDatabase::runtimeProbeConfig($win,$release,18235,$transaction,['php','apache']);
+check(str_contains($pair['apache'],'ServerRoot "'.$pair['apache_root'].'"')&&str_contains($pair['apache_root'],'/native-candidates/apache'),'paired web runtime uses both candidate trees');
+reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,'../escape',['php']),'runtime probe transaction traversal denied');
+reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,$transaction,['mariadb']),'database engine not a web probe component');
+reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,18234,$transaction,['php','php']),'duplicate component selection denied');
+reject(fn()=>PosCandidateDatabase::runtimeProbeConfig($win,$release,80,$transaction,['php']),'privileged probe port denied');
 echo "Candidate database acceptance: $count checks passed.\n";
