@@ -80,6 +80,16 @@ final class PosManagerRelease
         if(($p['package_type']??null)!=='manager'||($p['file_manifest_sha256']??null)!==hash('sha256',$raw)||$p['release_id']!==$m['id']||$p['source_commit']!==$m['commit']||$p['version']!==$m['version']||$p['sequence']!==$m['sequence']||$p['archive_sha256']!==$m['archive_sha256']||$p['archive_bytes']!==$m['archive_bytes'])self::fail('Manager manifest not authorized by signed envelope.');
         return $m;
     }
+    /** Signed manifest-only review, without staging or executing candidate code. */
+    public static function preview(string $manifest,array $authorized):array {
+        return self::bound($manifest,$authorized);
+    }
+    /** Verify exact complete manager payload, without staging or activation. */
+    public static function verifyBound(string $archive,string $manifest,array $authorized):array {
+        $m=self::bound($manifest,$authorized);
+        self::check($archive,$m,null);
+        return $m;
+    }
     private static function check(string $archive,array $m,?string $dest):void{
         clearstatcache(true,$archive);
         if(!is_file($archive)||is_link($archive)||filesize($archive)!==$m['archive_bytes']||self::sha($archive)!==$m['archive_sha256'])self::fail('Manager archive differs from manifest.');

@@ -13,6 +13,15 @@ function fkey():OpenSSLAsymmetricKey{return openssl_pkey_new(['private_key_bits'
 function fPem(OpenSSLAsymmetricKey $k):string{return openssl_pkey_get_details($k)['key'];}
 function kid(OpenSSLAsymmetricKey $k):string{return PosUpdateTrust::publicKeyId(fPem($k));}
 function can(array $a):string{return PosUpdateTrust::canonical($a);}
+function digestManager(string $p):string{return hash_file('sha256',$p);}
+function managerCli(array $args):array{
+    $command=[getenv('POS_TEST_PHP')?:PHP_BINARY,dirname(__DIR__).'/deployment/pos-manager.php',...$args];
+    $proc=proc_open($command,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    if(!is_resource($proc))throw new RuntimeException('manager CLI fixture');
+    fclose($pipes[0]);$out=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
+    return [proc_close($proc),$out,$err];
+}
+
 $src=$r.'/source';$out=$r.'/out';$install=$r.'/installed';mkdir($out);mkdir($install);
 foreach(PosManagerRelease::FILES as $f)put($src.'/'.$f,'fixture:'.$f);
 put($src.'/windows/Install-PosWindows.ps1','must not be included');
@@ -56,6 +65,31 @@ deny(fn()=>PosManagerControl::prepare($install,$d1,$schema,$now),'manager replay
 put($src.'/windows/Get-PosWindowsStatus.ps1','fixture version 2');
 $two=PosManagerRelease::build($src,'2.0.0',str_repeat('d',40),2,$out,$epoch);
 $d2=delivery($two,2,'1.0.0',2);
+$beforePreview=PosUpdateTrustStore::status($install.'/control/update-trust',$anchor,$now)['state'];
+$pointerBefore=digestManager($install.'/control/update-trust.json');
+$dirsBefore=glob($install.'/managers/*');
+$preview=PosManagerControl::preview($install,$d2.'/catalog.json',$d2.'/package.json',$d2.'/manifest.json',null,$schema,$now);
+check($preview['state']==='manager_offer'&&$preview['version']==='2.0.0'&&$preview['archive_bytes']===$two['archive_bytes']&&!$preview['payload_verified']&&!$preview['active']&&$preview['envelope_sha256']===hash_file('sha256',$d2.'/package.json'),'signed fresh manager catalog metadata preview before archive transfer');
+check($preview['expanded_bytes']>0&&PosUpdateTrustStore::status($install.'/control/update-trust',$anchor,$now)['state']===$beforePreview&&digestManager($install.'/control/update-trust.json')===$pointerBefore&&glob($install.'/managers/*')===$dirsBefore&&!is_file($install.'/control/manager-pending.json'),'preview leaves trust observation and manager pointer unchanged');
+$download=PosManagerControl::preview($install,$d2.'/catalog.json',$d2.'/package.json',$d2.'/manifest.json',$d2.'/release.zip',$schema,$now);
+check($download['state']==='verified_download'&&$download['payload_verified']&&!$download['active']&&PosUpdateTrustStore::status($install.'/control/update-trust',$anchor,$now)['state']===$beforePreview&&glob($install.'/managers/*')===$dirsBefore,'verified manager download never stages or advances observation');
+$cPreview=managerCli(['preview',$install,$d2.'/catalog.json',$d2.'/package.json',$d2.'/manifest.json',(string)$schema]);
+check($cPreview[0]===0&&json_decode($cPreview[1],true,16,JSON_THROW_ON_ERROR)===$preview,'fixed manager CLI returns exact metadata preview');
+$cVerify=managerCli(['verify',$install,$d2,(string)$schema]);
+check($cVerify[0]===0&&json_decode($cVerify[1],true,16,JSON_THROW_ON_ERROR)===$download,'fixed manager CLI returns independently verified download');
+
+$rawManifest=file_get_contents($d2.'/manifest.json');put($d2.'/manifest.json',str_replace('2.0.0','2.0.1',$rawManifest));
+deny(fn()=>PosManagerControl::preview($install,$d2.'/catalog.json',$d2.'/package.json',$d2.'/manifest.json',null,$schema,$now),'changed manager manifest denied without archive transfer');put($d2.'/manifest.json',$rawManifest);
+$rawArchive=file_get_contents($d2.'/release.zip');put($d2.'/release.zip',str_repeat('x',strlen($rawArchive)));
+deny(fn()=>PosManagerControl::preview($install,$d2.'/catalog.json',$d2.'/package.json',$d2.'/manifest.json',$d2.'/release.zip',$schema,$now),'corrupt manager download rejected before staging');put($d2.'/release.zip',$rawArchive);
+deny(fn()=>PosManagerControl::preview($install,$d1.'/catalog.json',$d1.'/package.json',$d1.'/manifest.json',null,$schema,$now),'committed manager replay denied at metadata preview');
+check(PosUpdateTrustStore::status($install.'/control/update-trust',$anchor,$now)['state']===$beforePreview&&digestManager($install.'/control/update-trust.json')===$pointerBefore&&!is_file($install.'/control/manager-pending.json'),'failed metadata and download verification leave committed descriptor intact');
+$older=PosManagerRelease::build($src,'0.9.0',str_repeat('e',40),2,$out,$epoch);$oldDelivery=delivery($older,2,'1.0.0',3);
+deny(fn()=>PosManagerControl::preview($install,$oldDelivery.'/catalog.json',$oldDelivery.'/package.json',$oldDelivery.'/manifest.json',null,$schema,$now),'signed higher sequence cannot downgrade manager version');
+deny(fn()=>PosManagerControl::prepare($install,$oldDelivery,$schema,$now),'fixed bootstrap rejects actual manager downgrade before staging');
+check(PosUpdateTrustStore::status($install.'/control/update-trust',$anchor,$now)['state']===$beforePreview&&glob($install.'/managers/*')===$dirsBefore,'denied downgrade leaves manager trust and candidates unchanged');
+
+
 put($install.'/control/runtime-pending.json','fixture');
 deny(fn()=>PosManagerControl::prepare($install,$d2,$schema,$now),'manager update refuses pending runtime transaction');
 unlink($install.'/control/runtime-pending.json');

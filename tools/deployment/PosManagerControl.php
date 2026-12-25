@@ -66,6 +66,22 @@ final class PosManagerControl
             return self::prepareLocked($r,$d,$delivery,$schema,$now,true);
         });
     }
+    /** Fixed bootstrap read-only discovery before network payload or USB import.
+     * A download is verified independently; only prepare writes the candidate and
+     * advances package observation, and only commit can change the active pointer. */
+    public static function preview(string $installation,string $catalog,string $package,string $manifest,?string $archive,int $schema,int $now):array{
+        $r=self::root($installation);return self::locked($r,static function()use($r,$catalog,$package,$manifest,$archive,$schema,$now):array{
+            $d=self::descriptor($r);self::pointer($r,$d);
+            foreach(['manager-pending.json','runtime-pending.json','lan-pending.json','backup-pending.json','update-lan-continuation.json','FAILED.json'] as $f){
+                if(file_exists($r.'/control/'.$f)||is_link($r.'/control/'.$f))self::fail('Recover interrupted maintenance before manager preview.');
+            }
+            if(file_exists($r.'/config/apache/update-block.flag')||is_link($r.'/config/apache/update-block.flag'))self::fail('Active maintenance gate.');
+            $signedPackage=PosUpdateTrust::read($package);$signedCatalog=PosUpdateTrust::read($catalog);
+            $x=PosUpdateTrustStore::previewManager($r.'/control/update-trust',$d['anchor_sha256'],$signedCatalog,$signedPackage,self::installed($r,$d,$schema),$manifest,$archive,$now);
+            $p=$x['package'];
+            return ['state'=>$x['payload_verified']?'verified_download':'manager_offer','package_type'=>'manager','id'=>$p['release_id'],'version'=>$p['version'],'sequence'=>$p['sequence'],'notes'=>$p['notes'],'archive_bytes'=>$p['archive_bytes'],'archive_sha256'=>$p['archive_sha256'],'envelope_sha256'=>hash('sha256',$signedPackage),'expanded_bytes'=>$x['expanded_bytes'],'active'=>false,'payload_verified'=>$x['payload_verified']];
+        });
+    }
     public static function prepare(string $installation,string $delivery,int $schema,int $now):array{
         $r=self::root($installation);return self::locked($r,static function()use($r,$delivery,$schema,$now):array{
             $d=self::descriptor($r);self::pointer($r,$d);return self::prepareLocked($r,$d,$delivery,$schema,$now,false);

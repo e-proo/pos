@@ -242,6 +242,20 @@ final class PosUpdateTrustStore
         });
     }
 
+    /** Metadata preview and full download integrity check do not observe or activate
+     * the manager package. The fixed bootstrap still reauthorizes it on prepare. */
+    public static function previewManager(string $directory,string $anchor,string $catalog,string $package,array $installed,string $manifest,?string $archive,int $now):array
+    {
+        require_once __DIR__.'/PosManagerRelease.php';
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$manifest,$archive,$now):array{
+            $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'manager',$now);
+            if(version_compare($result['package']['version'],$installed['manager_version'],'<='))self::fail('Manager version must advance, not merely its sequence.');
+            $m=$archive===null?PosManagerRelease::preview($manifest,$result['package']):PosManagerRelease::verifyBound($archive,$manifest,$result['package']);
+            return ['state'=>$old['state'],'package'=>$result['package'],'expanded_bytes'=>array_sum(array_column($m['files'],'bytes')),'payload_verified'=>$archive!==null,'active'=>false];
+        });
+    }
+
     /** Only the fixed bootstrap authorizes manager payloads. */
     public static function prepareManager(string $directory,string $anchor,string $catalog,string $package,array $installed,string $archive,string $manifest,string $managers,int $now):array
     {
@@ -249,6 +263,7 @@ final class PosUpdateTrustStore
         return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$archive,$manifest,$managers,$now):array{
             $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
             $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'manager',$now);
+            if(version_compare($result['package']['version'],$installed['manager_version'],'<='))self::fail('Manager version must advance, not merely its sequence.');
             PosUpdateTrust::verifyPayloadFiles($result['package'],$archive,$manifest);
             $candidate=PosManagerRelease::stage($managers,$archive,$manifest,$package,$result['package']);
             return ['state'=>$result['state'],'candidate'=>$candidate];
@@ -261,6 +276,7 @@ final class PosUpdateTrustStore
         require_once __DIR__.'/PosManagerRelease.php';
         return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$managers,$now):array{
             $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'manager',$now);
+            if(version_compare($result['package']['version'],$installed['manager_version'],'<='))self::fail('Manager version must advance, not merely its sequence.');
             $p=$result['package'];
             $candidate=PosManagerRelease::verifyTree($managers.DIRECTORY_SEPARATOR.$p['release_id'],$p['file_manifest_sha256'],hash('sha256',$package));
             return ['state'=>$result['state'],'candidate'=>$candidate];
