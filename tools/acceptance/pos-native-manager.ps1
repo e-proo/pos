@@ -196,8 +196,25 @@ try{
         $script:labOriginalHttp=$original
         try{Invoke-PosWebRuntimeUpdate $I $manager $delivery}finally{Set-Item Function:script:Test-PosRuntimeHttp $original;Remove-Variable labFaultOnce,labOriginalHttp -Scope Script -ErrorAction SilentlyContinue}
     } $installation (Join-Path $root 'management') $runtimeDelivery|Out-Null
-}catch{$failed=$_.Exception.Message -like '*safely reverted*'}
-if(-not $failed -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')) -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $oldDescriptor -or (Get-FileHash -LiteralPath (Join-Path $root 'runtime\php\php.exe')).Hash -cne $oldPhp -or (Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -cne $beforeRuntime.sha256){throw 'Actual post-swap precommit runtime fault did not recover exact prior binary, pointer and finance.'}
+}catch{
+    $reason=$_.Exception.Message
+    $failed=$reason -like '*safely reverted*' -and $reason -like '*Disposable induced post-swap precommit health failure*'
+    $safe=($reason -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+    Write-Host "Runtime fault result: $safe"
+}
+$pending=Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')
+$oldPointerMatches=(Get-FileHash -LiteralPath $descriptorPath).Hash -ceq $oldDescriptor
+$oldBinaryMatches=(Test-Path -LiteralPath (Join-Path $root 'runtime\php\php.exe')) -and (Get-FileHash -LiteralPath (Join-Path $root 'runtime\php\php.exe')).Hash -ceq $oldPhp
+$oldFinanceMatches=$false
+try{$oldFinanceMatches=(Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -ceq $beforeRuntime.sha256}catch{Write-Host 'Runtime recovery financial proof unavailable.'}
+$serviceStatus=(Get-Service -Name "$prefix-Apache").Status
+$gate=Test-Path -LiteralPath $installation.gate
+Write-Host "Runtime rollback checks: injected_fault_reverted=$failed pending=$pending pointer_exact=$oldPointerMatches binary_exact=$oldBinaryMatches finance_exact=$oldFinanceMatches apache=$serviceStatus gate=$gate"
+foreach($journal in Get-ChildItem -LiteralPath (Join-Path $root 'control') -Directory -Filter 'runtime-work-*'){
+    $phases=@(Get-ChildItem -LiteralPath $journal.FullName -Filter '??????.json' -File|Sort-Object Name|ForEach-Object{([IO.File]::ReadAllText($_.FullName)|ConvertFrom-Json).state})
+    if($phases.Count){Write-Host ('Runtime transaction phases: '+($phases -join ' -> '))}
+}
+if(-not $failed -or $pending -or -not $oldPointerMatches -or -not $oldBinaryMatches -or -not $oldFinanceMatches -or $gate -or $serviceStatus -ne 'Running'){throw 'Actual post-swap precommit runtime fault did not recover exact prior binary, pointer and finance.'}
 Write-Host 'PASS actual PHP post-swap precommit failure restored prior PHP 8.4.28, pointer and protected business tables.'
 $result=& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $runtimeDelivery -ConfirmMaintenance|ConvertFrom-Json
 if($result.state -cne 'committed' -or -not $result.traffic_ready -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json'))){throw 'Actual PHP runtime update did not commit and reopen.'}

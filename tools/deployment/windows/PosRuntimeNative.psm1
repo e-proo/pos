@@ -717,12 +717,28 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         Complete-PosWebRuntimeTraffic $I $tx $status
     }catch{
         $failure=$_
+        # Retain the original phase before automatic recovery overwrites the
+        # journal tail. No arguments, credentials, rows or raw command output.
+        try{
+            $phase='before_begin'
+            if($tx){$events=@(Get-ChildItem -LiteralPath (Join-Path $I.root ('control\runtime-work-'+$tx)) -Filter '??????.json' -File|Sort-Object Name);if($events.Count){$phase=([IO.File]::ReadAllText($events[-1].FullName)|ConvertFrom-Json).state}}
+            $safe=([string]$failure.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+            [IO.File]::AppendAllText($I.log,([DateTime]::UtcNow.ToString('o')+" runtime failure phase=$phase message=$safe location=$($failure.InvocationInfo.ScriptLineNumber)" + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
+        }catch{}
         if($tx -and (Test-Path -LiteralPath $pending) -and -not $Recover){
             try{
                 $recovered=Repair-PosWebRuntime $I $tx
                 if($recovered.state -eq 'aborted'){throw "Runtime update safely reverted: $($failure.Exception.Message)"}
                 return $recovered
-            }catch{if((Test-Path -LiteralPath $pending)){throw 'Runtime operation interrupted. Preserve gate and run RuntimeRecover; never reinstall or clear the journal.'};throw}
+            }catch{
+                if(Test-Path -LiteralPath $pending){
+                    $recoveryFailure=$_
+                    try{$safe=([string]$recoveryFailure.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+                        [IO.File]::AppendAllText($I.log,([DateTime]::UtcNow.ToString('o')+" runtime automatic recovery failure message=$safe location=$($recoveryFailure.InvocationInfo.ScriptLineNumber)" + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
+                    }catch{}
+                    throw 'Runtime operation interrupted. Preserve gate and run RuntimeRecover; never reinstall or clear the journal.'
+                };throw
+            }
         }
         throw $failure
     }finally{$lease.Dispose()}
