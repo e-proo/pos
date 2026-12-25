@@ -1,0 +1,27 @@
+name: POS provider staging kit (synthetic only)
+on:
+  push:
+    paths:
+      - 'tools/acceptance/pos-provider-staging-kit.mjs'
+      - 'tools/acceptance/pos-provider-staging-kit-test.mjs'
+      - '.github/workflows/pos-provider-staging-kit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring, intl, sodium
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --prefix update-gateway
+      - name: Explicit new-only kit and trusted bundle shape; no external provider calls
+        run: node --test tools/acceptance/pos-provider-staging-kit-test.mjs
