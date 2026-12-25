@@ -10,6 +10,7 @@ final class PosFullBackup
     private const CHUNK=1048576;
     private const MAX_BYTES=8*1024*1024*1024;
     private const MAX_FILES=50000;
+    private const RETENTION_RESERVE=2*1024*1024*1024;
     private static function fail(string $m):never{throw new RuntimeException($m);}
     private static function writeAll($f,string $data):void{while($data!==''){$n=fwrite($f,$data);if($n===false||$n===0)self::fail('Backup write failed.');$data=substr($data,$n);}}
     private static function readExactly($f,int $length):string{$data='';while(strlen($data)<$length&&!feof($f)){$x=fread($f,$length-strlen($data));if($x===false||($x===''&&!feof($f)))self::fail('Backup read failed.');$data.=$x;}if(strlen($data)!==$length)self::fail('Encrypted backup is truncated.');return $data;}
@@ -105,11 +106,11 @@ final class PosFullBackup
             $final=sodium_crypto_secretstream_xchacha20poly1305_push($state,'','',SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL);self::writeAll($out,pack('N',strlen($final)).$final);if(!fflush($out))self::fail('Cannot persist encrypted backup.');
         }finally{fclose($in);fclose($out);}
     }
-    private static function decrypt(string $src,string $dst,string $key):void{
+    private static function decrypt(string $src,string $dst,string $key,int $reserve=0):void{
         if(!is_file($src)||is_link($src)||filesize($src)>self::MAX_BYTES+1024*1024)self::fail('Invalid encrypted backup.');
         $in=fopen($src,'rb');$out=fopen($dst,'xb');if(!$in||!$out)self::fail('Cannot open recovery streams.');
         try{if(self::readExactly($in,strlen(self::MAGIC))!==self::MAGIC)self::fail('Unrecognized encrypted backup.');$state=sodium_crypto_secretstream_xchacha20poly1305_init_pull(self::readExactly($in,SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES),$key);$total=0;$final=false;
-            while(!$final){$size=unpack('N',self::readExactly($in,4))[1];if($size<SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES||$size>self::CHUNK+SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES)self::fail('Invalid encrypted frame.');$data=sodium_crypto_secretstream_xchacha20poly1305_pull($state,self::readExactly($in,$size));if($data===false)self::fail('Wrong recovery key or altered encrypted backup.');[$plain,$tag]=$data;if(($total+=strlen($plain))>self::MAX_BYTES)self::fail('Decrypted backup too large.');self::writeAll($out,$plain);if($tag===SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL)$final=true;}
+            while(!$final){$size=unpack('N',self::readExactly($in,4))[1];if($size<SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES||$size>self::CHUNK+SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES)self::fail('Invalid encrypted frame.');$data=sodium_crypto_secretstream_xchacha20poly1305_pull($state,self::readExactly($in,$size));if($data===false)self::fail('Wrong recovery key or altered encrypted backup.');[$plain,$tag]=$data;if(($total+=strlen($plain))>self::MAX_BYTES)self::fail('Decrypted backup too large.');if($reserve>0)self::requireSpace(dirname($dst),$reserve+strlen($plain));self::writeAll($out,$plain);if($tag===SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL)$final=true;}
             if(fread($in,1)!=='')self::fail('Trailing encrypted backup bytes.');
         }finally{fclose($in);fclose($out);}
     }
@@ -123,6 +124,40 @@ final class PosFullBackup
             if(count($seen)!==count($m['files']))self::fail('Missing recovery files.');if($dest!==null)file_put_contents($dest.'/backup-manifest.json',$json);
             return $m;
         }finally{$zip->close();}
+    }
+    /** A verification must never consume the reserve needed by the live store. */
+    public static function retentionSpaceRequired(int $encryptedBytes):int{
+        if($encryptedBytes<=0||$encryptedBytes>self::MAX_BYTES+1024*1024)self::fail('Invalid retention backup size.');
+        // Encrypted frames are larger than their plaintext ZIP. The compressed
+        // ZIP is the only temporary file; payloads are hash-checked in streams.
+        return self::RETENTION_RESERVE+$encryptedBytes;
+    }
+    private static function requireSpace(string $path,int $required):void{
+        $free=disk_free_space($path);
+        if($free===false||$free<$required)self::fail('Insufficient independent backup verification capacity; no retirement allowed.');
+    }
+    public static function verifyForRetention(string $backup,string $keyPath,string $workDirectory):array{
+        $work=realpath($workDirectory);
+        if($work===false||!is_dir($work)||is_link($workDirectory)||!is_file($backup)||is_link($backup))self::fail('Protected retention verification workspace and regular backup required.');
+        $bytes=filesize($backup);if(!is_int($bytes))self::fail('Cannot measure encrypted backup.');
+        self::requireSpace($work,self::retentionSpaceRequired($bytes));
+        $hash=self::sha($backup);$key=self::key($keyPath);
+        $tmp=$work.'/.retention-verify-'.bin2hex(random_bytes(10));
+        $created=false;
+        try{
+            if(!mkdir($tmp,0700))self::fail('Cannot establish protected backup verification directory.');
+            $created=true;
+            self::decrypt($backup,$tmp.'/payload.zip',$key,self::RETENTION_RESERVE);
+            $manifest=self::inspect($tmp.'/payload.zip',null);
+            if(!hash_equals($hash,self::sha($backup)))self::fail('Encrypted backup changed during retirement verification.');
+            return ['backup_sha256'=>$hash,'files'=>count($manifest['files']),'integrity_verified'=>true,'restore_verified'=>false,'active_changed'=>false];
+        }finally{
+            sodium_memzero($key);
+            if($created){
+                self::removeTree($tmp);
+                if(file_exists($tmp)||is_link($tmp))self::fail('Protected verification scratch cleanup incomplete; no retirement allowed.');
+            }
+        }
     }
     public static function restoreStage(string $backup,string $keyPath,string $destination):array{
         if(file_exists($destination)||is_link($destination)||!is_dir(dirname($destination)))self::fail('Restore requires a new isolated directory.');$parent=realpath(dirname($destination))?:self::fail('Invalid recovery parent.');$tmp=$parent.'/.restore-'.bin2hex(random_bytes(10));if(!mkdir($tmp,0700))self::fail('Cannot create private recovery work directory.');$key=self::key($keyPath);

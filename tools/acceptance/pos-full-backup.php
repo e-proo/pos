@@ -25,5 +25,24 @@ reject(fn()=>PosFullBackup::restoreStage($backup['backup'],$root.'/wrong.key',$r
 reject(fn()=>PosFullBackup::restoreStage($backup['backup'],$key,$root.'/recovery'),'existing recovery folder not overwritten');
 copy($backup['backup'],$root.'/tampered.posbackup');file_put_contents($root.'/tampered.posbackup','x',FILE_APPEND);reject(fn()=>PosFullBackup::restoreStage($root.'/tampered.posbackup',$key,$root.'/tampered'),'trailing modified ciphertext rejected');
 $data=file_get_contents($backup['backup']);put($root.'/truncated.posbackup',substr($data,0,-10));reject(fn()=>PosFullBackup::restoreStage($root.'/truncated.posbackup',$key,$root.'/truncated'),'truncated authenticated backup rejected');
+$retention=PosFullBackup::verifyForRetention($backup['backup'],$key,$root);
+check($retention['integrity_verified']&&!$retention['restore_verified']&&!$retention['active_changed']&&$retention['backup_sha256']===$backup['sha256']&&$retention['files']===$backup['files'],'retention streams exact encrypted archive without extracting or claiming restore');
+check(glob($root.'/.retention-verify-*')===[],'retention verification leaves no plaintext scratch');
+reject(fn()=>PosFullBackup::verifyForRetention($backup['backup'],$root.'/wrong.key',$root),'retention wrong key rejected');
+reject(fn()=>PosFullBackup::verifyForRetention($root.'/tampered.posbackup',$key,$root),'retention tamper rejected');
+reject(fn()=>PosFullBackup::verifyForRetention($root.'/truncated.posbackup',$key,$root),'retention truncated ciphertext rejected');
+check(glob($root.'/.retention-verify-*')===[],'retention failures remove private scratch');
+check(PosFullBackup::retentionSpaceRequired(1024)===2*1024*1024*1024+1024,'retention budget includes encrypted bytes and 2GiB live store reserve');
+reject(fn()=>PosFullBackup::retentionSpaceRequired(0),'retention refuses empty backup budget');
+reject(fn()=>PosFullBackup::retentionSpaceRequired(9*1024*1024*1024),'retention refuses excessive backup budget');
+$free=disk_free_space($root);check(is_float($free)||is_int($free),'retention OS capacity measurement available');
+$capacityCheck=new ReflectionMethod(PosFullBackup::class,'requireSpace');
+reject(fn()=>$capacityCheck->invoke(null,$root,(int)$free+1024*1024*1024),'measured capacity denial without filling disk');
+$cli=proc_open([getenv('POS_TEST_PHP')?:PHP_BINARY,dirname(__DIR__).'/deployment/pos-full-backup.php','verify-retention',$backup['backup'],$key,$root],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+if(!is_resource($cli))throw new RuntimeException('Cannot run real retention CLI.');
+fclose($pipes[0]);$result=stream_get_contents($pipes[1]);fclose($pipes[1]);$error=stream_get_contents($pipes[2]);fclose($pipes[2]);$exit=proc_close($cli);
+$cliProof=json_decode($result,true);
+check($exit===0&&is_array($cliProof)&&$cliProof['backup_sha256']===$backup['sha256']&&$cliProof['integrity_verified']&&!$cliProof['restore_verified']&&$cliProof['active_changed']===false&&glob($root.'/.retention-verify-*')===[],'fixed retention CLI verifies actual encrypted artifact and cleans scratch');
+
 put($install.'/control/lan-pending.json','{}');reject(fn()=>PosFullBackup::capture($install,$snap,$out,$key),'interrupted network maintenance blocks snapshot');
 echo "Full backup acceptance: $count checks passed.\n";

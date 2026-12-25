@@ -1128,15 +1128,11 @@ function Invoke-PosRuntimeRetention([object]$I,[string]$Manager,[int]$Days=30,[s
         $file=Assert-PosRuntimeRegular $BackupFile
         if($file.Directory.FullName -cne $backupRoot -or $file.Extension -cne '.posbackup' -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Exact verified pre-update encrypted backup required.'}
         $work=Join-Path $I.root ('control\runtime-work-'+$Transaction);Assert-PosRuntimeAdminPath $work
-        $scratch=Join-Path $work ('.retention-verify-'+[guid]::NewGuid().ToString('N'))
-        try{
-            # Cryptographic verification and safe extraction to a new protected
-            # non-live directory; never restore against the operating database.
-            $proof=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,(Join-Path $Manager 'pos-full-backup.php'),'restore-stage',$file.FullName,$I.key,$scratch) -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
-            if($proof.active_changed -ne $false -or [int]$proof.files -lt 1 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Encrypted backup re-verification failed.'}
-        }finally{
-            if(Test-Path -LiteralPath $scratch){Assert-PosRuntimeAdminPath $scratch;[void](Get-PosRuntimeDirectoryBytes $scratch);Remove-Item -LiteralPath $scratch -Recurse -Force}
-        }
+        # Authenticate the exact backup and every uncompressed byte by streams.
+        # The verification adapter reserves 2 GiB of free space and never
+        # extracts database/configuration plaintext to a second directory.
+        $proof=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,(Join-Path $Manager 'pos-full-backup.php'),'verify-retention',$file.FullName,$I.key,$work) -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
+        if($proof.active_changed -ne $false -or -not $proof.integrity_verified -or $proof.restore_verified -or [int]$proof.files -lt 1 -or $proof.backup_sha256 -cne $record.backup_sha256 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Encrypted backup re-verification failed.'}
         # Re-read the complete inventory after backup verification while still
         # under the maintenance lease; do not trust a stale preview.
         $latest=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-control.php' @('retention',$I.root,[string]$Days)

@@ -387,6 +387,71 @@ $denied=$false
 try{& $launcher -InstallRoot $root -Action RuntimeRetentionPurge -RetentionTransaction $retention.records[0].transaction -RetentionBackupFile (Join-Path $root 'backups\not-a-backup.posbackup') -ConfirmRetentionPurge -ConfirmRetentionOfflineCopy|Out-Null}catch{$denied=$true}
 if(-not $denied -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $retentionPointer -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json'))){throw 'Protected native recovery generation retention failed.'}
 Write-Host 'PASS actual native retention inventory protects all latest component generations and rejects explicit purge; no live pointer or services changed.'
+# Exercise the complete native retirement adapter on a second, disposable
+# protected workspace. Only the eligible inventory is synthetic; the exact
+# encrypted backup/key, capacity check, native PHP verifier, lease, tree
+# digests and deletion implementation are real. Never age or delete the
+# latest protected recovery generation of the actual lab installation.
+$safeFixture=Join-Path $root ('control\retention-fixture-'+[guid]::NewGuid().ToString('N'))
+$selected=@($retention.records|Where-Object{$_.components -contains 'php'})
+if($selected.Count -ne 1){throw 'Disposable PHP retention backup evidence missing.'}
+$historyBackup=@(Get-ChildItem -LiteralPath (Join-Path $root 'backups') -File -Filter '*.posbackup'|Where-Object{(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ieq $selected[0].backup_sha256})
+if($historyBackup.Count -ne 1){throw 'Exact actual encrypted pre-update backup for retention fixture missing.'}
+$fixtureFinance=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
+$fixturePids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|ForEach-Object{$_.ProcessId})
+try{
+    & $native {
+        param($I,$Manager,$Fixture,$OriginalBackup,$OriginalDigest)
+        $tx='f987654321abcdef0123456789abcdef'
+        $work=Join-Path $Fixture ('control\runtime-work-'+$tx)
+        $retired=Join-Path $work 'native-retained\php'
+        $recovery=Join-Path $work 'recovery-php'
+        $backups=Join-Path $Fixture 'backups'
+        foreach($directory in @($retired,$recovery,$backups)){[void][IO.Directory]::CreateDirectory($directory)}
+        Assert-PosRuntimeAdminPath $work;Assert-PosRuntimeAdminPath $backups
+        [IO.File]::WriteAllText((Join-Path $retired 'old.txt'),'disposable retired PHP')
+        [IO.File]::WriteAllText((Join-Path $recovery 'old.txt'),'disposable old recovery PHP')
+        $backup=Join-Path $backups 'verified-before-update.posbackup'
+        [IO.File]::Copy($OriginalBackup,$backup,$false)
+        if((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ine $OriginalDigest){throw 'Encrypted fixture copy differs.'}
+        $active=Join-Path $Fixture 'active-marker.txt';[IO.File]::WriteAllText($active,'never retire this')
+        $record=[pscustomobject]@{transaction=$tx;sequence=2;eligible=$true;backup_sha256=$OriginalDigest;assets=@(
+            [pscustomobject]@{relative='native-retained/php';sha256=(Get-PosRuntimeTreeDigest $retired);kind='web'}
+            [pscustomobject]@{relative='recovery-php';sha256=(Get-PosRuntimeTreeDigest $recovery);kind='web'}
+        )}
+        $context=[pscustomobject]@{root=$Fixture;php=$I.php;php_ini=$I.php_ini;key=$I.key;log=$I.log}
+        $original=(Get-Item Function:Invoke-PosRuntimeFixedPhp).ScriptBlock
+        $script:labRetentionFixtureRoot=$Fixture
+        $script:labRetentionFixtureRecord=$record
+        function script:Invoke-PosRuntimeFixedPhp([object]$I,[string]$Transaction,[string]$Tool,[string[]]$Arguments,[string]$InputText='',[int]$Timeout=600){
+            if($I.root -cne $script:labRetentionFixtureRoot -or $Tool -cne 'pos-runtime-control.php' -or $Transaction -or $Arguments.Count -ne 3 -or $Arguments[0] -cne 'retention' -or $Arguments[1] -cne $I.root -or $Arguments[2] -cne '30'){throw 'Unexpected fixture-only retention inventory call.'}
+            [pscustomobject]@{records=@($script:labRetentionFixtureRecord);active_changed=$false}
+        }
+        try{
+            $denied=$false
+            try{Invoke-PosRuntimeRetention $context $Manager 30 $tx $backup -Confirmed|Out-Null}catch{$denied=$true}
+            if(-not $denied -or -not(Test-Path -LiteralPath $retired)){throw 'Retirement without offline copy confirmation was allowed.'}
+            $wrong=Join-Path $backups 'wrong.posbackup';[IO.File]::WriteAllText($wrong,'not this verified backup')
+            $denied=$false
+            try{Invoke-PosRuntimeRetention $context $Manager 30 $tx $wrong -Confirmed -OfflineCopyConfirmed|Out-Null}catch{$denied=$true}
+            if(-not $denied -or -not(Test-Path -LiteralPath $retired) -or -not(Test-Path -LiteralPath $recovery)){throw 'Incorrect backup damaged the retirement fixture.'}
+            $result=Invoke-PosRuntimeRetention $context $Manager 30 $tx $backup -Confirmed -OfflineCopyConfirmed
+            if($result.state -cne 'removed_retired_generation' -or $result.active_changed -or (Test-Path -LiteralPath $retired) -or (Test-Path -LiteralPath $recovery) -or [IO.File]::ReadAllText($active) -cne 'never retire this' -or (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ine $OriginalDigest -or @(Get-ChildItem -LiteralPath $work -Force -Directory -Filter '.retention-verify-*').Count){throw 'Native fixture retirement did not preserve exact backup or clean protected scratch.'}
+            $retry=Invoke-PosRuntimeRetention $context $Manager 30 $tx $backup -Confirmed -OfflineCopyConfirmed
+            if($retry.state -cne 'already_removed' -or $retry.active_changed){throw 'Native fixture retirement retry is not idempotent.'}
+        }finally{
+            Set-Item Function:script:Invoke-PosRuntimeFixedPhp $original
+            Remove-Variable labRetentionFixtureRoot,labRetentionFixtureRecord -Scope Script -ErrorAction SilentlyContinue
+        }
+    } $installation (Join-Path $root 'management') $safeFixture $historyBackup[0].FullName $selected[0].backup_sha256
+}finally{
+    if(Test-Path -LiteralPath $safeFixture){Remove-Item -LiteralPath $safeFixture -Recurse -Force}
+}
+$fixtureAfter=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
+$fixturePidsAfter=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|ForEach-Object{$_.ProcessId})
+if(($fixturePids -join ',') -cne ($fixturePidsAfter -join ',') -or $fixtureFinance.logical.sha256 -cne $fixtureAfter.logical.sha256 -or $fixtureFinance.privileges.sha256 -cne $fixtureAfter.privileges.sha256 -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $retentionPointer -or (Get-FileHash -LiteralPath $historyBackup[0].FullName -Algorithm SHA256).Hash -ine $selected[0].backup_sha256){throw 'Retirement fixture disturbed actual disposable store.'}
+Write-Host 'PASS native isolated retirement with actual encrypted pre-update backup, synthetic eligible inventory, confirmation/backup denial, exact removal, idempotence and unchanged actual store services/data.'
+
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
 if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}
