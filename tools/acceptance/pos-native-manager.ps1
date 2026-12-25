@@ -52,10 +52,22 @@ if(-not $backup.integrity_verified){throw 'Manager backup did not verify.'}
 & $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime '03:00'|Out-Null
 $taskName="$prefix-Apache-FullBackup";$task=Get-ScheduledTask -TaskName $taskName
 if($task.Actions.Arguments -notlike "*$launcher*"){throw 'Scheduled task does not use fixed bootstrap.'}
+$started=[DateTime]::Now.AddSeconds(-2)
 Start-ScheduledTask -TaskName $taskName
-$ok=$false
-for($n=0;$n -lt 90;$n++){Start-Sleep -Seconds 2;$latest=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -Raw|ConvertFrom-Json;if($latest.sha256 -ne $backup.sha256 -and $latest.integrity_verified -and (Get-ScheduledTask -TaskName $taskName).State -ne 'Running'){$ok=$true;break}}
-if(-not $ok){throw 'Fixed launcher scheduled backup failed.'}
+$ok=$false;$confirmed='';$lastState='unknown';$lastResult=-1
+for($n=0;$n -lt 90;$n++){
+    Start-Sleep -Seconds 2
+    $firstState=(Get-ScheduledTask -TaskName $taskName).State
+    $info=Get-ScheduledTaskInfo -TaskName $taskName
+    $lastState=(Get-ScheduledTask -TaskName $taskName).State;$lastResult=$info.LastTaskResult
+    if($firstState -ne 'Ready' -or $lastState -ne 'Ready' -or $info.LastRunTime -lt $started -or $lastResult -ne 0){$confirmed='';continue}
+    try{$latest=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -Raw|ConvertFrom-Json}catch{$confirmed='';continue}
+    if($latest.sha256 -eq $backup.sha256 -or -not $latest.integrity_verified){$confirmed='';continue}
+    if($confirmed -cne $latest.sha256){$confirmed=$latest.sha256;continue}
+    if((Get-FileHash -LiteralPath $latest.backup).Hash -ine $latest.sha256){throw 'Fixed launcher scheduled backup checksum differs.'}
+    $ok=$true;break
+}
+if(-not $ok){throw "Fixed launcher scheduled backup failed (state $lastState, result $lastResult)."}
 Write-Host 'PASS future scheduled backup follows committed manager through stable launcher.'
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
