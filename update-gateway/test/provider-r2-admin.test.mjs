@@ -39,6 +39,8 @@ test('R2 staging transport pins bucket identity and exact SHA, create-only write
     assert.ok(objects.has(keyFor(otherSha)));mode='wrong-checksum';await assert.rejects(r2.head(keyFor(sha)));
     await assert.rejects(ProviderStagingR2.open({...config,clientFactory}));
     const beforeBad=calls;
+    await assert.rejects(ProviderStagingR2.open({...config,origin:'https://pos-staging-'+config.stageId.slice(0,16)+'.lab.workers.dev',clientFactory}));
+    await assert.rejects(ProviderStagingR2.open({...config,origin:'https://pos-staging-'+config.stageId.slice(0,16)+'.lab.workers.dev',routeMode:'workers-dev-staging',workersDevAccount:'other',clientFactory}));
     await assert.rejects(ProviderStagingR2.open({...config,mode:'production',clientFactory}));await assert.rejects(ProviderStagingR2.open({...config,bucketName:'production',clientFactory}));assert.equal(calls,beforeBad);
     assert.equal(typeof r2.delete,'undefined');assert.equal(typeof r2.list,'undefined');
   }finally{r2.close();}

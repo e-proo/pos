@@ -3,7 +3,7 @@
 // The caller must also verify matching D1 policy before administrative use.
 import {S3Client,GetObjectCommand,PutObjectCommand,HeadObjectCommand} from '@aws-sdk/client-s3';
 import {sha256} from './core.mjs';
-import {markerKey,stagingMarker} from './provider-staging.mjs';
+import {markerKey,stagingMarker,selectStagingRoute} from './provider-staging.mjs';
 const ACCOUNT=/^[a-f0-9]{32}$/,BUCKET=/^pos-staging-[a-z0-9](?:[a-z0-9-]{1,44}[a-z0-9])?$/;
 const CREDENTIAL=/^[A-Za-z0-9_-]{16,256}$/;
 const KEY=/^sha256\/([a-f0-9]{64})$/;
@@ -17,8 +17,9 @@ function checksum(value){
 function exactSize(value){if(!Number.isSafeInteger(value)||value<1||value>1073741824)fail();return value;}
 export class ProviderStagingR2 {
   #client;#bucket;#marker;#markerDigest;
-  static async open({mode,accountId,bucketName,accessKeyId,secretAccessKey,stageId,origin,betaRootPin,clientFactory=config=>new S3Client(config)}){
+  static async open({mode,accountId,bucketName,accessKeyId,secretAccessKey,stageId,origin,betaRootPin,routeMode,workersDevAccount,clientFactory=config=>new S3Client(config)}){
     if(mode!=='provider-staging'||!ACCOUNT.test(accountId)||!BUCKET.test(bucketName)||!CREDENTIAL.test(accessKeyId)||!CREDENTIAL.test(secretAccessKey)||typeof clientFactory!=='function')fail();
+    try{selectStagingRoute(stageId,origin,routeMode,workersDevAccount);}catch{fail();}
     const marker=stagingMarker({stageId,origin,betaRootPin});
     const config={endpoint:'https://'+accountId+'.r2.cloudflarestorage.com',region:'auto',forcePathStyle:true,followRegionRedirects:false,maxAttempts:1,
       credentials:{accessKeyId,secretAccessKey},requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'};

@@ -4,16 +4,23 @@ import {readFileSync} from 'node:fs';
 import {Miniflare} from 'miniflare';
 import {SqlStore,sha256} from '../core.mjs';
 import staging,{markerKey,stagingMarker,verifyStagingBindings} from '../provider-staging.mjs';
-const origin='https://pos-staging.example.test',stageId='a'.repeat(64),betaRootPin='b'.repeat(64);
-const marker=stagingMarker({stageId,origin,betaRootPin});
+const stageId='a'.repeat(64),betaRootPin='b'.repeat(64);
+const worker='pos-staging-'+stageId.slice(0,16),account='isolated-lab';
 const sql=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const statements=s=>s.match(/CREATE TRIGGER[\s\S]*?END;|CREATE (?:TABLE|INDEX)[\s\S]*?;/g);
-test('separate provider staging requires two matching resource identities, pins and ingress; no customer production',async()=>{
+for(const kind of ['custom-domain','workers-dev-staging'])test('separate provider staging '+kind+' requires matching identities, pins and ingress; no customer production',async()=>{
+  const workersDev=kind==='workers-dev-staging';
+  const origin=workersDev?'https://'+worker+'.'+account+'.workers.dev':'https://pos-staging.example.test';
+  const marker=stagingMarker({stageId,origin,betaRootPin});
+  const routeEnv=workersDev?{POS_STAGING_ROUTE_MODE:'workers-dev-staging',POS_STAGING_WORKERS_DEV_ACCOUNT:account}:{};
+  const mfRouteEnv=Object.fromEntries(Object.entries(routeEnv).map(([k,value])=>[k,{type:'text',value}]));
   assert.throws(()=>stagingMarker({stageId,origin:'https://updates.example.test',betaRootPin}));
   assert.throws(()=>stagingMarker({stageId,origin:'https://pos-staging.name.workers.dev',betaRootPin}));
+  for(const host of ['https://preview-'+worker+'.'+account+'.workers.dev','https://'+worker+'.a.b.workers.dev','http://'+worker+'.'+account+'.workers.dev','https://'+worker+'.'+account+'.workers.dev:443','https://'+worker+'.'+account+'.workers.dev/','https://'+worker+'.'+account+'.workers.dev.evil.invalid','https://pos-staging-'+'0'.repeat(16)+'.'+account+'.workers.dev'])
+    assert.throws(()=>stagingMarker({stageId,origin:host,betaRootPin}));
   const mf=new Miniflare({workers:[{config:{
     name:'pos-staging-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'provider-staging.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:Object.fromEntries(['core.mjs','provider-staging.mjs'].map(n=>[n,{type:'esm',contents:sql(n)}]))},
-    env:{POS_GATEWAY_MODE:{type:'text',value:'provider-staging'},POS_STAGING_ORIGIN:{type:'text',value:origin},POS_STAGING_ID:{type:'text',value:stageId},POS_STAGING_BETA_ROOT_PIN:{type:'text',value:betaRootPin},STAGING_DB:{type:'d1',id:'pos-staging-test'},STAGING_PACKAGES:{type:'r2',name:'pos-staging-test'}}
+    env:{...mfRouteEnv,POS_GATEWAY_MODE:{type:'text',value:'provider-staging'},POS_STAGING_ORIGIN:{type:'text',value:origin},POS_STAGING_ID:{type:'text',value:stageId},POS_STAGING_BETA_ROOT_PIN:{type:'text',value:betaRootPin},STAGING_DB:{type:'d1',id:'pos-staging-test'},STAGING_PACKAGES:{type:'r2',name:'pos-staging-test'}}
   },dev:{rootPath:new URL('../',import.meta.url).pathname}}],logRequests:false,enableDevRegistry:false,telemetry:{enabled:false}});
   try{
     const db=await mf.getD1Database('STAGING_DB'),bucket=await mf.getR2Bucket('STAGING_PACKAGES'),s=new SqlStore(db);
@@ -34,6 +41,7 @@ test('separate provider staging requires two matching resource identities, pins 
     assert.ok(await verifyStagingBindings({db,bucket,stageId,origin,betaRootPin}));
     await assert.rejects(verifyStagingBindings({db,bucket,stageId:'0'.repeat(64),origin,betaRootPin}));
     await assert.rejects(verifyStagingBindings({db,bucket,stageId,origin,betaRootPin:'0'.repeat(64)}));
+    await assert.rejects(verifyStagingBindings({db,bucket,stageId,origin:workersDev?'https://pos-staging.example.test':'https://'+worker+'.'+account+'.workers.dev',betaRootPin}));
     await assert.rejects(s.run('UPDATE provider_staging_identity SET origin=? WHERE id=1','https://pos-staging.other.test'));
     await assert.rejects(s.run('DELETE FROM provider_staging_identity'));
     await assert.rejects(s.run('INSERT INTO customers VALUES(?,?,?)','real-customer',1,'beta'));
@@ -41,6 +49,17 @@ test('separate provider staging requires two matching resource identities, pins 
     await s.run('INSERT INTO customers VALUES(?,?,?)','stg-shop',1,'beta');
     await assert.rejects(s.run('UPDATE customers SET channel=? WHERE id=?','stable','stg-shop'));
     const support='1'.repeat(64),device='2'.repeat(64);
+    const directEnv={POS_GATEWAY_MODE:'provider-staging',POS_STAGING_ID:stageId,POS_STAGING_ORIGIN:origin,POS_STAGING_BETA_ROOT_PIN:betaRootPin,STAGING_DB:db,STAGING_PACKAGES:bucket,...routeEnv};
+    const direct=(url,overrides={})=>staging.fetch(new Request(url+'/v1/private/check',{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.1','Content-Type':'application/json',Authorization:'Bearer '+device},body:'{}'}),{...directEnv,...overrides});
+    assert.equal((await direct('https://preview.invalid')).status,404);
+    assert.equal((await direct(origin,{POS_GATEWAY_MODE:'production'})).status,503);
+    if(workersDev){
+      assert.equal((await direct(origin,{POS_STAGING_ROUTE_MODE:undefined})).status,503);
+      assert.equal((await direct(origin,{POS_STAGING_WORKERS_DEV_ACCOUNT:'different'})).status,503);
+      assert.equal((await direct(origin,{POS_STAGING_ROUTE_MODE:'custom-domain'})).status,503);
+    }else{
+      assert.equal((await direct(origin,{POS_STAGING_ROUTE_MODE:'workers-dev-staging',POS_STAGING_WORKERS_DEV_ACCOUNT:account})).status,503);
+    }
     await assert.rejects(s.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','real-admin','stg-shop',await sha256(support),1,now+3600));
     await s.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','stg-admin','stg-shop',await sha256(support),1,now+3600);
     assert.equal((await dispatch('public/check',{channel:'stable'})).status,404);

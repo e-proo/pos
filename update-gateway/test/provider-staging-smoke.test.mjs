@@ -5,8 +5,9 @@ import {TestPublisher} from '../test-publisher.mjs';
 import {fixture,verifyFixture,approver,publisher} from './fixtures.mjs';
 import {LocalD1,LocalR2} from './local-adapter.mjs';
 import {runStagingNetworkSmoke} from '../provider-staging-smoke.mjs';
-const config={format:1,mode:'provider-staging',accountId:'a'.repeat(32),databaseId:'12345678-1234-1234-1234-123456789abc',bucketName:'pos-staging-lab',stageId:'b'.repeat(64),origin:'https://pos-staging.example.test',betaRootPin:'c'.repeat(64)};
-test('provider field smoke uses exact reviewed digest, two ranges, revokes only newly enrolled fixture and cleans on denial',async()=>{
+const customConfig={format:1,mode:'provider-staging',accountId:'a'.repeat(32),databaseId:'12345678-1234-1234-1234-123456789abc',bucketName:'pos-staging-lab',stageId:'b'.repeat(64),origin:'https://pos-staging.example.test',betaRootPin:'c'.repeat(64)};
+for(const kind of ['custom-domain','workers-dev-staging'])test('provider field smoke '+kind+' uses exact reviewed digest, two ranges, revokes only newly enrolled fixture and cleans on denial',async()=>{
+  const config=kind==='custom-domain'?customConfig:{...customConfig,origin:'https://pos-staging-'+customConfig.stageId.slice(0,16)+'.isolated-lab.workers.dev',routeMode:'workers-dev-staging',workersDevAccount:'isolated-lab'};
   const db=new LocalD1(),bucket=new LocalR2(),store=new SqlStore(db),now=Math.floor(Date.now()/1000),supportToken='2'.repeat(64);
   try{
     await store.run('INSERT INTO customers VALUES(?,?,?)','stg-shop',1,'beta');

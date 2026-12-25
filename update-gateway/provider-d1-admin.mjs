@@ -2,7 +2,7 @@
 // no automatic publication, no DDL. Use only from the later isolated admin
 // command after explicit provider resource approval; actual provider tests
 // are still needed (including batch atomicity and NULL/numeric binding).
-import {verifyStagingBindings} from './provider-staging.mjs';
+import {verifyStagingBindings,selectStagingRoute} from './provider-staging.mjs';
 const BRAND=Symbol('staging-d1');
 const ACCOUNT=/^[a-f0-9]{32}$/;
 const DATABASE=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -25,7 +25,8 @@ async function readResponse(response){
 }
 export class ProviderStagingD1 {
   #url;#token;#fetch;#statements=new WeakMap();
-  static async open({mode,accountId,databaseId,token,stageId,origin,betaRootPin,bucket,fetchImpl=fetch}){
+  static async open({mode,accountId,databaseId,token,stageId,origin,betaRootPin,routeMode,workersDevAccount,bucket,fetchImpl=fetch}){
+    try{selectStagingRoute(stageId,origin,routeMode,workersDevAccount);}catch{fail();}
     const candidate=new ProviderStagingD1(BRAND,{mode,accountId,databaseId,token,fetchImpl});
     try{await verifyStagingBindings({db:candidate,bucket,stageId,origin,betaRootPin});return candidate;}catch{fail();}
   }

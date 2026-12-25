@@ -12,7 +12,7 @@ import {SqlStore,sha256,random} from '../core.mjs';
 import {PublisherAuthority} from '../publisher-authority.mjs';
 import {stagingMarker,markerKey} from '../provider-staging.mjs';
 const exec=promisify(execFile),php=process.env.POS_TEST_PHP??'php';
-test('staging authority uses both attested transports, exact PHP review and separate roles; no Stable/public or production',async()=>{
+for(const kind of ['custom-domain','workers-dev-staging'])test('staging authority '+kind+' uses both attested transports, exact PHP review and separate roles; no Stable/public or production',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'pos-staging-authority-')),db=new LocalD1();const store=new SqlStore(db);
   try{
     await exec(php,[fileURLToPath(new URL('../../tools/acceptance/pos-publisher-authority-fixture.php',import.meta.url)),dir,'staging'],{timeout:90000,maxBuffer:2*1024*1024});
@@ -20,6 +20,7 @@ test('staging authority uses both attested transports, exact PHP review and sepa
     db.db.exec(await readFile(new URL('../provider-staging-schema.sql',import.meta.url),'utf8'));
     await store.run('INSERT INTO publisher_policy VALUES(1,?,?,?,?)',pins.review_pin,pins.owner_pin,pins.beta_root_pin,pins.stable_root_pin);
     const provider={mode:'provider-staging',accountId:'a'.repeat(32),databaseId:'12345678-1234-1234-1234-123456789abc',bucketName:'pos-staging-test',token:'fake-provider-admin-token',accessKeyId:'b'.repeat(32),secretAccessKey:'c'.repeat(64),stageId:'d'.repeat(64),origin:'https://pos-staging.example.test',betaRootPin:pins.beta_root_pin};
+    if(kind==='workers-dev-staging')Object.assign(provider,{origin:'https://pos-staging-'+provider.stageId.slice(0,16)+'.isolated-lab.workers.dev',routeMode:kind,workersDevAccount:'isolated-lab'});
     const marker=stagingMarker(provider);
     await store.run('INSERT INTO provider_staging_identity VALUES(1,?,?,?,?)',provider.stageId,provider.origin,await sha256(marker),pins.beta_root_pin);
     const objects=new Map([[markerKey(),Buffer.from(marker)]]);let d1Requests=0,r2Writes=0;
@@ -55,6 +56,11 @@ test('staging authority uses both attested transports, exact PHP review and sepa
     const reviewPem=await read('review.pem'),ownerPem=await read('owner.pem'),betaRoot=await read('beta-root.json'),stableRoot=await read('stable-root.json');
     const cfg={provider,php,reviewPem,ownerPem,betaRoot,stableRoot,now};
     assert.throws(()=>new PublisherAuthority({store,bucket:{},php,reviewPem,ownerPem,betaRoot,stableRoot,mode:'provider-staging'}));
+    if(kind==='workers-dev-staging'){
+      await assert.rejects(PublisherAuthority.openProviderStaging({...cfg,provider:{...provider,routeMode:undefined}}));
+      await assert.rejects(PublisherAuthority.openProviderStaging({...cfg,provider:{...provider,workersDevAccount:'wrong'}}));
+      assert.equal(d1Requests,0);
+    }
     await assert.rejects(PublisherAuthority.openProviderStaging({...cfg,ownerPem:reviewPem}));
     assert.equal(r2Writes,0);
     const authority=await PublisherAuthority.openProviderStaging(cfg);

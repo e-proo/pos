@@ -48,6 +48,8 @@ test('D1 staging transport preserves typed bindings and single atomic request; c
     assert.throws(()=>q('DROP TABLE t'));assert.throws(()=>q('SELECT 1; DROP TABLE t'));
     assert.throws(()=>q('SELECT ?',true));
     assert.throws(()=>new ProviderStagingD1(config));
+    await assert.rejects(ProviderStagingD1.open({...config,origin:'https://pos-staging-'+stageId.slice(0,16)+'.lab.workers.dev',bucket,fetchImpl}));
+    await assert.rejects(ProviderStagingD1.open({...config,origin:'https://pos-staging-'+stageId.slice(0,16)+'.lab.workers.dev',routeMode:'workers-dev-staging',workersDevAccount:'other',bucket,fetchImpl}));
     await assert.rejects(ProviderStagingD1.open({...config,mode:'production',bucket,fetchImpl}));assert.equal(calls,before);
     await assert.rejects(ProviderStagingD1.open({...config,stageId:'0'.repeat(64),bucket,fetchImpl}));assert.equal(calls,before+1);
     const afterAttest=calls;

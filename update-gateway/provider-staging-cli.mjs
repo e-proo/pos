@@ -5,7 +5,7 @@ import {lstat,readFile,readdir,realpath} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PublisherAuthority} from './publisher-authority.mjs';
-import {stagingMarker} from './provider-staging.mjs';
+import {stagingMarker,selectStagingRoute} from './provider-staging.mjs';
 import {sha256} from './core.mjs';
 const hex=/^[a-f0-9]{64}$/,Id=/^[a-zA-Z0-9_-]{1,100}$/;
 const requireTrue=v=>{if(!v)throw Error('staging administrator input rejected');};
@@ -18,19 +18,25 @@ async function regular(path,max){
   const data=await readFile(p);requireTrue(data.length===s.size);return data;
 }
 export function parseStagingConfig(value){
-  requireTrue(exactKeys(value,['format','mode','accountId','databaseId','bucketName','stageId','origin','betaRootPin'])&&value.format===1&&value.mode==='provider-staging');
+  const base=['format','mode','accountId','databaseId','bucketName','stageId','origin','betaRootPin'];
+  const workersDev=exactKeys(value,[...base,'routeMode','workersDevAccount'])&&value.routeMode==='workers-dev-staging';
+  requireTrue((exactKeys(value,base)||workersDev)&&value.format===1&&value.mode==='provider-staging');
   requireTrue(/^[a-f0-9]{32}$/.test(value.accountId)&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value.databaseId)&&/^pos-staging-[a-z0-9][a-z0-9-]{1,44}[a-z0-9]$/.test(value.bucketName));
-  requireTrue(hex.test(value.stageId)&&hex.test(value.betaRootPin)&&/^https:\/\/pos-staging\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value.origin)&&!value.origin.endsWith('.workers.dev'));
+  requireTrue(typeof value.stageId==='string'&&value.stageId.length===64&&hex.test(value.stageId)&&typeof value.betaRootPin==='string'&&value.betaRootPin.length===64&&hex.test(value.betaRootPin));
+  const route=selectStagingRoute(value.stageId,value.origin,value.routeMode,value.workersDevAccount);
+  requireTrue(workersDev?route.kind==='workers-dev-staging'&&route.account===value.workersDevAccount:route.kind==='custom-domain');
   return Object.freeze({...value});
 }
 // Public-config-only renderer; no SDK, provider credentials or deployment.
 export function renderStagingWorkerConfig(value){
   const v=parseStagingConfig(value),host=new URL(v.origin).hostname;
   const name='pos-staging-'+v.stageId.slice(0,16);
+  const workersDev=v.routeMode==='workers-dev-staging';
   return {
     name,main:'provider-staging.mjs',compatibility_date:'2026-12-01',account_id:v.accountId,
-    workers_dev:false,preview_urls:false,routes:[{pattern:host,custom_domain:true,previews_enabled:false}],
-    vars:{POS_GATEWAY_MODE:'provider-staging',POS_STAGING_ORIGIN:v.origin,POS_STAGING_ID:v.stageId,POS_STAGING_BETA_ROOT_PIN:v.betaRootPin},
+    workers_dev:workersDev,preview_urls:false,routes:workersDev?[]:[{pattern:host,custom_domain:true,previews_enabled:false}],
+    vars:{POS_GATEWAY_MODE:'provider-staging',POS_STAGING_ORIGIN:v.origin,POS_STAGING_ID:v.stageId,POS_STAGING_BETA_ROOT_PIN:v.betaRootPin,
+      ...(workersDev?{POS_STAGING_ROUTE_MODE:'workers-dev-staging',POS_STAGING_WORKERS_DEV_ACCOUNT:v.workersDevAccount}:{})},
     d1_databases:[{binding:'STAGING_DB',database_name:name,database_id:v.databaseId}],
     r2_buckets:[{binding:'STAGING_PACKAGES',bucket_name:v.bucketName}]
   };

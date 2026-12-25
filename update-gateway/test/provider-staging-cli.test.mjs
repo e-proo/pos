@@ -41,3 +41,19 @@ test('staging operator CLI requires exact target, local bundle, per-action role 
   assert.throws(()=>parseAction([configFile,keys,'status','release','public']));
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('workers.dev opt-in is exact dedicated synthetic stage, cannot enable previews or custom route',async()=>{
+ const name='pos-staging-'+config.stageId.slice(0,16),account='isolated-testing';
+ const origin='https://'+name+'.'+account+'.workers.dev';
+ const v={...config,origin,routeMode:'workers-dev-staging',workersDevAccount:account};
+ assert.deepEqual(parseStagingConfig(v),v);
+ const w=renderStagingWorkerConfig(v);
+ assert.equal(w.name,name);assert.equal(w.workers_dev,true);assert.equal(w.preview_urls,false);assert.deepEqual(w.routes,[]);
+ assert.equal(w.vars.POS_STAGING_ROUTE_MODE,'workers-dev-staging');assert.equal(w.vars.POS_STAGING_WORKERS_DEV_ACCOUNT,account);
+ assert.equal(w.vars.POS_STAGING_ORIGIN,origin);assert.equal(w.vars.POS_GATEWAY_MODE,'provider-staging');
+ for(const wrong of [{...config,origin},{...v,workersDevAccount:'other'},{...v,origin:config.origin},{...v,routeMode:'production'},{...v,mode:'production'},{...v,origin:'https://preview-'+name+'.'+account+'.workers.dev'},{...v,origin:origin+'/anything'},{...v,origin:origin+':443'},{...v,origin:'http://'+name+'.'+account+'.workers.dev'},{...v,stageId:'0'.repeat(64)},{...v,origin:origin+'\n'},{...v,origin:'https://'+name+'.'+account+'\n.workers.dev'},{...v,stageId:config.stageId+'\n'},{...v,betaRootPin:config.betaRootPin+'\n'},{...v,preview_urls:true}])assert.throws(()=>parseStagingConfig(wrong));
+ const pins={review_pin:'d'.repeat(64),owner_pin:'e'.repeat(64),beta_root_pin:config.betaRootPin,stable_root_pin:'f'.repeat(64)};
+ const plan=await renderStagingIdentityPlan(v,pins);const legacy=await renderStagingIdentityPlan(config,pins);
+ assert.equal(plan.identity_batch[1].params[1],origin);assert.notEqual(plan.marker.sha256,legacy.marker.sha256);
+ assert.equal(plan.commercial,false);assert.equal(plan.marker.only_if_absent,true);
+});
