@@ -20,7 +20,14 @@ function CheckTables([hashtable]$Before,[hashtable]$After){foreach($t in $Before
 $schema=((Php @((Join-Path $deployment 'pos-application-plan.php'),'schema') ((Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $i.state.database)+"`n")).Output|ConvertFrom-Json).schema_version
 $epoch=(git show -s --format=%ct $env:GITHUB_SHA).Trim()
 $publisher=Join-Path $PSScriptRoot 'pos-native-update-publisher.php'
-$result=(Php @($publisher,(Get-Location).Path,$Root,$Lab,$env:GITHUB_SHA,$epoch,[string]$schema) '' 600).Output|ConvertFrom-Json
+# Shared Microsoft VC++ can already be newer than the pinned offline installer.
+# Read the actual owned runtime binaries and registry before minting a lab-only
+# compatibility descriptor and signing fixture packages. Do not weaken the
+# production measured-runtime equality check or downgrade a shared runtime.
+$native=Import-Module (Join-Path $windows 'PosRuntimeNative.psm1') -PassThru
+$measured=& $native {param($I) Assert-PosRuntimeOwnedServices $I -Running;Get-PosWebRuntimeVersions $I} $i
+Write-Host ('Measured signed-apply lab runtime: Apache '+$measured.apache+', PHP '+$measured.php+', MariaDB '+$measured.mariadb+', VC '+$measured.vc)
+$result=(Php @($publisher,(Get-Location).Path,$Root,$Lab,$env:GITHUB_SHA,$epoch,[string]$schema) ($measured|ConvertTo-Json -Compress) 600).Output|ConvertFrom-Json
 $newSchema=[long]$result.new_schema
 $updater=Join-Path $windows 'Update-PosApplication.ps1';$db=[string]$i.state.database
 function Run-UiFixture([string]$Mode){

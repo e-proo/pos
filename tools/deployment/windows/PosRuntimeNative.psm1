@@ -411,7 +411,7 @@ function Get-PosApplicationNativeOffer([object]$I,[string]$Manager,[string]$Cata
     $d=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
     $versions=Get-PosWebRuntimeVersions $I
     foreach($kind in @('apache','php','mariadb','vc')){
-        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw 'Measured native runtime differs from trusted descriptor. Resolve runtime servicing first.'}
+        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw ('Measured native runtime differs from trusted descriptor for '+$kind+'. Resolve runtime servicing first.')}
     }
     $tool=Join-Path $Manager 'pos-application-plan.php';[void](Assert-PosRuntimeRegular $tool)
     $db=[string]$I.state.database
@@ -724,7 +724,7 @@ function Get-PosManagerNativeOffer([object]$I,[string]$Catalog,[string]$Package,
     $d=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
     $versions=Get-PosWebRuntimeVersions $I
     foreach($kind in @('apache','php','mariadb','vc')){
-        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw 'Measured native runtime differs from trusted descriptor. Resolve runtime servicing first.'}
+        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw ('Measured native runtime differs from trusted descriptor for '+$kind+'. Resolve runtime servicing first.')}
     }
     $schema=Get-PosRuntimeSchema $I
     if($Delivery){

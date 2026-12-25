@@ -13,7 +13,14 @@ function fId(OpenSSLAsymmetricKey $k):string{return PosUpdateTrust::publicKeyId(
 function h(string $p):string{return hash_file('sha256',$p);}
 function put(string $path,string $raw):void{if(file_exists($path)||file_put_contents($path,$raw)!==strlen($raw))throw new RuntimeException('Fixture output failed.');}
 $control=$install.'/control';$out=$lab.'/v2-apply';mkdir($out,0700);
-$now=time();$rt=['apache'=>'2.4.72','php'=>'8.4.29','mariadb'=>'11.8.9','vc'=>'14.52.37025.0'];$rk=fKey();$ck=fKey();$pk=fKey();$keys=[$rk,$ck,$pk];
+// The hosted Windows image may contain a newer shared x64 VC package.
+// The three private runtimes must be the exact reviewed bundle versions.
+// Bind the actually measured compatible VC version instead of pretending
+// the installer downgraded Windows to its minimum pinned requirement.
+$rt=json_decode(stream_get_contents(STDIN),true,flags:JSON_THROW_ON_ERROR);
+if(!is_array($rt)||count($rt)!==4||($rt['apache']??null)!=='2.4.72'||($rt['php']??null)!=='8.4.29'||($rt['mariadb']??null)!=='11.8.9'||
+    !is_string($rt['vc']??null)||!preg_match('/\A14\.[0-9]{1,2}\.[0-9]{1,6}\.[0-9]{1,6}\z/D',$rt['vc'])||version_compare($rt['vc'],'14.52.37025.0','<'))throw new RuntimeException('Measured disposable runtime differs from reviewed bundle or compatible VC minimum.');
+$now=time();$rk=fKey();$ck=fKey();$pk=fKey();$keys=[$rk,$ck,$pk];
 $root=PosUpdateTrust::sign(['format'=>1,'kind'=>'root','product'=>'pos','domain'=>'beta','version'=>1,'issued_at'=>$now-60,'expires_at'=>$now+86400,
     'keys'=>array_map(static fn($k)=>['id'=>fId($k),'pem'=>fPem($k)],$keys),
     'roles'=>['root'=>['keyids'=>[fId($rk)],'threshold'=>1],'catalog'=>['keyids'=>[fId($ck)],'threshold'=>1],'package'=>['keyids'=>[fId($pk)],'threshold'=>1]]],$rk);
