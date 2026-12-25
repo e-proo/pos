@@ -459,7 +459,24 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
             }}finally{$d.Dispose()}
         })
-        $form.Add_Resize({$max=[Math]::Max(300,$form.ClientSize.Width-75);foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){$l.MaximumSize=[Drawing.Size]::new($max,0)}})
+        function SizeCenterLayout{
+            # AutoSize is needed vertically, but an unconstrained FlowLayoutPanel
+            # chooses its preferred width instead of wrapping to the actual viewport.
+            $viewport=[Math]::Max(240,$form.ClientSize.Width-[Windows.Forms.SystemInformation]::VerticalScrollBarWidth-4)
+            $layout.MaximumSize=[Drawing.Size]::new($viewport,0)
+            $layout.MinimumSize=[Drawing.Size]::new($viewport,0)
+            $layout.Width=$viewport
+            $contentWidth=[Math]::Max(200,$viewport-$layout.Padding.Horizontal-$row.Margin.Horizontal)
+            $row.MaximumSize=[Drawing.Size]::new($contentWidth,0)
+            $row.MinimumSize=[Drawing.Size]::new($contentWidth,0)
+            $row.Width=$contentWidth
+            foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){
+                $l.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$contentWidth-$l.Margin.Horizontal),0)
+            }
+            $layout.PerformLayout();$row.PerformLayout()
+        }
+        $form.Add_Resize({SizeCenterLayout})
+        SizeCenterLayout
         $form.Add_FormClosing({param($sender,$e);if($u.busy){$e.Cancel=$true;$banner.Text='انتظر انتهاء العملية الحالية قبل إغلاق المركز.'}})
         $form.Add_Shown({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
         RefreshControls
@@ -470,10 +487,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             foreach($factor in @(1,2)){
                 if($factor -eq 2){$form.Scale([Drawing.SizeF]::new(2,2))}
                 foreach($width in @(1024,1366,1920)){
-                    $form.ClientSize=[Drawing.Size]::new($width-48,680);$form.PerformLayout();$layout.Dock='None';$layout.Width=$width-48;$layout.PerformLayout();$row.PerformLayout()
+                    $form.ClientSize=[Drawing.Size]::new($width-48,680);SizeCenterLayout;$form.PerformLayout();$layout.PerformLayout();$row.PerformLayout()
                     $buttons=@($row.Controls|Where-Object{$_ -is [Windows.Forms.Button]})
-                    $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($row.ClientSize.Width+2)}).Count
-                    Write-Host "CENTER: width=$width scale=$factor panel=$($row.ClientSize.Width) buttons=$($buttons.Count) overflow=$overflow"
+                    $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($row.ClientSize.Width+2) -or $_.Top -lt 0 -or $_.Bottom -gt ($row.ClientSize.Height+2)}).Count
+                    $minHeight=($buttons|Measure-Object Height -Minimum).Minimum
+                    Write-Host "CENTER: width=$width scale=$factor panel=$($row.ClientSize.Width)x$($row.ClientSize.Height) buttons=$($buttons.Count) minHeight=$minHeight overflow=$overflow"
                     if(-not $form.RightToLeftLayout -or $buttons.Count -ne 9 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
                     if($apply.Enabled -or $download.Enabled){throw 'Unverified update controls must be disabled.'}
                     $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false}
