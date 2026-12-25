@@ -1,0 +1,64 @@
+name: POS focused print projection and PDF
+on:
+  push:
+    paths:
+      - 'tools/acceptance/pos-release-candidate.json'
+      - 'tools/acceptance/pos-print-core.php'
+      - 'tools/acceptance/pos-print-core-render.cjs'
+      - 'tools/acceptance/pos-print-core-render.py'
+      - 'tools/acceptance/pos-sale-document-print.php'
+      - 'tools/acceptance/pos-customer-export-visibility.php'
+      - 'app/Libraries/PrintDocument.php'
+      - 'app/Libraries/PrintFontPolicy.php'
+      - 'app/Libraries/SaleDocumentPrint.php'
+      - 'app/Libraries/CustomerStatementPrint.php'
+      - 'app/Libraries/CustomerStatementExport.php'
+      - 'app/Libraries/CustomerStatementFlat.php'
+      - 'app/Libraries/TableExportPolicy.php'
+      - 'app/Views/customers/statement_print.php'
+      - 'app/Views/customers/account_workspace_header.php'
+      - 'app/Views/customers/statement_pdf_dialog.php'
+      - 'app/Views/customers/receivables.php'
+      - 'app/Views/people/manage.php'
+      - 'app/Views/partial/pos_print_dialog.php'
+      - 'app/Language/**'
+      - 'public/js/pos-print-core.js'
+      - 'public/js/pos-pdf-text.js'
+      - 'public/js/print-fonts/**'
+      - 'public/images/logo.png'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/pos-ci-print-projection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  print-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, zip, bcmath, gd
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install exact app dependencies and PDF text verifier
+        run: |
+          composer install --no-dev --no-interaction --prefer-dist
+          npm ci --no-audit --no-fund
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Exercise actual PHP document projections and export visibility (synthetic inputs)
+        run: |
+          php tools/acceptance/pos-sale-document-print.php
+          php tools/acceptance/pos-customer-export-visibility.php
+      - name: Render actual local PDFs across four fonts and four paper layouts
+        env:
+          POS_PRINT_CORE_OUTPUT: ${{ runner.temp }}/pos-print-core-projection
+        run: python3 tools/acceptance/pos-print-core-render.py

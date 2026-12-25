@@ -10,6 +10,9 @@ if (!extension_loaded('intl') || !extension_loaded('bcmath')) {
 $root = dirname(__DIR__, 2);
 require $root . '/app/Libraries/CustomerStatementExport.php';
 require $root . '/app/Libraries/TableExportPolicy.php';
+require $root . '/app/Libraries/PrintDocument.php';
+require $root . '/app/Libraries/CustomerStatementPrint.php';
+require $root . '/app/Libraries/CustomerStatementFlat.php';
 
 $flag = null;
 
@@ -23,7 +26,13 @@ function esc(mixed $value, string $context = 'html'): string
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
-function view(string $name): string { return ''; }
+function view(string $name, array $data = []): string
+{
+    // Real export links and print dialog are now composed from partials.
+    // The application shell, navigation and unrelated controls are not exercised by this fixture.
+    return in_array($name, ['customers/account_workspace_header', 'customers/statement_pdf_dialog', 'partial/pos_print_dialog'], true)
+        ? render($name, $data) : '';
+}
 function lang(string $name, array $args = [], string $locale = ''): string { return $name; }
 function site_url(string $route): string { return '/' . $route; }
 function base_url(string $route): string { return '/' . $route; }
@@ -62,12 +71,17 @@ foreach ([null, 'off', 'on'] as $flag) {
     $statement = render('customers/statement_print', [
         'all' => false, 'from' => '2026-12-01', 'to' => '2026-12-21', 'today' => '2026-12-21',
         'customerId' => 7, 'customerName' => 'عميل تجريبي', 'storeName' => '', 'currencyCode' => 'YER',
-        'xlsxEnabled' => $hasExcel,
+        'xlsxEnabled' => $hasExcel, 'itemized' => false,
+        'purchases' => [], 'flat' => null, 'layout' => 'invoices',
+        'columns' => \App\Libraries\CustomerStatementFlat::columns(''),
+        'search' => '', 'sort' => 'date', 'direction' => 'asc',
+        'accountTab' => 'summary', 'splitWorkspace' => true, 'purchaseSummary' => null,
+        'page' => 1, 'receiptPage' => 1, 'ledgerPage' => 1,
         'period' => ['opening' => '0.00', 'closing' => '0.00', 'totals' => $zeroes, 'entries' => []],
     ]);
-    check(str_contains($statement, 'from=2026-12-01&amp;to=2026-12-21&amp;format=csv') === $csv, "$mode: statement CSV");
-    check(str_contains($statement, 'from=2026-12-01&amp;to=2026-12-21&amp;format=xlsx') === $hasExcel, "$mode: statement Excel");
-    check(str_contains($statement, 'dir="rtl"') && str_contains($statement, 'id="print-statement"'), "$mode: Arabic statement and print");
+    check(str_contains($statement, 'from=2026-12-01&amp;to=2026-12-21&amp;items=0&amp;tab=summary&amp;format=csv') === $csv, "$mode: statement CSV");
+    check(str_contains($statement, 'from=2026-12-01&amp;to=2026-12-21&amp;items=0&amp;tab=summary&amp;format=xlsx') === $hasExcel, "$mode: statement Excel");
+    check(str_contains($statement, 'id="print-statement"') && str_contains($statement, 'id="statement-pdf-dialog"'), "$mode: real statement print action and dialog");
 
     $debtors = render('customers/receivables', [
         'today' => '2026-12-21', 'search' => 'demo', 'filter' => 'overdue', 'sort' => 'outstanding',

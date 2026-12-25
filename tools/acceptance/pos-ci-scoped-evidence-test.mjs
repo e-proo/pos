@@ -40,3 +40,13 @@ test('style-only requires both the actual static job and exact distribution buil
  await assert.rejects(collectScopedEvidence(p(bj.map(j=>j.id===23?{...j,conclusion:'success'}:j)),sha,['style-build','styles']));
  await assert.rejects(collectScopedEvidence(p(bj,[]),sha,['style-build','styles']));
 });
+
+test('print-only fixture proof is not full UI, financial, database or release approval',async()=>{
+ assert.deepEqual(scope(['tools/acceptance/pos-print-core-render.py']),{profiles:['print'],full_required:false});
+ assert.deepEqual(scope(['tools/acceptance/pos-customer-export-visibility.php','.github/workflows/pos-ci-print-projection.yml']),{profiles:['print'],full_required:false});
+ assert.equal(scope(['app/Libraries/PrintDocument.php','tools/acceptance/pos-print-core-render.py']).full_required,true);
+ assert.equal(scope(['package-lock.json','tools/acceptance/pos-print-core-render.py']).full_required,true);
+ const print={...run,path:'.github/workflows/pos-ci-print-projection.yml'};
+ assert.equal((await collectScopedEvidence(provider([print],[{...job,name:'print-projection'}]),sha,['print'])).full_acceptance,false);
+ await assert.rejects(collectScopedEvidence(provider([print],[{...job,name:'print-projection',conclusion:'skipped'}]),sha,['print']));
+});

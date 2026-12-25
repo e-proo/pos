@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {GitHubEvidenceProvider} from '../../update-gateway/publisher-ci.mjs';
 const SHA=/^[a-f0-9]{40}$/,REPO='e-proo/pos',BRANCH='pos/development';
 const PROFILES=Object.freeze({
+  print:{path:'.github/workflows/pos-ci-print-projection.yml',required:['print-projection'],skipped:[],match:/^(?:tools\/acceptance\/(?:pos-print-core\.php|pos-print-core-render\.(?:cjs|py)|pos-sale-document-print\.php|pos-customer-export-visibility\.php)|\.github\/workflows\/pos-ci-print-projection\.yml)$/},
   styles:{path:'.github/workflows/pos-ci-style-assets.yml',required:['style-assets'],skipped:[],match:/^(?:public\/css\/pos-[a-z0-9-]+\.css|tools\/acceptance\/pos-ci-style-assets(?:-test)?\.mjs|\.github\/workflows\/pos-ci-style-assets\.yml)$/},
   'style-build':{path:'.github/workflows/build-release.yml',required:['Build','Validate Docker Image (no registry publication)'],skipped:['Prepare Legacy Preview Draft','Create Official Release (Draft)'],match:/$^/,steps:{Build:['Build frontend assets','Create distribution archives'],'Validate Docker Image (no registry publication)':['Build Docker image without pushing']}},
   schema:{path:'.github/workflows/pos-native-schema-focused.yml',required:['focused-schema'],skipped:[],match:/^(?:tools\/acceptance\/(?:pos56-financial-rehearsal\.py|pos-native-schema-acceptance\.ps1|pos-native-schema-console-test\.py|pos-native-schema-focused(?:-publisher|-gateway)?\.(?:ps1|php|mjs))|\.github\/workflows\/pos-native-schema-focused\.yml)$/},
