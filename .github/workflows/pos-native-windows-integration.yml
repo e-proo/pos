@@ -18,6 +18,7 @@ on:
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
       - 'update-gateway/**'
       - 'tools/acceptance/pos-native-manager-publisher.php'
@@ -62,6 +63,7 @@ jobs:
           @{state='center_status';application='fixture';application_sequence=1;manager='2.0.0';domain='beta';runtime=@{apache='2.4.0';php='8.4.0';mariadb='11.8.0';vc='14.52.0'};services=@('Running','Running');http_ready=$true;last_backup_utc=$null;last_check_utc=$null;open_shifts=0;pending=$false;gateway_configured=$false}|ConvertTo-Json -Compress
           '@ | Set-Content -LiteralPath $launcher -Encoding ASCII
             Import-Module ./tools/deployment/windows/PosMaintenanceNative.psm1 -Force
+            & ./tools/acceptance/pos-native-cashier-boundary.ps1 -Root $root -Launcher $launcher
             $result=Show-PosMaintenanceCenter -InstallRoot $root -Launcher $launcher -LayoutProbe
             if(@($result.layout).Count -ne 6 -or -not $result.background_status -or -not $result.offline_check -or -not $result.busy_close_blocked){throw 'UI primitive acceptance not completed.'}
             Write-Host 'PASS isolated native controls and real event/runspace with fixture responses; full HTTPS/live service integration remains separate.'
