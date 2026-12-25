@@ -39,8 +39,9 @@ final class PosRuntimeControl
         $next=isset($pending['components']['mariadb'])?self::NEXT_MARIA:self::NEXT;
         return !in_array($from,self::TERMINAL,true)&&(($next[$from]??null)===$to||($to==='rollback_pending'&&!in_array($from,['rollback_pending','rolled_back_locked'],true)));
     }
-    private static function pending(string $r):array{
-        $p=self::object($r.'/control/runtime-pending.json');
+    private static function pending(string $r):array{return self::transactionRecord($r.'/control/runtime-pending.json');}
+    private static function transactionRecord(string $path):array{
+        $p=self::object($path);
         if(!self::exact($p,['format','transaction','schema','app_sha256','old_sha256','next_sha256','catalog_sha256','package_sha256','manifest_sha256','candidate_id','sequence','original_versions','target_versions','components'])||$p['format']!==1||!is_string($p['transaction'])||!preg_match('/\A[a-f0-9]{32}\z/D',$p['transaction'])||!is_int($p['schema'])||!is_int($p['sequence'])||$p['sequence']<2||!is_string($p['candidate_id'])||!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{40}\z/D',$p['candidate_id']))self::fail('Invalid runtime pending identity.');
         foreach(['app_sha256','old_sha256','next_sha256','catalog_sha256','package_sha256','manifest_sha256'] as $key)if(!self::digest($p[$key]))self::fail('Invalid runtime pending digest.');
         foreach(['original_versions','target_versions','components'] as $key)if(!is_array($p[$key])||!$p[$key])self::fail('Invalid runtime pending versions.');
@@ -218,6 +219,90 @@ final class PosRuntimeControl
             return ['transaction'=>$id,'state'=>'aborted','active'=>false];
         });
     }
+    /**
+     * Retention inventory is read-only. It deliberately excludes abandoned and
+     * failed transactions, the latest successful generation for each component,
+     * all installation/service paths and every backup. The native adapter must
+     * reverify the exact encrypted backup before an explicitly confirmed purge.
+     */
+    public static function retentionInventory(string $installation,int $now,int $days=30):array{
+        if($days<30||$days>365||$now<=0)self::fail('Runtime retention must be between 30 and 365 days.');
+        $r=self::root($installation);
+        return self::locked($r,static function()use($r,$now,$days):array{
+            foreach(['runtime-pending.json','manager-pending.json','lan-pending.json','update-lan-continuation.json','backup-pending.json','FAILED.json'] as $name){
+                if(file_exists($r.'/control/'.$name)||is_link($r.'/control/'.$name))self::fail('Finish pending maintenance before reviewing runtime retention.');
+            }
+            if(self::gate($r))self::fail('Finish pending maintenance before reviewing runtime retention.');
+            $descriptor=self::object($r.'/control/update-trust.json');
+            $installedSequence=$descriptor['runtime_sequence']??null;
+            if(!is_int($installedSequence)||$installedSequence<1)self::fail('Runtime retention requires a measured installed descriptor.');
+            $records=[];$latest=[];$latestProof=[];$seen=[];
+            foreach(glob($r.'/control/runtime-work-*',GLOB_ONLYDIR)?:[] as $dir){
+                if(!preg_match('/\Aruntime-work-([a-f0-9]{32})\z/D',basename($dir),$m)||is_link($dir))self::fail('Unsafe runtime transaction history.');
+                $out=$dir.'/outcome.json';
+                if(!is_file($out)||is_link($out))self::fail('Incomplete runtime transaction history.');
+                $raw=self::object($out);
+                // Shared VC prerequisite does not retain private binary/data
+                // generations. Never include it in the deletion inventory.
+                if(($raw['kind']??null)==='vc'){
+                    $vc=self::object($dir.'/vc-completed.json');
+                    if(($raw['transaction']??null)!==$m[1]||($vc['transaction']??null)!==$m[1]||!self::digest($vc['pointer_sha256']??null)||!is_int($raw['sequence']??null)||$raw['sequence']>$installedSequence||isset($seen[$raw['sequence']]))self::fail('Invalid completed VC prerequisite history.');
+                    $seen[$raw['sequence']]=true;continue;
+                }
+                $p=self::transactionRecord($out);
+                if($p['transaction']!==$m[1])self::fail('Runtime history identity differs.');
+                $w=self::work($r,$p);$j=self::events($w,$p);
+                $state=$j['last']['state'];
+                if(!in_array($state,self::TERMINAL,true))self::fail('Runtime retention requires terminal history.');
+                $trafficPath=$w.'/traffic-ready.json';$traffic=self::object($trafficPath);
+                if(($traffic['transaction']??null)!==$p['transaction']||($traffic['traffic_ready']??null)!==true||($traffic['http_ready']??null)!==true||($traffic['services_ready']??null)!==true||($traffic['schema']??null)!==$p['schema']||!self::same($traffic['runtime_versions']??null,$state==='committed'?$p['target_versions']:$p['original_versions']))self::fail('Runtime history reopening evidence differs.');
+                if($state!=='committed')continue;
+                $seq=$p['sequence'];
+                if($seq>$installedSequence||isset($seen[$seq]))self::fail('Runtime history sequence conflicts with installed generation.');
+                $seen[$seq]=true;
+                $components=array_keys($p['components']);sort($components,SORT_STRING);
+                if(!$components||array_diff($components,['apache','php','mariadb']))self::fail('Unexpected retained runtime component.');
+                $plan=json_decode(self::read($w.'/native-swap.json'),true,16,JSON_THROW_ON_ERROR);
+                if(($plan['transaction']??null)!==$p['transaction']||($plan['manifest_sha256']??null)!==$p['manifest_sha256'])self::fail('Native retention material differs.');
+                $backup=$j['evidence']['backup_verified']['backup_sha256']??null;
+                if(!self::digest($backup))self::fail('Missing verified pre-update backup digest.');
+                $stamp=filemtime($trafficPath);
+                if($stamp===false||$stamp>$now)self::fail('Invalid runtime completion timestamp.');
+                $assets=[];
+                foreach($components as $component){
+                    if($seq>($latest[$component]??0)){$latest[$component]=$seq;$latestProof[$component]=['release_id'=>$p['candidate_id'],'manifest_sha256'=>$p['manifest_sha256'],'package_sha256'=>$p['package_sha256'],'version'=>$p['target_versions'][$component]];}
+                    $hash=$component==='mariadb'?($plan['slots']['binary']['old']??null):($plan['slots'][$component]['old']??null);
+                    if(!self::digest($hash))self::fail('Missing retained binary digest.');
+                    $assets[]=['relative'=>'native-retained/'.$component,'sha256'=>$hash,'kind'=>$component==='mariadb'?'maria':'web'];
+                    if($component==='mariadb'){
+                        $hash=$plan['slots']['data']['old']??null;if(!self::digest($hash))self::fail('Missing retained data digest.');
+                        $assets[]=['relative'=>'native-retained-data/mariadb','sha256'=>$hash,'kind'=>'maria'];
+                    }
+                }
+                if(!in_array('mariadb',$components,true)){
+                    $hash=$plan['recovery_php_sha256']??null;if(!self::digest($hash))self::fail('Missing independent old PHP digest.');
+                    $assets[]=['relative'=>'recovery-php','sha256'=>$hash,'kind'=>'web'];
+                }
+                $records[]=['transaction'=>$p['transaction'],'sequence'=>$seq,'components'=>$components,'completed_utc'=>gmdate('c',$stamp),'age_days'=>intdiv($now-$stamp,86400),'backup_sha256'=>$backup,'assets'=>$assets];
+            }
+            foreach(['apache','php','mariadb'] as $component){
+                $proof=$descriptor['runtime_component_proofs'][$component]??null;
+                if($proof===null&&!isset($latestProof[$component]))continue;
+                if(!is_array($proof)||!isset($latestProof[$component]))self::fail('Missing current component history.');
+                foreach($latestProof[$component] as $k=>$v)if(($proof[$k]??null)!==$v)self::fail('Current component differs from retained history.');
+            }
+            // A dual-component transition is indivisible for cleanup: if any
+            // member is still the newest recovery generation, keep all of it.
+            foreach($records as &$record){
+                $protected=false;foreach($record['components'] as $c)if($latest[$c]===$record['sequence'])$protected=true;
+                $record['eligible']=!$protected&&$record['age_days']>=$days;
+                $record['reason']=$protected?'latest_component_generation':($record['age_days']<$days?'retention_period':'requires_verified_backup_and_confirmation');
+            }unset($record);
+            usort($records,static fn(array $a,array $b):int=>$a['sequence']<=>$b['sequence']);
+            return ['retention_days'=>$days,'installed_runtime_sequence'=>$installedSequence,'records'=>$records,'active_changed'=>false];
+        });
+    }
+
     /** Release pending marker only after native confirms reopened healthy traffic. */
     public static function finish(string $installation,string $id,array $evidence):array{
         $r=self::root($installation);

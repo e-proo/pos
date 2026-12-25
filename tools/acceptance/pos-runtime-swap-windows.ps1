@@ -19,6 +19,37 @@ try {
         [IO.File]::WriteAllText((Join-Path $journal '000004.json'),'{}')
         Deny {Get-PosRuntimeJournalEvents $journal} 'Runtime journal gap fails closed'
         Remove-Item -LiteralPath (Join-Path $journal '000004.json')
+        # Synthetic retired generations only. The actual purge entry point is
+        # additionally gated by terminal history + exact encrypted backup.
+        $tx='1234567890abcdef1234567890abcdef';$retainedWork=Join-Path $work ('runtime-work-'+$tx)
+        $retired=Join-Path $retainedWork 'native-retained/php';$oldRecovery=Join-Path $retainedWork 'recovery-php'
+        foreach($path in @($retired,$oldRecovery)){[void][IO.Directory]::CreateDirectory($path);[IO.File]::WriteAllText((Join-Path $path 'old.txt'),'retired synthetic bytes')}
+        $asset1=[pscustomobject]@{relative='native-retained/php';sha256=(Get-PosRuntimeTreeDigest $retired);kind='web'}
+        $asset2=[pscustomobject]@{relative='recovery-php';sha256=(Get-PosRuntimeTreeDigest $oldRecovery);kind='web'}
+        $ret=[pscustomobject]@{transaction=$tx;sequence=2;eligible=$true;backup_sha256=('a'*64);assets=@($asset1,$asset2)}
+        $untouched=Join-Path $work 'live-business-marker';[IO.File]::WriteAllText($untouched,'live must remain')
+        Deny {Remove-PosRetainedRuntimeAssets $retainedWork $ret} 'Retention deletion requires explicit confirmation'
+        $ret.eligible=$false;Deny {Remove-PosRetainedRuntimeAssets $retainedWork $ret -Confirm} 'Protected retained generations cannot be removed';$ret.eligible=$true
+        $asset1.relative='../live';Deny {Remove-PosRetainedRuntimeAssets $retainedWork $ret -Confirm} 'Retention rejects arbitrary and traversal paths';$asset1.relative='native-retained/php'
+        [IO.File]::WriteAllText((Join-Path $oldRecovery 'old.txt'),'changed')
+        Deny {Remove-PosRetainedRuntimeAssets $retainedWork $ret -Confirm} 'All retention digests checked before removing any asset'
+        Assert ((Test-Path -LiteralPath $retired) -and (Test-Path -LiteralPath $oldRecovery) -and -not(Test-Path -LiteralPath (Join-Path $retainedWork 'retention-intent.json'))) 'Failed preflight leaves every generation and journal intact'
+        [IO.File]::WriteAllText((Join-Path $oldRecovery 'old.txt'),'retired synthetic bytes')
+        $result=Remove-PosRetainedRuntimeAssets $retainedWork $ret -Confirm
+        Assert ($result.state -ceq 'removed_retired_generation' -and -not(Test-Path -LiteralPath $retired) -and -not(Test-Path -LiteralPath $oldRecovery) -and [IO.File]::ReadAllText($untouched) -ceq 'live must remain') 'Retired assets only removed after exact approved selection'
+        Assert ((Remove-PosRetainedRuntimeAssets $retainedWork $ret -Confirm).state -ceq 'already_removed' -and (Test-Path -LiteralPath (Join-Path $retainedWork 'retention-completed.json'))) 'Completed retention is idempotent and auditable'
+        $tx2='abcdef1234567890abcdef1234567890';$interrupted=Join-Path $work ('runtime-work-'+$tx2)
+        $old1=Join-Path $interrupted 'native-retained/php';$old2=Join-Path $interrupted 'recovery-php'
+        foreach($path in @($old1,$old2)){[void][IO.Directory]::CreateDirectory($path);[IO.File]::WriteAllText((Join-Path $path 'old.txt'),'retired synthetic bytes')}
+        $ret.transaction=$tx2
+        $identity=[ordered]@{transaction=$tx2;sequence=$ret.sequence;backup_sha256=$ret.backup_sha256;assets=@($ret.assets)}
+        [IO.File]::WriteAllText((Join-Path $interrupted 'retention-intent.json'),(ConvertTo-Json -InputObject $identity -Depth 7 -Compress),[Text.UTF8Encoding]::new($false))
+        $trash=Join-Path $interrupted 'retention-trash-0';[IO.Directory]::Move($old1,$trash)
+        [IO.File]::WriteAllText((Join-Path $trash 'old.txt'),'unexpected')
+        Deny {Remove-PosRetainedRuntimeAssets $interrupted $ret -Confirm} 'Changed interrupted quarantine stops cleanup safely'
+        Assert (Test-Path -LiteralPath $old2) 'Another retired asset is untouched on quarantine mismatch'
+        [IO.File]::WriteAllText((Join-Path $trash 'old.txt'),'retired synthetic bytes')
+        Assert ((Remove-PosRetainedRuntimeAssets $interrupted $ret -Confirm).state -ceq 'removed_retired_generation') 'Interrupted quarantine rename resumes idempotently'
         $active=Join-Path $work 'live';$candidate=Join-Path $work 'candidate';$old=Join-Path $work 'retained'
         foreach($dir in @($active,$candidate)){[void][IO.Directory]::CreateDirectory((Join-Path $dir 'bin'))}
         [IO.File]::WriteAllText((Join-Path $active 'bin/version.txt'),'old')

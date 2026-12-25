@@ -3,7 +3,7 @@
 <# Fixed protected bootstrap entry point. The app cannot replace this launcher. #>
 [CmdletBinding()]param(
     [string]$InstallRoot='C:\ProgramData\POS',
-    [ValidateSet('Status','CenterStatus','Center','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab','RuntimePreview','RuntimeApply','RuntimeRecover')][string]$Action='Status',
+    [ValidateSet('Status','CenterStatus','Center','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab','RuntimePreview','RuntimeApply','RuntimeRecover','RuntimeRetentionPreview','RuntimeRetentionPurge')][string]$Action='Status',
     [string]$PackageDirectory,
     [string]$GatewayOrigin,[Security.SecureString]$ActivationCode,[ValidateRange(0,15)][int]$PackageIndex=0,[ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedPackageSha256,
     [string]$TrustRootFile,
@@ -12,6 +12,7 @@
     [ValidatePattern('^[a-f0-9]{32}$')][string]$RecoverTransaction,
     [switch]$ResumeCommitted,[switch]$ConfirmMaintenance,[switch]$ConfirmInitialize,[switch]$Scheduled,
     [switch]$CenterLayoutProbe,[switch]$ConfirmOfflineRecoveryKey,[switch]$ConfirmMaintenanceWindow,[string]$DailyTime='03:00',
+    [ValidateRange(30,365)][int]$RuntimeRetentionDays=30,[ValidatePattern('^[a-f0-9]{32}$')][string]$RetentionTransaction,[string]$RetentionBackupFile,[switch]$ConfirmRetentionPurge,[switch]$ConfirmRetentionOfflineCopy,
     [switch]$ConfirmRemoveLab,[switch]$DiscardTrialData,[string]$ExpectedServicePrefix
 )
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
@@ -197,6 +198,11 @@ try{
                 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
             }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
             [pscustomobject]@{state='verified_import';package_type='application';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
+        }
+        'RuntimeRetentionPreview'{Invoke-PosRuntimeRetention $i $current.path $RuntimeRetentionDays|ConvertTo-Json -Depth 10}
+        'RuntimeRetentionPurge'{
+            if(-not $ConfirmRetentionPurge -or -not $ConfirmRetentionOfflineCopy -or -not $RetentionTransaction -or -not $RetentionBackupFile){throw 'Explicit retention selection, backup and independent recovery confirmation required.'}
+            Invoke-PosRuntimeRetention $i $current.path $RuntimeRetentionDays $RetentionTransaction $RetentionBackupFile -Confirmed -OfflineCopyConfirmed|ConvertTo-Json -Depth 10
         }
         'RuntimePreview'{Invoke-PosWebRuntimeUpdate $i $current.path $PackageDirectory -Preview|ConvertTo-Json -Depth 8}
         'RuntimeApply'{

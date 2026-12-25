@@ -1052,4 +1052,98 @@ function Invoke-PosVcRuntimeAdapter([object]$I,[string]$Delivery,[switch]$Recove
     try{Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('complete',$I.root,$tx,$v,$boot,$(if(Test-PosVcDlls $prereq.required){'1'}else{'0'}),'1')}finally{Remove-Item -LiteralPath $v -Force}
 }
 
-Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer
+# Retention is explicit administration, never an automatic response to low disk.
+# The PHP inventory authenticates the complete terminal journal. All deletion
+# targets below are fixed, retired children of that transaction directory only.
+function Get-PosRetentionAsset([string]$Work,[object]$Asset){
+    $relative=[string]$Asset.relative
+    if($relative -cnotin @('native-retained/apache','native-retained/php','native-retained/mariadb','native-retained-data/mariadb','recovery-php') -or $Asset.sha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Unrecognized retained runtime asset.'}
+    $expectedKind=if($relative -in @('native-retained/mariadb','native-retained-data/mariadb')){'maria'}else{'web'}
+    if($Asset.kind -cne $expectedKind){throw 'Retired asset digest kind differs.'}
+    $path=Join-Path $Work $relative.Replace('/','\')
+    [void](Assert-PosRuntimeRegular $Work -Directory)
+    if($relative.Contains('/')){[void](Assert-PosRuntimeRegular (Split-Path -Parent $path) -Directory)}
+    $path
+}
+function Get-PosRetentionTreeDigest([string]$Path,[string]$Kind){
+    if($Kind -ceq 'maria'){return (Get-PosMariaTreeDigest $Path).sha256}
+    Get-PosRuntimeTreeDigest $Path
+}
+function Remove-PosRetainedRuntimeAssets([string]$Work,[object]$Record,[switch]$Confirm){
+    if(-not $Confirm -or -not $Record.eligible -or $Record.transaction -cnotmatch '^[a-f0-9]{32}$' -or (Split-Path -Leaf $Work) -cne ('runtime-work-'+$Record.transaction) -or $Record.backup_sha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Explicit eligible runtime retention confirmation required.'}
+    $assets=@($Record.assets)
+    if(-not $assets.Count -or $assets.Count -gt 4 -or @($assets.relative|Sort-Object -Unique).Count -ne $assets.Count){throw 'Invalid retained runtime asset inventory.'}
+    $intent=Join-Path $Work 'retention-intent.json';$done=Join-Path $Work 'retention-completed.json'
+    $identity=[ordered]@{transaction=$Record.transaction;sequence=$Record.sequence;backup_sha256=$Record.backup_sha256;assets=$assets}
+    $raw=ConvertTo-Json -InputObject $identity -Depth 7 -Compress
+    $resume=Test-Path -LiteralPath $intent
+    if($resume){[void](Assert-PosRuntimeRegular $intent);if([IO.File]::ReadAllText($intent) -cne $raw){throw 'Previous retention authorization differs.'}}
+    if(Test-Path -LiteralPath $done){
+        [void](Assert-PosRuntimeRegular $done)
+        if(-not $resume -or [IO.File]::ReadAllText($done) -cne $raw){throw 'Retention completion proof differs.'}
+        foreach($n in 0..($assets.Count-1)){if((Test-Path -LiteralPath (Get-PosRetentionAsset $Work $assets[$n])) -or (Test-Path -LiteralPath (Join-Path $Work ('retention-trash-'+$n)))){throw 'Completed retention assets reappeared.'}}
+        return [pscustomobject]@{state='already_removed';transaction=$Record.transaction;active_changed=$false}
+    }
+    # Preflight every asset before the first intent/rename. A resumed operation
+    # accepts already absent assets, but never removes a changed quarantine.
+    for($n=0;$n -lt $assets.Count;$n++){
+        $a=$assets[$n];$source=Get-PosRetentionAsset $Work $a;$trash=Join-Path $Work ('retention-trash-'+$n)
+        $sourceExists=Test-Path -LiteralPath $source;$trashExists=Test-Path -LiteralPath $trash
+        if(($sourceExists -and $trashExists) -or (-not $resume -and (-not $sourceExists -or $trashExists))){throw 'Retired generation placement ambiguous.'}
+        if($sourceExists -and (Get-PosRetentionTreeDigest $source $a.kind) -cne $a.sha256){throw 'Retired generation fingerprint differs.'}
+        if($trashExists -and (Get-PosRetentionTreeDigest $trash $a.kind) -cne $a.sha256){throw 'Incomplete quarantined cleanup requires manual review; live store is untouched.'}
+    }
+    if(-not $resume){
+        $f=[IO.File]::Open($intent,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{$b=[Text.UTF8Encoding]::new($false).GetBytes($raw);$f.Write($b,0,$b.Length);$f.Flush($true)}finally{$f.Dispose()}
+    }
+    for($n=0;$n -lt $assets.Count;$n++){
+        $a=$assets[$n];$source=Get-PosRetentionAsset $Work $a;$trash=Join-Path $Work ('retention-trash-'+$n)
+        if(Test-Path -LiteralPath $source){
+            if((Get-PosRetentionTreeDigest $source $a.kind) -cne $a.sha256 -or (Test-Path -LiteralPath $trash)){throw 'Retired generation changed before quarantine.'}
+            [IO.Directory]::Move($source,$trash)
+        }
+        if(Test-Path -LiteralPath $trash){
+            if((Get-PosRetentionTreeDigest $trash $a.kind) -cne $a.sha256){throw 'Quarantine fingerprint differs.'}
+            Remove-Item -LiteralPath $trash -Recurse -Force
+            if(Test-Path -LiteralPath $trash){throw 'Retirement cleanup incomplete; explicit review required.'}
+        }
+    }
+    $f=[IO.File]::Open($done,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$b=[Text.UTF8Encoding]::new($false).GetBytes($raw);$f.Write($b,0,$b.Length);$f.Flush($true)}finally{$f.Dispose()}
+    [pscustomobject]@{state='removed_retired_generation';transaction=$Record.transaction;active_changed=$false}
+}
+function Invoke-PosRuntimeRetention([object]$I,[string]$Manager,[int]$Days=30,[string]$Transaction='',[string]$BackupFile='',[switch]$Confirmed,[switch]$OfflineCopyConfirmed){
+    $lease=[IO.File]::Open((Join-Path $I.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    try{
+        $inventory=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-control.php' @('retention',$I.root,[string]$Days)
+        if(-not $Transaction){if($Confirmed -or $BackupFile -or $OfflineCopyConfirmed){throw 'Select one exact eligible transaction before confirming.'};return $inventory}
+        if(-not $Confirmed -or -not $OfflineCopyConfirmed -or -not $BackupFile -or $Transaction -cnotmatch '^[a-f0-9]{32}$'){throw 'Explicit transaction, verified backup and independent offline copy confirmation required.'}
+        $records=@($inventory.records|Where-Object{$_.transaction -ceq $Transaction})
+        if($records.Count -ne 1 -or -not $records[0].eligible){throw 'Runtime generation is protected by retention period or the latest component rollback.'}
+        $record=$records[0]
+        # The operator must present the exact pre-update backup in protected
+        # backup storage, not an arbitrary path supplied by the network.
+        $backupRoot=Join-Path $I.root 'backups';Assert-PosRuntimeAdminPath $backupRoot
+        $file=Assert-PosRuntimeRegular $BackupFile
+        if($file.Directory.FullName -cne $backupRoot -or $file.Extension -cne '.posbackup' -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Exact verified pre-update encrypted backup required.'}
+        $work=Join-Path $I.root ('control\runtime-work-'+$Transaction);Assert-PosRuntimeAdminPath $work
+        $scratch=Join-Path $work ('.retention-verify-'+[guid]::NewGuid().ToString('N'))
+        try{
+            # Cryptographic verification and safe extraction to a new protected
+            # non-live directory; never restore against the operating database.
+            $proof=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,(Join-Path $Manager 'pos-full-backup.php'),'restore-stage',$file.FullName,$I.key,$scratch) -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
+            if($proof.active_changed -ne $false -or [int]$proof.files -lt 1 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Encrypted backup re-verification failed.'}
+        }finally{
+            if(Test-Path -LiteralPath $scratch){Assert-PosRuntimeAdminPath $scratch;[void](Get-PosRuntimeDirectoryBytes $scratch);Remove-Item -LiteralPath $scratch -Recurse -Force}
+        }
+        # Re-read the complete inventory after backup verification while still
+        # under the maintenance lease; do not trust a stale preview.
+        $latest=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-control.php' @('retention',$I.root,[string]$Days)
+        $candidate=@($latest.records|Where-Object{$_.transaction -ceq $Transaction})
+        if($candidate.Count -ne 1 -or -not $candidate[0].eligible -or $candidate[0].backup_sha256 -cne $record.backup_sha256 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $record.backup_sha256){throw 'Retention authorization changed during verification.'}
+        Remove-PosRetainedRuntimeAssets $work $candidate[0] -Confirm
+    }finally{$lease.Dispose()}
+}
+
+Export-ModuleMember -Function Invoke-PosRuntimeRetention,Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer

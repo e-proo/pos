@@ -18,11 +18,11 @@ function beginRuntime():array{global $install,$delivery,$schema,$rt,$now;return 
 function openGate(string $id):void{global $gate;put($gate,json_encode(['transaction'=>$id,'since'=>gmdate('c')],JSON_THROW_ON_ERROR));}
 function probe(string $id):void{global $target,$p;advanceRuntime($id,'probe_verified',['manifest_sha256'=>$p['candidate']['manifest_sha256'],'runtime_versions'=>$target,'isolated'=>true,'http_ready'=>true]);}
 function backup(string $id):void{
-    global $financial,$install;openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
+    global $financial,$install,$p;openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
     advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repeat('b',64),'financial_digest'=>$financial]);
     $plan=$install.'/control/runtime-work-'.$id.'/native-swap.json';
     deny(fn()=>advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true]),'switching without native plan digest denied');
-    put($plan,can(['transaction'=>$id,'fixture'=>true]));
+    put($plan,can(['transaction'=>$id,'manifest_sha256'=>$p['candidate']['manifest_sha256'],'recovery_php_sha256'=>str_repeat('1',64),'slots'=>['php'=>['old'=>str_repeat('2',64),'new'=>str_repeat('3',64)]]]));
     advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true,'native_plan_sha256'=>hash_file('sha256',$plan)]);
 }
 function healthProof(string $digest):array{global $target,$schema;return ['runtime_versions'=>$target,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'service_identity_preserved'=>true,'financial_digest'=>$digest];}
@@ -90,7 +90,7 @@ advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repe
 $badEngine=$engineProof;$badEngine['privileges_digest']=str_repeat('f',64);deny(fn()=>advanceRuntime($id,'probe_verified',$badEngine),'changed candidate privileges deny engine probe');
 $badEngine=$engineProof;$badEngine['candidate_clean_shutdown']=false;deny(fn()=>advanceRuntime($id,'probe_verified',$badEngine),'unclean candidate shutdown denies engine probe');
 advanceRuntime($id,'probe_verified',$engineProof);
-$plan=$install.'/control/runtime-work-'.$id.'/native-swap.json';put($plan,can(['transaction'=>$id,'fixture'=>'engine']));
+$plan=$install.'/control/runtime-work-'.$id.'/native-swap.json';put($plan,can(['transaction'=>$id,'manifest_sha256'=>$engine['candidate']['manifest_sha256'],'slots'=>['binary'=>['old'=>str_repeat('4',64),'new'=>str_repeat('5',64)],'data'=>['old'=>str_repeat('6',64),'new'=>str_repeat('7',64)]]]));
 advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true,'native_plan_sha256'=>hash_file('sha256',$plan)]);
 $engineHealth=['runtime_versions'=>$mariaTarget,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'service_identity_preserved'=>true,'financial_digest'=>$financial,'schema_digest'=>$schemaDigest,'privileges_digest'=>$privDigest];
 $badHealth=$engineHealth;$badHealth['schema_digest']=str_repeat('f',64);deny(fn()=>advanceRuntime($id,'switched_locked',$badHealth),'changed switched engine schema denies commit');
@@ -98,4 +98,27 @@ advanceRuntime($id,'switched_locked',$engineHealth);
 check(PosRuntimeControl::commit($install,$id,$schema,$mariaTarget,$now)['state']==='committed','engine candidate only commits after cold clone and matching logical fingerprints');
 unlink($gate);
 check(PosRuntimeControl::finish($install,$id,finishedProof($id,$mariaTarget))['traffic_ready'],'engine committed pointer opens only after target service proof');
+// Retention is read-only and keeps the most recent successful generation of
+// each component, even after the minimum 30 days. Exercise a later signed PHP
+// patch with a synthetic archive and real update journal.
+$oldPHP=$work;$oldPHPId=basename($oldPHP);$oldPHPId=substr($oldPHPId,strlen('runtime-work-'));
+$review2=$review;$review2['php']['from']='8.4.29';$review2['php']['to']='8.4.30';
+$review2['php']['vendor_source']='https://downloads.php.net/~windows/releases/archives/php-8.4.30-Win32-vs17-x64.zip';
+$out3=$r.'/php-next';mkdir($out3);$new=build($review2,$pin,$out3,'2.0.4',4);
+$mr=file_get_contents($new['directory'].'/manifest.json');$rt=$mariaTarget;$target=$rt;$target['php']='8.4.30';
+[$catalog4,$package4]=signed(PosRuntimePackage::inspect($new['directory'].'/release.zip',$new['directory'].'/manifest.json'),$mr,4);
+$delivery=$r.'/next-delivery';mkdir($delivery);copy($new['directory'].'/release.zip',$delivery.'/release.zip');copy($new['directory'].'/manifest.json',$delivery.'/manifest.json');put($delivery.'/catalog.json',$catalog4);put($delivery.'/package.json',$package4);
+$p=beginRuntime();$id=$p['transaction'];
+deny(fn()=>PosRuntimeControl::retentionInventory($install,$now),'retention refuses pending maintenance');
+probe($id);backup($id);advanceRuntime($id,'switched_locked',healthProof($financial));PosRuntimeControl::commit($install,$id,$schema,$target,$now);unlink($gate);PosRuntimeControl::finish($install,$id,finishedProof($id,$target));
+$pointerBefore=file_get_contents($descriptor);
+$inventory=PosRuntimeControl::retentionInventory($install,time());
+check(count($inventory['records'])===3&&!$inventory['records'][0]['eligible']&&$inventory['records'][0]['reason']==='retention_period','older generation must age before retention eligibility');
+$inventory=PosRuntimeControl::retentionInventory($install,time()+31*86400);
+check($inventory['records'][0]['transaction']===$oldPHPId&&$inventory['records'][0]['eligible']&&count($inventory['records'][0]['assets'])===2&&$inventory['records'][0]['backup_sha256']===str_repeat('b',64),'old PHP retention plan binds exact pre-update backup and only private assets');
+check(!$inventory['records'][1]['eligible']&&!$inventory['records'][2]['eligible'],'latest MariaDB and PHP generations remain protected after aging');
+deny(fn()=>PosRuntimeControl::retentionInventory($install,time(),0),'retention cannot be shortened below 30 days');
+check(file_get_contents($descriptor)===$pointerBefore&&file_get_contents($install.'/data/marker')==='business unchanged','retention preview never touches descriptor or data');
+$traffic=$oldPHP.'/traffic-ready.json';$proof=file_get_contents($traffic);put($traffic,'{}');
+deny(fn()=>PosRuntimeControl::retentionInventory($install,time()+31*86400),'tampered reopened-health evidence denies retention');put($traffic,$proof);
 echo 'Runtime control acceptance: '.($n-$baseChecks).' additional checks passed.'.PHP_EOL;

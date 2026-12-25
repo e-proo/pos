@@ -378,6 +378,15 @@ if($vcFixture.Count -ne 1){throw 'Actual VC vendor package fixture missing.'}
 foreach($entry in @(@('php',$runtimeDelivery),@('apache',$apacheDelivery),@('mariadb',$mariaDelivery),@('vc',$vcDelivery))){
     & (Join-Path $PSScriptRoot 'pos-native-runtime-review-artifact.ps1') -Lab $Lab -Delivery $entry[1] -Component $entry[0]
 }
+# Read-only retention on actual runtime history. Every component has only
+# one accepted prior generation, so it stays protected regardless of age.
+$retentionPointer=(Get-FileHash -LiteralPath $descriptorPath).Hash
+$retention=& $launcher -InstallRoot $root -Action RuntimeRetentionPreview|ConvertFrom-Json
+if($retention.active_changed -or @($retention.records).Count -ne 3 -or @($retention.records|Where-Object{$_.eligible -or $_.reason -cne 'latest_component_generation'}).Count){throw 'Current component recovery generations must all remain retained.'}
+$denied=$false
+try{& $launcher -InstallRoot $root -Action RuntimeRetentionPurge -RetentionTransaction $retention.records[0].transaction -RetentionBackupFile (Join-Path $root 'backups\not-a-backup.posbackup') -ConfirmRetentionPurge -ConfirmRetentionOfflineCopy|Out-Null}catch{$denied=$true}
+if(-not $denied -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $retentionPointer -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json'))){throw 'Protected native recovery generation retention failed.'}
+Write-Host 'PASS actual native retention inventory protects all latest component generations and rejects explicit purge; no live pointer or services changed.'
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
 if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}
