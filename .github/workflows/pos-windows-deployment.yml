@@ -11,6 +11,7 @@ on:
       - 'tools/acceptance/pos-runtime-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
+      - 'tools/acceptance/pos-manager-publisher-review.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
@@ -41,6 +42,7 @@ on:
       - 'tools/acceptance/pos-runtime-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
+      - 'tools/acceptance/pos-manager-publisher-review.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
@@ -90,6 +92,8 @@ jobs:
         run: php tools/acceptance/pos-application-plan.php
       - name: Verify independent manager packages and atomic pointer recovery
         run: php tools/acceptance/pos-manager-release.php
+      - name: Verify independent manager publisher acceptance and rejected lab evidence
+        run: php tools/acceptance/pos-manager-publisher-review.php
       - name: Verify independently pinned runtime component packages and protected staging
         run: php tools/acceptance/pos-runtime-package.php
       - name: Verify runtime transaction pointer, proof gates and recovery direction

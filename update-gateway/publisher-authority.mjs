@@ -39,10 +39,11 @@ export class PublisherAuthority {
     check(policy&&['beta','stable'].includes(channel),'missing pinned authority');
     const rootPin=policy[channel+'_root_pin'];
     check(await sha256(this.roots[channel])===rootPin,'root differs from independent pin');
-    const runtime=bundle.runtimeAcceptance!==undefined;
-    check(runtime?(bundle.buildEvidence===undefined&&bundle.sbom===undefined):(bundle.buildEvidence!==undefined&&bundle.sbom!==undefined),'ambiguous reviewed package artifact');
+    const roleFlags={runtime:bundle.runtimeAcceptance!==undefined,manager:bundle.managerAcceptance!==undefined,application:bundle.buildEvidence!==undefined||bundle.sbom!==undefined};
+    check(Object.values(roleFlags).filter(Boolean).length===1&&(!roleFlags.application||(bundle.buildEvidence!==undefined&&bundle.sbom!==undefined)),'ambiguous reviewed package artifact');
+    const role=Object.keys(roleFlags).find(k=>roleFlags[k]);
     const files={ci:asBytes(bundle.ci),decision:asBytes(bundle.decision),artifact:asBytes(bundle.artifact),catalog:asBytes(bundle.catalog),package:asBytes(bundle.package),
-      'release.zip':asBytes(bundle.archive),'manifest.json':asBytes(bundle.manifest),...(runtime?{'runtime-acceptance.json':asBytes(bundle.runtimeAcceptance)}:{'build-evidence.json':asBytes(bundle.buildEvidence),'sbom.cdx.json':asBytes(bundle.sbom)})};
+      'release.zip':asBytes(bundle.archive),'manifest.json':asBytes(bundle.manifest),...(role==='runtime'?{'runtime-acceptance.json':asBytes(bundle.runtimeAcceptance)}:role==='manager'?{'manager-acceptance.json':asBytes(bundle.managerAcceptance)}:{'build-evidence.json':asBytes(bundle.buildEvidence),'sbom.cdx.json':asBytes(bundle.sbom)})};
     if(bundle.beta!==undefined&&bundle.beta!==null)files.beta=asBytes(bundle.beta);
     if(bundle.extension!==undefined){files.extension=asBytes(bundle.extension);files.priorCatalog=asBytes(bundle.priorCatalog);}
     const dir=await mkdtemp(join(tmpdir(),'pos-publisher-'));
@@ -55,7 +56,7 @@ export class PublisherAuthority {
       try { const r=await exec(this.php,[verifier,join(dir,'ci'),join(dir,'decision'),files.beta?join(dir,'beta'):'-',reviewPem,policy.review_pin,ownerPem,policy.owner_pin,join(dir,'artifact'),build,root,rootPin,join(dir,'catalog'),join(dir,'package'),String(t),files.extension?join(dir,'extension'):'-',files.extension?join(dir,'priorCatalog'):'-',String(count),String(bundle.priorCount??1)],{timeout:120000,maxBuffer:2*1024*1024});result=JSON.parse(r.stdout); }
       catch {throw Error('pinned review, catalog or package verification rejected');}
       const p=result.package;
-      check(p.package_type===(runtime?'runtime':'application')&&p.domain===channel&&p.archive_sha256===await sha256(files['release.zip'])&&p.file_manifest_sha256===await sha256(files['manifest.json'])&&result.decision_sha256===await sha256(files.decision)&&result.ci_sha256===await sha256(files.ci)&&result.catalog_sha256===await sha256(files.catalog)&&result.envelope_sha256===await sha256(files.package),'verified bytes changed');
+      check(p.package_type===role&&p.domain===channel&&p.archive_sha256===await sha256(files['release.zip'])&&p.file_manifest_sha256===await sha256(files['manifest.json'])&&result.decision_sha256===await sha256(files.decision)&&result.ci_sha256===await sha256(files.ci)&&result.catalog_sha256===await sha256(files.catalog)&&result.envelope_sha256===await sha256(files.package),'verified bytes changed');
       return {result,files};
     } finally {await rm(dir,{recursive:true,force:true});}
   }
@@ -140,7 +141,7 @@ export class PublisherAuthority {
       AND NOT EXISTS(SELECT 1 FROM channel_heads h JOIN releases old ON old.id=h.release_id JOIN release_authority prev ON prev.release_id=old.id
         WHERE h.channel=releases.channel AND h.visibility=releases.visibility AND old.state='published' AND old.expires>?
         AND (NOT EXISTS(SELECT 1 FROM release_authority next WHERE next.release_id=releases.id AND next.package_type=prev.package_type)
-          OR (prev.package_type='runtime' AND NOT EXISTS(SELECT 1 FROM release_authority next WHERE next.release_id=releases.id AND next.package_type=prev.package_type AND next.package_sequence=prev.package_sequence AND next.envelope_sha=prev.envelope_sha))
+          OR (prev.package_type IN ('runtime','manager') AND NOT EXISTS(SELECT 1 FROM release_authority next WHERE next.release_id=releases.id AND next.package_type=prev.package_type AND next.package_sequence=prev.package_sequence AND next.envelope_sha=prev.envelope_sha))
           OR (prev.scope='all' AND EXISTS(SELECT 1 FROM release_authority next WHERE next.release_id=releases.id AND next.scope='pilot'))))`,release,t,a.id,a.id,a.id,a.credential_hash,t,t),
       s.q(`INSERT INTO channel_heads(channel,visibility,release_id,version) SELECT channel,visibility,id,version FROM releases WHERE id=? AND state='published' AND changes()=1
         ON CONFLICT(channel,visibility) DO UPDATE SET release_id=excluded.release_id,version=excluded.version`,release),

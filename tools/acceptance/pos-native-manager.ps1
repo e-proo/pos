@@ -43,6 +43,27 @@ $statePath=Join-Path $root 'control\installed.json'
 $hashPaths=@($statePath,(Join-Path $root 'config\app\.env'),(Join-Path $root 'config\apache\httpd.conf'),(Join-Path $root 'runtime\php\php.exe'),(Join-Path $root 'runtime\apache\bin\httpd.exe'),(Join-Path $root 'runtime\mariadb\bin\mariadbd.exe'),(Join-Path $root 'trust\release-public.pem'))
 $before=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svc=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
+# Capture actual immutable application/runtime/LAN configuration, database
+# logical contents and grants, schema, measured runtime, and owned service
+# identities around the manager-only activation. No raw database data leaves
+# the lab. The initial and target managers are disposable fixtures built from
+# the same source; this is explicitly NOT prior-commercial-release evidence.
+function Get-NativeManagerPreservationProof{
+    $probe=Import-Module (Join-Path $root 'management\windows\PosRuntimeNative.psm1') -Force -PassThru
+    & $probe {
+        param($Root)
+        $I=Get-PosMaintenanceInstall $Root
+        Assert-PosRuntimeOwnedServices $I -Running
+        $logical=Get-PosMariaLogicalProof $I
+        $runtime=Get-PosWebRuntimeVersions $I
+        $schema=Get-PosRuntimeSchema $I
+        $static=@(Get-PosRuntimeStaticIdentity $I)
+        if(-not $logical.logical.sha256 -or -not $logical.privileges.sha256 -or -not $schema -or $static.Count -lt 5){throw 'Manager preservation proof is incomplete.'}
+        [pscustomobject]@{logical=$logical.logical.sha256;grants=$logical.privileges.sha256;runtime=$runtime;schema=$schema;static=($static -join ';');ready=(Test-PosRuntimeHttp $I)}
+    } $root
+}
+$managerBefore=Get-NativeManagerPreservationProof
+if(-not $managerBefore.ready -or $managerBefore.schema -ne [long]$metadata.schema){throw 'Manager base schema/HTTP proof differs.'}
 $denied=$false;try{& $launcher -InstallRoot $root -Action Import -PackageDirectory (Join-Path $delivery 'app-2')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Manager 1 accepted application requiring 2.'}
 Write-Host 'PASS application requiring manager 2 rejected by manager 1.'
 $bad=Join-Path $delivery 'bad-manager';Copy-Item -LiteralPath (Join-Path $delivery 'manager-2') -Destination $bad -Recurse;[IO.File]::AppendAllText((Join-Path $bad 'release.zip'),'x')
@@ -58,7 +79,9 @@ if((Status).manager -cne '2.0.0'){throw 'Manager 2 not committed.'}
 $after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
 if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAfter -join ',')){throw 'Manager update changed app, database config, runtime or running service identity.'}
-Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
+$managerAfter=Get-NativeManagerPreservationProof
+if($managerAfter.logical -cne $managerBefore.logical -or $managerAfter.grants -cne $managerBefore.grants -or $managerAfter.schema -ne $managerBefore.schema -or $managerAfter.static -cne $managerBefore.static -or (ConvertTo-Json $managerAfter.runtime -Compress) -cne (ConvertTo-Json $managerBefore.runtime -Compress) -or -not $managerAfter.ready){throw 'Manager-only update disturbed application, runtime, logical DB/grants, LAN identity, or HTTP.'}
+Write-Host 'PASS manager 1 to 2 independent update; actual schema, logical database/grants, measured runtime, LAN configuration, HTTP and service PIDs unchanged.'
 # Exercise pending-runtime barrier on the actual installed fixed launcher;
 # no service or financial change, marker is disposable test evidence only.
 $runtimeMarker=Join-Path $root 'control\runtime-pending.json'
@@ -113,6 +136,9 @@ if(@($layout.layout).Count -ne 6 -or -not $layout.unverified_apply_denied -or -n
 Write-Host 'PASS maintenance shortcut UAC, read-only live status and six RTL simulated layouts.'
 [IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;standard_cashier_denied=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked;background_status=$layout.background_status;offline_check=$layout.offline_check;busy_close_blocked=$layout.busy_close_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 
+$managerReplay=$false
+try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-2')|Out-Null}catch{$managerReplay=$true}
+if(-not $managerReplay -or (Status).manager -cne '2.0.0'){throw 'Committed manager candidate replay accepted.'}
 Write-Host 'MANAGER: rejecting replay of old version.'
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}
 Write-Host 'MANAGER: verifying independent offline application import.'
@@ -454,5 +480,23 @@ Write-Host 'PASS native isolated retirement with actual encrypted pre-update bac
 
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
+# Lab-only report; use a different name from production publisher candidates.
+# Real review must use the exact independently approved previous manager,
+# not two versions synthesized from this same source tree.
+$managerBaseDir=Join-Path $delivery 'manager-1';$managerTargetDir=Join-Path $delivery 'manager-2'
+$managerEvidence=[ordered]@{
+    format=1; base_origin='lab_fixture'; commercial=$false; commit=$env:GITHUB_SHA
+    native_run_id=[long]$env:GITHUB_RUN_ID
+    base_version='1.0.0';base_sequence=1
+    base_manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $managerBaseDir 'manifest.json')).Hash.ToLowerInvariant()
+    base_archive_sha256=(Get-FileHash -LiteralPath (Join-Path $managerBaseDir 'release.zip')).Hash.ToLowerInvariant()
+    target_version='2.0.0';target_sequence=2
+    manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $managerTargetDir 'manifest.json')).Hash.ToLowerInvariant()
+    archive_sha256=(Get-FileHash -LiteralPath (Join-Path $managerTargetDir 'release.zip')).Hash.ToLowerInvariant()
+    runtime_versions=$managerBefore.runtime;schema_version=$managerBefore.schema
+    checks=[ordered]@{signed_update=$true;corrupt_denied=$true;interrupted_recovery=$true;replay_denied=$true;app_requires_target=$true;app_preserved=$true;runtime_preserved=$true;db_grants_preserved=$true;lan_preserved=$true;service_pids_preserved=$true;http_ready=$true}
+}
+[IO.File]::WriteAllText((Join-Path $Lab 'pos56-manager-lab-evidence.json'),($managerEvidence|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+
 if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}
 [IO.File]::WriteAllText((Join-Path $Lab 'pos50-evidence.json'),(@{initial_manager=1;updated_manager=2;manager_1_archive_bytes=$metadata.manager_1_bytes;manager_2_archive_bytes=$metadata.manager_2_bytes;manager_corrupt_denied=$true;interrupted_manager_retained=$true;application_requires_manager_2=$true;gateway_native_resume=$true;scheduled_backup_fixed_launcher=$true;isolated_uninstall=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

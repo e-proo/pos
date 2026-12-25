@@ -53,6 +53,30 @@ $rOther=$rd;$rOther['rollout']['customers']=['customer-test-2'];$rOtherDecision=
 $rvOther=PosRuntimePublisherReview::authorize($runtimeCi,$rOtherDecision,null,pem($reviewer),kid($reviewer),pem($owner),kid($owner),$runtimeArtifact,$runtimeFolder,$now);
 put($dest.'/runtime-ci.json',$runtimeCi);put($dest.'/runtime-decision.json',$rDecision);put($dest.'/runtime-other-decision.json',$rOtherDecision);copy($runtimeArtifact,$dest.'/runtime-artifact.zip');
 foreach(['manifest.json','release.zip','runtime-acceptance.json'] as $f)copy($runtimeFolder.'/'.$f,$dest.'/runtime-'.$f);
+// Independent synthetic manager review; no private key leaves this disposable fixture.
+require_once dirname(__DIR__).'/deployment/PosManagerPublisherReview.php';
+$managerSrc=$root.'/manager-source';$managerOut=$root.'/manager-out';mkdir($managerOut);
+foreach(PosManagerRelease::FILES as $f)put($managerSrc.'/'.$f,'synthetic manager fixture '.$f);
+$managerBase=PosManagerRelease::build($managerSrc,'1.0.0',str_repeat('9',40),1,$managerOut,$epoch);
+put($managerSrc.'/windows/Get-PosWindowsStatus.ps1','synthetic manager 2');
+$managerCommit=str_repeat('8',40);
+$managerBuild=PosManagerRelease::build($managerSrc,'2.0.0',$managerCommit,2,$managerOut,$epoch);
+$managerFolder=$managerBuild['directory'];$managerManifest=PosManagerRelease::inspect($managerFolder.'/release.zip',$managerFolder.'/manifest.json');
+$managerNative=['format'=>1,'commit'=>$managerCommit,'manifest_sha256'=>digest($managerFolder.'/manifest.json'),'archive_sha256'=>$managerManifest['archive_sha256'],'native_run_id'=>7101,'base_origin'=>'approved_release','base_version'=>'1.0.0','base_sequence'=>1,'base_manifest_sha256'=>$managerBase['manifest_sha256'],'base_archive_sha256'=>$managerBase['archive_sha256'],'target_version'=>'2.0.0','target_sequence'=>2,'runtime_versions'=>$rt,'schema_version'=>$schema,'checks'=>array_fill_keys(['signed_update','corrupt_denied','interrupted_recovery','replay_denied','app_requires_target','app_preserved','runtime_preserved','db_grants_preserved','lan_preserved','service_pids_preserved','http_ready'],true)];
+put($managerFolder.'/manager-acceptance.json',canonical($managerNative));
+$managerArtifact=$root.'/manager-outer.zip';$outerZip=new ZipArchive();if($outerZip->open($managerArtifact,ZipArchive::CREATE|ZipArchive::EXCL)!==true)throw new RuntimeException('Fixture manager archive failed');
+foreach(['manifest.json','release.zip','manager-acceptance.json'] as $f){$outerZip->addFile($managerFolder.'/'.$f,$f);$outerZip->setExternalAttributesName($f,ZipArchive::OPSYS_UNIX,0100600<<16);}if(!$outerZip->close())throw new RuntimeException('Fixture manager archive failed');
+$managerCi=PosPublisherReview::sign(['format'=>1,'kind'=>'pos-manager-ci-evidence','repository'=>'e-proo/pos','branch'=>'pos/development','commit'=>$managerCommit,'verified_at'=>$now,'native_run_id'=>7101,'native_job_id'=>7102,'native_conclusion'=>'success','foundation_run_id'=>7103,'foundation_conclusion'=>'success','artifact'=>['id'=>7104,'run_id'=>7101,'name'=>'pos-manager-review-candidate-'.$managerCommit.'-2','bytes'=>filesize($managerArtifact),'sha256'=>digest($managerArtifact),'expires_at'=>$now+3600]],$reviewer);
+$md=['format'=>1,'kind'=>'pos-manager-owner-decision','ci_sha256'=>hash('sha256',$managerCi),'source_commit'=>$managerCommit,'release_id'=>$managerManifest['id'],'archive_sha256'=>$managerNative['archive_sha256'],'manifest_sha256'=>$managerNative['manifest_sha256'],'acceptance_sha256'=>digest($managerFolder.'/manager-acceptance.json'),'domain'=>'beta','root_version'=>1,'issued_at'=>$now-5,'expires_at'=>$now+86400,'visibility'=>'private','notes'=>'Synthetic independent manager fixture','compatibility'=>['platform'=>'windows','architecture'=>'x64','manager_min'=>'1.0.0','manager_max'=>'1.0.0','runtime_min'=>$rt,'runtime_max'=>$rt,'schema_from_min'=>$schema,'schema_from_max'=>$schema,'schema_to'=>$schema,'migration'=>'none','from_sequence_min'=>1,'from_sequence_max'=>1],'rollout'=>['mode'=>'pilot','customers'=>['customer-test-1']],'beta_acceptance_sha256'=>null];
+$managerDecision=PosPublisherReview::sign($md,$owner);
+$mv=PosManagerPublisherReview::authorize($managerCi,$managerDecision,null,pem($reviewer),kid($reviewer),pem($owner),kid($owner),$managerArtifact,$managerFolder,$now);
+$managerBetaProof=PosPublisherReview::sign(['format'=>1,'kind'=>'pos-manager-beta-acceptance','release_id'=>$managerManifest['id'],'archive_sha256'=>$managerNative['archive_sha256'],'manifest_sha256'=>$managerNative['manifest_sha256'],'artifact_sha256'=>digest($managerArtifact),'ci_sha256'=>hash('sha256',$managerCi),'accepted_at'=>$now,'result_sha256'=>str_repeat('e',64)],$owner);
+$msd=$md;$msd['domain']='stable';$msd['issued_at']=$now;$msd['rollout']=['mode'=>'all','customers'=>[]];$msd['beta_acceptance_sha256']=hash('sha256',$managerBetaProof);
+$managerStableDecision=PosPublisherReview::sign($msd,$owner);
+$mvStable=PosManagerPublisherReview::authorize($managerCi,$managerStableDecision,$managerBetaProof,pem($reviewer),kid($reviewer),pem($owner),kid($owner),$managerArtifact,$managerFolder,$now);
+put($dest.'/manager-ci.json',$managerCi);put($dest.'/manager-decision.json',$managerDecision);put($dest.'/manager-stable-decision.json',$managerStableDecision);put($dest.'/manager-beta-proof.json',$managerBetaProof);copy($managerArtifact,$dest.'/manager-artifact.zip');
+foreach(['manifest.json','release.zip','manager-acceptance.json'] as $f)copy($managerFolder.'/'.$f,$dest.'/manager-'.$f);
+
 foreach(['beta'=>$b,'stable'=>$s] as $domain=>$v){
  $rootKeys=[fixtureKey()];if($domain==='stable')$rootKeys[]=fixtureKey();$catKey=fixtureKey();$packKey=fixtureKey();
  $keys=array_merge($rootKeys,[$catKey,$packKey]);
@@ -82,6 +106,11 @@ foreach(['beta'=>$b,'stable'=>$s] as $domain=>$v){
    put($dest.'/omit-application-catalog.json',PosUpdateTrust::sign($omit,$catKey));
    $aggregateMeta['version']=4;$expandedAggregate=PosUpdateTrust::sign($aggregateMeta,$catKey);
    put($dest.'/aggregate-expand-catalog.json',$expandedAggregate);
+   $mpkg=PosUpdateTrust::sign($mv['package'],$packKey);put($dest.'/manager-package.json',$mpkg);
+   $triple=$aggregateMeta;$triple['version']=7;$triple['packages'][]=$runtimeEntry($mpkg);
+   put($dest.'/triple-catalog.json',PosUpdateTrust::sign($triple,$catKey));
+   $triple['version']=8;array_pop($triple['packages']);put($dest.'/omit-manager-catalog.json',PosUpdateTrust::sign($triple,$catKey));
+
    foreach([['application',$v,$betaDecision,$pkg],['runtime',$rv,$rDecision,$rpkg]] as [$kind,$review,$originalDecision,$envelope]){
      $proof=PosPublisherReview::sign(['format'=>1,'kind'=>'pos-scope-expansion','package_release_id'=>$review['package']['release_id'],'original_decision_sha256'=>hash('sha256',$originalDecision),'prior_catalog_sha256'=>hash('sha256',$aggregateCatalog),'new_catalog_sha256'=>hash('sha256',$expandedAggregate),'package_envelope_sha256'=>hash('sha256',$envelope),'scope'=>'all','issued_at'=>$now-5,'expires_at'=>$now+1800],$owner);
      put($dest.'/aggregate-expand-'.$kind.'.json',$proof);
@@ -92,6 +121,11 @@ foreach(['beta'=>$b,'stable'=>$s] as $domain=>$v){
    $runtimeStableEntry=array_intersect_key($rvStable['package'],array_flip(['release_id','package_type','sequence','visibility','archive_bytes','archive_sha256']))+['envelope_sha256'=>hash('sha256',$runtimeStablePkg)];
    $stableAggregate=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'stable','version'=>2,'root_version'=>1,'issued_at'=>$now-5,'expires_at'=>$now+1800,'packages'=>[PosApplicationPackage::catalogEntry($pkg),$runtimeStableEntry]],$catKey);
    put($dest.'/runtime-stable-package.json',$runtimeStablePkg);put($dest.'/stable-aggregate-catalog.json',$stableAggregate);
+   $managerStablePkg=PosUpdateTrust::sign($mvStable['package'],$packKey);put($dest.'/manager-stable-package.json',$managerStablePkg);
+   $managerStableEntry=array_intersect_key($mvStable['package'],array_flip(['release_id','package_type','sequence','visibility','archive_bytes','archive_sha256']))+['envelope_sha256'=>hash('sha256',$managerStablePkg)];
+   $stableTriple=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'stable','version'=>3,'root_version'=>1,'issued_at'=>$now-5,'expires_at'=>$now+1800,'packages'=>[PosApplicationPackage::catalogEntry($pkg),$runtimeStableEntry,$managerStableEntry]],$catKey);
+   put($dest.'/stable-triple-catalog.json',$stableTriple);
+
  }
 }
 put($dest.'/pins.json',canonical(['review_pin'=>kid($reviewer),'owner_pin'=>kid($owner),'beta_root_pin'=>digest($dest.'/beta-root.json'),'stable_root_pin'=>digest($dest.'/stable-root.json'),'now'=>$now]));

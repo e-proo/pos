@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {REQUIRED,GitHubEvidenceProvider,collectCandidateEvidence,collectRuntimeCandidateEvidence,canonical} from '../publisher-ci.mjs';
+import {REQUIRED,GitHubEvidenceProvider,collectCandidateEvidence,collectRuntimeCandidateEvidence,collectManagerCandidateEvidence,canonical} from '../publisher-ci.mjs';
 const sha='a'.repeat(40),repo='e-proo/pos',branch='pos/development',now=1760000000;
 function fake(bytes){
   const runs=Object.keys(REQUIRED).map((path,i)=>({id:100+i,path,head_sha:sha,head_branch:branch,head_repository:{full_name:repo},event:'push',run_attempt:1,status:'completed',conclusion:'success'}));
@@ -64,5 +64,20 @@ test('runtime collector binds accepted exact-head native/foundation and componen
   await assert.rejects(collectRuntimeCandidateEvidence(p,sha,'mariadb',file,now));
   const broken=make();broken.rows.find(r=>r.path==='.github/workflows/pos-native-windows-integration.yml').conclusion='failure';await assert.rejects(collectRuntimeCandidateEvidence(broken,sha,'php',file,now));
   const bad=make();bad.artifactRows[0].digest='sha256:'+'0'.repeat(64);await assert.rejects(collectRuntimeCandidateEvidence(bad,sha,'php',file,now));
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('manager collector binds exact tested native manager sequence and rejects cross-role artifact',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'pos56-manager-review-'));
+ try{
+  const file=join(dir,'manager.zip'),bytes=Buffer.from('disposable manager candidate');await writeFile(file,bytes);
+  const p=fake(bytes),native=p.rows.find(r=>r.path==='.github/workflows/pos-native-windows-integration.yml');
+  p.jobMap.get(native.id).push({id:native.id*100+99,run_id:native.id,name:'center-primitives',status:'completed',conclusion:'success'});
+  p.artifactRows[0].name='pos-manager-review-candidate-'+sha+'-2';p.artifactRows[0].workflow_run.id=native.id;
+  const result=await collectManagerCandidateEvidence(p,sha,2,file,now);
+  assert.equal(result.kind,'pos-manager-ci-evidence');assert.equal(result.artifact.name,'pos-manager-review-candidate-'+sha+'-2');
+  for(const seq of [0,1,3,2.5,2147483648])await assert.rejects(collectManagerCandidateEvidence(p,sha,seq,file,now));
+  await assert.rejects(collectRuntimeCandidateEvidence(p,sha,'php',file,now));
+  p.artifactRows[0].digest='sha256:'+'0'.repeat(64);await assert.rejects(collectManagerCandidateEvidence(p,sha,2,file,now));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
