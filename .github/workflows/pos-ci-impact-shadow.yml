@@ -15,10 +15,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - name: Prove fail-closed rules and real diff cases
         run: python3 tools/acceptance/pos-ci-impact-test.py
       - name: Verify advisory content fingerprints and invalidation
-        run: python3 tools/acceptance/pos-ci-fingerprint-test.py
+        run: |
+          python3 tools/acceptance/pos-ci-fingerprint-test.py
+          node --test tools/acceptance/pos-ci-dev-check-test.mjs
       - name: Report proposed coverage (does not bypass any test)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

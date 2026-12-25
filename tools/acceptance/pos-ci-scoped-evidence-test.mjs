@@ -6,6 +6,7 @@ const provider=(runs=[run],jobs=[job])=>({runs:async()=>runs,jobs:async()=>jobs}
 test('only known focused paths, exact latest trusted push jobs; no release authority',async()=>{
  assert.deepEqual(scope(['tools/acceptance/pos56-financial-rehearsal.py']),{profiles:['schema'],full_required:false});
  assert.deepEqual(scope(['tools/acceptance/pos-provider-staging-kit.mjs','tools/acceptance/pos-ci-impact.py']),{profiles:['impact','kit'],full_required:false});
+ assert.deepEqual(scope(['tools/acceptance/pos-ci-dev-check.mjs','tools/acceptance/pos-ci-dev-check-test.mjs']),{profiles:['impact'],full_required:false});
  assert.deepEqual(scope(['tools/acceptance/pos-ci-scoped-evidence.mjs','.github/workflows/pos-ci-scoped-evidence.yml','docs/POS-57-SCOPED-EVIDENCE.md']),{profiles:['impact'],full_required:false});
  assert.equal(scope(['tools/acceptance/pos56-financial-rehearsal.py','app/Controllers/Sales.php']).full_required,true);
  assert.equal(scope(['tools/acceptance/pos56-financial-rehearsal.py','../unknown']).full_required,true);
