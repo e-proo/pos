@@ -2,28 +2,71 @@
 // no access to private keys. SQL/R2 bindings and PHP verifier are trusted
 // local administrative configuration, never supplied by a retailer.
 import { execFile } from 'node:child_process';
+import {createPublicKey} from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256,keyFor,random } from './core.mjs';
+import { sha256,keyFor,random,SqlStore } from './core.mjs';
+import {verifyStagingBindings} from './provider-staging.mjs';
+const STAGING_AUTHORITY=Symbol('provider-staging-authority');
 const exec=promisify(execFile), verifier=fileURLToPath(new URL('../tools/deployment/pos-verify-publication.php',import.meta.url));
 const hex=/^[a-f0-9]{64}$/, id=/^[a-zA-Z0-9_-]{1,100}$/;
 const check=(v,m='publisher operation denied')=>{if(!v)throw Error(m);};
 const asBytes=v=>{check(v instanceof Uint8Array&&v.length>0&&v.length<=1073741824,'invalid publication bytes');return Buffer.from(v);};
 const changes=r=>Number(r.meta?.changes??r.changes);
+const publicPin=async value=>{
+  const text=asBytes(value).toString('utf8');check(text.length<=8192&&text.startsWith('-----BEGIN PUBLIC KEY-----'),'public review key required');
+  const key=createPublicKey(text),pem=key.export({type:'spki',format:'pem'});
+  check(key.asymmetricKeyType==='rsa'&&[3072,4096].includes(key.asymmetricKeyDetails?.modulusLength)&&text.replace(/\r\n?/g,'\n').trim()===pem.trim(),'canonical RSA review key required');
+  return sha256(pem);
+};
 export class PublisherAuthority {
-  constructor({store,bucket,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000),mode}) {
-    check(mode==='isolated-test','publisher disabled outside isolated TEST');
+  #staging=false;#identity=null;#closed=false;
+  static async openProviderStaging({provider,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000)}) {
+    check(provider?.mode==='provider-staging'&&await sha256(asBytes(betaRoot))===provider.betaRootPin,'independent staging Beta root required');
+    const [{ProviderStagingR2},{ProviderStagingD1}]=await Promise.all([import('./provider-r2-admin.mjs'),import('./provider-d1-admin.mjs')]);
+    const bucket=await ProviderStagingR2.open(provider);
+    try{
+      const db=await ProviderStagingD1.open({...provider,bucket}),store=new SqlStore(db);
+      const policy=await store.one('SELECT * FROM publisher_policy WHERE id=1');
+      check(policy&&policy.review_pin===await publicPin(reviewPem)&&policy.owner_pin===await publicPin(ownerPem)&&policy.beta_root_pin===provider.betaRootPin&&policy.stable_root_pin===await sha256(asBytes(stableRoot)),'independent staging authority pins differ');
+      const authority=new PublisherAuthority({store,bucket,php,reviewPem,ownerPem,betaRoot,stableRoot,now,mode:'provider-staging'},STAGING_AUTHORITY);
+      authority.#identity=Object.freeze({db,bucket,stageId:provider.stageId,origin:provider.origin,betaRootPin:provider.betaRootPin});
+      return authority;
+    }catch{bucket.close();throw Error('staging authority not confirmed');}
+  }
+  constructor({store,bucket,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000),mode},brand) {
+    check(mode==='isolated-test'||(mode==='provider-staging'&&brand===STAGING_AUTHORITY),'publisher disabled outside isolated TEST');
+    this.#staging=mode==='provider-staging';
     this.store=store;this.bucket=bucket;this.php=php;this.now=now;
     this.reviewPem=asBytes(reviewPem);this.ownerPem=asBytes(ownerPem);
     this.roots={beta:asBytes(betaRoot),stable:asBytes(stableRoot)};
   }
+  close(){if(this.#staging){this.#closed=true;this.bucket.close();}}
   async account(token,role) {
+    if(this.#staging){check(!this.#closed&&this.#identity,'staging authority closed');await verifyStagingBindings(this.#identity);}
     check(typeof token==='string'&&hex.test(token));
     const hash=await sha256(token),a=await this.store.one('SELECT id,credential_hash FROM publisher_accounts WHERE credential_hash=? AND role=? AND active=1 AND expires>?',hash,role,this.now());
-    check(a);return a;
+    check(a&&(!this.#staging||a.id.startsWith('stg-')));return a;
+  }
+  // Read-only exact lookup for uncertain provider responses. No listing,
+  // customer IDs or credentials are returned. A caller must hold its
+  // independent staging role, and both pinned resources are reattested.
+  async inspect(token,role,kind,value) {
+    check(this.#staging&&typeof value==='string'&&['builder','approver','publisher'].includes(role)&&((kind==='release'&&id.test(value))||(kind==='catalog'&&hex.test(value))),'staging inspection requires exact release/catalog and role');
+    await this.account(token,role);
+    const match=kind==='release'?'r.id=?':'r.catalog_sha=?';
+    const rows=await this.store.all(`SELECT r.id AS release,r.version,r.state,r.record_digest AS digest,r.catalog_sha,r.expires,
+      CASE WHEN r.state='published' AND EXISTS(SELECT 1 FROM channel_heads h WHERE h.release_id=r.id AND h.channel='beta' AND h.visibility='private') THEN 1 ELSE 0 END AS current_head, s.record_digest AS seal
+      FROM releases r LEFT JOIN release_seals s ON s.release_id=r.id
+      WHERE r.channel='beta' AND r.visibility='private' AND ${match}`,value);
+    check(rows.length<=1,'ambiguous staging release; inspect provider transaction');
+    if(!rows.length)return {state:'not_found',commercial:false};
+    const r=rows[0];
+    check(r.seal===r.digest&&id.test(r.release)&&hex.test(r.digest)&&hex.test(r.catalog_sha)&&Number.isSafeInteger(r.version)&&Number.isSafeInteger(r.expires)&&['draft','approved','published','withdrawn'].includes(r.state),'invalid staging release identity');
+    return {release:r.release,version:r.version,state:r.state,digest:r.digest,catalog_sha:r.catalog_sha,expires:r.expires,current_head:Number(r.current_head)===1,expired:r.expires<=this.now(),commercial:false};
   }
   async put(bytes) {
     const sha=await sha256(bytes),key=keyFor(sha);
@@ -61,6 +104,7 @@ export class PublisherAuthority {
     } finally {await rm(dir,{recursive:true,force:true});}
   }
   async draft(token,channel,bundle) {
+    check(!this.#staging||channel==='beta','staging private Beta only');
     const actor=await this.account(token,'builder'),t=this.now();
     // Every byte of every entry is independently reviewed. A signed catalog
     // alone is never sufficient to add an extra package to distribution.
@@ -75,6 +119,7 @@ export class PublisherAuthority {
     const first=verified[0].result, signed=first.catalog, scope=first.rollout;
     const scopeKey=x=>JSON.stringify([x.mode,[...x.customers].sort()]);
     const visibility=first.package.visibility;
+    check(!this.#staging||(visibility==='private'&&scope.customers.every(id=>id.startsWith('stg-'))),'staging private synthetic scope required');
     check(signed.packages.length===verified.length,'incomplete aggregate catalog');
     for(let i=0;i<verified.length;i++){
       const v=verified[i].result,p=v.package,e=signed.packages[i];

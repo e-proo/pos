@@ -12,6 +12,14 @@ on:
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-manager-publisher-review.php'
+      - 'tools/acceptance/pos-manager-base-review.php'
+      - 'tools/acceptance/pos56-field-evidence-test.php'
+      - 'tools/acceptance/pos56-field-evidence.php'
+      - 'docs/POS-56-ACCEPTANCE-MATRIX.json'
+      - 'tools/acceptance/pos-manager-candidate-lab-build.php'
+      - 'tools/acceptance/PosManagerCandidateReview.psm1'
+      - 'tools/acceptance/pos-manager-candidate-review-test.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate-input.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
@@ -43,6 +51,14 @@ on:
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-manager-publisher-review.php'
+      - 'tools/acceptance/pos-manager-base-review.php'
+      - 'tools/acceptance/pos56-field-evidence-test.php'
+      - 'tools/acceptance/pos56-field-evidence.php'
+      - 'docs/POS-56-ACCEPTANCE-MATRIX.json'
+      - 'tools/acceptance/pos-manager-candidate-lab-build.php'
+      - 'tools/acceptance/PosManagerCandidateReview.psm1'
+      - 'tools/acceptance/pos-manager-candidate-review-test.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate-input.php'
       - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
@@ -94,6 +110,15 @@ jobs:
         run: php tools/acceptance/pos-manager-release.php
       - name: Verify independent manager publisher acceptance and rejected lab evidence
         run: php tools/acceptance/pos-manager-publisher-review.php
+      - name: Verify acceptance field evidence boundaries (no synthetic field pass)
+        run: php tools/acceptance/pos56-field-evidence-test.php
+      - name: Verify exact prior manager baseline independent approval and candidate preflight
+        run: php tools/acceptance/pos-manager-base-review.php
+      - name: Verify distinct previous manager bytes and disposable candidate preparation
+        run: php tools/acceptance/pos-manager-candidate-lab-build.php
+      - name: Exact candidate input archive boundaries
+        shell: pwsh
+        run: ./tools/acceptance/pos-manager-candidate-review-test.ps1
       - name: Verify independently pinned runtime component packages and protected staging
         run: php tools/acceptance/pos-runtime-package.php
       - name: Verify runtime transaction pointer, proof gates and recovery direction

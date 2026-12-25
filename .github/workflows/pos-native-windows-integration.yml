@@ -19,6 +19,9 @@ on:
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate-input.php'
+      - 'tools/acceptance/windows/Measure-PosFieldHost.ps1'
       - 'tools/acceptance/pos-native-runtime-sale.py'
       - 'tools/acceptance/pos-prior-php-windows.ps1'
       - 'tools/acceptance/pos-prior-mariadb-windows.ps1'
@@ -41,8 +44,44 @@ on:
       - 'tools/acceptance/pos-candidate-database.php'
       - '.github/workflows/pos-native-windows-integration.yml'
   workflow_dispatch:
+    inputs:
+      manager_base_artifact_id:
+        description: 'Optional independently approved prior manager/bootstrap evidence artifact ID'
+        required: false
+        type: string
+      manager_base_artifact_sha256:
+        description: 'Independently pinned artifact ZIP SHA-256'
+        required: false
+        type: string
+      manager_base_root_sha256:
+        description: 'Independently pinned currently valid prior root SHA-256'
+        required: false
+        type: string
+      manager_base_reviewer_pin:
+        description: 'Independent prior review public-key fingerprint'
+        required: false
+        type: string
+      manager_base_owner_pin:
+        description: 'Independent prior owner public-key fingerprint'
+        required: false
+        type: string
+      manager_base_domain:
+        description: 'Prior trust domain'
+        required: false
+        type: choice
+        options: [beta, stable]
+        default: beta
+      manager_target_version:
+        description: 'Exact separately owner-requested candidate manager version'
+        required: false
+        type: string
+      manager_target_sequence:
+        description: 'Exact preceding approved manager sequence plus one'
+        required: false
+        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   center-primitives:
     runs-on: windows-latest
@@ -184,6 +223,11 @@ jobs:
           & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
           if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
           if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
+          $hostReport=& ./tools/acceptance/windows/Measure-PosFieldHost.ps1 -ServicePrefix $prefix -HttpPort 18091 -Samples 3
+          $hostProof=$hostReport|ConvertFrom-Json
+          if($hostProof.acceptance_certificate -or $hostProof.browser_rendering_verified -or @($hostProof.services|Where-Object{-not $_.running -or -not $_.automatic}).Count -or @($hostProof.anonymous_login_measurements|Where-Object{$_.http -ne 200 -or -not $_.pos_login_marker}).Count -or @($hostProof.anonymous_login_measurements).Count -ne 3){throw 'Field host read-only diagnostic failed in hosted lab.'}
+          [IO.File]::WriteAllText((Join-Path $lab 'pos56-field-host-lab.json'),[string]$hostReport,(New-Object Text.UTF8Encoding($false)))
+          Write-Host 'PASS read-only host diagnostic; actual hosted login timing and services, NOT physical field acceptance.'
       - name: Stage two signed independent application packages under one Beta trust root
         shell: powershell
         run: |
@@ -253,6 +297,33 @@ jobs:
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-manager.ps1 -Lab $lab
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Native independently approved previous manager and prior fixed bootstrap candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.manager_base_artifact_id != ''
+        timeout-minutes: 35
+        shell: powershell
+        env:
+          POS_MANAGER_ARTIFACT_TOKEN: ${{ github.token }}
+          POS_MANAGER_BASE_ARTIFACT_ID: ${{ inputs.manager_base_artifact_id }}
+          POS_MANAGER_BASE_ARTIFACT_SHA: ${{ inputs.manager_base_artifact_sha256 }}
+          POS_MANAGER_BASE_ROOT_SHA: ${{ inputs.manager_base_root_sha256 }}
+          POS_MANAGER_REVIEWER_PIN: ${{ inputs.manager_base_reviewer_pin }}
+          POS_MANAGER_OWNER_PIN: ${{ inputs.manager_base_owner_pin }}
+          POS_MANAGER_BASE_DOMAIN: ${{ inputs.manager_base_domain }}
+          POS_MANAGER_TARGET_VERSION: ${{ inputs.manager_target_version }}
+          POS_MANAGER_TARGET_SEQUENCE: ${{ inputs.manager_target_sequence }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-manager-candidate.ps1 -Lab $lab -BaseArtifactId $env:POS_MANAGER_BASE_ARTIFACT_ID -BaseArtifactSha256 $env:POS_MANAGER_BASE_ARTIFACT_SHA -BaseRootSha256 $env:POS_MANAGER_BASE_ROOT_SHA -ReviewerPin $env:POS_MANAGER_REVIEWER_PIN -OwnerPin $env:POS_MANAGER_OWNER_PIN -BaseDomain $env:POS_MANAGER_BASE_DOMAIN -TargetVersion $env:POS_MANAGER_TARGET_VERSION -TargetSequence $env:POS_MANAGER_TARGET_SEQUENCE
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Upload exact unsigned manager candidate review artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.manager_base_artifact_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-manager-review-candidate-${{ github.sha }}-${{ inputs.manager_target_sequence }}
+          path: ${{ runner.temp }}/pos-native-lab/manager-review-candidate/
+          if-no-files-found: error
+          retention-days: 5
       - name: Stop isolated old Apache fixture
         if: always()
         shell: powershell
@@ -302,6 +373,7 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos56-manager-lab-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos56-schema-finance-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos56-field-host-lab.json
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json

@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Miniflare} from 'miniflare';
+import {SqlStore,sha256} from '../core.mjs';
+import staging,{markerKey,stagingMarker,verifyStagingBindings} from '../provider-staging.mjs';
+const origin='https://pos-staging.example.test',stageId='a'.repeat(64),betaRootPin='b'.repeat(64);
+const marker=stagingMarker({stageId,origin,betaRootPin});
+const sql=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const statements=s=>s.match(/CREATE TRIGGER[\s\S]*?END;|CREATE (?:TABLE|INDEX)[\s\S]*?;/g);
+test('separate provider staging requires two matching resource identities, pins and ingress; no customer production',async()=>{
+  assert.throws(()=>stagingMarker({stageId,origin:'https://updates.example.test',betaRootPin}));
+  assert.throws(()=>stagingMarker({stageId,origin:'https://pos-staging.name.workers.dev',betaRootPin}));
+  const mf=new Miniflare({workers:[{config:{
+    name:'pos-staging-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'provider-staging.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:Object.fromEntries(['core.mjs','provider-staging.mjs'].map(n=>[n,{type:'esm',contents:sql(n)}]))},
+    env:{POS_GATEWAY_MODE:{type:'text',value:'provider-staging'},POS_STAGING_ORIGIN:{type:'text',value:origin},POS_STAGING_ID:{type:'text',value:stageId},POS_STAGING_BETA_ROOT_PIN:{type:'text',value:betaRootPin},STAGING_DB:{type:'d1',id:'pos-staging-test'},STAGING_PACKAGES:{type:'r2',name:'pos-staging-test'}}
+  },dev:{rootPath:new URL('../',import.meta.url).pathname}}],logRequests:false,enableDevRegistry:false,telemetry:{enabled:false}});
+  try{
+    const db=await mf.getD1Database('STAGING_DB'),bucket=await mf.getR2Bucket('STAGING_PACKAGES'),s=new SqlStore(db);
+    await db.batch(statements(sql('schema.sql')).map(x=>db.prepare(x)));
+    await db.batch(statements(sql('provider-staging-schema.sql')).map(x=>db.prepare(x)));
+    const now=Math.floor(Date.now()/1000);
+    const dispatch=(route,body,token)=>mf.dispatchFetch(origin+'/v1/'+route,{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.1','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    assert.equal((await dispatch('private/check',{},'e'.repeat(64))).status,503);
+    await assert.rejects(s.run('INSERT INTO customers VALUES(?,?,?)','stg-early',1,'beta'));
+    await assert.rejects(s.run('INSERT INTO provider_staging_identity VALUES(1,?,?,?,?)',stageId,origin,await sha256(marker),betaRootPin));
+    await s.run('INSERT INTO publisher_policy VALUES(1,?,?,?,?)','c'.repeat(64),'d'.repeat(64),betaRootPin,'f'.repeat(64));
+    await s.run('INSERT INTO provider_staging_identity VALUES(1,?,?,?,?)',stageId,origin,await sha256(marker),betaRootPin);
+    assert.equal((await dispatch('private/check',{},'e'.repeat(64))).status,503);
+    await bucket.put(markerKey(),'wrong',{sha256:await sha256('wrong')});
+    assert.equal((await dispatch('private/check',{},'e'.repeat(64))).status,503);
+    await bucket.delete(markerKey()); // isolated fixture only, never used by Worker.
+    await bucket.put(markerKey(),marker,{sha256:await sha256(marker),onlyIf:{etagDoesNotMatch:'*'}});
+    assert.ok(await verifyStagingBindings({db,bucket,stageId,origin,betaRootPin}));
+    await assert.rejects(verifyStagingBindings({db,bucket,stageId:'0'.repeat(64),origin,betaRootPin}));
+    await assert.rejects(verifyStagingBindings({db,bucket,stageId,origin,betaRootPin:'0'.repeat(64)}));
+    await assert.rejects(s.run('UPDATE provider_staging_identity SET origin=? WHERE id=1','https://pos-staging.other.test'));
+    await assert.rejects(s.run('DELETE FROM provider_staging_identity'));
+    await assert.rejects(s.run('INSERT INTO customers VALUES(?,?,?)','real-customer',1,'beta'));
+    await assert.rejects(s.run('INSERT INTO customers VALUES(?,?,?)','stg-stable',1,'stable'));
+    await s.run('INSERT INTO customers VALUES(?,?,?)','stg-shop',1,'beta');
+    await assert.rejects(s.run('UPDATE customers SET channel=? WHERE id=?','stable','stg-shop'));
+    const support='1'.repeat(64),device='2'.repeat(64);
+    await assert.rejects(s.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','real-admin','stg-shop',await sha256(support),1,now+3600));
+    await s.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','stg-admin','stg-shop',await sha256(support),1,now+3600);
+    assert.equal((await dispatch('public/check',{channel:'stable'})).status,404);
+    assert.equal((await dispatch('publisher/publish',{},support)).status,404);
+    assert.equal((await staging.fetch(new Request(origin+'/v1/private/check',{method:'POST',body:'{}'}),{POS_GATEWAY_MODE:'provider-staging',POS_STAGING_ID:stageId,POS_STAGING_ORIGIN:origin,POS_STAGING_BETA_ROOT_PIN:betaRootPin,STAGING_DB:db,STAGING_PACKAGES:bucket})).status,503);
+    const res=await dispatch('support/activation',{customer:'stg-shop',replace:null},support);assert.equal(res.status,201,await res.clone().text());
+    const activation=await res.json();
+    const enrolled=await dispatch('private/enroll',{code:activation.code,credential_sha256:await sha256(device)});assert.equal(enrolled.status,201,await enrolled.clone().text());
+    const identity=await enrolled.json();assert.equal(identity.channel,'beta');
+    const checked=await dispatch('private/check',{},device);assert.equal(checked.status,200,await checked.clone().text());assert.equal((await checked.json()).state,'no_eligible_release');
+    assert.equal((await dispatch('support/revoke',{device:identity.device},support)).status,200);
+    assert.equal((await dispatch('private/check',{},device)).status,401);
+  }finally{await mf.dispose();}
+});

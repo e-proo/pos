@@ -1,0 +1,67 @@
+// Staging-only R2 transport foundation, separate from the download Worker.
+// No bucket creation, public access, overwrite, list, delete or signing.
+// The caller must also verify matching D1 policy before administrative use.
+import {S3Client,GetObjectCommand,PutObjectCommand,HeadObjectCommand} from '@aws-sdk/client-s3';
+import {sha256} from './core.mjs';
+import {markerKey,stagingMarker} from './provider-staging.mjs';
+const ACCOUNT=/^[a-f0-9]{32}$/,BUCKET=/^pos-staging-[a-z0-9](?:[a-z0-9-]{1,44}[a-z0-9])?$/;
+const CREDENTIAL=/^[A-Za-z0-9_-]{16,256}$/;
+const KEY=/^sha256\/([a-f0-9]{64})$/;
+const BRAND=Symbol('staging-r2');
+const fail=()=>{throw Error('staging R2 object not confirmed; inspect remote state before retry');};
+function checksum(value){
+  if(typeof value!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(value))fail();
+  const b=Buffer.from(value,'base64');if(b.length!==32||b.toString('base64')!==value)fail();
+  return Uint8Array.from(b).buffer;
+}
+function exactSize(value){if(!Number.isSafeInteger(value)||value<1||value>1073741824)fail();return value;}
+export class ProviderStagingR2 {
+  #client;#bucket;#marker;#markerDigest;
+  static async open({mode,accountId,bucketName,accessKeyId,secretAccessKey,stageId,origin,betaRootPin,clientFactory=config=>new S3Client(config)}){
+    if(mode!=='provider-staging'||!ACCOUNT.test(accountId)||!BUCKET.test(bucketName)||!CREDENTIAL.test(accessKeyId)||!CREDENTIAL.test(secretAccessKey)||typeof clientFactory!=='function')fail();
+    const marker=stagingMarker({stageId,origin,betaRootPin});
+    const config={endpoint:'https://'+accountId+'.r2.cloudflarestorage.com',region:'auto',forcePathStyle:true,followRegionRedirects:false,maxAttempts:1,
+      credentials:{accessKeyId,secretAccessKey},requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'};
+    const candidate=new ProviderStagingR2(BRAND,clientFactory(config),bucketName,marker,await sha256(marker));
+    try{await candidate.get(markerKey());return candidate;}catch{candidate.#client.destroy?.();fail();}
+  }
+  constructor(brand,client,bucket,marker,digest){
+    if(brand!==BRAND||typeof client?.send!=='function')fail();
+    this.#client=client;this.#bucket=bucket;this.#marker=marker;this.#markerDigest=digest;
+  }
+  async #send(command){return this.#client.send(command,{abortSignal:AbortSignal.timeout(300000)});}
+  async get(key){
+    // Only binding marker may be read by this admin transport; no arbitrary
+    // archive retrieval. Customer file/range streaming remains in the Worker.
+    if(key!==markerKey())fail();
+    try{
+      const r=await this.#send(new GetObjectCommand({Bucket:this.#bucket,Key:key,ChecksumMode:'ENABLED'}));
+      const size=exactSize(r.ContentLength),expected=Buffer.byteLength(this.#marker);
+      if(size!==expected||Buffer.from(checksum(r.ChecksumSHA256)).toString('hex')!==this.#markerDigest||!r.Body?.[Symbol.asyncIterator]){r.Body?.destroy?.();fail();}
+      const chunks=[];let read=0;
+      for await(const chunk of r.Body){read+=chunk.length;if(read>expected){r.Body.destroy?.();fail();}chunks.push(Buffer.from(chunk));}
+      const bytes=Buffer.concat(chunks);if(read!==size||await sha256(bytes)!==this.#markerDigest||bytes.toString('utf8')!==this.#marker)fail();
+      return {size,checksums:{sha256:checksum(r.ChecksumSHA256)},text:async()=>this.#marker};
+    }catch{fail();}
+  }
+  async head(key){
+    const match=KEY.exec(key);if(!match)fail();
+    try{
+      const r=await this.#send(new HeadObjectCommand({Bucket:this.#bucket,Key:key,ChecksumMode:'ENABLED'}));
+      const digest=checksum(r.ChecksumSHA256);
+      if(Buffer.from(digest).toString('hex')!==match[1])fail();
+      return {size:exactSize(r.ContentLength),checksums:{sha256:digest}};
+    }catch(e){if(e?.$metadata?.httpStatusCode===404)return null;fail();}
+  }
+  async put(key,bytes,options){
+    const match=KEY.exec(key);
+    if(!match||!(bytes instanceof Uint8Array)||options?.onlyIf?.etagDoesNotMatch!=='*'||options.sha256!==match[1]||!exactSize(bytes.byteLength)||await sha256(bytes)!==match[1])fail();
+    try{
+      const result=await this.#send(new PutObjectCommand({Bucket:this.#bucket,Key:key,Body:bytes,ContentLength:bytes.byteLength,IfNoneMatch:'*',
+        ChecksumAlgorithm:'SHA256',ChecksumSHA256:Buffer.from(match[1],'hex').toString('base64'),ContentType:'application/octet-stream'}));
+      if(result?.$metadata?.httpStatusCode!==200)fail();
+      const verified=await this.head(key);if(verified?.size!==bytes.byteLength)fail();return verified;
+    }catch(e){if(e?.$metadata?.httpStatusCode===412)return null;fail();}
+  }
+  close(){this.#client.destroy?.();}
+}
