@@ -176,6 +176,17 @@ final class PosUpdateTrustStore
         return self::operate($directory,$anchor,$now,static fn(array $old):array=>['state'=>$old['state']]);
     }
 
+    /** Verify the signed application envelope and compatibility without accepting payload bytes. */
+    public static function previewApplication(string $directory,string $anchor,string $catalog,string $package,array $installed,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'application',$now);
+            // A preview is not a verified download. Do not advance the package observation
+            // or installed generation until the complete archive and manifest are checked.
+            return ['state'=>$old['state'],'package'=>$result['package']];
+        });
+    }
+
     /**
      * Read-only archive validation and persist verified package high-water.
      * Stage 47 supports the existing application ZIP format only; other

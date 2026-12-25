@@ -48,6 +48,10 @@ try{
     Write-Host 'GATEWAY: verifying signed catalog.'
     $checked=& $launcher -InstallRoot $Root -Action Check|ConvertFrom-Json
     if($checked.state -cne 'verified_catalog' -or @($checked.packages).Count -ne 1){throw 'Native verified catalog not offered.'}
+    if(@($checked.offers).Count -ne 1 -or -not $checked.offers[0].compatible -or $checked.offers[0].notes -cne 'Disposable native manager fixture only' -or $checked.offers[0].archive_bytes -ne $meta.archive_bytes){throw 'Signed package preview failed.'}
+    $wrongSelection=$false;try{& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 ('0'*64)|Out-Null}catch{$wrongSelection=$true}
+    if(-not $wrongSelection){throw 'Changed selected package was not denied.'}
+    Write-Host 'PASS verified release notes and compatibility, changed download selection denied.'
     Write-Host 'PASS HTTPS enrollment, DPAPI-backed identity, signed catalog verified by pinned root.'
     # Simulate lost/tampered local credential record without changing POS.
     Write-Host 'GATEWAY: checking tampered DPAPI identity rejection.'
@@ -56,13 +60,13 @@ try{
     $rejected=$false;try{& $launcher -InstallRoot $Root -Action Check|Out-Null}catch{$rejected=$true}finally{[IO.File]::WriteAllBytes($identity,$encrypted)}
     if(-not $rejected){throw 'Tampered DPAPI record accepted.'}
     Write-Host 'GATEWAY: interrupting first archive download.'
-    $interrupted=$false;try{& $launcher -InstallRoot $Root -Action Download|Out-Null}catch{$interrupted=$true}
+    $interrupted=$false;try{& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 $checked.offers[0].envelope_sha256|Out-Null}catch{$interrupted=$true}
     if(-not $interrupted){throw 'Interrupted archive unexpectedly downloaded.'}
     $partial=Join-Path $Root ('control\gateway-cache\'+$meta.archive_sha256+'.part')
     if(-not(Test-Path -LiteralPath $partial) -or (Get-Item -LiteralPath $partial).Length -le 0){throw 'Interrupted download did not retain partial bytes.'}
     $partialBytes=(Get-Item -LiteralPath $partial).Length
     Write-Host 'GATEWAY: resuming partial archive and verifying delivery.'
-    $download=& $launcher -InstallRoot $Root -Action Download|ConvertFrom-Json
+    $download=& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 $checked.offers[0].envelope_sha256|ConvertFrom-Json
     if($download.state -cne 'verified_download' -or $download.active -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $meta.archive_sha256){throw 'Resumed native download failed verification.'}
     $stats=Get-Content -LiteralPath (Join-Path $work 'stats.json') -Raw|ConvertFrom-Json
     if(-not $stats.cut -or $stats.ranges -lt 1){throw 'No actual resumed Range request.'}

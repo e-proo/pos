@@ -226,4 +226,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
           retention-days: 5

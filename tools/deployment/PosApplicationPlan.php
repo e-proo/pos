@@ -99,6 +99,17 @@ final class PosApplicationPlan
         return ['catalog'=>$accepted['catalog']];
     }
 
+    /** Signed release details for the local maintenance center; no staging or activation. */
+    public static function preview(string $installation,string $catalog,string $package,int $schema,int $now):array
+    {
+        $x=self::local($installation,$schema);
+        $raw=PosUpdateTrust::read($package);
+        $v=PosUpdateTrustStore::previewApplication($x['trust'],$x['anchor'],PosUpdateTrust::read($catalog),$raw,$x['context'],$now)['package'];
+        return ['id'=>$v['release_id'],'version'=>$v['version'],'sequence'=>$v['sequence'],'notes'=>$v['notes'],
+            'archive_bytes'=>$v['archive_bytes'],'archive_sha256'=>$v['archive_sha256'],'envelope_sha256'=>hash('sha256',$raw),
+            'migration'=>$v['compatibility']['migration'],'compatible'=>true,'payload_verified'=>false,'active'=>false];
+    }
+
     /** Verify against current signed catalogs, stage/reuse exact inactive candidate and classify. */
     public static function prepare(string $installation,string $delivery,int $schema,int $now):array
     {
@@ -113,7 +124,7 @@ final class PosApplicationPlan
         }
         $plan=self::choose($p,$x['active'],$target,$schema);
         return $plan+['id'=>$p['release_id'],'sequence'=>$p['sequence'],'candidate_path'=>$target,'archive_sha256'=>$p['archive_sha256'],
-          'domain'=>$x['context']['domain'],'package_sha256'=>hash('sha256',$b['package']),'catalog_sha256'=>hash('sha256',$b['catalog']),'catalog_version'=>$verified['state']['catalog_version'],'active'=>false];
+          'version'=>$p['version'],'notes'=>$p['notes'],'archive_bytes'=>$p['archive_bytes'],'domain'=>$x['context']['domain'],'package_sha256'=>hash('sha256',$b['package']),'catalog_sha256'=>hash('sha256',$b['catalog']),'catalog_version'=>$verified['state']['catalog_version'],'active'=>false];
     }
 
     /** Immediately before switching: verify the same bytes under current trust, not a remembered green check. */

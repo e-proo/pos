@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 #Requires -Version 5.1
 <#
   Read-only by default. Only removes completed, loopback-only disposable
@@ -126,6 +126,17 @@ function Test-OwnedShortcut {
     }
     return $true
 }
+$centerName="$ExpectedServicePrefix - إدارة وصيانة.lnk"
+$centerShortcut=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) $centerName
+function Test-OwnedCenterShortcut {
+    if(-not(Test-Path -LiteralPath $centerShortcut)){return $false}
+    $file=Get-Item -LiteralPath $centerShortcut -Force;$record=Join-Path $control 'center-shortcut.json'
+    if($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.PSIsContainer -or -not(Test-Path -LiteralPath $record -PathType Leaf)){throw 'Unknown maintenance shortcut; it will not be removed.'}
+    if((Get-Item -LiteralPath $record -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe shortcut ownership record.'}
+    $owned=Get-Content -LiteralPath $record -Raw|ConvertFrom-Json
+    if($owned.name -cne $centerName -or (Get-FileHash -LiteralPath $centerShortcut -Algorithm SHA256).Hash -ine $owned.sha256){throw 'Maintenance shortcut changed; refusing removal.'}
+    return $true
+}
 # No recursive Windows enumeration can traverse a link; only the two
 # internally targeted release junctions per generation are permitted.
 function Get-SafeTreePlan {
@@ -152,15 +163,18 @@ function Get-SafeTreePlan {
 $services = @(Get-OwnedServices)
 $tasks = @(Get-OwnedBackupTask)
 $hasShortcut = Test-OwnedShortcut
+$hasCenter = Test-OwnedCenterShortcut
 $tree = Get-SafeTreePlan
 if (-not $ConfirmRemoveLab) {
-    [pscustomobject]@{state='plan_only';root=$root;services=$services;scheduled_tasks=@($tasks.TaskName);desktop_shortcut=$hasShortcut;estimated_bytes=$tree.bytes;shared_vc_runtime_retained=$true;data_will_be_deleted=$false} | ConvertTo-Json -Depth 4
+    [pscustomobject]@{state='plan_only';root=$root;services=$services;scheduled_tasks=@($tasks.TaskName);desktop_shortcut=$hasShortcut;maintenance_shortcut=$hasCenter;estimated_bytes=$tree.bytes;shared_vc_runtime_retained=$true;data_will_be_deleted=$false} | ConvertTo-Json -Depth 4
     return
 }
 if ((Get-Location).ProviderPath.StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase) -or (Get-Location).ProviderPath -ieq $root) { throw 'Change to a directory outside the lab before removing it.' }
 $lock = [IO.File]::Open((Join-Path $control '.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$centerLease=$null
 try {
-    $services = @(Get-OwnedServices); $tasks = @(Get-OwnedBackupTask); $hasShortcut = Test-OwnedShortcut; $tree = Get-SafeTreePlan
+    $centerLease=[IO.File]::Open((Join-Path $control '.center-window.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $services = @(Get-OwnedServices); $tasks = @(Get-OwnedBackupTask); $hasShortcut = Test-OwnedShortcut; $hasCenter=Test-OwnedCenterShortcut; $tree = Get-SafeTreePlan
     if (-not $resuming) {
         $record = @{root=$root;prefix=$ExpectedServicePrefix;release=$state.release;discard=$true;utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json
         $stream = [IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -192,10 +206,11 @@ try {
     }
     if (@(Get-CimInstance Win32_Service | Where-Object Name -in @($web,$db)).Count) { throw 'Service removal pending. Close Services console, retry after reboot; lab data retained.' }
     if (Test-OwnedShortcut) { Remove-Item -LiteralPath $shortcut -Force }
+    if(Test-OwnedCenterShortcut){Remove-Item -LiteralPath $centerShortcut -Force}
     $tree = Get-SafeTreePlan
     foreach ($junction in $tree.junctions) { [IO.Directory]::Delete($junction,$false) }
     if ((Get-SafeTreePlan).junctions.Count) { throw 'Lab link cleanup incomplete.' }
-} finally { $lock.Dispose() }
+} finally { if($centerLease){$centerLease.Dispose()};$lock.Dispose() }
 # Rename first so an interrupted file delete cannot leave a root resembling an
 # active installation. No unrelated sibling directory is ever targeted.
 $quarantine = $root + '.removing-' + [Guid]::NewGuid().ToString('N')

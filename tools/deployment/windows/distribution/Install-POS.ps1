@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 #Requires -RunAsAdministrator
 <# Launch a fresh, verified offline POS installation. Existing stores use their management updater. #>
 [CmdletBinding()]param(
@@ -36,6 +36,8 @@ if($AdminPassword){$params.AdminPassword=$AdminPassword}
 if($TrustRootFile -or $ExpectedRootSha256 -or $ManagerPackageDirectory -or $ConfirmInitializeManager){
     if(-not($TrustRootFile -and $ExpectedRootSha256 -and $ManagerPackageDirectory -and $ConfirmInitializeManager)){throw 'Independent manager initialization needs root, independent fingerprint, signed manager and explicit confirmation.'}
     if($meta.lab_only -eq $true -and $TrustDomain -ne 'beta'){throw 'Disposable installer cannot initialize Stable trust.'}
+    $center=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) "$ServicePrefix - إدارة وصيانة.lnk"
+    if(Test-Path -LiteralPath $center){throw 'Maintenance shortcut already exists; choose a distinct installation prefix.'}
     if((Get-FileHash -LiteralPath $TrustRootFile -Algorithm SHA256).Hash -ine $ExpectedRootSha256){throw 'Initial root does not match the independently trusted fingerprint.'}
 }
 & $install @params

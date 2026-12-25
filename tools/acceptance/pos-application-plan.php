@@ -60,4 +60,23 @@ deny(fn()=>PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog2.json',
 check(PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog2.json',$schema,$now)['catalog']['version']===2,'new online catalog accepted');
 deny(fn()=>PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog1.json',$schema,$now),'online catalog replay denied');
 check(hash_file('sha256',$gateway.'/control/installed.json')===$installedHash,'online catalog operations never switch active generation');
+$runtime=['apache'=>'2.4.72','php'=>'8.4.29','mariadb'=>'11.8.9','vc'=>'14.52.37025.0'];
+$pkg=['format'=>1,'kind'=>'package','product'=>'pos','domain'=>'beta','root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+600,
+    'release_id'=>'3.4.5-lab-preview-'.str_repeat('c',40),'version'=>'3.4.5-lab-preview','sequence'=>2,'source_commit'=>str_repeat('c',40),'package_type'=>'application',
+    'visibility'=>'private','approval_sha256'=>str_repeat('a',64),'notes'=>'اختبار معلومات التحديث','archive_sha256'=>str_repeat('b',64),'archive_bytes'=>204800,
+    'file_manifest_sha256'=>str_repeat('d',64),'compatibility'=>['platform'=>'windows','architecture'=>'x64','manager_min'=>'1.0.0','manager_max'=>'1.0.0',
+    'runtime_min'=>$runtime,'runtime_max'=>$runtime,'schema_from_min'=>$schema,'schema_from_max'=>$schema,'schema_to'=>$schema,'migration'=>'none','from_sequence_min'=>1,'from_sequence_max'=>1]];
+$signed=PosUpdateTrust::sign($pkg,$keys['package']);put($gateway.'/preview.json',$signed);
+$cat['version']=3;$cat['packages']=[['release_id'=>$pkg['release_id'],'package_type'=>'application','sequence'=>2,'visibility'=>'private',
+    'envelope_sha256'=>hash('sha256',$signed),'archive_bytes'=>$pkg['archive_bytes'],'archive_sha256'=>$pkg['archive_sha256']]];
+put($gateway.'/catalog3.json',PosUpdateTrust::sign($cat,$keys['catalog']));
+PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog3.json',$schema,$now);
+$before=PosUpdateTrustStore::status($gateway.'/control/update-trust',$anchor,$now)['state'];
+$v=PosApplicationPlan::preview($gateway,$gateway.'/catalog3.json',$gateway.'/preview.json',$schema,$now);
+check($v['notes']===$pkg['notes']&&$v['compatible']&&!$v['payload_verified']&&!$v['active']&&$v['archive_bytes']===204800,'signed Arabic release notes, exact size and compatibility preview without verified payload');
+check($before===PosUpdateTrustStore::status($gateway.'/control/update-trust',$anchor,$now)['state'],'preview does not advance trusted package high-water');
+$pkg['notes']='tampered';put($gateway.'/preview-wrong.json',PosUpdateTrust::sign($pkg,$keys['package']));
+deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/catalog3.json',$gateway.'/preview-wrong.json',$schema,$now),'preview rejects package not bound to catalog');
+deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/catalog3.json',$gateway.'/preview.json',$schema+1,$now),'preview rejects measured schema mismatch');
+check(hash_file('sha256',$gateway.'/control/installed.json')===$installedHash,'preview leaves installed generation unchanged');
 echo "Application plan acceptance: $n checks passed.".PHP_EOL;

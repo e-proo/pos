@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
 Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1')
@@ -218,7 +218,7 @@ function Receive-PosGatewayFile([string]$Root,[object]$Identity,[string]$Release
     if((Get-Item -LiteralPath $part).Length -ne $size -or (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){Remove-Item -LiteralPath $part -Force;throw 'Download digest mismatch; retry from the beginning.'}
     [IO.File]::Move($part,$target);Assert-PosGatewayPath $target;$target
 }
-function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Action,[long]$Schema,[string]$Origin,[Security.SecureString]$Code,[int]$PackageIndex=0){
+function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Action,[long]$Schema,[string]$Origin,[Security.SecureString]$Code,[int]$PackageIndex=0,[string]$ExpectedPackageSha256){
     if($Action -eq 'Enroll'){return Invoke-PosGatewayEnrollment $I.root $Origin $Code}
     if($Action -eq 'RotateCredential'){return Invoke-PosGatewayRotation $I.root}
     $identity=Resolve-PosGatewayIdentity $I.root (Read-PosGatewayIdentity $I.root)
@@ -239,9 +239,24 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         $p=@($signed.packages)[$n];$e=$files["p$n.package.json"];$z=$files["p$n.zip"]
         if(-not $e -or -not $z -or -not $files["p$n.manifest.json"] -or $p.visibility -cne 'private' -or $e.sha -cne $p.envelope_sha256 -or $z.sha -cne $p.archive_sha256 -or $z.bytes -ne $p.archive_bytes){throw 'Gateway files differ from signed catalog.'}
     }
-    if($Action -eq 'Check'){return [pscustomobject]@{state='verified_catalog';version=$signed.version;packages=$signed.packages}}
+    if($Action -eq 'Check'){
+        $offers=@(for($n=0;$n -lt @($signed.packages).Count;$n++){
+            $entry=@($signed.packages)[$n]
+            if($entry.package_type -cne 'application' -or $entry.sequence -le $I.state.sequence){continue}
+            # Fetch only signed metadata; never treat an unsigned gateway description as release notes.
+            $envelope=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $files["p$n.package.json"]
+            try{
+                $preview=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'preview',$I.root,$catalog,$envelope,[string]$Schema) -TimeoutSeconds 120).Output|ConvertFrom-Json
+                [pscustomobject]@{index=$n;id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$preview.archive_sha256;envelope_sha256=$preview.envelope_sha256;migration=$preview.migration;compatible=$true}
+            }catch{
+                [pscustomobject]@{index=$n;id=$entry.release_id;sequence=$entry.sequence;archive_bytes=$entry.archive_bytes;envelope_sha256=$entry.envelope_sha256;compatible=$false}
+            }
+        })
+        return [pscustomobject]@{state='verified_catalog';version=$signed.version;packages=$signed.packages;offers=$offers}
+    }
     if($Action -ne 'Download' -or $PackageIndex -lt 0 -or $PackageIndex -ge @($signed.packages).Count){throw 'Invalid package selection.'}
     $p=@($signed.packages)[$PackageIndex]
+    if($ExpectedPackageSha256 -and ($ExpectedPackageSha256 -cnotmatch '^[a-f0-9]{64}$' -or $ExpectedPackageSha256 -cne $p.envelope_sha256)){throw 'Selected update changed; check again before downloading.'}
     if($p.package_type -cne 'application'){throw 'Select an application update; manager/runtime packages use their independent approved paths.'}
     $folder=Join-Path $I.root ('control\gateway-cache\delivery-'+$p.envelope_sha256)
     if(-not(Test-Path -LiteralPath $folder)){[void](New-Item -ItemType Directory -Path $folder)};Assert-PosGatewayPath $folder
@@ -254,6 +269,224 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         else{$tmp=Join-Path $folder ('.copy-'+[guid]::NewGuid().ToString('N'));try{[IO.File]::Copy($map[$name],$tmp,$false);Assert-PosGatewayPath $tmp;if((Get-FileHash -LiteralPath $tmp).Hash -cne (Get-FileHash -LiteralPath $map[$name]).Hash){throw 'Delivery copy changed.'};[IO.File]::Move($tmp,$dest);Assert-PosGatewayPath $dest}finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}}
     }
     $prepared=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'prepare',$I.root,$folder,[string]$Schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
-    [pscustomobject]@{state='verified_download';delivery=$folder;id=$prepared.id;active=$false}
+    [pscustomobject]@{state='verified_download';delivery=$folder;id=$prepared.id;version=$prepared.version;notes=$prepared.notes;archive_bytes=$prepared.archive_bytes;mode=$prepared.mode;active=$false}
 }
 Export-ModuleMember -Function Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance
+
+# The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
+function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
+    Assert-PosGatewayPath (Join-Path $InstallRoot 'control')
+    Assert-PosGatewayPath $Launcher
+    if($LayoutProbe -and ($env:GITHUB_ACTIONS -ne 'true' -or $InstallRoot -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID))){throw 'Layout probe is restricted to the disposable Windows lab.'}
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $lease=[IO.File]::Open((Join-Path $InstallRoot 'control\.center-window.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $form=$null;$timer=$null
+    try{
+        [Windows.Forms.Application]::EnableVisualStyles()
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false}
+        $form=New-Object Windows.Forms.Form
+        $form.Text='إدارة وصيانة POS';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
+        $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
+        $form.BackColor=[Drawing.Color]::FromArgb(241,245,243)
+        $screen=[Windows.Forms.Screen]::PrimaryScreen;$area=if($screen){$screen.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
+        $form.Width=[Math]::Min(940,$area.Width-32);$form.Height=[Math]::Min(730,$area.Height-36)
+        $form.MinimumSize=[Drawing.Size]::new([Math]::Min(640,$area.Width-16),[Math]::Min(480,$area.Height-16))
+        $form.AutoScroll=$true
+        $layout=New-Object Windows.Forms.TableLayoutPanel
+        $layout.Dock='Top';$layout.AutoSize=$true;$layout.AutoSizeMode='GrowAndShrink';$layout.ColumnCount=1;[void]$layout.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100));$layout.Padding=[Windows.Forms.Padding]::new(20)
+        $layout.BackColor=$form.BackColor;$form.Controls.Add($layout)
+        function Label([string]$Text,[int]$Size,[Drawing.Color]$Color){
+            $label=New-Object Windows.Forms.Label;$label.Text=$Text;$label.Font=[Drawing.Font]::new('Segoe UI',$Size);$label.ForeColor=$Color
+            $label.AutoSize=$true;$label.Dock='Top';$label.Padding=[Windows.Forms.Padding]::new(4,8,4,8);$label.TextAlign='MiddleRight';$label
+        }
+        $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91)
+        [void]$layout.Controls.Add((Label 'مركز الصيانة والتحديث' 20 $green))
+        [void]$layout.Controls.Add((Label 'نظامك المحلي يعمل دون إنترنت. لا يبدأ التثبيت إلا بعد التحقق وموافقة المسؤول.' 11 $muted))
+        $status=Label 'جارٍ قراءة حالة النظام…' 11 $dark;[void]$layout.Controls.Add($status)
+        $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 12 $green;[void]$layout.Controls.Add($banner)
+        $detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=142
+        $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
+        [void]$layout.Controls.Add($detail)
+        $progress=New-Object Windows.Forms.ProgressBar;$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=0;$progress.Dock='Top';$progress.Height=10;[void]$layout.Controls.Add($progress)
+        $row=New-Object Windows.Forms.FlowLayoutPanel;$row.Dock='Top';$row.AutoSize=$true;$row.AutoSizeMode='GrowAndShrink';$row.WrapContents=$true;$row.FlowDirection='RightToLeft'
+        [void]$layout.Controls.Add($row)
+        function Button([string]$Text,[bool]$Primary){
+            $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(120,44)
+            $b.Padding=[Windows.Forms.Padding]::new(10,4,10,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat'
+            $b.BackColor=if($Primary){$green}else{[Drawing.Color]::White};$b.ForeColor=if($Primary){[Drawing.Color]::White}else{$dark}
+            [void]$row.Controls.Add($b);$b
+        }
+        $check=Button 'فحص التحديثات' $true;$download=Button 'تنزيل / استئناف' $false;$import=Button 'استيراد حزمة USB' $false
+        $apply=Button 'تثبيت التحديث' $true;$refresh=Button 'تحديث الحالة' $false;$enroll=Button 'تسجيل / تجديد' $false;$backupButton=Button 'نسخ احتياطي' $false;$support=Button 'تقرير الدعم' $false;$cancel=Button 'إيقاف التنزيل' $false
+        function RefreshControls{
+            $ready=-not $u.busy
+            $check.Enabled=$ready;$import.Enabled=$ready;$refresh.Enabled=$ready;$support.Enabled=$ready
+            $enroll.Enabled=$ready -and $u.status -and -not $u.status.pending
+            $backupButton.Enabled=$ready -and $u.status -and -not $u.status.pending -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
+            $download.Enabled=$ready -and $null -ne $u.offer -and $u.offer.compatible -and -not $u.delivery
+            $apply.Enabled=$ready -and $null -ne $u.delivery -and $u.status -and -not $u.status.pending -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
+            $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
+            $progress.Style='Marquee';$progress.MarqueeAnimationSpeed=if($u.busy){30}else{0}
+            $form.UseWaitCursor=$u.busy
+        }
+        function ErrorText([string]$Message){
+            switch -Regex ($Message){
+                'shift|وردية'{'أغلق جميع الورديات أولًا ثم حدّث الحالة.';break}
+                'space|disk'{'المساحة غير كافية للتحديث. حرّر مساحة ثم أعد المحاولة.';break}
+                'changed|catalog|replay|compatib|schema|manager version'{'الإصدار غير متاح أو غير متوافق. أعد الفحص وتواصل مع الدعم عند استمرار المشكلة.';break}
+                'interrupted|timeout|unavailable|connection'{'انقطع الاتصال أو لم يستجب الخادم. يمكنك إعادة المحاولة أو متابعة التنزيل من حيث توقف.';break}
+                'maintenance|recover|pending'{'تحتاج العملية إلى مراجعة أو استرداد من المسؤول. لا تعِد التثبيت يدويًا.';break}
+                'access|administrator|lock|being used'{'العملية غير متاحة الآن. تأكد من صلاحيات المسؤول وعدم وجود صيانة أخرى.';break}
+                default{'تعذر إكمال العملية بأمان. حدّث الحالة أو أرسل تقرير الدعم.'}
+            }
+        }
+        function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
+            if($u.busy){return}
+            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
+            $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;RefreshControls
+            $u.worker=[PowerShell]::Create()
+            [void]$u.worker.AddScript({
+                param($FixedLauncher,$Root,$Mode,$Parameters)
+                $ErrorActionPreference='Stop';$WarningPreference='SilentlyContinue'
+                & $FixedLauncher -InstallRoot $Root -Action $Mode @Parameters
+            }.ToString()).AddArgument($Launcher).AddArgument($InstallRoot).AddArgument($Action).AddArgument($Parameters)
+            try{$u.async=$u.worker.BeginInvoke()}catch{$u.worker.Dispose();$u.worker=$null;$u.busy=$false;$banner.Text='تعذر بدء العملية.';RefreshControls}
+        }
+        $timer=New-Object Windows.Forms.Timer;$timer.Interval=250
+        $timer.Add_Tick({
+            if(-not $u.async){return}
+            if(-not $u.async.IsCompleted){
+                if($u.action -eq 'Download' -and $u.offer -and $u.offer.archive_sha256 -cmatch '^[a-f0-9]{64}$'){
+                    try{
+                        $part=Join-Path $InstallRoot ('control\gateway-cache\'+$u.offer.archive_sha256+'.part')
+                        if(Test-Path -LiteralPath $part){
+                            Assert-PosGatewayPath $part
+                            $progress.Style='Continuous';$progress.Value=[Math]::Min(100,[int](100*(Get-Item -LiteralPath $part).Length/$u.offer.archive_bytes))
+                            if(-not $u.cancelled){$banner.Text="تنزيل الحزمة: $($progress.Value)% — يمكنك متابعة المبيعات."}
+                        }
+                    }catch{}
+                }
+                return
+            }
+            if($u.stop -and -not $u.stop.IsCompleted){return}
+            $action=$u.action;$result=$null;$failure=$null
+            try{
+                $out=$u.worker.EndInvoke($u.async)
+                if($u.worker.HadErrors){throw $u.worker.Streams.Error[0]}
+                $result=($out|Out-String)|ConvertFrom-Json -ErrorAction Stop
+            }catch{$failure=ErrorText $_.Exception.Message}
+            finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
+            if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';RefreshControls;return}
+            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -eq 'Apply'){$u.delivery=$null;$u.verify=$null;$u.status=$null};RefreshControls;return}
+            $u.error='';$u.last_result=$action
+            switch($action){
+                'CenterStatus'{
+                    $u.status=$result
+                    $app=([string]$result.application) -replace '-[a-f0-9]{40}$',''
+                    $services=if(-not $result.http_ready -or @($result.services|Where-Object{$_ -ne 'Running'}).Count){'تحتاج مراجعة'}else{'تعمل'}
+                    $backup=if($result.last_backup_utc){([DateTimeOffset]::Parse($result.last_backup_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm')}else{'لا توجد نسخة موثقة'}
+                    $last=if($result.last_check_utc){([DateTimeOffset]::Parse($result.last_check_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm')}else{'لم يتم الفحص'}
+                    $rt=if($result.runtime){"PHP $($result.runtime.php)  |  Apache $($result.runtime.apache)  |  MariaDB $($result.runtime.mariadb)  |  VC++ $($result.runtime.vc)"}else{'غير متاحة'}
+                    $shift=if($null -eq $result.open_shifts){'غير متاح'}else{[string]$result.open_shifts}
+                    $status.Text="التطبيق: $app    |    مدير الصيانة: $($result.manager)    |    القناة: $($result.domain)`r`nبيئة التشغيل: $rt`r`nالخدمات: $services    |    الورديات المفتوحة: $shift`r`nآخر نسخة احتياطية: $backup    |    آخر فحص: $last"
+                    $banner.Text=if($result.pending){'هناك صيانة غير مكتملة؛ راجع المسؤول قبل تثبيت تحديث.'}elseif($result.open_shifts -gt 0){'يمكن الفحص والتنزيل الآن. أغلق الورديات قبل التثبيت.'}else{'حالة النظام محدّثة.'}
+                }
+                'Check'{
+                    $u.offer=$null;$u.delivery=$null;$u.verify=$null
+                    if($result.state -eq 'not_connected'){$banner.Text='الجهاز غير مسجل. يمكنك استخدام حزمة USB الموقعة.';$detail.Text='سجل الجهاز لتفعيل التحديثات عبر الإنترنت.'}
+                    elseif($result.state -eq 'verified_catalog'){
+                        $eligible=@($result.offers|Where-Object{$_.compatible}|Sort-Object sequence -Descending)
+                        if($eligible.Count){$u.offer=$eligible[0];$banner.Text='تحديث متاح ومعلوماته موقعة.';$mb=[Math]::Round($u.offer.archive_bytes/1MB,2);$detail.Text="الإصدار: $($u.offer.version)`r`nالحجم: $mb ميغابايت`r`nمتوافق مع الجهاز الحالي. يلزم تنزيل الملف والتحقق منه قبل التثبيت.`r`n$($u.offer.notes)"}
+                        elseif(@($result.offers).Count){$banner.Text='يوجد تحديث غير متوافق مع هذا الجهاز.';$detail.Text='تواصل مع الدعم لمراجعة متطلبات مدير الصيانة أو بيئة التشغيل.'}
+                        else{$banner.Text='لا يوجد تحديث تطبيق أحدث متاح.';$detail.Text='الإصدار المثبت هو المتاح لجهازك.'}
+                    }else{$banner.Text='لا يوجد إصدار متاح لجهازك.';$detail.Text='يمكنك التحقق لاحقًا دون التأثير على المبيعات.'}
+                    if($u.status){$u.status.last_check_utc=[DateTime]::UtcNow.ToString('o');$status.Text=$status.Text -replace '(?m)آخر فحص: .*$',('آخر فحص: '+[DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))}
+                }
+                {$_ -in @('Download','Import')}{
+                    if($result.state -notin @('verified_download','verified_import') -or $result.active){$banner.Text='لم يتم التحقق من الحزمة.';break}
+                    $u.delivery=[string]$result.delivery;$u.verify=$result;$banner.Text='الحزمة جاهزة ومتحقق منها. لم يتغير النظام المحلي.'
+                    $detail.Text="الإصدار: $($result.version)`r`nالحجم: $([Math]::Round($result.archive_bytes/1MB,2)) ميغابايت`r`n$($result.notes)`r`nيلزم إغلاق الورديات والتأكيد قبل التثبيت."
+                }
+                'Apply'{
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null
+                    if($result.state -ne 'application_update_complete'){$banner.Text='راجع نتيجة التحديث مع المسؤول.'}else{$banner.Text='تم تثبيت التحديث بنجاح.'}
+                    $detail.Text=$banner.Text
+                    StartCenter 'CenterStatus' @{} 'جارٍ التأكد من حالة النظام بعد التحديث…'
+                }
+                'Backup'{$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}
+                'RotateCredential'{$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
+                'Enroll'{$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
+            }
+            RefreshControls
+        })
+        $check.Add_Click({$u.offer=$null;$u.delivery=$null;$u.verify=$null;StartCenter 'Check' @{} 'جارٍ فحص التحديثات والتحقق من معلومات الإصدار…'})
+        $cancel.Add_Click({if($cancel.Enabled -and $u.worker){$u.cancelled=$true;$cancel.Enabled=$false;$banner.Text='جارٍ إيقاف التنزيل بأمان…';try{$u.stop=$u.worker.BeginStop($null,$null)}catch{$u.cancelled=$false;RefreshControls}}})
+        $download.Add_Click({if($u.offer){StartCenter 'Download' @{PackageIndex=[int]$u.offer.index;ExpectedPackageSha256=[string]$u.offer.envelope_sha256} 'جارٍ تنزيل الحزمة أو استئنافها والتحقق من الملفات…'}})
+        $import.Add_Click({
+            $dialog=New-Object Windows.Forms.FolderBrowserDialog;$dialog.Description='اختر مجلد الحزمة الموقعة';$dialog.ShowNewFolderButton=$false
+            try{if($dialog.ShowDialog($form) -eq 'OK'){$u.delivery=$null;$u.verify=$null;StartCenter 'Import' @{PackageDirectory=$dialog.SelectedPath} 'جارٍ التحقق من الحزمة واستيرادها…'}}finally{$dialog.Dispose()}
+        })
+        $apply.Add_Click({
+            if(-not $apply.Enabled){return}
+            $ok=[Windows.Forms.MessageBox]::Show($form,"سيتم تثبيت الإصدار $($u.verify.version) بعد النسخ الاحتياطي والفحص. تأكد من إغلاق الورديات؛ قد يتوقف البيع مؤقتًا. هل تعتمد التثبيت؟",'تأكيد إدارة الصيانة','YesNo','Warning','Button2','RightAlign,RtlReading')
+            if($ok -eq 'Yes'){StartCenter 'Apply' @{PackageDirectory=$u.delivery;ConfirmMaintenance=$true} 'جارٍ تنفيذ التحديث الآمن. لا تغلق النافذة.'}
+        })
+        $backupButton.Add_Click({
+            if(-not $backupButton.Enabled){return}
+            if([Windows.Forms.MessageBox]::Show($form,'سيتم إنشاء نسخة مشفرة مع توقف مؤقت للبيع. هل تعتمد النسخ الآن؟','تأكيد النسخ الاحتياطي','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'Backup' @{ConfirmMaintenance=$true} 'جارٍ إنشاء نسخة احتياطية مشفرة…'}
+        })
+        $refresh.Add_Click({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
+        $enroll.Add_Click({
+            if($u.status.gateway_configured){
+                $choice=[Windows.Forms.MessageBox]::Show($form,'هل تريد تجديد الاعتماد الحالي؟ اختر لا إذا استلمت رمز تفعيل جديدًا من الدعم.','تجديد تسجيل الجهاز','YesNoCancel','Question','Button1','RightAlign,RtlReading')
+                if($choice -eq 'Cancel'){return}
+                if($choice -eq 'Yes'){StartCenter 'RotateCredential' @{} 'جارٍ تجديد اعتماد الجهاز…';return}
+            }
+            $d=New-Object Windows.Forms.Form;$d.Text='تسجيل الجهاز';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Width=530;$d.Height=260;$d.Font=$form.Font
+            $t=New-Object Windows.Forms.TableLayoutPanel;$t.Dock='Fill';$t.ColumnCount=1;$t.Padding=[Windows.Forms.Padding]::new(12);$d.Controls.Add($t)
+            [void]$t.Controls.Add((Label 'عنوان HTTPS المعتمد من الدعم' 11 $dark));$origin=New-Object Windows.Forms.TextBox;$origin.Dock='Top';$origin.RightToLeft='No';[void]$t.Controls.Add($origin)
+            [void]$t.Controls.Add((Label 'رمز التفعيل لمرة واحدة' 11 $dark));$code=New-Object Windows.Forms.TextBox;$code.Dock='Top';$code.UseSystemPasswordChar=$true;$code.MaxLength=64;$code.RightToLeft='No';[void]$t.Controls.Add($code)
+            $b=New-Object Windows.Forms.Button;$b.Text='تسجيل';$b.Dock='Top';$b.DialogResult='OK';[void]$t.Controls.Add($b);$d.AcceptButton=$b
+            try{if($d.ShowDialog($form) -eq 'OK'){if($code.Text -cnotmatch '^[a-f0-9]{64}$'){$banner.Text='رمز التفعيل غير صالح.'}else{$secure=ConvertTo-SecureString $code.Text -AsPlainText -Force;$code.Clear();StartCenter 'Enroll' @{GatewayOrigin=$origin.Text;ActivationCode=$secure} 'جارٍ تسجيل الجهاز…'}}}finally{$code.Clear();$d.Dispose()}
+        })
+        $support.Add_Click({
+            $d=New-Object Windows.Forms.SaveFileDialog;$d.Filter='JSON (*.json)|*.json';$d.FileName='POS-support-summary.json';$d.OverwritePrompt=$true
+            try{if($d.ShowDialog($form) -eq 'OK'){
+                if([IO.Path]::GetFullPath($d.FileName).StartsWith($InstallRoot+'\',[StringComparison]::OrdinalIgnoreCase)){$banner.Text='اختر مكانًا خارج مجلد تثبيت النظام.';return}
+                # Explicit allowlist: never raw exception, paths, credentials, URLs, SQL or financial records.
+                $report=[ordered]@{format=1;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.last_result;message=$u.error;status=$u.status}
+                [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
+            }}finally{$d.Dispose()}
+        })
+        $form.Add_Resize({$max=[Math]::Max(300,$form.ClientSize.Width-75);foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){$l.MaximumSize=[Drawing.Size]::new($max,0)}})
+        $form.Add_FormClosing({param($sender,$e);if($u.busy){$e.Cancel=$true;$banner.Text='انتظر انتهاء العملية الحالية قبل إغلاق المركز.'}})
+        $form.Add_Shown({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
+        RefreshControls
+        if($LayoutProbe){
+            # Construct the real controls and exercise their layout at six simulated screen/DPI combinations.
+            # No operations or interactive dialogs run in this fixture.
+            $form.CreateControl();$form.MinimumSize=[Drawing.Size]::Empty;$probes=@()
+            foreach($factor in @(1,2)){
+                if($factor -eq 2){$form.Scale([Drawing.SizeF]::new(2,2))}
+                foreach($width in @(1024,1366,1920)){
+                    $form.ClientSize=[Drawing.Size]::new($width-48,680);$form.PerformLayout();$layout.Dock='None';$layout.Width=$width-48;$layout.PerformLayout();$row.PerformLayout()
+                    $buttons=@($row.Controls|Where-Object{$_ -is [Windows.Forms.Button]})
+                    $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($row.ClientSize.Width+2)}).Count
+                    Write-Host "CENTER: width=$width scale=$factor panel=$($row.ClientSize.Width) buttons=$($buttons.Count) overflow=$overflow"
+                    if(-not $form.RightToLeftLayout -or $buttons.Count -ne 9 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
+                    if($apply.Enabled -or $download.Enabled){throw 'Unverified update controls must be disabled.'}
+                    $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false}
+                }
+            }
+            $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
+            RefreshControls;if($apply.Enabled -or $backupButton.Enabled){throw 'Open shifts did not disable destructive maintenance controls.'}
+            $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
+            $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
+            $u.busy=$false
+            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true}
+        }
+        $timer.Start();[void]$form.ShowDialog()
+    }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}
+}
+Export-ModuleMember -Function Show-PosMaintenanceCenter

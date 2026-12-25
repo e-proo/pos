@@ -3,21 +3,22 @@
 <# Fixed protected bootstrap entry point. The app cannot replace this launcher. #>
 [CmdletBinding()]param(
     [string]$InstallRoot='C:\ProgramData\POS',
-    [ValidateSet('Status','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
+    [ValidateSet('Status','CenterStatus','Center','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
     [string]$PackageDirectory,
-    [string]$GatewayOrigin,[Security.SecureString]$ActivationCode,[ValidateRange(0,15)][int]$PackageIndex=0,
+    [string]$GatewayOrigin,[Security.SecureString]$ActivationCode,[ValidateRange(0,15)][int]$PackageIndex=0,[ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedPackageSha256,
     [string]$TrustRootFile,
     [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRootSha256,
     [ValidateSet('beta','stable')][string]$TrustDomain='beta',
     [ValidatePattern('^[a-f0-9]{32}$')][string]$RecoverTransaction,
     [switch]$ResumeCommitted,[switch]$ConfirmMaintenance,[switch]$ConfirmInitialize,[switch]$Scheduled,
-    [switch]$ConfirmOfflineRecoveryKey,[switch]$ConfirmMaintenanceWindow,[string]$DailyTime='03:00',
+    [switch]$CenterLayoutProbe,[switch]$ConfirmOfflineRecoveryKey,[switch]$ConfirmMaintenanceWindow,[string]$DailyTime='03:00',
     [switch]$ConfirmRemoveLab,[switch]$DiscardTrialData,[string]$ExpectedServicePrefix
 )
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+if($CenterLayoutProbe -and $Action -ne 'Center'){throw 'Layout probe is only valid for the maintenance center.'}
 $bootstrap=Split-Path -Parent $PSScriptRoot
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
-$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -eq 'Recover' -or $Action -eq 'Status')
+$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -in @('Recover','Status','Center','CenterStatus'))
 if((Resolve-Path -LiteralPath $bootstrap).ProviderPath -cne (Join-Path $i.root 'bootstrap')){throw 'Run fixed launcher from the protected installation bootstrap.'}
 function Assert-Protected([string]$Path){
     $item=Get-Item -LiteralPath $Path -Force
@@ -106,6 +107,34 @@ try{
         'Status'{
             [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'));manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
         }
+        'CenterStatus'{
+            $services=@(foreach($name in @($i.state.apache_service,$i.state.mariadb_service)){$svc=Get-Service -Name $name -ErrorAction SilentlyContinue;if($svc){[string]$svc.Status}else{'Missing'}})
+            $pending=(Test-Path -LiteralPath $i.gate) -or (Test-Path -LiteralPath (Join-Path $i.root 'control\manager-pending.json')) -or (Test-Path -LiteralPath (Join-Path $i.root 'control\update-lan-continuation.json'))
+            if(Test-Path -LiteralPath (Join-Path $i.root 'control\lan-pending.json')){$pending=$true}
+            foreach($dir in Get-ChildItem -LiteralPath (Join-Path $i.root 'control') -Directory -Force){
+                if($dir.Name -match '^[a-f0-9]{32}$'){$events=@(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File|Sort-Object Name);if(-not $events.Count -or (Get-Content -LiteralPath $events[-1].FullName -Raw|ConvertFrom-Json).state -notin @('committed','aborted')){$pending=$true}}
+            }
+            $backup=$null;$checked=$null;$openShifts=$null;$runtime=$null;$httpReady=$false
+            try{
+                $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $probe=(Invoke-PosNative -Exe $ps -Arguments @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $managerWindows 'Get-PosWindowsStatus.ps1'),'-InstallRoot',$i.root) -TimeoutSeconds 30 -AllowFailure).Output|ConvertFrom-Json
+                if($probe.PSObject.Properties['http_ready']){$httpReady=[bool]$probe.http_ready}
+            }catch{}
+
+            try{$path=Join-Path $i.root 'control\last-backup.json';if(Test-Path -LiteralPath $path){Assert-Protected $path;$b=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json;if($b.integrity_verified){$backup=([DateTimeOffset]::Parse($b.created_utc)).UtcDateTime.ToString('o')}}}catch{}
+            try{$path=Join-Path $i.root 'control\last-update-check.json';if(Test-Path -LiteralPath $path){Assert-Protected $path;$checked=([DateTimeOffset]::Parse((Get-Content -LiteralPath $path -Raw|ConvertFrom-Json).checked_utc)).UtcDateTime.ToString('o')}}catch{}
+            try{$openShifts=Get-PosOpenShiftCount $i}catch{}
+            try{$runtime=ProtectedRuntimeContext}catch{}
+            [pscustomobject]@{state='center_status';application=$i.state.release;application_sequence=$i.state.sequence;manager=$current.version;domain=$current.domain;runtime=$runtime;services=$services;http_ready=$httpReady;last_backup_utc=$backup;last_check_utc=$checked;open_shifts=$openShifts;pending=$pending;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'))}|ConvertTo-Json -Depth 5
+        }
+        'Center'{
+            # Do not hold the command lock while the interactive manager launches child operations.
+            $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
+            $show=$mod.ExportedCommands['Show-PosMaintenanceCenter']
+            if(-not $show){throw 'This manager does not yet provide the maintenance center.'}
+            $lock.Dispose();$lock=$null
+            if($CenterLayoutProbe){& $show -InstallRoot $i.root -Launcher (Join-Path $PSScriptRoot 'Invoke-PosMaintenance.ps1') -LayoutProbe}else{& $show -InstallRoot $i.root -Launcher (Join-Path $PSScriptRoot 'Invoke-PosMaintenance.ps1')}
+        }
         {$_ -in @('Check','Download','Enroll','RotateCredential')}{
             if($Action -eq 'Check' -and $PackageDirectory){& $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Local inspection failed.'};return}
             # Only dispatch a fixed command from the independently verified
@@ -115,7 +144,17 @@ try{
             if(-not $command){if($Action -eq 'Check'){[pscustomobject]@{state='not_connected';message='Manager update required for online check.'}|ConvertTo-Json;return};throw 'Manager update required for gateway operations.'}
             $tls=[Net.ServicePointManager]::SecurityProtocol
             try{[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-                & $command -I $i -Manager $current.path -Action $Action -Schema (Schema) -Origin $GatewayOrigin -Code $ActivationCode -PackageIndex $PackageIndex|ConvertTo-Json -Depth 12
+                $call=@{I=$i;Manager=$current.path;Action=$Action;Schema=(Schema);Origin=$GatewayOrigin;Code=$ActivationCode;PackageIndex=$PackageIndex}
+                if($ExpectedPackageSha256){
+                    if(-not $command.Parameters.ContainsKey('ExpectedPackageSha256')){throw 'Manager update required for exact selected package.'}
+                    $call.ExpectedPackageSha256=$ExpectedPackageSha256
+                }
+                $answer=& $command @call
+                if($Action -eq 'Check'){
+                    $last=Join-Path $i.root 'control\last-update-check.json';$tmp=Join-Path $i.root ('control\.check-'+[guid]::NewGuid().ToString('N'))
+                    try{Write-PosLanRecord $tmp @{checked_utc=[DateTime]::UtcNow.ToString('o');state=$answer.state};Assert-Protected $tmp;if(Test-Path -LiteralPath $last){Assert-Protected $last;[IO.File]::Replace($tmp,$last,[NullString]::Value)}else{[IO.File]::Move($tmp,$last)}}finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
+                }
+                $answer|ConvertTo-Json -Depth 12
             }finally{[Net.ServicePointManager]::SecurityProtocol=$tls}
         }
         'Inspect'{
@@ -139,7 +178,7 @@ try{
                     Move-Item -LiteralPath $tmp -Destination $target
                 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
             }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
-            [pscustomobject]@{state='verified_import';delivery=$target;id=$result.id;active=$false}|ConvertTo-Json
+            [pscustomobject]@{state='verified_import';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
         }
         'Apply'{ManagerScript 'Update-PosApplication.ps1' @{InstallRoot=$i.root;PackageDirectory=$PackageDirectory;ConfirmMaintenance=$ConfirmMaintenance}}
         'Recover'{if(-not $RecoverTransaction){throw 'Provide exact recovery transaction.'};ManagerScript 'Update-PosWindows.ps1' @{InstallRoot=$i.root;RecoverTransaction=$RecoverTransaction;ResumeCommitted=$ResumeCommitted;ConfirmMaintenance=$ConfirmMaintenance}}

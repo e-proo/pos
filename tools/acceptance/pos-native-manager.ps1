@@ -37,6 +37,21 @@ $after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
 if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAfter -join ',')){throw 'Manager update changed app, database config, runtime or running service identity.'}
 Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
+$center= & $launcher -InstallRoot $root -Action CenterStatus|ConvertFrom-Json
+if($center.state -cne 'center_status' -or $center.manager -cne '2.0.0' -or $center.application_sequence -ne 1 -or -not $center.http_ready -or $center.pending -or $center.open_shifts -ne 0 -or -not $center.runtime.php){throw 'Maintenance center read-only status mismatch.'}
+$centerRecord=Get-Content -LiteralPath (Join-Path $root 'control\center-shortcut.json') -Raw|ConvertFrom-Json
+$centerLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) $centerRecord.name
+if((Get-FileHash -LiteralPath $centerLink -Algorithm SHA256).Hash -ine $centerRecord.sha256){throw 'Desktop maintenance shortcut missing or changed.'}
+$shortcutShell=New-Object -ComObject WScript.Shell;$shortcutObject=$shortcutShell.CreateShortcut($centerLink)
+try{if($shortcutObject.Arguments -notlike '*-Verb RunAs*' -or $shortcutObject.Arguments -notlike '*-Action Center*' -or $shortcutObject.Arguments -notlike "*$launcher*"){throw 'Shortcut does not request Windows administrator for fixed launcher.'}}finally{[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutObject);[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutShell)}
+foreach($rule in (Get-Acl -LiteralPath $launcher).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+    if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Fixed launcher accessible outside Windows administrative boundary.'}
+}
+$layout=& $launcher -InstallRoot $root -Action Center -CenterLayoutProbe
+if(@($layout.layout).Count -ne 6 -or -not $layout.unverified_apply_denied -or -not $layout.open_shift_blocked -or -not $layout.busy_apply_blocked){throw 'Maintenance center layout coverage missing.'}
+Write-Host 'PASS maintenance shortcut UAC, read-only live status and six RTL simulated layouts.'
+[IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+
 Write-Host 'MANAGER: rejecting replay of old version.'
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}
 Write-Host 'MANAGER: verifying independent offline application import.'
@@ -74,4 +89,5 @@ if(-not $ok){throw "Fixed launcher scheduled backup failed (state $lastState, re
 Write-Host 'PASS future scheduled backup follows committed manager through stable launcher.'
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
+if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}
 [IO.File]::WriteAllText((Join-Path $Lab 'pos50-evidence.json'),(@{initial_manager=1;updated_manager=2;manager_1_archive_bytes=$metadata.manager_1_bytes;manager_2_archive_bytes=$metadata.manager_2_bytes;manager_corrupt_denied=$true;interrupted_manager_retained=$true;application_requires_manager_2=$true;gateway_native_resume=$true;scheduled_backup_fixed_launcher=$true;isolated_uninstall=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

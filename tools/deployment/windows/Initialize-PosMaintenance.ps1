@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 #Requires -RunAsAdministrator
 [CmdletBinding()]param([Parameter(Mandatory)][string]$InstallRoot,[Parameter(Mandatory)][string]$TrustRootFile,[Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRootSha256,[Parameter(Mandatory)][ValidateSet('beta','stable')][string]$TrustDomain,[Parameter(Mandatory)][string]$ManagerPackageDirectory,[switch]$ConfirmInitialize)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
@@ -6,6 +6,10 @@ if(-not $ConfirmInitialize){throw 'Explicit fresh independent trust initializati
 Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1')
 $i=Get-PosLanInstall $InstallRoot
 if($i.state.sequence -ne 1 -or (Test-Path -LiteralPath (Join-Path $i.root 'control\update-trust.json'))){throw 'Initialize only fresh POS; do not replace established trust.'}
+$prefix=([string]$i.state.apache_service) -replace '-Apache$',''
+$desktop=[Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
+$shortcutName="$prefix - إدارة وصيانة.lnk";$shortcut=Join-Path $desktop $shortcutName
+if(Test-Path -LiteralPath $shortcut){throw 'Maintenance shortcut already exists; refusing to overwrite it.'}
 $bootstrap=Join-Path $i.root 'bootstrap';$dest=Join-Path $bootstrap 'windows'
 $source=Split-Path -Parent $PSScriptRoot
 if(-not (Test-Path -LiteralPath $bootstrap)){[void](New-Item -ItemType Directory -Path $dest -Force)}
@@ -27,3 +31,20 @@ foreach($name in @('Invoke-PosMaintenance.ps1','PosNative.psm1','PosLanNative.ps
     CopyFixed (Join-Path $PSScriptRoot $name) (Join-Path $dest $name)
 }
 & (Join-Path $dest 'Invoke-PosMaintenance.ps1') -InstallRoot $i.root -Action Initialize -TrustRootFile $TrustRootFile -ExpectedRootSha256 $ExpectedRootSha256 -TrustDomain $TrustDomain -PackageDirectory $ManagerPackageDirectory -ConfirmInitialize
+
+# Only installations with an independently verified manager get a maintenance shortcut.
+# The visible link requests Windows administrator approval; it grants no right to the web app.
+$ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$fixed=Join-Path $dest 'Invoke-PosMaintenance.ps1'
+foreach($path in @($i.root,$ps,$fixed)){if($path -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$'){throw 'Unsafe maintenance shortcut target.'}}
+$launchArgs="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $fixed -InstallRoot $($i.root) -Action Center"
+$command="Start-Process -FilePath '$ps' -ArgumentList '$launchArgs' -Verb RunAs"
+$link=$null;$shell=$null;$tmp=Join-Path $desktop ('.POS-center-'+[guid]::NewGuid().ToString('N')+'.lnk')
+try{
+    $shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($tmp)
+    $link.TargetPath=$ps;$link.Arguments='-NoProfile -WindowStyle Hidden -Command "'+$command+'"'
+    $link.Description='إدارة وصيانة نظام نقاط البيع';$link.WorkingDirectory=$env:SystemRoot
+    $link.Save()
+    [IO.File]::Move($tmp,$shortcut)
+    Write-PosLanRecord (Join-Path $i.root 'control\center-shortcut.json') @{name=$shortcutName;sha256=(Get-FileHash -LiteralPath $shortcut -Algorithm SHA256).Hash.ToLowerInvariant()}
+}finally{if($link){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($link)};if($shell){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)};if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
