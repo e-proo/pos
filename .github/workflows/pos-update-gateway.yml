@@ -1,0 +1,33 @@
+name: POS private update gateway TEST
+on:
+  push:
+    paths:
+      - 'update-gateway/**'
+      - '.github/workflows/pos-update-gateway.yml'
+  pull_request:
+    paths:
+      - 'update-gateway/**'
+      - '.github/workflows/pos-update-gateway.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: update-gateway
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: update-gateway/package-lock.json
+      - name: Install exact fixture dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit all test dependencies
+        run: npm audit --audit-level=high
+      - name: Verify real local Workers, D1 and private R2 emulation
+        run: npm test
