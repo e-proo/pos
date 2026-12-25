@@ -121,6 +121,41 @@ jobs:
       - name: Build frontend assets
         run: npm run build
 
+      - name: Detect explicit unsigned POS release candidate request
+        id: pos_candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/pos/development'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          FILE=tools/acceptance/pos-release-candidate.json
+          if [ ! -f "$FILE" ]; then echo "requested=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "Missing before-commit for explicit build request"; exit 1; fi
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$FILE"; then echo "requested=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          node tools/deployment/pos-candidate-request.mjs "$FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned application candidate from exact reviewed source
+        if: steps.pos_candidate.outputs.requested == 'true'
+        env:
+          VERSION: ${{ steps.pos_candidate.outputs.version }}
+          SEQUENCE: ${{ steps.pos_candidate.outputs.sequence }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/pos-candidate-build" "$RUNNER_TEMP/pos-candidate-upload"
+          php tools/deployment/pos-application-package.php build "$PWD" "$VERSION" "$GITHUB_SHA" "$SEQUENCE" "$RUNNER_TEMP/pos-candidate-build" "$(git show -s --format=%ct "$GITHUB_SHA")" > "$RUNNER_TEMP/pos-candidate-result.json"
+          DIRECTORY=$(php -r '$d=json_decode(file_get_contents($argv[1]),true,flags:JSON_THROW_ON_ERROR); if(!$d["unsigned"]||!$d["approval_required"]) exit(1); echo $d["directory"];' "$RUNNER_TEMP/pos-candidate-result.json")
+          for FILE in release.zip manifest.json build-evidence.json sbom.cdx.json; do cp "$DIRECTORY/$FILE" "$RUNNER_TEMP/pos-candidate-upload/$FILE"; done
+
+      - name: Store unsigned candidate only (not an approved release)
+        if: steps.pos_candidate.outputs.requested == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: pos-unsigned-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/pos-candidate-upload/*
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Create distribution archives
         run: |
           set -euo pipefail

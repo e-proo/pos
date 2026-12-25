@@ -3,6 +3,7 @@ name: Coding Standards
 on:
   push:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - '**.php'
       - 'spark'
       - '.github/workflows/main.yml'
@@ -11,6 +12,7 @@ on:
       - 'composer.lock'
   pull_request:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - '**.php'
       - 'spark'
       - '.github/workflows/main.yml'

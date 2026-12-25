@@ -3,6 +3,7 @@ name: PHPUnit Tests
 on:
   push:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - '**.php'
       - 'spark'
       - 'tests/**'
@@ -11,6 +12,7 @@ on:
       - 'app/Database/**'
   pull_request:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - '**.php'
       - 'spark'
       - 'tests/**'

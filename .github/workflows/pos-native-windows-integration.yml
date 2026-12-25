@@ -2,6 +2,7 @@ name: POS native Windows integration lab
 on:
   push:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - '.github/workflows/phpunit.yml'
       - 'app/Database/**'
       - 'composer.json'

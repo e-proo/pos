@@ -2,10 +2,12 @@ name: POS private update gateway TEST
 on:
   push:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - 'update-gateway/**'
       - '.github/workflows/pos-update-gateway.yml'
   pull_request:
     paths:
+      - 'tools/acceptance/pos-release-candidate.json'
       - 'update-gateway/**'
       - '.github/workflows/pos-update-gateway.yml'
   workflow_dispatch:
