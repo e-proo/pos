@@ -218,7 +218,7 @@ function Receive-PosGatewayFile([string]$Root,[object]$Identity,[string]$Release
     if((Get-Item -LiteralPath $part).Length -ne $size -or (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){Remove-Item -LiteralPath $part -Force;throw 'Download digest mismatch; retry from the beginning.'}
     [IO.File]::Move($part,$target);Assert-PosGatewayPath $target;$target
 }
-function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Action,[int]$Schema,[string]$Origin,[Security.SecureString]$Code,[int]$PackageIndex=0){
+function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Action,[long]$Schema,[string]$Origin,[Security.SecureString]$Code,[int]$PackageIndex=0){
     if($Action -eq 'Enroll'){return Invoke-PosGatewayEnrollment $I.root $Origin $Code}
     if($Action -eq 'RotateCredential'){return Invoke-PosGatewayRotation $I.root}
     $identity=Resolve-PosGatewayIdentity $I.root (Read-PosGatewayIdentity $I.root)

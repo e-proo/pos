@@ -15,6 +15,8 @@ try{
     Write-PosLanRecord $proof @{fixture='module-scope'}
     Check ((([IO.File]::ReadAllText($proof)|ConvertFrom-Json).fixture -eq 'module-scope') -and [bool](Get-Command Invoke-PosNative -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-PosOpenShiftCount -ErrorAction SilentlyContinue)) 'native, LAN and maintenance commands remain visible together'
     Import-Module (Join-Path $deployment 'PosVcRuntime.psm1')
+    $schemaParameter=(Get-Command Invoke-PosGatewayMaintenance -ErrorAction Stop).Parameters['Schema']
+    Check ($schemaParameter.ParameterType -eq [long] -and [string][long]'20261224030000' -ceq '20261224030000') 'gateway schema parameter preserves full 14-digit migration timestamp'
     $required=[version]'14.50.12345.0'
     Check ((Get-PosVcAction $null $required $false) -eq 'install') 'missing VC++ schedules install'
     Check ((Get-PosVcAction ([version]'14.44.0.0') $required $true) -eq 'install') 'older VC++ schedules in-place upgrade'
