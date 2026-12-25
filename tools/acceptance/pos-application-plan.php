@@ -40,4 +40,24 @@ deny(fn()=>PosUpdateJournal::advance($r,$id,'rollback_pending',$proof),'fast can
 $full=['id'=>'1.0.2-'.str_repeat('c',40),'sequence'=>3,'database'=>'pos_candidate_full'];
 $next=PosUpdateJournal::begin($r,$fast,$full)['transaction'];
 check(PosUpdateJournal::inspect($r,$next)['original']===$fast,'following full update starts from committed fast generation');
+// Online catalog acceptance is anchored to the installed trust, not gateway claims.
+$gateway=$r.'/gateway';$release='1.0.0-'.str_repeat('a',40);
+mkdir($gateway.'/releases/'.$release,0700,true);mkdir($gateway.'/control/update-candidates',0700,true);
+$keys=[];foreach(['root','catalog','package'] as $role){$keys[$role]=openssl_pkey_new(['private_key_bits'=>3072,'private_key_type'=>OPENSSL_KEYTYPE_RSA]);}
+$pems=[];$roles=[];foreach($keys as $role=>$key){$pem=openssl_pkey_get_details($key)['key'];$kid=PosUpdateTrust::publicKeyId($pem);$pems[]=['id'=>$kid,'pem'=>$pem];$roles[$role]=['keyids'=>[$kid],'threshold'=>1];}
+$now=time();$rootRaw=PosUpdateTrust::sign(['format'=>1,'kind'=>'root','product'=>'pos','domain'=>'beta','version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'keys'=>$pems,'roles'=>$roles],$keys['root']);
+$anchor=hash('sha256',$rootRaw);PosUpdateTrustStore::initialize($gateway.'/control/update-trust',$rootRaw,$anchor,'beta',$now);
+put($gateway.'/control/update-trust.json',PosUpdateTrust::canonical(['format'=>1,'domain'=>'beta','anchor_sha256'=>$anchor,'initial_schema_version'=>$schema,'manager_version'=>'1.0.0','manager_sequence'=>1,'runtime_versions'=>['apache'=>'2.4.72','php'=>'8.4.29','mariadb'=>'11.8.9','vc'=>'14.52.37025.0'],'runtime_sequence'=>1,'installer_sequence'=>1]));
+put($gateway.'/control/installed.json',json_encode(['state'=>'ready_local_only','release'=>$release,'sequence'=>1,'schema_version'=>$schema,'database'=>'pos_fixture'],JSON_THROW_ON_ERROR));
+$installedHash=hash_file('sha256',$gateway.'/control/installed.json');
+$cat=['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>1,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+600,'packages'=>[]];
+put($gateway.'/catalog1.json',PosUpdateTrust::sign($cat,$keys['catalog']));
+check(PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog1.json',$schema,$now)['catalog']['version']===1,'online catalog accepted under independently pinned installed root');
+$cat['version']=2;put($gateway.'/wrong-role.json',PosUpdateTrust::sign($cat,$keys['package']));
+deny(fn()=>PosApplicationPlan::acceptCatalog($gateway,$gateway.'/wrong-role.json',$schema,$now),'online catalog with wrong signing role denied');
+put($gateway.'/catalog2.json',PosUpdateTrust::sign($cat,$keys['catalog']));
+deny(fn()=>PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog2.json',$schema+1,$now),'online catalog refuses mismatched actual migration ledger');
+check(PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog2.json',$schema,$now)['catalog']['version']===2,'new online catalog accepted');
+deny(fn()=>PosApplicationPlan::acceptCatalog($gateway,$gateway.'/catalog1.json',$schema,$now),'online catalog replay denied');
+check(hash_file('sha256',$gateway.'/control/installed.json')===$installedHash,'online catalog operations never switch active generation');
 echo "Application plan acceptance: $n checks passed.".PHP_EOL;

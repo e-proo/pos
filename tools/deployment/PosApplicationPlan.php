@@ -91,6 +91,14 @@ final class PosApplicationPlan
             'active'=>self::protectedPath($root,'releases/'.$state['release'],true)];
     }
 
+    /** Accept online catalog using the same protected root and ledger as offline import. */
+    public static function acceptCatalog(string $installation,string $catalog,int $schema,int $now):array
+    {
+        $context=self::local($installation,$schema);
+        $accepted=PosUpdateTrustStore::acceptCatalog($context['trust'],$context['anchor'],PosUpdateTrust::read($catalog),$now);
+        return ['catalog'=>$accepted['catalog']];
+    }
+
     /** Verify against current signed catalogs, stage/reuse exact inactive candidate and classify. */
     public static function prepare(string $installation,string $delivery,int $schema,int $now):array
     {
