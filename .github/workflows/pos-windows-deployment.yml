@@ -10,6 +10,7 @@ on:
       - 'tools/acceptance/pos-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
+      - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -33,6 +34,7 @@ on:
       - 'tools/acceptance/pos-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
+      - 'tools/acceptance/pos-runtime-package.php'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
       - 'tools/acceptance/pos-snapshot-verify.php'
@@ -74,6 +76,8 @@ jobs:
         run: php tools/acceptance/pos-application-plan.php
       - name: Verify independent manager packages and atomic pointer recovery
         run: php tools/acceptance/pos-manager-release.php
+      - name: Verify independently pinned runtime component packages and protected staging
+        run: php tools/acceptance/pos-runtime-package.php
       - name: Verify offline Windows publisher key ceremony
         if: runner.os == 'Windows'
         shell: powershell

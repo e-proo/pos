@@ -15,6 +15,7 @@ on:
       - 'tools/deployment/**'
       - 'tools/acceptance/pos-native-windows.ps1'
       - 'tools/acceptance/pos-native-app-package.php'
+      - 'tools/acceptance/pos-native-runtime-package.php'
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
@@ -111,6 +112,14 @@ jobs:
           $runtime=Join-Path $lab 'runtime'
           $result=& ./tools/deployment/windows/Get-PosPinnedRuntime.ps1 -OutputDirectory $runtime | Out-String | ConvertFrom-Json
           $result.manifest_sha256 | Set-Content -LiteralPath (Join-Path $lab 'runtime-sha.txt') -Encoding ASCII
+      - name: Build and validate separate unsigned packages from actual reviewed vendor runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $out=Join-Path $lab 'runtime-package-fixtures';New-Item -ItemType Directory -Path $out|Out-Null
+          php tools/acceptance/pos-native-runtime-package.php (Join-Path $lab 'runtime') ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) $out $env:GITHUB_SHA
+          if($LASTEXITCODE -ne 0){throw 'Actual vendor runtime component package failed.'}
       - name: Sign disposable lab package
         shell: powershell
         run: |
@@ -263,4 +272,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
+            ${{ runner.temp }}/pos-native-lab/runtime-package-fixtures/vendor-package-evidence.json
           retention-days: 5

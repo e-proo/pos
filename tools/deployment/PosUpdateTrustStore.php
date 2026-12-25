@@ -267,4 +267,46 @@ final class PosUpdateTrustStore
         });
     }
 
+
+    /** Runtime previews validate the signed target manifest without accepting bytes. */
+    public static function previewRuntime(string $directory,string $anchor,string $catalog,string $package,array $installed,string $manifest,int $now):array
+    {
+        require_once __DIR__.'/PosRuntimePackage.php';
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$manifest,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'runtime',$now);
+            $m=PosRuntimePackage::bound($manifest,$result['package'],$installed);
+            return ['state'=>$old['state'],'package'=>$result['package'],'components'=>$m['components'],'payload_verified'=>false,'active'=>false];
+        });
+    }
+
+    /** Only complete, role-specific verified runtime staging advances package high-water. */
+    public static function prepareRuntime(string $directory,string $anchor,string $catalog,string $package,array $installed,string $archive,string $manifest,string $staging,int $now):array
+    {
+        require_once __DIR__.'/PosRuntimePackage.php';
+        $trust=self::directory($directory);$base=self::directory($staging);
+        $a=strtolower(str_replace('\\','/',$trust));$b=strtolower(str_replace('\\','/',$base));
+        if($a===$b||str_starts_with($a,$b.'/')||str_starts_with($b,$a.'/'))self::fail('Trust and runtime stage must be separate.');
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$archive,$manifest,$base,$now):array{
+            $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'runtime',$now);
+            PosUpdateTrust::verifyPayloadFiles($result['package'],$archive,$manifest);
+            $raw=PosUpdateTrust::read($manifest,16*1024*1024);
+            $candidate=PosRuntimePackage::stage($base,$archive,$raw,$package,$result['package'],$installed);
+            return ['state'=>$result['state'],'candidate'=>$candidate,'active'=>false];
+        });
+    }
+
+    /** Re-authorize the exact inactive runtime before the native transaction. */
+    public static function recheckRuntime(string $directory,string $anchor,string $catalog,string $package,array $installed,string $staging,int $now):array
+    {
+        require_once __DIR__.'/PosRuntimePackage.php';
+        $base=self::directory($staging);
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$base,$now):array{
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$old['state'],$installed,'runtime',$now);
+            $p=$result['package'];
+            $candidate=PosRuntimePackage::verifyTree($base.DIRECTORY_SEPARATOR.$p['release_id'],$p['file_manifest_sha256'],hash('sha256',$package),$p,$installed);
+            return ['state'=>$result['state'],'candidate'=>$candidate,'active'=>false];
+        });
+    }
+
 }
