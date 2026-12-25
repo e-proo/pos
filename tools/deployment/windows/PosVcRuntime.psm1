@@ -48,12 +48,13 @@ function Get-PosVcAction([AllowNull()][version]$Installed,[version]$Required,[bo
     # Never run an older installer to repair a newer installation.
     'newer_repair_required'
 }
-function Get-PosVcTrustedPrerequisite([string]$Bundle,[string]$ExpectedManifestHash){
+function Get-PosVcTrustedPrerequisite([string]$Bundle,[string]$ExpectedManifestHash,[switch]$RuntimeCandidate){
     $root=(Resolve-Path -LiteralPath $Bundle).ProviderPath
-    foreach($path in @($root,(Join-Path $root 'prerequisites'),(Join-Path $root 'runtime-manifest.json'),(Join-Path $root 'prerequisites\vc-redist.json'),(Join-Path $root 'prerequisites\vc_redist.x64.exe'))){
+    $manifestName=if($RuntimeCandidate){'.runtime-manifest.json'}else{'runtime-manifest.json'}
+    foreach($path in @($root,(Join-Path $root 'prerequisites'),(Join-Path $root $manifestName),(Join-Path $root 'prerequisites\vc-redist.json'),(Join-Path $root 'prerequisites\vc_redist.x64.exe'))){
         if(-not(Test-Path -LiteralPath $path) -or ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Trusted offline VC++ prerequisite missing or unsafe. Rebuild the offline bundle.'}
     }
-    $manifestFile=Join-Path $root 'runtime-manifest.json';if((Get-Item -LiteralPath $manifestFile).Length -gt 20MB){throw 'Runtime manifest oversized.'}
+    $manifestFile=Join-Path $root $manifestName;if((Get-Item -LiteralPath $manifestFile).Length -gt 20MB){throw 'Runtime manifest oversized.'}
     $raw=[IO.File]::ReadAllBytes($manifestFile)
     $hash=[Security.Cryptography.SHA256]::Create();try{$digest=([BitConverter]::ToString($hash.ComputeHash($raw))).Replace('-','')}finally{$hash.Dispose()}
     if($digest -ine $ExpectedManifestHash){throw 'Runtime manifest fingerprint differs; prerequisite refused.'}
@@ -72,6 +73,7 @@ function Get-PosVcTrustedPrerequisite([string]$Bundle,[string]$ExpectedManifestH
     $meta=[IO.File]::ReadAllText($metaFile)|ConvertFrom-Json
     $required=ConvertTo-PosVcVersion $meta.version
     if($meta.format -ne 1 -or $meta.architecture -cne 'x64' -or $required.Major -ne 14 -or $required -lt $script:MinimumVs18 -or $meta.sha256 -ine $expected['vc_redist.x64.exe'].sha256 -or $meta.thumbprint -notmatch '^[a-fA-F0-9]{40}$'){throw 'Invalid Microsoft prerequisite metadata.'}
+    if($RuntimeCandidate -and ($manifest.kind -cne 'runtime' -or (@($manifest.components.PSObject.Properties.Name) -join ',') -cne 'vc' -or $manifest.components.vc.to -cne $required.ToString() -or $manifest.components.vc.vendor_sha256 -cne $meta.sha256)){throw 'Signed runtime VC component metadata differs from publisher prerequisite.'}
     [pscustomobject]@{source=(Join-Path $root 'prerequisites\vc_redist.x64.exe');required=$required;sha256=$meta.sha256;thumbprint=$meta.thumbprint}
 }
 function Ensure-PosVcRuntime([string]$Bundle,[string]$ExpectedManifestHash,[string]$PrivateParent){
@@ -99,4 +101,32 @@ function Ensure-PosVcRuntime([string]$Bundle,[string]$ExpectedManifestHash,[stri
         [pscustomobject]@{state=if($action -eq 'repair'){'repaired'}else{'installed_or_upgraded'};installed=$after.ToString();required=$prereq.required.ToString()}
     }finally{if($success -and (Test-Path -LiteralPath $stage)){Remove-Item -LiteralPath $stage -Recurse -Force}}
 }
-Export-ModuleMember -Function ConvertTo-PosVcVersion,Get-PosVcSignedInstaller,Get-PosVcInstalledVersion,Test-PosVcDlls,Get-PosVcAction,Get-PosVcTrustedPrerequisite,Ensure-PosVcRuntime
+# Used only by the protected runtime adapter after signed package verification
+# and durable installer intent. The merchant never has to reinstall POS.
+function Invoke-PosVcVerifiedUpgrade([object]$Prerequisite,[string]$PrivateWork){
+    if(-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw 'Use 64-bit Windows PowerShell.'}
+    $installed=Get-PosVcInstalledVersion
+    $action=Get-PosVcAction $installed $Prerequisite.required (Test-PosVcDlls $Prerequisite.required)
+    if($action -eq 'skip'){return [pscustomobject]@{state='already_compatible';exit_code=0;installed=$installed.ToString();required=$Prerequisite.required.ToString()}}
+    if($action -eq 'newer_repair_required'){throw 'A newer Microsoft VC version needs repair; POS will never downgrade it.'}
+    $stage=Join-Path $PrivateWork ('vc-execution-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($stage)
+    & "$env:SystemRoot\System32\icacls.exe" $stage '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)'|Out-Null
+    if($LASTEXITCODE -ne 0){throw 'Could not protect VC prerequisite execution.'}
+    $exe=Join-Path $stage 'vc_redist.x64.exe';[IO.File]::Copy($Prerequisite.source,$exe,$false)
+    $sig=Get-PosVcSignedInstaller $exe
+    if($sig.sha256 -ine $Prerequisite.sha256 -or $sig.thumbprint -ine $Prerequisite.thumbprint -or (ConvertTo-PosVcVersion $sig.version) -ne $Prerequisite.required){throw 'VC candidate publisher signature, version or digest differs.'}
+    # Re-sample after copying, just before execution. A Windows servicing
+    # update may have made the prerequisite unnecessary while staging.
+    $installed=Get-PosVcInstalledVersion
+    $action=Get-PosVcAction $installed $Prerequisite.required (Test-PosVcDlls $Prerequisite.required)
+    if($action -eq 'skip'){return [pscustomobject]@{state='already_compatible';exit_code=0;installed=$installed.ToString();required=$Prerequisite.required.ToString()}}
+    if($action -eq 'newer_repair_required'){throw 'Newer VC runtime requires repair; older installer not executed.'}
+    $log=Join-Path $stage 'vc-redist.log'
+    $process=Start-Process -FilePath $exe -ArgumentList @("/$action",'/quiet','/norestart','/log',('"'+$log+'"')) -Wait -PassThru
+    if($process.ExitCode -in @(3010,1641)){return [pscustomobject]@{state='restart_required';exit_code=$process.ExitCode;required=$Prerequisite.required.ToString()}}
+    $after=Get-PosVcInstalledVersion
+    if($process.ExitCode -notin @(0,1638) -or $null -eq $after -or $after -lt $Prerequisite.required -or -not(Test-PosVcDlls $Prerequisite.required)){throw "VC prerequisite update failed or is not usable (exit $($process.ExitCode)); private execution log retained."}
+    [pscustomobject]@{state='installed_or_upgraded';exit_code=$process.ExitCode;installed=$after.ToString();required=$Prerequisite.required.ToString()}
+}
+Export-ModuleMember -Function ConvertTo-PosVcVersion,Get-PosVcSignedInstaller,Get-PosVcInstalledVersion,Test-PosVcDlls,Get-PosVcAction,Get-PosVcTrustedPrerequisite,Ensure-PosVcRuntime,Invoke-PosVcVerifiedUpgrade

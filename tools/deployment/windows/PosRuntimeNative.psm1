@@ -495,7 +495,7 @@ function Invoke-PosRuntimeCandidateApplicationProbe([object]$I,[string]$Manager,
     }
 }
 
-function Get-PosWebRuntimeVersions([object]$I){
+function Get-PosWebRuntimeVersions([object]$I,[switch]$AllowMissingVc){
     $a=(Invoke-PosNative -Exe $I.httpd -Arguments @('-v')).Output
     $p=(Invoke-PosNative -Exe $I.php -Arguments @('-n','-v')).Output
     $d=(Invoke-PosNative -Exe $I.client -Arguments @('--version')).Output
@@ -503,8 +503,8 @@ function Get-PosWebRuntimeVersions([object]$I){
     $pv=[regex]::Match($p,'PHP (\d+\.\d+\.\d+)').Groups[1].Value
     $dv=[regex]::Match($d,'(?:Distrib |from )(\d+\.\d+\.\d+)-MariaDB').Groups[1].Value
     $vc=Get-PosVcInstalledVersion
-    if(-not $av -or -not $pv -or -not $dv -or -not $vc){throw 'Cannot measure runtime versions.'}
-    [ordered]@{apache=$av;mariadb=$dv;php=$pv;vc=$vc.ToString()}
+    if(-not $av -or -not $pv -or -not $dv -or (-not $vc -and -not $AllowMissingVc)){throw 'Cannot measure runtime versions.'}
+    [ordered]@{apache=$av;mariadb=$dv;php=$pv;vc=$(if($vc){$vc.ToString()}else{$null})}
 }
 function Write-PosRuntimeEvidenceFile([string]$Directory,[object]$Evidence){
     $path=Join-Path $Directory ('.native-evidence-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -516,7 +516,7 @@ function Write-PosRuntimeEvidenceFile([string]$Directory,[object]$Evidence){
     $path
 }
 function Invoke-PosRuntimeFixedPhp([object]$I,[string]$Transaction,[string]$Tool,[string[]]$Arguments,[string]$InputText='',[int]$Timeout=600){
-    if($Tool -cnotin @('pos-runtime-control.php','pos-runtime-package.php','pos-manager.php')){throw 'Unknown fixed runtime tool.'}
+    if($Tool -cnotin @('pos-runtime-control.php','pos-runtime-package.php','pos-manager.php','pos-vc-runtime-control.php')){throw 'Unknown fixed runtime tool.'}
     $script=Join-Path $I.root ('bootstrap\'+$Tool)
     [void](Assert-PosRuntimeRegular $script)
     $exe=$I.php;$prefix=@('-c',$I.php_ini);$path=$env:PATH;$scan=$env:PHP_INI_SCAN_DIR;$phprc=$env:PHPRC
@@ -674,12 +674,21 @@ function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Deliver
         if($Recover){
             $p=[IO.File]::ReadAllText($pending)|ConvertFrom-Json;$tx=[string]$p.transaction
             if($tx -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid pending runtime identity.'}
+            if($p.PSObject.Properties['kind'] -and $p.kind -ceq 'vc'){return Invoke-PosVcRuntimeAdapter $I '' -Recover}
             if($p.components.PSObject.Properties['mariadb']){return Repair-PosMariaRuntime $I $tx}
             return Repair-PosWebRuntime $I $tx
         }
         if(-not $Delivery){throw 'Provide an independently approved signed runtime delivery.'}
         foreach($marker in @('lan-pending.json','update-lan-continuation.json','backup-pending.json')){if(Test-Path -LiteralPath (Join-Path $I.root ('control\'+$marker))){throw 'Finish interrupted maintenance before runtime update.'}}
         Assert-PosRuntimeOwnedServices $I -Running
+        $manifestPath=Join-Path $Delivery 'manifest.json';[void](Assert-PosRuntimeRegular $manifestPath)
+        if((Get-Item -LiteralPath $manifestPath).Length -gt 16MB){throw 'Runtime manifest too large.'}
+        # Dispatch from the manifest only to a dedicated verifier; no package
+        # bytes are executed or staged until the component role is authorized.
+        $header=[IO.File]::ReadAllText($manifestPath)|ConvertFrom-Json
+        if($header.kind -ceq 'runtime' -and (@($header.components.PSObject.Properties.Name) -join ',') -ceq 'vc'){
+            return Invoke-PosVcRuntimeAdapter $I $Delivery -Preview:$Preview
+        }
         $schema=Get-PosRuntimeSchema $I;$versions=Get-PosWebRuntimeVersions $I
         $control=Join-Path $I.root 'control';$v=Write-PosRuntimeEvidenceFile $control $versions
         try{$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-package.php' @('preview',$I.root,(Join-Path $Delivery 'catalog.json'),(Join-Path $Delivery 'package.json'),(Join-Path $Delivery 'manifest.json'),[string]$schema,$v)}finally{Remove-Item -LiteralPath $v -Force}
@@ -953,6 +962,66 @@ function Invoke-PosMariaRuntimeApply([object]$I,[string]$Manager,[string]$Delive
         }
         throw $failure
     }
+}
+
+function Get-PosVcBootIdentity {
+    $boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    if(-not $boot){throw 'Cannot measure current Windows boot identity.'}
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($boot.ToUniversalTime().ToString('o'))))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+}
+function Get-PosVcCapacity([object]$I,[long]$ExpandedBytes){
+    if($ExpandedBytes -lt 1 -or $ExpandedBytes -gt 100MB){throw 'Reviewed prerequisite package size exceeds supported bound.'}
+    $pos=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root));$system=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:SystemRoot))
+    $posNeed=[long](2*$ExpandedBytes+128MB);$osNeed=[long](512MB)
+    if($pos.Name -ieq $system.Name){$posNeed+=$osNeed;$osNeed=0}
+    $posFree=[long]$pos.AvailableFreeSpace;$osFree=[long]$system.AvailableFreeSpace
+    [pscustomobject]@{drive=$pos.Name;required_bytes=$posNeed;available_bytes=$posFree;shortfall_bytes=[long][Math]::Max([long]0,($posNeed-$posFree));system_drive=$system.Name;system_required_bytes=$osNeed;system_available_bytes=$osFree;system_shortfall_bytes=[long][Math]::Max([long]0,($osNeed-$osFree));sufficient=$posFree -ge $posNeed -and $osFree -ge $osNeed}
+}
+function Invoke-PosVcRuntimeAdapter([object]$I,[string]$Delivery,[switch]$Recover,[switch]$Preview){
+    $boot=Get-PosVcBootIdentity;$versions=Get-PosWebRuntimeVersions $I -AllowMissingVc
+    $control=Join-Path $I.root 'control';$pending=Join-Path $control 'runtime-pending.json';$tx=''
+    if($Recover){
+        $p=[IO.File]::ReadAllText($pending)|ConvertFrom-Json
+        if($p.kind -cne 'vc' -or $p.transaction -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid VC recovery marker.'}
+        $tx=$p.transaction;$status=Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('status',$I.root)
+        if($status.state -eq 'restart_required' -and $status.boot_id -ceq $boot){return [pscustomobject]@{state='restart_required';transaction=$tx;active=$false;message='Restart Windows manually before completing the prerequisite update.'}}
+    }else{
+        $schema=Get-PosRuntimeSchema $I;$v=Write-PosRuntimeEvidenceFile $control $versions
+        try{$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-vc-runtime-control.php' @('preview',$I.root,$Delivery,[string]$schema,$v)}finally{Remove-Item -LiteralPath $v -Force}
+        $space=Get-PosVcCapacity $I ([long]$offer.expanded_bytes)
+        if($Preview){return [pscustomobject]@{state='runtime_offer';version=$offer.version;components=$offer.components;archive_bytes=$offer.archive_bytes;expanded_bytes=$offer.expanded_bytes;space=$space;active=$false}}
+        if(-not $space.sufficient){throw 'Insufficient disk space for Microsoft prerequisite staging or system servicing.'}
+        $v=Write-PosRuntimeEvidenceFile $control $versions
+        try{$prepared=Invoke-PosRuntimeFixedPhp $I '' 'pos-vc-runtime-control.php' @('begin',$I.root,$Delivery,[string]$schema,$v,$boot)}finally{Remove-Item -LiteralPath $v -Force}
+        $tx=$prepared.transaction;$p=[IO.File]::ReadAllText($pending)|ConvertFrom-Json
+    }
+    $work=Join-Path $control ('runtime-work-'+$tx);Assert-PosRuntimeAdminPath $work
+    $stage=Join-Path $control ('runtime-candidates\'+$p.candidate_id);Assert-PosRuntimeAdminPath $stage
+    $prereq=Get-PosVcTrustedPrerequisite $stage $p.manifest_sha256 -RuntimeCandidate
+    if($prereq.required.ToString() -cne $p.target){throw 'Reviewed VC target differs.'}
+    $installed=Get-PosVcInstalledVersion
+    $action=Get-PosVcAction $installed $prereq.required (Test-PosVcDlls $prereq.required)
+    if($Recover -and $action -eq 'skip' -and $status.state -ceq 'installing' -and $boot -ceq $p.boot_id -and -not(Test-Path -LiteralPath (Join-Path $work 'vc-install-completed.json'))){return [pscustomobject]@{state='restart_required';transaction=$tx;active=$false;message='Prerequisite process outcome was interrupted; restart before completing verification.'}}
+    if($action -ne 'skip'){
+        if($action -eq 'newer_repair_required'){throw 'Newer Microsoft runtime must be repaired without downgrade.'}
+        if($Recover -and $boot -cne $p.boot_id){throw 'After reboot the prerequisite remains unusable; protected diagnostic review required. Do not downgrade or reinstall POS.'}
+        if((Get-PosOpenShiftCount $I) -ne 0){throw 'Close cash shifts before applying a shared Microsoft prerequisite.'}
+        $total=[long](Get-PosRuntimeDirectoryBytes $stage);$space=Get-PosVcCapacity $I $total
+        if(-not $space.sufficient){throw 'Insufficient disk space before prerequisite execution.'}
+        [void](Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('installing',$I.root,$tx,$boot))
+        $result=Invoke-PosVcVerifiedUpgrade $prereq $work
+        if($result.state -ceq 'restart_required'){
+            return Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('restart',$I.root,$tx,[string]$result.exit_code,$boot)
+        }
+        [void](Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('installed',$I.root,$tx,[string]$result.exit_code,$boot))
+    }
+    # Compatible shared runtime may be newer than the reviewed minimum; do
+    # not run an older redistributable or stop either POS service.
+    Assert-PosRuntimeOwnedServices $I -Running;[void](Test-PosRuntimeHttp $I)
+    $versions=Get-PosWebRuntimeVersions $I
+    $v=Write-PosRuntimeEvidenceFile $work $versions
+    try{Invoke-PosRuntimeFixedPhp $I $tx 'pos-vc-runtime-control.php' @('complete',$I.root,$tx,$v,$boot,$(if(Test-PosVcDlls $prereq.required){'1'}else{'0'}),'1')}finally{Remove-Item -LiteralPath $v -Force}
 }
 
 Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate

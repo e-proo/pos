@@ -14,6 +14,7 @@ on:
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
       - 'tools/acceptance/pos-maria-runtime-config.php'
+      - 'tools/acceptance/pos-vc-runtime-control.php'
       - 'tools/acceptance/pos-maria-runtime-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
@@ -42,6 +43,7 @@ on:
       - 'tools/acceptance/pos-runtime-control.php'
       - 'tools/acceptance/pos-runtime-swap-windows.ps1'
       - 'tools/acceptance/pos-maria-runtime-config.php'
+      - 'tools/acceptance/pos-vc-runtime-control.php'
       - 'tools/acceptance/pos-maria-runtime-windows.ps1'
       - 'tools/acceptance/pos-publisher-key-windows.ps1'
       - 'tools/acceptance/pos-update-journal.php'
@@ -125,6 +127,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tools/acceptance/pos-runtime-swap-windows.ps1
+      - name: Verify shared VC++ restart-aware prerequisite transaction
+        run: php tools/acceptance/pos-vc-runtime-control.php
       - name: Verify MariaDB isolated engine configuration
         run: php tools/acceptance/pos-maria-runtime-config.php
       - name: Verify cold MariaDB clone and interruption-safe data swap

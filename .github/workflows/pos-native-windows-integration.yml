@@ -22,6 +22,7 @@ on:
       - 'tools/acceptance/pos-native-runtime-sale.py'
       - 'tools/acceptance/pos-prior-php-windows.ps1'
       - 'tools/acceptance/pos-prior-mariadb-windows.ps1'
+      - 'tools/acceptance/pos-native-vc-skip.ps1'
       - 'tools/acceptance/pos-db-logical-fingerprint.php'
       - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
@@ -250,6 +251,11 @@ jobs:
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-manager.ps1 -Lab $lab
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Verify actual signed Microsoft prerequisite skips unnecessary execution
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/acceptance/pos-native-vc-skip.ps1 -Lab (Join-Path $env:RUNNER_TEMP 'pos-native-lab')
       - name: Stop isolated old Apache fixture
         if: always()
         shell: powershell
