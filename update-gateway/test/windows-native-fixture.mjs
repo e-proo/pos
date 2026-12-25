@@ -16,7 +16,7 @@ const root=unpack(rawRoot).m;
 const verifier=async(bytes,role,channel,now)=>{
   const {e,b,m}=unpack(bytes),rule=root.roles[role],valid=new Set();
   for(const sig of e.signatures){const k=root.keys.find(v=>v.id===sig.key_id);
-    if(k&&rule.keyids.includes(sig.key_id)&&sig.alg==='rsa-pkcs1-sha256'&&verify('sha256',b,k.pem,Buffer.from(sig.sig,'base64')))valid.add(k.id);}
+    if(k&&rule.keyids.includes(sig.key_id)&&sig.alg==='rsa-pkcs1-sha256'&&verify('sha256',Buffer.concat([Buffer.from('POS-UPDATE-METADATA-v1\n'),b]),k.pem,Buffer.from(sig.sig,'base64')))valid.add(k.id);}
   if(valid.size<rule.threshold||m.kind!==role||m.domain!==channel||m.expires_at<=now)throw Error('Invalid signed fixture');return m;
 };
 const db=new LocalD1(),bucket=new LocalR2(),store=new SqlStore(db),publisher=new TestPublisher(store,bucket,verifier,'isolated-test');
