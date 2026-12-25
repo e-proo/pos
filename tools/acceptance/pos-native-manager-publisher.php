@@ -17,7 +17,7 @@ $rk=fkey();$ck=fkey();$pk=fkey();
 $root=PosUpdateTrust::sign(['format'=>1,'kind'=>'root','product'=>'pos','domain'=>'beta','version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'keys'=>array_map(static fn($k)=>['id'=>kid($k),'pem'=>pem($k)],[$rk,$ck,$pk]),
 'roles'=>['root'=>['keyids'=>[kid($rk)],'threshold'=>1],'catalog'=>['keyids'=>[kid($ck)],'threshold'=>1],'package'=>['keyids'=>[kid($pk)],'threshold'=>1]]],$rk);
 put($out.'/root.json',$root);put($out.'/root-sha.txt',hash('sha256',$root));
-$rtMin=['apache'=>'2.4.72','php'=>'8.4.28','mariadb'=>'11.8.8','vc'=>'14.52.37025.0'];$rtMax=$rtMin;$rtMax['vc']='14.99.99999.0';
+$rtMin=['apache'=>'2.4.71','php'=>'8.4.28','mariadb'=>'11.8.8','vc'=>'14.52.37025.0'];$rtMax=$rtMin;$rtMax['vc']='14.99.99999.0';
 function delivery(string $dir,array $m,string $type,int $cat,string $minManager,string $maxManager,string $name):void{
     global $out,$now,$schema,$rtMin,$rtMax,$pk,$ck;
     $p=['format'=>1,'kind'=>'package','product'=>'pos','domain'=>'beta','root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'release_id'=>$m['id'],'version'=>$m['version'],'sequence'=>$m['sequence'],'source_commit'=>$m['commit'],'package_type'=>$type,'visibility'=>'private','approval_sha256'=>str_repeat('a',64),'notes'=>'Disposable native manager fixture only',
@@ -47,8 +47,25 @@ delivery($runtime['directory'],PosRuntimePackage::inspect($runtime['directory'].
 // Once PHP sequence 2 is committed, advance the independent MariaDB engine
 // from the separately reviewed 11.8.8 baseline, without application update.
 $rtMin['php']='8.4.29';$rtMax['php']='8.4.29';
+$review=['apache'=>['from'=>'2.4.71','to'=>'2.4.72','vendor_source'=>'https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip','vendor_sha256'=>'12940ba85884332b3cbf6c0e3b03dd74819087df6bc42032b4105b7d847c61a2','license'=>'https://www.apache.org/licenses/']];
+$apache=PosRuntimePackage::build($vendor,$pin,$review,'2.0.3',$sha,3,$out,(int)$epoch);
+delivery($apache['directory'],PosRuntimePackage::inspect($apache['directory'].'/release.zip',$apache['directory'].'/manifest.json'),'runtime',5,'2.0.0','2.0.0','apache-runtime-3');
+$rtMin['apache']='2.4.72';$rtMax['apache']='2.4.72';
+
 $review=['mariadb'=>['from'=>'11.8.8','to'=>'11.8.9','vendor_source'=>'https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/mariadb-11.8.9-winx64.zip','vendor_sha256'=>'830c46727d9278eae212ae3eca44eeb9e71b2a68704e95f344a64fba7b1963f5','license'=>'https://mariadb.com/kb/en/mariadb-license/']];
-$engine=PosRuntimePackage::build($vendor,$pin,$review,'2.0.3',$sha,3,$out,(int)$epoch);
-delivery($engine['directory'],PosRuntimePackage::inspect($engine['directory'].'/release.zip',$engine['directory'].'/manifest.json'),'runtime',5,'2.0.0','2.0.0','maria-runtime-3');
+$engine=PosRuntimePackage::build($vendor,$pin,$review,'2.0.4',$sha,4,$out,(int)$epoch);
+delivery($engine['directory'],PosRuntimePackage::inspect($engine['directory'].'/release.zip',$engine['directory'].'/manifest.json'),'runtime',6,'2.0.0','2.0.0','maria-runtime-4');
+// Simulate only the recorded older VC compatibility version, not an OS
+// downgrade. The actual installed Microsoft runtime stays compatible.
+$rtMin['mariadb']='11.8.9';$rtMax['mariadb']='11.8.9';$rtMin['vc']='14.51.0.0';
+$vcCandidates=[];
+foreach(glob($lab.'/runtime-package-fixtures/*',GLOB_ONLYDIR)?:[] as $d){
+    $f=$d.'/manifest.json';if(!is_file($f))continue;
+    $m=PosRuntimePackage::inspect($d.'/release.zip',$f);
+    if(array_keys($m['components'])===['vc'])$vcCandidates[]=[$d,$m];
+}
+if(count($vcCandidates)!==1||$vcCandidates[0][1]['sequence']!==5||$vcCandidates[0][1]['components']['vc']['from']!=='14.51.0.0')throw new RuntimeException('Reviewed VC fixture missing or mismatched.');
+delivery($vcCandidates[0][0],$vcCandidates[0][1],'runtime',7,'2.0.0','2.0.0','vc-runtime-5');
+
 
 echo json_encode(['root_sha256'=>hash('sha256',$root),'schema'=>$schema,'manager_1_bytes'=>$p['archive_bytes'],'manager_2_bytes'=>$p2['archive_bytes']],JSON_THROW_ON_ERROR),PHP_EOL;

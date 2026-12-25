@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require __DIR__.'/PosPublisherReview.php';
+require __DIR__.'/PosRuntimePublisherReview.php';
 if(PHP_SAPI!=='cli'){http_response_code(404);exit(1);}
 ini_set('display_errors','0');
 try{
@@ -16,11 +17,13 @@ try{
             finally{if(function_exists('sodium_memzero')&&$pass!=='')sodium_memzero($pass);unset($pass,$pem);}
             echo PosPublisherReview::sign(PosUpdateTrust::decodeCanonical(PosUpdateTrust::read($argv[2])),$key);
             break;
+        case 'authorize-runtime':
         case 'authorize':
             if($argc!==11)throw new RuntimeException('authorize CI_ENVELOPE OWNER_DECISION BETA_ACCEPTANCE_OR_DASH REVIEW_PUBLIC REVIEW_PIN OWNER_PUBLIC OWNER_PIN CI_ARTIFACT_ZIP BUILD_FOLDER');
-            $result=PosPublisherReview::authorize(PosUpdateTrust::read($argv[2]),PosUpdateTrust::read($argv[3]),$argv[4]==='-'?null:PosUpdateTrust::read($argv[4]),PosUpdateTrust::read($argv[5],8192),$argv[6],PosUpdateTrust::read($argv[7],8192),$argv[8],$argv[9],$argv[10],time());
+            $class=$argv[1]==='authorize-runtime'?PosRuntimePublisherReview::class:PosPublisherReview::class;
+            $result=$class::authorize(PosUpdateTrust::read($argv[2]),PosUpdateTrust::read($argv[3]),$argv[4]==='-'?null:PosUpdateTrust::read($argv[4]),PosUpdateTrust::read($argv[5],8192),$argv[6],PosUpdateTrust::read($argv[7],8192),$argv[8],$argv[9],$argv[10],time());
             echo PosUpdateTrust::canonical($result);
             break;
-        default:throw new RuntimeException('Use sign-review or authorize. No publication command.');
+        default:throw new RuntimeException('Use sign-review, authorize or authorize-runtime. No publication command.');
     }
 }catch(Throwable $error){fwrite(STDERR,'Publisher review rejected: '.($error instanceof RuntimeException?$error->getMessage():'invalid review material.').PHP_EOL);exit(1);}

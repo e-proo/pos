@@ -22,7 +22,9 @@ on:
       - 'tools/acceptance/pos-native-runtime-sale.py'
       - 'tools/acceptance/pos-prior-php-windows.ps1'
       - 'tools/acceptance/pos-prior-mariadb-windows.ps1'
+      - 'tools/acceptance/pos-prior-apache-windows.ps1'
       - 'tools/acceptance/pos-native-vc-skip.ps1'
+      - 'tools/acceptance/pos-native-runtime-review-artifact.ps1'
       - 'tools/acceptance/pos-db-logical-fingerprint.php'
       - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
@@ -79,7 +81,7 @@ jobs:
   native-install:
     needs: center-primitives
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
@@ -243,19 +245,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP/MariaDB independent runtime upgrades/recovery
-        timeout-minutes: 50
+      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP/Apache/MariaDB independent runtime upgrades/recovery
+        timeout-minutes: 65
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-manager.ps1 -Lab $lab
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
-      - name: Verify actual signed Microsoft prerequisite skips unnecessary execution
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Stop'
-          & ./tools/acceptance/pos-native-vc-skip.ps1 -Lab (Join-Path $env:RUNNER_TEMP 'pos-native-lab')
       - name: Stop isolated old Apache fixture
         if: always()
         shell: powershell
@@ -306,6 +303,51 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-apache-runtime-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos55-maria-runtime-evidence.json
             ${{ runner.temp }}/pos-native-lab/runtime-package-fixtures/vendor-package-evidence.json
+          retention-days: 5
+      - name: Upload unsigned exact php runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-php
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact apache runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-apache
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact mariadb runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-mariadb
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact vc runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-vc
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/runtime-acceptance.json
+          if-no-files-found: error
           retention-days: 5

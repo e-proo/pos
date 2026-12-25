@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {REQUIRED,GitHubEvidenceProvider,collectCandidateEvidence,canonical} from '../publisher-ci.mjs';
+import {REQUIRED,GitHubEvidenceProvider,collectCandidateEvidence,collectRuntimeCandidateEvidence,canonical} from '../publisher-ci.mjs';
 const sha='a'.repeat(40),repo='e-proo/pos',branch='pos/development',now=1760000000;
 function fake(bytes){
   const runs=Object.keys(REQUIRED).map((path,i)=>({id:100+i,path,head_sha:sha,head_branch:branch,head_repository:{full_name:repo},event:'push',run_attempt:1,status:'completed',conclusion:'success'}));
@@ -51,5 +51,18 @@ test('candidate request marker accepts explicit constrained version/sequence and
   for(const value of [{...valid,version:'3.4.5\nBAD=x'},{...valid,sequence:-1},{...valid,nonce:'x'},{...valid,extra:'unwanted'}]){
     await writeFile(file,JSON.stringify(value));assert.throws(()=>execFileSync(process.execPath,[script.pathname,file],{stdio:'ignore'}));
   }
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('runtime collector binds accepted exact-head native/foundation and component artifact',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'pos55-runtime-review-'));
+ try{
+  const file=join(dir,'component.zip'),bytes=Buffer.from('exact disposable runtime candidate');await writeFile(file,bytes);
+  const make=()=>{const p=fake(bytes),native=p.rows.find(r=>r.path==='.github/workflows/pos-native-windows-integration.yml');p.jobMap.get(native.id).push({id:native.id*100+99,run_id:native.id,name:'center-primitives',status:'completed',conclusion:'success'});p.artifactRows[0].name='pos-runtime-review-candidate-'+sha+'-php';p.artifactRows[0].workflow_run.id=native.id;return p;};
+  const p=make(),r=await collectRuntimeCandidateEvidence(p,sha,'php',file,now);
+  assert.equal(r.kind,'pos-runtime-ci-evidence');assert.equal(r.artifact.bytes,bytes.length);assert.equal(r.artifact.name,'pos-runtime-review-candidate-'+sha+'-php');
+  await assert.rejects(collectRuntimeCandidateEvidence(p,sha,'mariadb',file,now));
+  const broken=make();broken.rows.find(r=>r.path==='.github/workflows/pos-native-windows-integration.yml').conclusion='failure';await assert.rejects(collectRuntimeCandidateEvidence(broken,sha,'php',file,now));
+  const bad=make();bad.artifactRows[0].digest='sha256:'+'0'.repeat(64);await assert.rejects(collectRuntimeCandidateEvidence(bad,sha,'php',file,now));
  }finally{await rm(dir,{recursive:true,force:true});}
 });

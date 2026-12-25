@@ -76,3 +76,30 @@ export async function collectCandidateEvidence(provider,commit,artifactFile,now=
   requireThat(file.sha256===art.digest.slice(7)&&file.bytes===art.size_in_bytes,'Downloaded candidate artifact checksum or size mismatch');
   return {format:1,kind:'pos-ci-evidence',repository:REPO,branch:BRANCH,commit,verified_at:now,artifact:{id:art.id,run_id:run,name:art.name,sha256:file.sha256,bytes:file.bytes,expires_at:expires},checks};
 }
+
+// Runtime artifacts are uploaded only after native actual component tests.
+// The verifier still inspects their exact signed component data, and no
+// reviewer key or owner/publisher key is used in this read-only collector.
+export async function collectRuntimeCandidateEvidence(provider,commit,component,artifactFile,now=Math.floor(Date.now()/1000)){
+  requireThat(typeof commit==='string'&&SHA.test(commit)&&['php','apache','mariadb','vc','apache-php'].includes(component)&&Number.isSafeInteger(now),'Invalid runtime evidence request');
+  const runs=await provider.runs(commit);
+  const verified=async(path,required)=>{
+    const latest=runs.filter(r=>r.path===path&&r.head_sha===commit&&r.head_branch===BRANCH&&r.head_repository?.full_name===REPO&&['push','workflow_dispatch'].includes(r.event)).sort((a,b)=>b.id-a.id)[0];
+    requireThat(latest&&positive(latest.id)&&positive(latest.run_attempt)&&latest.status==='completed'&&latest.conclusion==='success','Runtime workflow not accepted: '+path);
+    const jobs=await provider.jobs(latest.id),names=new Set(jobs.map(j=>j.name));
+    requireThat(jobs.length===names.size&&required.every(name=>names.has(name)),'Required runtime job missing/duplicated');
+    for(const j of jobs)requireThat(positive(j.id)&&j.run_id===latest.id&&j.status==='completed'&&j.conclusion==='success','Runtime job did not pass: '+j.name);
+    return {run:latest,jobs};
+  };
+  const native=await verified('.github/workflows/pos-native-windows-integration.yml',['native-install','center-primitives']);
+  const foundation=await verified('.github/workflows/pos-windows-deployment.yml',['package-and-journal (windows-latest)','package-and-journal (ubuntu-24.04)']);
+  const name='pos-runtime-review-candidate-'+commit+'-'+component;
+  const artifacts=(await provider.artifacts(native.run.id)).filter(a=>a.name===name);
+  requireThat(artifacts.length===1,'Exact native accepted component artifact unavailable');
+  const a=artifacts[0],expires=Math.floor(Date.parse(a.expires_at)/1000);
+  requireThat(positive(a.id)&&a.expired===false&&expires>now&&positive(a.size_in_bytes)&&typeof a.digest==='string'&&a.digest.startsWith('sha256:')&&HEX.test(a.digest.slice(7)),'Invalid native component artifact identity');
+  if(a.workflow_run)requireThat(a.workflow_run.id===native.run.id&&a.workflow_run.head_sha===commit,'Runtime artifact source mismatch');
+  const local=await hashCandidateFile(artifactFile);
+  requireThat(local.bytes===a.size_in_bytes&&local.sha256===a.digest.slice(7),'Downloaded runtime review artifact checksum/size differs');
+  return {format:1,kind:'pos-runtime-ci-evidence',repository:REPO,branch:BRANCH,commit,verified_at:now,native_run_id:native.run.id,native_job_id:native.jobs.find(j=>j.name==='native-install').id,native_conclusion:'success',foundation_run_id:foundation.run.id,foundation_conclusion:'success',artifact:{id:a.id,run_id:native.run.id,name,bytes:local.bytes,sha256:local.sha256,expires_at:expires}};
+}

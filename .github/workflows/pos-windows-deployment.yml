@@ -8,6 +8,7 @@ on:
       - 'tools/acceptance/pos-update-trust.php'
       - 'tools/acceptance/pos-application-package.php'
       - 'tools/acceptance/pos-publisher-review.php'
+      - 'tools/acceptance/pos-runtime-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-runtime-package.php'
@@ -37,6 +38,7 @@ on:
       - 'tools/acceptance/pos-update-trust.php'
       - 'tools/acceptance/pos-application-package.php'
       - 'tools/acceptance/pos-publisher-review.php'
+      - 'tools/acceptance/pos-runtime-publisher-review.php'
       - 'tools/acceptance/pos-application-plan.php'
       - 'tools/acceptance/pos-manager-release.php'
       - 'tools/acceptance/pos-runtime-package.php'
@@ -82,6 +84,8 @@ jobs:
         run: php tools/acceptance/pos-application-package.php
       - name: Verify independent CI and publisher approval evidence (fixture keys only)
         run: php tools/acceptance/pos-publisher-review.php
+      - name: Verify independent runtime publisher acceptance and scope
+        run: php tools/acceptance/pos-runtime-publisher-review.php
       - name: Verify trusted update plan and fast/full journal transitions
         run: php tools/acceptance/pos-application-plan.php
       - name: Verify independent manager packages and atomic pointer recovery

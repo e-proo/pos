@@ -12,14 +12,19 @@ if($LASTEXITCODE -ne 0){throw 'Manager publisher fixture failed.'}
 $delivery=Join-Path $Lab 'manager-fixtures';$dist=Join-Path $Lab 'distribution'
 $prior=Join-Path $Lab 'prior-php-8.4.28';$oldRuntime=Join-Path $Lab 'runtime-prior-php'
 [void][IO.Directory]::CreateDirectory($oldRuntime)
-foreach($component in @('apache','prerequisites')){Copy-Item -LiteralPath (Join-Path (Join-Path $Lab 'runtime') $component) -Destination (Join-Path $oldRuntime $component) -Recurse}
+foreach($component in @('prerequisites')){Copy-Item -LiteralPath (Join-Path (Join-Path $Lab 'runtime') $component) -Destination (Join-Path $oldRuntime $component) -Recurse}
 Copy-Item -LiteralPath $prior -Destination (Join-Path $oldRuntime 'php') -Recurse
+$priorApache=Join-Path $Lab 'prior-apache-2.4.71'
+& (Join-Path $PSScriptRoot 'pos-prior-apache-windows.ps1') -OutputDirectory $priorApache
+Copy-Item -LiteralPath $priorApache -Destination (Join-Path $oldRuntime 'apache') -Recurse
+# The original runtime package includes the reviewed vendor-source inventory.
+Copy-Item -LiteralPath (Join-Path $Lab 'runtime\apache\vendor-notices\POS-runtime-sources.json') -Destination (Join-Path $oldRuntime 'apache\vendor-notices\POS-runtime-sources.json')
 $priorMaria=Join-Path $Lab 'prior-mariadb-11.8.8'
 & (Join-Path $PSScriptRoot 'pos-prior-mariadb-windows.ps1') -OutputDirectory $priorMaria
 Copy-Item -LiteralPath $priorMaria -Destination (Join-Path $oldRuntime 'mariadb') -Recurse
 $notice=Join-Path $oldRuntime 'apache\vendor-notices\POS-runtime-sources.json'
 $meta=[IO.File]::ReadAllText($notice)|ConvertFrom-Json
-foreach($entry in $meta){if($entry.name -ceq 'php'){$entry.version='8.4.28 VS17 x64 Thread Safe, prior lab only';$entry.url='https://downloads.php.net/~windows/releases/archives/php-8.4.28-Win32-vs17-x64.zip';$entry.sha='59ccaa095d0f0c3fbb9f7e2bfd86713ebac032d5783cc22bc8934e2285629999'}elseif($entry.name -ceq 'mariadb'){$entry.version='11.8.8 winx64, prior lab only';$entry.url='https://archive.mariadb.org/mariadb-11.8.8/winx64-packages/mariadb-11.8.8-winx64.zip';$entry.sha='20871a79964e1819ddaad9247b676b9d08c958c345e5e3d4748242b2b2965ff1';$entry.source='https://archive.mariadb.org/mariadb-11.8.8/';$entry.folder='mariadb-11.8.8-winx64'}}
+foreach($entry in $meta){if($entry.name -ceq 'apache'){$entry.version='2.4.71 VS18 x64, prior lab only';$entry.url='https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip';$entry.sha='44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc'}elseif($entry.name -ceq 'php'){$entry.version='8.4.28 VS17 x64 Thread Safe, prior lab only';$entry.url='https://downloads.php.net/~windows/releases/archives/php-8.4.28-Win32-vs17-x64.zip';$entry.sha='59ccaa095d0f0c3fbb9f7e2bfd86713ebac032d5783cc22bc8934e2285629999'}elseif($entry.name -ceq 'mariadb'){$entry.version='11.8.8 winx64, prior lab only';$entry.url='https://archive.mariadb.org/mariadb-11.8.8/winx64-packages/mariadb-11.8.8-winx64.zip';$entry.sha='20871a79964e1819ddaad9247b676b9d08c958c345e5e3d4748242b2b2965ff1';$entry.source='https://archive.mariadb.org/mariadb-11.8.8/';$entry.folder='mariadb-11.8.8-winx64'}}
 [IO.File]::WriteAllText($notice,($meta|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 $publisher=Join-Path $Lab 'lab-public.pem'
 $oldPin=(& ./tools/deployment/windows/New-PosRuntimeManifest.ps1 -RuntimeBundle $oldRuntime|ConvertFrom-Json).sha256
@@ -240,7 +245,45 @@ $denied=$false;try{& $launcher -InstallRoot $root -Action RuntimeApply -PackageD
 Write-Host 'PASS actual signed PHP 8.4.28 to 8.4.29 runtime-only upgrade, original URL/app/financial state preserved, replay denied.'
 & python (Join-Path $PSScriptRoot 'pos-native-runtime-sale.py') after
 if($LASTEXITCODE -ne 0){throw 'Actual post-runtime sale fixture failed.'}
-$mariaDelivery=Join-Path $delivery 'maria-runtime-3'
+$apacheDelivery=Join-Path $delivery 'apache-runtime-3'
+$apacheOffer=& $launcher -InstallRoot $root -Action RuntimePreview -PackageDirectory $apacheDelivery|ConvertFrom-Json
+if($apacheOffer.components.apache.from -cne '2.4.71' -or $apacheOffer.components.apache.to -cne '2.4.72' -or -not $apacheOffer.space.sufficient){throw 'Apache signed independent preview differs.'}
+$apacheBefore=Get-PosRuntimeFinancialFingerprint $installation $installation.state.database
+$apacheDescriptor=(Get-FileHash -LiteralPath $descriptorPath).Hash
+$apacheBinary=(Get-FileHash -LiteralPath $installation.httpd).Hash
+$apacheFailed=$false
+try{
+    & $native {
+        param($I,$manager,$delivery)
+        $original=(Get-Command Test-PosRuntimeHttp -CommandType Function).ScriptBlock
+        $script:labApacheFaultOnce=$true;$script:labApacheOriginal=$original
+        function script:Test-PosRuntimeHttp([object]$I,[switch]$Locked){
+            if($Locked -and $script:labApacheFaultOnce -and (Get-PosWebRuntimeVersions $I).apache -ceq '2.4.72'){$script:labApacheFaultOnce=$false;throw 'Disposable post-swap Apache health failure.'}
+            & $script:labApacheOriginal $I -Locked:$Locked
+        }
+        try{Invoke-PosWebRuntimeUpdate $I $manager $delivery}finally{Set-Item Function:script:Test-PosRuntimeHttp $original;Remove-Variable labApacheFaultOnce,labApacheOriginal -Scope Script -ErrorAction SilentlyContinue}
+    } $installation (Join-Path $root 'management') $apacheDelivery|Out-Null
+}catch{
+    $apacheFailed=$_.Exception.Message -like '*safely reverted: Disposable post-swap Apache health failure.*'
+    if(-not $apacheFailed){
+        $safe=($_.Exception.Message -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+        Write-Host "Apache fault diagnostic: $safe"
+    }
+}
+$apacheGate=Test-Path -LiteralPath $installation.gate
+$apacheService=(Get-Service -Name $installation.state.apache_service).Status
+Write-Host "Apache rollback checkpoint: injected=$apacheFailed gate=$apacheGate service=$apacheService"
+if(-not $apacheFailed -or $apacheGate -or $apacheService -ne 'Running'){throw 'Actual disposable Apache post-swap fault was not recovered and verified.'}
+if(-not $apacheFailed -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')) -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $apacheDescriptor -or (Get-FileHash -LiteralPath $installation.httpd).Hash -cne $apacheBinary -or (Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -cne $apacheBefore.sha256){throw 'Apache precommit rollback did not preserve original binary and financial data.'}
+$apacheResult=& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $apacheDelivery -ConfirmMaintenance|ConvertFrom-Json
+$apacheD=[IO.File]::ReadAllText($descriptorPath)|ConvertFrom-Json
+if($apacheResult.state -cne 'committed' -or -not $apacheResult.traffic_ready -or $apacheD.runtime_sequence -ne 3 -or $apacheD.runtime_versions.apache -cne '2.4.72' -or $apacheD.runtime_versions.php -cne '8.4.29' -or (Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -cne $apacheBefore.sha256){throw 'Actual independent Apache runtime upgrade failed.'}
+$denied=$false;try{& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $apacheDelivery -ConfirmMaintenance|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Committed Apache runtime replay accepted.'}
+& python (Join-Path $PSScriptRoot 'pos-native-runtime-sale.py') apache-after
+if($LASTEXITCODE -ne 0){throw 'Actual post-Apache cash sale failed.'}
+Write-Host 'PASS actual Apache 2.4.71 to 2.4.72 independent signed runtime upgrade, precommit rollback and real cash sale.'
+[IO.File]::WriteAllText((Join-Path $Lab 'pos55-apache-runtime-evidence.json'),([ordered]@{component='apache';original='2.4.71';committed='2.4.72';runtime_sequence=3;actual_vendor_upgrade=$true;precommit_rollback=$true;finance=$true;cash_sales=3;cash_total=600;stock=2;commercial=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+$mariaDelivery=Join-Path $delivery 'maria-runtime-4'
 $mariaPreview=& $launcher -InstallRoot $root -Action RuntimePreview -PackageDirectory $mariaDelivery|ConvertFrom-Json
 if($mariaPreview.state -cne 'runtime_offer' -or $mariaPreview.components.mariadb.from -cne '11.8.8' -or $mariaPreview.components.mariadb.to -cne '11.8.9' -or -not $mariaPreview.space.sufficient){throw 'Signed engine preview differs.'}
 # Exercise root-client logical proof on the dedicated fixture only.
@@ -288,16 +331,45 @@ $engineResult=& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirect
 if($engineResult.state -cne 'committed' -or -not $engineResult.traffic_ready -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json'))){throw 'Actual MariaDB engine update did not commit and reopen.'}
 $engineD=[IO.File]::ReadAllText($descriptorPath)|ConvertFrom-Json
 $engineAfter=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
-if($engineD.runtime_sequence -ne 3 -or $engineD.runtime_versions.mariadb -cne '11.8.9' -or $engineD.runtime_versions.php -cne '8.4.29' -or $engineAfter.logical.sha256 -cne $engineBefore.logical.sha256 -or $engineAfter.privileges.sha256 -cne $engineBefore.privileges.sha256 -or (Get-FileHash -LiteralPath (Join-Path $root 'control\installed.json')).Hash -cne $appHash){throw 'Actual engine runtime update changed logical data, grants or app generation.'}
+if($engineD.runtime_sequence -ne 4 -or $engineD.runtime_versions.mariadb -cne '11.8.9' -or $engineD.runtime_versions.php -cne '8.4.29' -or $engineAfter.logical.sha256 -cne $engineBefore.logical.sha256 -or $engineAfter.privileges.sha256 -cne $engineBefore.privileges.sha256 -or (Get-FileHash -LiteralPath (Join-Path $root 'control\installed.json')).Hash -cne $appHash){throw 'Actual engine runtime update changed logical data, grants or app generation.'}
 $denied=$false;try{& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $mariaDelivery -ConfirmMaintenance|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Committed MariaDB engine replay accepted.'}
 & python (Join-Path $PSScriptRoot 'pos-native-runtime-sale.py') engine-after
 if($LASTEXITCODE -ne 0){throw 'Actual post-engine cash sale failed.'}
 Remove-Item Env:POS55_FIXTURE_ROOT
-[IO.File]::WriteAllText((Join-Path $Lab 'pos55-maria-runtime-evidence.json'),([ordered]@{component='mariadb';original='11.8.8';committed='11.8.9';runtime_sequence=3;actual_vendor_upgrade=$true;precommit_rollback=$true;logical_db_grants=$true;business_tables=$engineBefore.logical.tables;triggers=$engineBefore.logical.triggers;cash_sales=3;cash_total=600;stock=2;commercial=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $Lab 'pos55-maria-runtime-evidence.json'),([ordered]@{component='mariadb';original='11.8.8';committed='11.8.9';runtime_sequence=4;actual_vendor_upgrade=$true;precommit_rollback=$true;logical_db_grants=$true;business_tables=$engineBefore.logical.tables;triggers=$engineBefore.logical.triggers;cash_sales=4;cash_total=800;stock=1;commercial=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
 
 [IO.File]::WriteAllText((Join-Path $Lab 'pos55-web-runtime-evidence.json'),([ordered]@{component='php';original='8.4.28';committed='8.4.29';runtime_sequence=2;application_sequence=2;actual_signed_runtime_only=$true;disk_preview=$true;isolated_application_db=$true;native_precommit_rollback=$true;business_tables=$beforeRuntime.tables;triggers=$beforeRuntime.triggers;original_url_unchanged=$true;replay_denied=$true;pre_and_post_sales=2;cash_total=400;remaining_stock=3;commercial=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
 
 
+# Actual compatible VC prerequisite must skip execution while the original
+# POS services and financial state remain untouched. Restart state machine is
+# exercised independently by the foundation; no claim of an OS downgrade.
+$vcBefore=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
+$pids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|ForEach-Object{$_.ProcessId})
+& (Join-Path $PSScriptRoot 'pos-native-vc-skip.ps1') -Lab $Lab
+$vcDelivery=Join-Path $delivery 'vc-runtime-5'
+$vcActualBefore=& $native {param($I) (Get-PosWebRuntimeVersions $I).vc} $installation
+& php (Join-Path $PSScriptRoot 'pos-native-vc-recorded-drift.php') $root
+if($LASTEXITCODE -ne 0){throw 'Disposable recorded VC drift fixture failed.'}
+$vcRecordedHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
+$vcOffer=& $launcher -InstallRoot $root -Action RuntimePreview -PackageDirectory $vcDelivery|ConvertFrom-Json
+if($vcOffer.state -cne 'runtime_offer' -or $vcOffer.components.vc.from -cne '14.51.0.0' -or $vcOffer.components.vc.to -cne '14.52.37025.0' -or -not $vcOffer.space.sufficient -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $vcRecordedHash){throw 'Signed VC preview or read-only proof differs.'}
+$vcCommit=& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $vcDelivery -ConfirmMaintenance|ConvertFrom-Json
+$vcDescriptor=[IO.File]::ReadAllText($descriptorPath)|ConvertFrom-Json
+if($vcCommit.state -cne 'committed' -or -not $vcCommit.active -or $vcCommit.shared_downgrade -or $vcDescriptor.runtime_sequence -ne 5 -or $vcDescriptor.runtime_versions.vc -cne $vcActualBefore -or $vcDescriptor.runtime_versions.apache -cne '2.4.72' -or $vcDescriptor.runtime_versions.php -cne '8.4.29' -or $vcDescriptor.runtime_versions.mariadb -cne '11.8.9' -or (Get-FileHash -LiteralPath (Join-Path $root 'control\installed.json')).Hash -cne $appHash -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')) -or (Test-Path -LiteralPath $installation.gate)){throw 'Signed compatible VC launcher did not commit without downgrade or maintenance gate.'}
+$vcWork=Join-Path $root ('control\runtime-work-'+$vcCommit.transaction)
+if((Test-Path -LiteralPath (Join-Path $vcWork 'vc-installing.json')) -or @(Get-ChildItem -LiteralPath $vcWork -Directory -Filter 'vc-execution-*').Count -or -not(Test-Path -LiteralPath (Join-Path $vcWork 'vc-completed.json'))){throw 'Compatible VC candidate unexpectedly attempted shared runtime execution.'}
+$vcReplayDenied=$false;try{& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $vcDelivery -ConfirmMaintenance|Out-Null}catch{$vcReplayDenied=$true}
+if(-not $vcReplayDenied){throw 'Committed VC runtime replay accepted.'}
+Write-Host 'PASS actual fixed launcher signed compatible VC package: simulated older descriptor updated, actual registry/DLL version unchanged, no installer invocation, replay denied.'
+$vcAfter=& $native {param($I) Get-PosMariaLogicalProof $I} $installation
+$pidsAfter=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|ForEach-Object{$_.ProcessId})
+if(($pids -join ',') -cne ($pidsAfter -join ',') -or $vcBefore.logical.sha256 -cne $vcAfter.logical.sha256 -or $vcBefore.privileges.sha256 -cne $vcAfter.privileges.sha256){throw 'Compatible VC verification disturbed live services or database.'}
+$vcFixture=@(Get-ChildItem -LiteralPath (Join-Path $Lab 'runtime-package-fixtures') -Directory|Where-Object{(([IO.File]::ReadAllText((Join-Path $_.FullName 'manifest.json'))|ConvertFrom-Json).components.PSObject.Properties.Name -join ',') -ceq 'vc'})
+if($vcFixture.Count -ne 1){throw 'Actual VC vendor package fixture missing.'}
+foreach($entry in @(@('php',$runtimeDelivery),@('apache',$apacheDelivery),@('mariadb',$mariaDelivery),@('vc',$vcDelivery))){
+    & (Join-Path $PSScriptRoot 'pos-native-runtime-review-artifact.ps1') -Lab $Lab -Delivery $entry[1] -Component $entry[0]
+}
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
 if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}

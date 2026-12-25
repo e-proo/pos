@@ -11,7 +11,7 @@ require_once __DIR__.'/PosApplicationPackage.php';
  */
 final class PosPublisherReview
 {
-    private const KINDS=['pos-ci-evidence','pos-owner-decision','pos-beta-acceptance','pos-scope-expansion'];
+    private const KINDS=['pos-ci-evidence','pos-owner-decision','pos-beta-acceptance','pos-scope-expansion','pos-runtime-ci-evidence','pos-runtime-owner-decision','pos-runtime-beta-acceptance'];
     private const MAX=1073741824;
     private const FILES=['build-evidence.json','manifest.json','release.zip','sbom.cdx.json'];
     private static function fail(string $message):never{throw new RuntimeException($message);}

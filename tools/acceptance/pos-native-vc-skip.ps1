@@ -6,7 +6,7 @@ Import-Module (Join-Path $PSScriptRoot '../deployment/windows/PosVcRuntime.psm1'
 $fixtures=Join-Path $Lab 'runtime-package-fixtures'
 $manifest=@(Get-ChildItem -LiteralPath $fixtures -Directory|ForEach-Object{
     $path=Join-Path $_.FullName 'manifest.json';$m=[IO.File]::ReadAllText($path)|ConvertFrom-Json
-    if(@($m.components.PSObject.Properties.Name) -join ',' -ceq 'vc'){$path}
+    if((@($m.components.PSObject.Properties.Name) -join ',') -ceq 'vc'){$path}
 })
 if($manifest.Count -ne 1){throw 'Actual vendor VC runtime fixture not uniquely identified.'}
 $stage=Join-Path $Lab ('vc-skip-'+[guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($stage)
