@@ -18,9 +18,12 @@ function beginRuntime():array{global $install,$delivery,$schema,$rt,$now;return 
 function openGate(string $id):void{global $gate;put($gate,json_encode(['transaction'=>$id,'since'=>gmdate('c')],JSON_THROW_ON_ERROR));}
 function probe(string $id):void{global $target,$p;advanceRuntime($id,'probe_verified',['manifest_sha256'=>$p['candidate']['manifest_sha256'],'runtime_versions'=>$target,'isolated'=>true,'http_ready'=>true]);}
 function backup(string $id):void{
-    global $financial;openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
+    global $financial,$install;openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
     advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repeat('b',64),'financial_digest'=>$financial]);
-    advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true]);
+    $plan=$install.'/control/runtime-work-'.$id.'/native-swap.json';
+    deny(fn()=>advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true]),'switching without native plan digest denied');
+    put($plan,can(['transaction'=>$id,'fixture'=>true]));
+    advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true,'native_plan_sha256'=>hash_file('sha256',$plan)]);
 }
 function healthProof(string $digest):array{global $target,$schema;return ['runtime_versions'=>$target,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'service_identity_preserved'=>true,'financial_digest'=>$digest];}
 function finishedProof(string $id,array $versions):array{global $schema;return ['transaction'=>$id,'runtime_versions'=>$versions,'schema'=>$schema,'traffic_ready'=>true,'http_ready'=>true,'services_ready'=>true];}
@@ -39,6 +42,8 @@ openGate($id);deny(fn()=>advanceRuntime($id,'maintenance_closed',['open_shifts'=
 backup($id);
 deny(fn()=>advanceRuntime($id,'switched_locked',healthProof(str_repeat('c',64))),'financial reconciliation mismatch denies runtime health');
 check(PosRuntimeControl::status($install)['state']==='switching','precommit interruption classified for rollback');
+$nativePlan=$install.'/control/runtime-work-'.$id.'/native-swap.json';$nativeOriginal=file_get_contents($nativePlan);put($nativePlan,'tampered');
+deny(fn()=>PosRuntimeControl::status($install),'changed native swap plan fails closed even after journal transition');put($nativePlan,$nativeOriginal);
 advanceRuntime($id,'rollback_pending',['reason'=>'interrupted']);
 deny(fn()=>advanceRuntime($id,'rolled_back_locked',['runtime_versions'=>$target,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'financial_digest'=>$financial]),'wrong rollback runtime rejected');
 advanceRuntime($id,'rolled_back_locked',['runtime_versions'=>$rt,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'financial_digest'=>$financial]);

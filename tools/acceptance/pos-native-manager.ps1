@@ -10,8 +10,22 @@ $source=(Get-Location).Path
 $metadata=& php $fixture $source $Lab $env:GITHUB_SHA $epoch|ConvertFrom-Json
 if($LASTEXITCODE -ne 0){throw 'Manager publisher fixture failed.'}
 $delivery=Join-Path $Lab 'manager-fixtures';$dist=Join-Path $Lab 'distribution'
+$prior=Join-Path $Lab 'prior-php-8.4.28';$oldRuntime=Join-Path $Lab 'runtime-prior-php'
+[void][IO.Directory]::CreateDirectory($oldRuntime)
+foreach($component in @('apache','mariadb','prerequisites')){Copy-Item -LiteralPath (Join-Path (Join-Path $Lab 'runtime') $component) -Destination (Join-Path $oldRuntime $component) -Recurse}
+Copy-Item -LiteralPath $prior -Destination (Join-Path $oldRuntime 'php') -Recurse
+$notice=Join-Path $oldRuntime 'apache\vendor-notices\POS-runtime-sources.json'
+$meta=[IO.File]::ReadAllText($notice)|ConvertFrom-Json
+foreach($entry in $meta){if($entry.name -ceq 'php'){$entry.version='8.4.28 VS17 x64 Thread Safe, prior lab only';$entry.url='https://downloads.php.net/~windows/releases/archives/php-8.4.28-Win32-vs17-x64.zip';$entry.sha='59ccaa095d0f0c3fbb9f7e2bfd86713ebac032d5783cc22bc8934e2285629999'}}
+[IO.File]::WriteAllText($notice,($meta|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+$publisher=Join-Path $Lab 'lab-public.pem'
+$oldPin=(& ./tools/deployment/windows/New-PosRuntimeManifest.ps1 -RuntimeBundle $oldRuntime|ConvertFrom-Json).sha256
+$applicationPackage=(Get-ChildItem -LiteralPath (Join-Path $Lab 'packages') -Directory|Select-Object -First 1).FullName
+$priorDist=Join-Path $Lab 'distribution-prior-php'
+& ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle $oldRuntime -RuntimeManifestSha256 $oldPin -PackageDirectory $applicationPackage -PublisherPublicKey $publisher -PublisherKeySha256 (Get-FileHash -LiteralPath $publisher).Hash -OutputDirectory $priorDist -LabOnly|Out-Null
+
 $pass=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
-& (Join-Path $dist 'Install-POS.ps1') -ExpectedRuntimeManifestSha256 ((Get-Content (Join-Path $Lab 'runtime-sha.txt') -Raw).Trim()) -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $Lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $pass -ConfirmFreshInstall -ConfirmLabUse -TrustRootFile (Join-Path $delivery 'root.json') -ExpectedRootSha256 $metadata.root_sha256 -TrustDomain beta -ManagerPackageDirectory (Join-Path $delivery 'manager-1') -ConfirmInitializeManager |Out-Null
+& (Join-Path $priorDist 'Install-POS.ps1') -ExpectedRuntimeManifestSha256 $oldPin -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $Lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $pass -ConfirmFreshInstall -ConfirmLabUse -TrustRootFile (Join-Path $delivery 'root.json') -ExpectedRootSha256 $metadata.root_sha256 -TrustDomain beta -ManagerPackageDirectory (Join-Path $delivery 'manager-1') -ConfirmInitializeManager |Out-Null
 $launcher=Join-Path $root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
 function Status{& $launcher -InstallRoot $root -Action Status|ConvertFrom-Json}
 $state=Status
@@ -126,6 +140,79 @@ for($n=0;$n -lt 90;$n++){
 }
 if(-not $ok){throw "Fixed launcher scheduled backup failed (state $lastState, result $lastResult)."}
 Write-Host 'PASS future scheduled backup follows committed manager through stable launcher.'
+# Isolated application/database probe against the actual installed manager.
+# The target PHP is isolated and not activated.
+$native=Import-Module (Join-Path $root 'management\windows\PosRuntimeNative.psm1') -Force -PassThru
+Import-Module (Join-Path $root 'management\windows\PosMaintenanceNative.psm1') -Force
+$installation=Get-PosMaintenanceInstall $root
+$tx=[guid]::NewGuid().ToString('N');$work=Join-Path $root ('control\runtime-work-'+$tx)
+[void][IO.Directory]::CreateDirectory((Join-Path $work 'native-candidates'))
+$prior=Join-Path (Join-Path $Lab 'runtime') 'php'
+if(-not(Test-Path -LiteralPath (Join-Path $prior 'php.exe'))){throw 'Actual target PHP fixture missing.'}
+& $native {param($src,$dst) Copy-PosRuntimeTree $src $dst} $prior (Join-Path $work 'native-candidates\php')
+$estimate=Get-PosRuntimeFreeSpaceEstimate $installation 100MB 40MB
+if($estimate.required_bytes -lt 2GB -or $estimate.download_bytes -ne 40MB -or $estimate.available_bytes -le 0){throw 'Runtime capacity preflight not measured.'}
+$liveBefore=Get-PosRuntimeFinancialFingerprint $installation $installation.state.database
+$svcBefore=(Get-CimInstance Win32_Service -Filter "Name='$prefix-Apache'").ProcessId
+try{
+    $probe=Invoke-PosRuntimeCandidateApplicationProbe $installation (Join-Path $root 'management') $tx @('php')
+    if(-not $probe.isolated -or -not $probe.http_ready -or -not $probe.candidate_database_verified -or $probe.tables -ne $liveBefore.tables -or $probe.triggers -ne $liveBefore.triggers){throw 'Actual isolated candidate POS/database probe failed.'}
+    $liveAfter=Get-PosRuntimeFinancialFingerprint $installation $installation.state.database
+    if($liveAfter.sha256 -cne $liveBefore.sha256 -or (Get-CimInstance Win32_Service -Filter "Name='$prefix-Apache'").ProcessId -ne $svcBefore){throw 'Probe changed live financial tables or Apache service.'}
+    $suffix=$tx.Substring(0,12)
+    if((Invoke-PosSql $installation "SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='pos_candidate_$suffix')+(SELECT COUNT(*) FROM mysql.user WHERE User IN ('pos_mig_$suffix','pos_run_$suffix'));") -ne '0' -or (Test-Path -LiteralPath (Join-Path $work 'application-probe'))){throw 'Disposable DB users or plaintext probe scratch retained.'}
+    Write-Host "PASS actual isolated copied POS with restored database: $($probe.tables) business tables, $($probe.triggers) triggers, target PHP tested without live service interruption; clone cleaned."
+}finally{if(Test-Path -LiteralPath $work){Remove-Item -LiteralPath $work -Recurse -Force}}
+
+# Actual signed, independent PHP 8.4.28 -> 8.4.29 upgrade, same URLs,
+# application generation, DB and Apache service identities. A test-only
+# one-shot delayed failure is injected through module scope (not product flags).
+$runtimeDelivery=Join-Path $delivery 'php-runtime-2'
+$preview=& $launcher -InstallRoot $root -Action RuntimePreview -PackageDirectory $runtimeDelivery|ConvertFrom-Json
+if($preview.state -cne 'runtime_offer' -or $preview.components.php.from -cne '8.4.28' -or $preview.components.php.to -cne '8.4.29' -or -not $preview.space.sufficient -or $preview.expanded_bytes -le $preview.archive_bytes){throw 'Signed actual runtime preview/space plan differs.'}
+$descriptorPath=Join-Path $root 'control\update-trust.json'
+$oldDescriptor=(Get-FileHash -LiteralPath $descriptorPath).Hash
+$oldPhp=(Get-FileHash -LiteralPath (Join-Path $root 'runtime\php\php.exe')).Hash
+$env:POS55_FIXTURE_ROOT=$root
+& python (Join-Path $PSScriptRoot 'pos-native-runtime-sale.py') before
+if($LASTEXITCODE -ne 0){throw 'Actual pre-runtime sale fixture failed.'}
+$beforeRuntime=Get-PosRuntimeFinancialFingerprint $installation $installation.state.database
+$appHash=(Get-FileHash -LiteralPath (Join-Path $root 'control\installed.json')).Hash
+$failed=$false
+try{
+    & $native {
+        param($I,$manager,$delivery)
+        # Scoped override of the HTTP health function calls the genuine
+        # function except for the first locked health check after native swap.
+        $original=(Get-Command Test-PosRuntimeHttp -CommandType Function).ScriptBlock
+        $script:labFaultOnce=$true
+        function script:Test-PosRuntimeHttp([object]$I,[switch]$Locked){
+            if($Locked -and $script:labFaultOnce -and (Get-PosWebRuntimeVersions $I).php -ceq '8.4.29'){
+                $script:labFaultOnce=$false
+                throw 'Disposable induced post-swap precommit health failure.'
+            }
+            & $script:labOriginalHttp $I -Locked:$Locked
+        }
+        $script:labOriginalHttp=$original
+        try{Invoke-PosWebRuntimeUpdate $I $manager $delivery}finally{Set-Item Function:script:Test-PosRuntimeHttp $original;Remove-Variable labFaultOnce,labOriginalHttp -Scope Script -ErrorAction SilentlyContinue}
+    } $installation (Join-Path $root 'management') $runtimeDelivery|Out-Null
+}catch{$failed=$_.Exception.Message -like '*safely reverted*'}
+if(-not $failed -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json')) -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $oldDescriptor -or (Get-FileHash -LiteralPath (Join-Path $root 'runtime\php\php.exe')).Hash -cne $oldPhp -or (Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -cne $beforeRuntime.sha256){throw 'Actual post-swap precommit runtime fault did not recover exact prior binary, pointer and finance.'}
+Write-Host 'PASS actual PHP post-swap precommit failure restored prior PHP 8.4.28, pointer and protected business tables.'
+$result=& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $runtimeDelivery -ConfirmMaintenance|ConvertFrom-Json
+if($result.state -cne 'committed' -or -not $result.traffic_ready -or (Test-Path -LiteralPath (Join-Path $root 'control\runtime-pending.json'))){throw 'Actual PHP runtime update did not commit and reopen.'}
+$d=[IO.File]::ReadAllText($descriptorPath)|ConvertFrom-Json
+if($d.runtime_versions.php -cne '8.4.29' -or $d.runtime_sequence -ne 2 -or $d.manager_version -cne '2.0.0' -or (Get-FileHash -LiteralPath (Join-Path $root 'control\installed.json')).Hash -cne $appHash -or (Get-PosRuntimeFinancialFingerprint $installation $installation.state.database).sha256 -cne $beforeRuntime.sha256 -or (Get-FileHash -LiteralPath (Join-Path $root 'runtime\php\php.exe')).Hash -ceq $oldPhp){throw 'Native runtime commit changed application/database or missed binary swap.'}
+$updatedStatus=& $launcher -InstallRoot $root -Action CenterStatus|ConvertFrom-Json
+if(-not $updatedStatus.http_ready -or $updatedStatus.runtime.php -cne '8.4.29' -or $updatedStatus.application_sequence -ne 2){throw 'Updated fixed launcher and POS HTTP not healthy.'}
+$denied=$false;try{& $launcher -InstallRoot $root -Action RuntimeApply -PackageDirectory $runtimeDelivery -ConfirmMaintenance|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Committed runtime replay accepted.'}
+Write-Host 'PASS actual signed PHP 8.4.28 to 8.4.29 runtime-only upgrade, original URL/app/financial state preserved, replay denied.'
+& python (Join-Path $PSScriptRoot 'pos-native-runtime-sale.py') after
+if($LASTEXITCODE -ne 0){throw 'Actual post-runtime sale fixture failed.'}
+Remove-Item Env:POS55_FIXTURE_ROOT
+[IO.File]::WriteAllText((Join-Path $Lab 'pos55-web-runtime-evidence.json'),([ordered]@{component='php';original='8.4.28';committed='8.4.29';runtime_sequence=2;application_sequence=2;actual_signed_runtime_only=$true;disk_preview=$true;isolated_application_db=$true;native_precommit_rollback=$true;business_tables=$beforeRuntime.tables;triggers=$beforeRuntime.triggers;original_url_unchanged=$true;replay_denied=$true;pre_and_post_sales=2;cash_total=400;remaining_stock=3;commercial=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+
+
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
 if(Test-Path -LiteralPath $centerLink){throw 'Owned maintenance shortcut not removed.'}

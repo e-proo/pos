@@ -72,7 +72,7 @@ function signed(array $m,string $manifestRaw,int $catalogVersion=1,string $type=
 [$wrongCat,$wrongPkg]=signed($m,$raw,1,'manager');deny(fn()=>PosUpdateTrustStore::prepareRuntime($trust,$anchor,$wrongCat,$wrongPkg,$installed,$archive,$manifest,$stage,$now),'runtime operation refuses manager role');
 PosUpdateTrustStore::acceptCatalog($trust,$anchor,$cat,$now);
 $preview=PosUpdateTrustStore::previewRuntime($trust,$anchor,$cat,$pkg,$installed,$raw,$now);
-check(!$preview['active']&&!$preview['payload_verified']&&$preview['components']['php']['to']==='8.4.29'&&!isset(PosUpdateTrustStore::status($trust,$anchor,$now)['state']['observed']['runtime']),'signed metadata preview does not advance runtime observation');
+check(!$preview['active']&&!$preview['payload_verified']&&$preview['components']['php']['to']==='8.4.29'&&$preview['expanded_bytes']===array_sum(array_column($m['files'],'bytes'))&&!isset(PosUpdateTrustStore::status($trust,$anchor,$now)['state']['observed']['runtime']),'signed metadata preview does not advance runtime observation');
 $wrong=$installed;$wrong['runtime_versions']['php']='8.4.27';deny(fn()=>PosUpdateTrustStore::prepareRuntime($trust,$anchor,$cat,$pkg,$wrong,$archive,$manifest,$stage,$now),'incompatible measured runtime denied');
 $corrupt=$r.'/corrupt.zip';copy($archive,$corrupt);file_put_contents($corrupt,'x',FILE_APPEND);
 deny(fn()=>PosUpdateTrustStore::prepareRuntime($trust,$anchor,$cat,$pkg,$installed,$corrupt,$manifest,$stage,$now),'corrupt archive denied');

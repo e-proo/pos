@@ -42,6 +42,15 @@ try {
         Copy-PosRuntimeTree $active $old
         Deny {Set-PosRuntimeSlot $active $candidate $old $a $b rollback} 'Ambiguous three-directory state fails closed'
         Assert ((Get-PosRuntimeTreeDigest $active) -ceq $a) 'Ambiguous state does not move live directory'
+        # Pure budget tests with deliberately constrained free space. Actual
+        # enforcement samples DriveInfo independently at both entry gates.
+        $space=Get-PosRuntimeSpaceBudget 500MB 200MB 50MB 100MB 90MB 500MB 200MB
+        Assert (-not $space.sufficient -and $space.shortfall_bytes -eq ($space.required_bytes-$space.available_bytes) -and $space.download_bytes -lt $space.available_bytes) 'ZIP fits but complete runtime update does not'
+        $room=Get-PosRuntimeSpaceBudget 10GB 200MB 50MB 100MB 90MB 500MB 200MB
+        Assert ($room.sufficient -and $room.shortfall_bytes -eq 0) 'Enough disk space permits operation'
+        $later=Get-PosRuntimeSpaceBudget 600MB 200MB 0 100MB 90MB 500MB 200MB
+        Assert (-not $later.sufficient -and $later.download_bytes -eq 0 -and $later.shortfall_bytes -gt 0) 'Downloaded archive still requires enough staging/backup space'
+        Deny {Get-PosRuntimeSpaceBudget -1 1 1 1 1 1 1} 'Negative free space fails closed'
         if($env:OS -eq 'Windows_NT'){
             $junction=Join-Path $candidate 'junction'
             [void](New-Item -ItemType Junction -Path $junction -Target $replica)

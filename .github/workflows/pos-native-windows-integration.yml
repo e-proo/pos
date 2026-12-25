@@ -19,6 +19,7 @@ on:
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-runtime-sale.py'
       - 'tools/acceptance/pos-prior-php-windows.ps1'
       - 'tools/acceptance/pos-native-cashier-boundary.ps1'
       - 'tools/acceptance/pos-native-gateway.ps1'
@@ -239,8 +240,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Fresh independent manager install, self-update, HTTPS enrollment and resumed verified app, fixed scheduled backup
-        timeout-minutes: 20
+      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP runtime-only upgrade/recovery
+        timeout-minutes: 35
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -258,6 +259,10 @@ jobs:
         shell: powershell
         run: |
           $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $managerRoot='C:\POSLabMgr'+$env:GITHUB_RUN_ID
+          foreach($file in @("$managerRoot\logs\installer\maintenance.log","$managerRoot\logs\apache\error.log","$managerRoot\logs\apache\php-error.log")){
+            if(Test-Path -LiteralPath $file){Write-Host ('Manager runtime diagnostics: '+[IO.Path]::GetFileName($file));Get-Content -LiteralPath $file -Tail 60 | ForEach-Object {($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'}}
+          }
           if(Test-Path "$root\control\FAILED.json"){Get-Content "$root\control\FAILED.json"}
           if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 75}
           if(Test-Path "$root\logs\installer\maintenance.log"){
@@ -292,5 +297,6 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json
             ${{ runner.temp }}/pos-native-lab/runtime-package-fixtures/vendor-package-evidence.json
           retention-days: 5

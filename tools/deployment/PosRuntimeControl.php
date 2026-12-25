@@ -69,6 +69,7 @@ final class PosRuntimeControl
                 $proof=self::read($w.'/evidence-'.$e['state'].'.json');
                 if(self::hash($proof)!==$e['evidence_sha256'])self::fail('Runtime transition evidence changed.');
                 $all[$e['state']]=PosUpdateTrust::decodeCanonical($proof);
+                if($e['state']==='switching'&&(!self::digest($all['switching']['native_plan_sha256']??null)||self::hash(self::read($w.'/native-swap.json'))!==$all['switching']['native_plan_sha256']))self::fail('Runtime native swap plan changed after journaled authorization.');
             }
             $previous=self::hash($raw);$last=$e;
         }
@@ -139,7 +140,7 @@ final class PosRuntimeControl
                 if(($e['verified']??null)!==true||!self::digest($e['backup_sha256']??null)||!self::digest($e['financial_digest']??null)||!self::gate($r,$p['transaction']))self::fail('Verified runtime backup proof missing.');
                 break;
             case 'switching':
-                if(($e['rollback_material_ready']??null)!==true||($e['candidate_rechecked']??null)!==true||!self::gate($r,$p['transaction']))self::fail('Runtime rollback material missing.');
+                if(($e['rollback_material_ready']??null)!==true||($e['candidate_rechecked']??null)!==true||!self::gate($r,$p['transaction'])||!self::digest($e['native_plan_sha256']??null)||self::hash(self::read($r.'/control/runtime-work-'.$p['transaction'].'/native-swap.json'))!==$e['native_plan_sha256'])self::fail('Runtime rollback material missing or altered.');
                 break;
             case 'switched_locked':
                 if(!self::same($e['runtime_versions']??null,$p['target_versions'])||($e['schema']??null)!==$p['schema']||($e['http_ready']??null)!==true||($e['services_ready']??null)!==true||($e['service_identity_preserved']??null)!==true||($e['financial_digest']??null)!==($j['evidence']['backup_verified']['financial_digest']??null)||!self::gate($r,$p['transaction']))self::fail('New runtime health/financial reconciliation proof missing.');

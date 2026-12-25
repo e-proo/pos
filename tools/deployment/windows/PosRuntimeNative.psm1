@@ -2,6 +2,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
+Import-Module (Join-Path $PSScriptRoot 'PosMaintenanceNative.psm1')
+Import-Module (Join-Path $PSScriptRoot 'PosVcRuntime.psm1')
 
 # Private native primitive: never selects packages, writes the compatibility
 # pointer, opens traffic or touches a database. The outer runtime journal owns
@@ -92,12 +94,13 @@ function Get-PosWebRuntimePaths([string]$Root,[string]$Transaction){
     if($p.transaction -cne $Transaction -or $p.candidate_id -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{40}$' -or $p.manifest_sha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Runtime transaction identity mismatch.'}
     $selected=@($p.components.PSObject.Properties.Name|Sort-Object)
     if(-not $selected.Count -or @($selected|Where-Object{$_ -cnotin @('apache','php')}).Count){throw 'Only Apache/PHP component transactions are supported by this adapter.'}
-    $stage=Join-Path $control ('runtime-candidates\'+$p.candidate_id);Assert-PosRuntimeAdminPath $stage
+    $stage=Join-Path $control ('runtime-candidates\'+$p.candidate_id)
     $runtime=Join-Path $root 'runtime';[void](Assert-PosRuntimeRegular $runtime -Directory)
     [pscustomobject]@{root=$root;work=$work;pending=$p;stage=$stage;runtime=$runtime;selected=$selected}
 }
 function Initialize-PosWebRuntimeSwap([string]$Root,[string]$Transaction){
     $x=Get-PosWebRuntimePaths $Root $Transaction
+    Assert-PosRuntimeAdminPath $x.stage
     $manifest=Join-Path $x.stage '.runtime-manifest.json';[void](Assert-PosRuntimeRegular $manifest)
     if((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ine $x.pending.manifest_sha256){throw 'Runtime stage manifest hash differs.'}
     $m=[IO.File]::ReadAllText($manifest)|ConvertFrom-Json
@@ -206,6 +209,7 @@ function Invoke-PosWebBinaryProbe([string]$Apache,[string]$Php,[string]$Scratch,
     foreach($p in @($apachePath,$phpPath,$scratchPath)){if($p -match '[\r\n"]'){throw 'Unsafe native probe configuration path.'}}
     $a=$apachePath.Replace('\','/');$p=$phpPath.Replace('\','/');$w=$scratchPath.Replace('\','/')
     $extensions=@('mysqli','mbstring','intl','gd','zip','openssl','sodium','curl','fileinfo','pdo_mysql')
+    $requiredExtensions=$extensions+@('bcmath')
     foreach($ext in $extensions){Assert-PosRuntimePe64 (Join-Path $phpPath ('ext\php_'+$ext+'.dll'))}
     $ini="extension_dir=`"$p/ext`"`r`nallow_url_fopen=0`r`nallow_url_include=0`r`ndisplay_errors=0`r`nlog_errors=1`r`n"
     foreach($ext in $extensions){$ini+="extension=php_$ext.dll`r`n"}
@@ -254,7 +258,7 @@ DocumentRoot "$w"
         $av=(Invoke-PosNative -Exe $httpd -Arguments @('-v')).Output
         if([regex]::Match($av,'Apache/(\d+\.\d+\.\d+)').Groups[1].Value -cne $ApacheVersion){throw 'Apache candidate binary version differs.'}
         $cli=(Invoke-PosNative -Exe $phpExe -Arguments @('-c',(Join-Path $scratchPath 'php.ini'),(Join-Path $scratchPath 'probe.php'))).Output|ConvertFrom-Json
-        $missing=@($extensions|Where-Object{$_ -notin $cli.extensions})
+        $missing=@($requiredExtensions|Where-Object{$_ -notin $cli.extensions})
         if($cli.version -cne $PhpVersion -or $cli.sapi -cne 'cli' -or -not $cli.x64 -or -not $cli.zts -or $missing.Count){throw ('PHP CLI candidate mismatch: version={0}, sapi={1}, x64={2}, thread_safe={3}, missing={4}' -f $cli.version,$cli.sapi,$cli.x64,$cli.zts,($missing -join ','))}
         [void](Invoke-PosNative -Exe $httpd -Arguments @('-f',$conf,'-t') -WorkingDirectory $scratchPath)
         $start=[Diagnostics.ProcessStartInfo]::new()
@@ -272,11 +276,11 @@ DocumentRoot "$w"
             }catch{Start-Sleep -Milliseconds 200}
         }
         if(-not $response){throw 'Isolated Apache/PHP HTTP module returned no JSON.'}
-        $missing=@($extensions|Where-Object{$_ -notin $response.extensions})
+        $missing=@($requiredExtensions|Where-Object{$_ -notin $response.extensions})
         if($response.nonce -cne $nonce -or $response.version -cne $PhpVersion -or $response.sapi -cne 'apache2handler' -or -not $response.x64 -or -not $response.zts -or $missing.Count){throw ('PHP HTTP candidate mismatch: version={0}, sapi={1}, x64={2}, thread_safe={3}, missing={4}' -f $response.version,$response.sapi,$response.x64,$response.zts,($missing -join ','))}
         $bound=@(Get-NetTCPConnection -State Listen -LocalPort $port)
         if($bound.Count -ne 1 -or $bound[0].LocalAddress -cne '127.0.0.1' -or $bound[0].OwningProcess -ne $process.Id){throw 'Isolated web probe listener ownership differs.'}
-        return [pscustomobject]@{apache=$ApacheVersion;php=$PhpVersion;x64=$true;thread_safe=$true;extensions=$extensions;loopback_http=$true;database_tested=$false}
+        return [pscustomobject]@{apache=$ApacheVersion;php=$PhpVersion;x64=$true;thread_safe=$true;extensions=$requiredExtensions;loopback_http=$true;database_tested=$false}
     }finally{
         if($process){try{if(-not $process.HasExited){$process.Kill();[void]$process.WaitForExit(10000)}}finally{$process.Dispose()}}
         $env:PATH=$oldPath;$env:PHPRC=$oldPhprc;$env:PHP_INI_SCAN_DIR=$oldScan
@@ -295,4 +299,433 @@ function Test-PosWebRuntimeSmoke([string]$Root,[string]$Transaction){
     }
     Invoke-PosWebBinaryProbe $paths.apache $paths.php (Join-Path $x.work ('web-smoke-'+[guid]::NewGuid().ToString('N'))) $x.pending.target_versions.apache $x.pending.target_versions.php
 }
-Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke
+# Canonical business-table fingerprint: session rows are deliberately transient.
+# The DB engine remains unchanged for this web-runtime transaction. The
+# independently verified encrypted backup is the actual recovery material.
+function Get-PosRuntimeFinancialFingerprint([object]$I,[string]$Database) {
+    if($Database -cnotmatch '^pos_[a-z0-9_]{1,55}$'){throw 'Invalid financial fingerprint schema.'}
+    $raw=Invoke-PosSql $I 'SHOW FULL TABLES WHERE Table_type="BASE TABLE";' '' $Database
+    $names=[Collections.Generic.List[string]]::new()
+    foreach($line in ($raw -split "`r?`n")){
+        if(-not $line){continue};$name=($line -split "`t")[0]
+        if($name -cnotmatch '^ospos_[A-Za-z0-9_]+$'){throw 'Unexpected POS table name in reconciliation.'}
+        if($name -cne 'ospos_sessions'){$names.Add($name)}
+    }
+    if($names.Count -lt 20 -or $names.Count -gt 1000){throw 'Incomplete POS table inventory.'}
+    $sorted=$names.ToArray();[Array]::Sort($sorted,[StringComparer]::Ordinal)
+    $sql='CHECKSUM TABLE '+(($sorted|ForEach-Object{'`'+$_+'`'}) -join ',')+' EXTENDED;'
+    $checks=Invoke-PosSql $I $sql '' $Database 600
+    $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($line in ($checks -split "`r?`n")){
+        if(-not $line){continue}
+        $fields=$line -split "`t"
+        if($fields.Count -ne 2 -or -not $fields[0].StartsWith($Database+'.',[StringComparison]::Ordinal) -or $fields[1] -cnotmatch '^\d+$'){throw 'Unable to verify protected table checksum.'}
+        $key=$fields[0].Substring($Database.Length+1);$map.Add($key,$fields[1])
+    }
+    if($map.Count -ne $sorted.Count){throw 'Protected table reconciliation incomplete.'}
+    $rows=@(foreach($name in $sorted){if(-not $map.ContainsKey($name)){throw 'Missing protected table checksum.'};[ordered]@{table=$name;checksum=$map[$name]}})
+    # Fingerprint trigger definitions, timing and SQL mode too. Do not include
+    # the clone's deliberately rebound definer when comparing identical schemas.
+    $triggerSql="SELECT TRIGGER_NAME,EVENT_OBJECT_TABLE,ACTION_TIMING,EVENT_MANIPULATION,SHA2(CONCAT_WS(CHAR(31),ACTION_STATEMENT,SQL_MODE,CHARACTER_SET_CLIENT,COLLATION_CONNECTION,DATABASE_COLLATION),256) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='$Database' ORDER BY BINARY TRIGGER_NAME;"
+    $triggers=Invoke-PosSql $I $triggerSql '' $Database
+    $triggerRows=@(foreach($line in ($triggers -split "`r?`n")){if($line){$parts=$line -split "`t";if($parts.Count -ne 5 -or $parts[4] -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid trigger reconciliation.'};$line}})
+    $raw=ConvertTo-Json -InputObject ([ordered]@{tables=$rows;triggers=$triggerRows}) -Depth 5 -Compress
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$digest=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($raw)))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+    [pscustomobject]@{sha256=$digest;tables=$rows.Count;triggers=$triggerRows.Count}
+}
+function Copy-PosRuntimeProbeApplication([string]$Release,[string]$Destination){
+    [void](Assert-PosRuntimeRegular $Release -Directory)
+    if(Test-Path -LiteralPath $Destination){throw 'Probe application directory already exists.'}
+    [void][IO.Directory]::CreateDirectory($Destination)
+    foreach($name in @('app','vendor')){
+        Copy-PosRuntimeTree (Join-Path $Release $name) (Join-Path $Destination $name)
+    }
+    $public=Join-Path $Release 'public';[void](Assert-PosRuntimeRegular $public -Directory)
+    $publicCopy=Join-Path $Destination 'public';[void][IO.Directory]::CreateDirectory($publicCopy)
+    foreach($item in Get-ChildItem -LiteralPath $public -Force){
+        # The one known uploads junction is never followed, even if it points
+        # to a real media directory. All other links are denied.
+        if($item.Name -ceq 'uploads'){continue}
+        $target=Join-Path $publicCopy $item.Name
+        if($item.PSIsContainer){Copy-PosRuntimeTree $item.FullName $target}
+        else{[void](Assert-PosRuntimeRegular $item.FullName);[IO.File]::Copy($item.FullName,$target,$false);if((Get-FileHash -LiteralPath $item.FullName).Hash -cne (Get-FileHash -LiteralPath $target).Hash){throw 'Probe public file copy differs.'}}
+    }
+    foreach($relative in @('public\uploads','public\uploads\item_pics','writable\cache','writable\logs','writable\session','writable\debugbar','writable\uploads','writable\backup','writable\temp')){
+        [void][IO.Directory]::CreateDirectory((Join-Path $Destination $relative))
+    }
+    # No .env, original writable tree, media, root-admin client options or
+    # backup material may be copied into the application probe.
+}
+function Get-PosRuntimeDirectoryBytes([string]$Directory,[switch]$SkipPublicUploads){
+    $root=(Assert-PosRuntimeRegular $Directory -Directory).FullName
+    $stack=[Collections.Generic.Stack[string]]::new();$stack.Push($root)
+    $total=[long]0;$count=[long]0
+    while($stack.Count){
+        $path=$stack.Pop()
+        foreach($item in Get-ChildItem -LiteralPath $path -Force){
+            if($SkipPublicUploads -and $path -ceq $root -and $item.Name -ceq 'uploads'){continue}
+            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link in runtime space inventory.'}
+            if($item.PSIsContainer){$stack.Push($item.FullName)}else{$total+=[long]$item.Length}
+            $count++;if($count -gt 2000000 -or $total -lt 0){throw 'Runtime capacity inventory limit exceeded.'}
+        }
+    }
+    $total
+}
+function Get-PosRuntimeSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$App,[long]$RecoveryPhp,[long]$Database,[long]$Media){
+    if(@($Free,$Expanded,$Download,$App,$RecoveryPhp,$Database,$Media|Where-Object{$_ -lt 0}).Count){throw 'Invalid runtime capacity input.'}
+    $total=[decimal]$Download+2*[decimal]$Expanded+$RecoveryPhp+$App+6*[decimal]$Database+3*[decimal]$Media+512MB
+    if($total -gt [long]::MaxValue){throw 'Runtime capacity estimate overflow.'}
+    $need=[long][Math]::Max([decimal](2GB),$total)
+    [pscustomobject]@{download_bytes=$Download;required_bytes=$need;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($need-$Free));sufficient=$Free -ge $need}
+}
+function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$DownloadBytes=0){
+    if($ExpandedBytes -lt 0 -or $ExpandedBytes -gt 4GB -or $DownloadBytes -lt 0 -or $DownloadBytes -gt 1GB){throw 'Signed runtime payload size invalid.'}
+    $db=[string]$I.state.database
+    if($db -cnotmatch '^pos_[a-z0-9_]{1,55}$'){throw 'Invalid POS database identity.'}
+    $raw=Invoke-PosSql $I "SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db';"
+    [long]$dbBytes=0;if(-not [long]::TryParse($raw,[ref]$dbBytes) -or $dbBytes -lt 0){throw 'Cannot estimate POS DB size.'}
+    $release=Join-Path $I.root ('releases\'+$I.state.release)
+    $appBytes=[long]0
+    foreach($name in @('app','vendor','public')){$appBytes+=Get-PosRuntimeDirectoryBytes (Join-Path $release $name) -SkipPublicUploads:($name -ceq 'public')}
+    $mediaBytes=Get-PosRuntimeDirectoryBytes (Join-Path $I.root 'media')
+    $oldPhpBytes=Get-PosRuntimeDirectoryBytes (Join-Path $I.root 'runtime\php')
+    # Conservative peak: immutable stage plus copied candidate, old PHP
+    # recovery copy, app clone, DB snapshot/SQL rewrite/clone/backup and media.
+    # The actual space is checked again before any maintenance gate.
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root))
+    $budget=Get-PosRuntimeSpaceBudget ([long]$drive.AvailableFreeSpace) $ExpandedBytes $DownloadBytes $appBytes $oldPhpBytes $dbBytes $mediaBytes
+    $budget|Add-Member -NotePropertyName drive -NotePropertyValue $drive.Name
+    $budget
+}
+function Invoke-PosRuntimeCandidateApplicationProbe([object]$I,[string]$Manager,[string]$Transaction,[string[]]$Components){
+    if($Transaction -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid runtime probe transaction.'}
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction);Assert-PosRuntimeAdminPath $work
+    $rootState=[IO.File]::ReadAllText((Join-Path $I.root 'control\installed.json'))|ConvertFrom-Json
+    if($rootState.release -cne $I.state.release -or $rootState.database -cne $I.state.database -or $rootState.database -cnotmatch '^pos_[a-z0-9_]{1,55}$' -or $rootState.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}$'){throw 'Runtime probe source generation changed.'}
+    $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start();$port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
+    $origEnvText=[IO.File]::ReadAllText($I.env_file)
+    $dbPortMatch=[regex]::Match($origEnvText,'(?m)^database\.default\.port\s*=\s*(\d+)\s*$')
+    if(-not $dbPortMatch.Success){throw 'Cannot identify local database port.'};$dbPort=[int]$dbPortMatch.Groups[1].Value
+    if($port -eq $dbPort){throw 'Probe port overlaps database.'}
+    $tool=Join-Path $Manager 'pos-candidate.php'
+    $plan=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'runtime-probe-config',$I.root,$rootState.release,[string]$port,$Transaction,($Components -join ',')) -TimeoutSeconds 120).Output|ConvertFrom-Json
+    $scratch=Join-Path $work 'application-probe'
+    if($plan.scratch.Replace('/','\') -cne $scratch -or (Test-Path -LiteralPath $scratch)){throw 'Unsafe or previously used application probe path.'}
+    [void][IO.Directory]::CreateDirectory($scratch)
+    foreach($name in @('app-config','php-config','media','snapshots','db-stage')){[void][IO.Directory]::CreateDirectory((Join-Path $scratch $name))}
+    $candidate='pos_candidate_'+$Transaction.Substring(0,12);$migration='pos_mig_'+$Transaction.Substring(0,12);$runtime='pos_run_'+$Transaction.Substring(0,12)
+    if($candidate -ceq $rootState.database){throw 'Probe database equals source.'}
+    $existing=Invoke-PosSql $I "SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$candidate')+(SELECT COUNT(*) FROM mysql.user WHERE User IN ('$migration','$runtime'));"
+    if($existing -cne '0'){throw 'Probe DB or account already exists; refuse reuse.'}
+    # Exclusive names have been proved absent. Persist ownership before create
+    # so an interrupted operation can be cleaned without touching live DB.
+    $planRecord=Join-Path $work 'probe-ownership.json'
+    Write-PosLanRecord $planRecord @{transaction=$Transaction;database=$candidate;migration=$migration;runtime=$runtime;source=$rootState.database;port=$port}
+    $created=$false;$process=$null;$oldPath=$env:PATH;$oldPhprc=$env:PHPRC;$oldScan=$env:PHP_INI_SCAN_DIR;$oldEnv=$env:OSPOS_ENV_DIR
+    try{
+        Copy-PosRuntimeProbeApplication (Join-Path $I.root ('releases\'+$rootState.release)) (Join-Path $scratch 'app')
+        $triggerCount=[int](Invoke-PosSql $I "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='$($rootState.database)';")
+        $unsupported=[int](Invoke-PosSql $I "SELECT (SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA='$($rootState.database)')+(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='$($rootState.database)')+(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='$($rootState.database)');")
+        if($unsupported){throw 'Unreviewed database objects prevent isolated runtime probe.'}
+        $capture=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,(Join-Path $Manager 'pos-backup.php'),'capture',$I.dump,$I.root_client,$rootState.database,(Join-Path $scratch 'snapshots')) -TimeoutSeconds 1800 -LogFile $I.log).Output|ConvertFrom-Json
+        $dbStage=Join-Path $scratch 'db-stage'
+        $meta=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'prepare',$I.env_file,$dbStage,$candidate,[string]$dbPort,[string]$port)).Output|ConvertFrom-Json
+        if($meta.database -cne $candidate -or $meta.previous_database -cne $rootState.database -or $meta.migration_user -cne $migration -or $meta.runtime_user -cne $runtime){throw 'Probe database identity differs.'}
+        $dump=Join-Path $dbStage 'candidate.sql'
+        [void](Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'rewrite-dump',$capture.snapshot,$dump,[string]$triggerCount) -TimeoutSeconds 1800)
+        $created=$true
+        [void](Invoke-PosSql $I ([IO.File]::ReadAllText((Join-Path $dbStage 'create.sql'))))
+        [void](Invoke-PosNative -Exe $I.client -Arguments @("--defaults-file=$(Join-Path $dbStage 'migration-client.ini')","--database=$candidate") -InputFile $dump -TimeoutSeconds 1800 -LogFile $I.log)
+        [void](Invoke-PosSql $I ([IO.File]::ReadAllText((Join-Path $dbStage 'lock.sql'))))
+        $before=Get-PosRuntimeFinancialFingerprint $I $candidate
+        if($before.triggers -ne $triggerCount){throw 'Runtime probe trigger inventory differs.'}
+        [IO.File]::Copy((Join-Path $dbStage 'probe.env'),(Join-Path $scratch 'app-config\.env'),$false)
+        [IO.File]::WriteAllText((Join-Path $scratch 'php-config\php.ini'),[string]$plan.php_ini,[Text.UTF8Encoding]::new($false))
+        $conf=Join-Path $scratch 'httpd.conf';[IO.File]::WriteAllText($conf,[string]$plan.apache,[Text.UTF8Encoding]::new($false))
+        $httpd=Join-Path ($plan.apache_root.Replace('/','\')) 'bin\httpd.exe';$phpPath=$plan.php_root.Replace('/','\')
+        $env:PATH=$phpPath+';'+(Split-Path -Parent $httpd)+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot
+        $env:PHPRC=Join-Path $scratch 'php-config';$env:PHP_INI_SCAN_DIR='';$env:OSPOS_ENV_DIR=Join-Path $scratch 'app-config'
+        [void](Invoke-PosNative -Exe $httpd -Arguments @('-f',$conf,'-t') -WorkingDirectory $scratch)
+        $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$httpd;$start.Arguments=(@('-X','-f',$conf)|ForEach-Object{ConvertTo-PosNativeArgument $_}) -join ' ';$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WorkingDirectory=$scratch
+        $process=[Diagnostics.Process]::Start($start);$healthy=$false
+        for($n=0;$n -lt 45;$n++){
+            if($process.HasExited){throw 'Isolated POS candidate web process exited.'}
+            try{
+                $request=[Net.HttpWebRequest]::Create("http://127.0.0.1:$port/login");$request.Proxy=$null;$request.Timeout=3000;$request.ReadWriteTimeout=3000;$request.AllowAutoRedirect=$false
+                $res=$request.GetResponse()
+                try{$reader=[IO.StreamReader]::new($res.GetResponseStream());try{$body=$reader.ReadToEnd();$healthy=[int]$res.StatusCode -eq 200 -and $body -match 'login-form'}finally{$reader.Dispose()}}finally{$res.Dispose()}
+                if($healthy){break}
+            }catch{}
+            Start-Sleep -Milliseconds 500
+        }
+        if(-not $healthy){throw 'Isolated POS application login path did not load.'}
+        $bound=@(Get-NetTCPConnection -State Listen -LocalPort $port)
+        if($bound.Count -ne 1 -or $bound[0].LocalAddress -cne '127.0.0.1' -or $bound[0].OwningProcess -ne $process.Id){throw 'Probe listener not owned or not loopback.'}
+        $process.Kill();[void]$process.WaitForExit(10000);$process.Dispose();$process=$null
+        $after=Get-PosRuntimeFinancialFingerprint $I $candidate
+        if($after.sha256 -cne $before.sha256){throw 'Isolated POS probe changed business tables.'}
+        [pscustomobject]@{isolated=$true;http_ready=$true;candidate_database_verified=$true;tables=$before.tables;triggers=$before.triggers;financial_digest=$before.sha256}
+    }finally{
+        if($process){try{if(-not $process.HasExited){$process.Kill();[void]$process.WaitForExit(10000)}}finally{$process.Dispose()}}
+        $env:PATH=$oldPath;$env:PHPRC=$oldPhprc;$env:PHP_INI_SCAN_DIR=$oldScan;$env:OSPOS_ENV_DIR=$oldEnv
+        if($created){
+            # Names were random and proved absent before we generated any SQL.
+            # Recheck ownership record, and never DROP the installed database.
+            $record=[IO.File]::ReadAllText($planRecord)|ConvertFrom-Json
+            $live=[IO.File]::ReadAllText((Join-Path $I.root 'control\installed.json'))|ConvertFrom-Json
+            if($record.transaction -cne $Transaction -or $record.database -cne $candidate -or $record.migration -cne $migration -or $record.runtime -cne $runtime -or $live.database -ceq $candidate){throw 'Cannot confirm ownership for probe cleanup.'}
+            [void](Invoke-PosSql $I "DROP DATABASE IF EXISTS ``$candidate``; DROP USER IF EXISTS '$migration'@'127.0.0.1', '$runtime'@'127.0.0.1';")
+        }
+        # All scratch contains private data; delete only the uniquely owned
+        # regular copy after the process and candidate schema are gone.
+        [void](Get-PosRuntimeDirectoryBytes $scratch);Remove-Item -LiteralPath $scratch -Recurse -Force
+    }
+}
+
+function Get-PosWebRuntimeVersions([object]$I){
+    $a=(Invoke-PosNative -Exe $I.httpd -Arguments @('-v')).Output
+    $p=(Invoke-PosNative -Exe $I.php -Arguments @('-n','-v')).Output
+    $d=(Invoke-PosNative -Exe $I.client -Arguments @('--version')).Output
+    $av=[regex]::Match($a,'Apache/(\d+\.\d+\.\d+)').Groups[1].Value
+    $pv=[regex]::Match($p,'PHP (\d+\.\d+\.\d+)').Groups[1].Value
+    $dv=[regex]::Match($d,'(?:Distrib |from )(\d+\.\d+\.\d+)-MariaDB').Groups[1].Value
+    $vc=Get-PosVcInstalledVersion
+    if(-not $av -or -not $pv -or -not $dv -or -not $vc){throw 'Cannot measure runtime versions.'}
+    [ordered]@{apache=$av;mariadb=$dv;php=$pv;vc=$vc.ToString()}
+}
+function Write-PosRuntimeEvidenceFile([string]$Directory,[object]$Evidence){
+    $path=Join-Path $Directory ('.native-evidence-'+[guid]::NewGuid().ToString('N')+'.json')
+    # All data originates locally, with lexicographically ordered ASCII keys.
+    # PHP verifies exact canonical encoding before advancing any journal.
+    $raw=ConvertTo-Json -InputObject $Evidence -Compress -Depth 10
+    $f=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$b=[Text.UTF8Encoding]::new($false).GetBytes($raw);$f.Write($b,0,$b.Length);$f.Flush($true)}finally{$f.Dispose()}
+    $path
+}
+function Invoke-PosRuntimeFixedPhp([object]$I,[string]$Transaction,[string]$Tool,[string[]]$Arguments,[string]$InputText='',[int]$Timeout=600){
+    if($Tool -cnotin @('pos-runtime-control.php','pos-runtime-package.php','pos-manager.php')){throw 'Unknown fixed runtime tool.'}
+    $script=Join-Path $I.root ('bootstrap\'+$Tool)
+    [void](Assert-PosRuntimeRegular $script)
+    $exe=$I.php;$prefix=@('-c',$I.php_ini);$path=$env:PATH;$scan=$env:PHP_INI_SCAN_DIR;$phprc=$env:PHPRC
+    try{
+        if($Transaction -and (Test-Path -LiteralPath (Join-Path $I.root ('control\runtime-work-'+$Transaction+'\native-swap.json')))){
+            $exe=Get-PosWebRuntimeRecoveryPhp $I.root $Transaction
+            $dir=Split-Path -Parent $exe
+            $env:PATH=$dir+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot;$env:PHPRC=$dir;$env:PHP_INI_SCAN_DIR=''
+            $prefix=@('-n','-d',('extension_dir='+ (Join-Path $dir 'ext')))
+            foreach($ext in @('openssl','zip','mbstring','sodium','intl','fileinfo','curl')){$prefix+=@('-d',"extension=php_$ext.dll")}
+        }
+        (Invoke-PosNative -Exe $exe -Arguments ($prefix+@($script)+$Arguments) -InputText $InputText -TimeoutSeconds $Timeout -LogFile $I.log).Output|ConvertFrom-Json
+    }finally{$env:PATH=$path;$env:PHPRC=$phprc;$env:PHP_INI_SCAN_DIR=$scan}
+}
+function Get-PosRuntimeSchema([object]$I,[string]$Transaction=''){
+    $v=Invoke-PosSql $I 'SELECT version FROM ospos_migrations ORDER BY version;' '' $I.state.database
+    [long](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-manager.php' @('schema') ($v+"`n")).schema_version
+}
+function Invoke-PosRuntimeAdvance([object]$I,[string]$Transaction,[string]$Phase,[object]$Evidence){
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction)
+    $temp=Write-PosRuntimeEvidenceFile $work $Evidence
+    try{Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('advance',$I.root,$Transaction,$Phase,$temp)}finally{Remove-Item -LiteralPath $temp -Force}
+}
+function Assert-PosRuntimeOwnedServices([object]$I,[switch]$Running){
+    foreach($pair in @(@($I.state.apache_service,$I.httpd),@($I.state.mariadb_service,(Join-Path $I.root 'runtime\mariadb\bin\mariadbd.exe')))){
+        $name=[string]$pair[0];$exe=[string]$pair[1]
+        if($name -cnotmatch '^[A-Za-z][A-Za-z0-9_-]{0,24}-(Apache|MariaDB)$'){throw 'Unexpected service identity.'}
+        $svc=Get-CimInstance Win32_Service -Filter "Name='$name'"
+        if(-not $svc -or $svc.StartName -ine "NT SERVICE\$name" -or $svc.PathName -notlike "*$exe*" -or ($Running -and $svc.State -ne 'Running')){throw 'Owned POS service identity or state differs.'}
+    }
+}
+function Test-PosRuntimeHttp([object]$I,[switch]$Locked){
+    # Loopback HTTP remains a 503 maintenance barrier even if LAN HTTPS is
+    # enabled. Once opened, use the recorded trusted local HTTPS URL instead.
+    $url=[string]$I.state.url
+    $lanPath=Join-Path $I.root 'control\lan-state.json'
+    if(-not $Locked -and (Test-Path -LiteralPath $lanPath)){
+        $lan=[IO.File]::ReadAllText($lanPath)|ConvertFrom-Json
+        $url=[string]$lan.local_url
+        if(-not(Test-Path (Join-Path $I.root 'config\apache\lan-enabled.flag'))){throw 'LAN gate unexpectedly closed.'}
+    }
+    $uri=[uri]$url;if($uri.Host -cne '127.0.0.1' -or $uri.Scheme -notin @('http','https') -or -not $url.EndsWith('/')){throw 'Invalid installed local endpoint.'}
+    for($n=0;$n -lt 30;$n++){
+        $status=0;$body=''
+        try{
+            $request=[Net.HttpWebRequest]::Create($url+'login');$request.Proxy=$null;$request.Timeout=3000;$request.ReadWriteTimeout=3000;$request.AllowAutoRedirect=$false
+            $response=$request.GetResponse()
+            try{$status=[int]$response.StatusCode;$reader=[IO.StreamReader]::new($response.GetResponseStream());try{$body=$reader.ReadToEnd()}finally{$reader.Dispose()}}finally{$response.Dispose()}
+        }catch [Net.WebException]{if($_.Exception.Response){$status=[int]$_.Exception.Response.StatusCode;$_.Exception.Response.Dispose()}}
+        if(($Locked -and $status -eq 503) -or (-not $Locked -and $status -eq 200 -and $body -match 'login-form')){return $true}
+        Start-Sleep -Milliseconds 400
+    }
+    throw 'Owned POS HTTP endpoint did not reach required maintenance/ready state.'
+}
+function Get-PosRuntimeStaticIdentity([object]$I){
+    $files=@('control\installed.json','config\app\.env','config\apache\httpd.conf','config\php\php.ini','config\db\my.ini')
+    foreach($optional in @('control\lan-state.json','config\apache\lan-enabled.flag','config\tls\active\ca.pem','config\tls\active\ca.crt','config\tls\active\server.pem','config\tls\active\server-key.pem','config\tls\active\server.csr')){
+        if(Test-Path -LiteralPath (Join-Path $I.root $optional)){$files+=@($optional)}
+    }
+    foreach($relative in ($files|Sort-Object)){
+        $path=Join-Path $I.root $relative;[void](Assert-PosRuntimeRegular $path)
+        "$relative="+(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+function Remove-PosInterruptedRuntimeProbe([object]$I,[string]$Transaction){
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction);$scratch=Join-Path $work 'application-probe';$recordFile=Join-Path $work 'probe-ownership.json'
+    if(-not(Test-Path -LiteralPath $scratch)){return}
+    Assert-PosRuntimeAdminPath $scratch
+    if(Test-Path -LiteralPath $recordFile){
+        $record=[IO.File]::ReadAllText($recordFile)|ConvertFrom-Json
+        $suffix=$Transaction.Substring(0,12);$candidate='pos_candidate_'+$suffix;$migration='pos_mig_'+$suffix;$runtime='pos_run_'+$suffix
+        if($record.transaction -cne $Transaction -or $record.database -cne $candidate -or $record.migration -cne $migration -or $record.runtime -cne $runtime -or $candidate -ceq $I.state.database -or $record.source -cne $I.state.database){throw 'Interrupted probe ownership differs.'}
+        $conf=Join-Path $scratch 'httpd.conf'
+        $paths=@($I.httpd,(Join-Path $work 'native-candidates\apache\bin\httpd.exe'))
+        foreach($process in Get-CimInstance Win32_Process -Filter "Name='httpd.exe'"){
+            if($process.ExecutablePath -in $paths -and $process.CommandLine -like "*$conf*"){
+                Stop-Process -Id $process.ProcessId -Force
+            }
+        }
+        [void](Invoke-PosSql $I "DROP DATABASE IF EXISTS ``$candidate``; DROP USER IF EXISTS '$migration'@'127.0.0.1', '$runtime'@'127.0.0.1';")
+    }
+    [void](Get-PosRuntimeDirectoryBytes $scratch);Remove-Item -LiteralPath $scratch -Recurse -Force
+}
+function Complete-PosWebRuntimeTraffic([object]$I,[string]$Transaction,[object]$Status){
+    if($Status.state -notin @('committed','aborted')){throw 'Runtime state not terminal.'}
+    Assert-PosRuntimeOwnedServices $I
+    $gateExists=Test-Path -LiteralPath $I.gate
+    try{
+    if($gateExists){
+        $gate=[IO.File]::ReadAllText($I.gate)|ConvertFrom-Json;if($gate.transaction -cne $Transaction){throw 'Unexpected maintenance gate.'}
+        Open-PosAfterMaintenance $I
+    }elseif((Get-Service -Name $I.state.apache_service).Status -ne 'Running'){
+        # A crash after gate removal is forward/terminal only; restore service
+        # without replacing application or database.
+        Start-Service -Name $I.state.apache_service
+    }
+    Set-Service -Name $I.state.apache_service -StartupType Automatic
+    Assert-PosRuntimeOwnedServices $I -Running
+    [void](Test-PosRuntimeHttp $I)
+    $proof=Write-PosRuntimeEvidenceFile (Join-Path $I.root ('control\runtime-work-'+$Transaction)) ([ordered]@{http_ready=$true;runtime_versions=(Get-PosWebRuntimeVersions $I);schema=(Get-PosRuntimeSchema $I $Transaction);services_ready=$true;traffic_ready=$true;transaction=$Transaction})
+    try{Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('finish',$I.root,$Transaction,$proof)}finally{Remove-Item -LiteralPath $proof -Force}
+    }catch{
+        if(-not(Test-Path -LiteralPath $I.gate)){
+            Write-PosLanRecord $I.gate @{transaction=$Transaction;recovery=$true}
+        }
+        Set-Service -Name $I.state.apache_service -StartupType Manual
+        Stop-Service -Name $I.state.apache_service -ErrorAction SilentlyContinue
+        throw
+    }
+}
+function Repair-PosWebRuntime([object]$I,[string]$Transaction){
+    $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    if($status.transaction -cne $Transaction){throw 'Recovery transaction differs.'}
+    $work=Join-Path $I.root ('control\runtime-work-'+$Transaction)
+    Remove-PosInterruptedRuntimeProbe $I $Transaction
+    if($status.direction -eq 'postcommit'){
+        # If pointer switched but its final event did not persist, complete
+        # forward from retained old PHP. Never restore old business data.
+        if($status.state -ne 'committed'){
+            $versions=Write-PosRuntimeEvidenceFile $work (Get-PosWebRuntimeVersions $I)
+            try{[void](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('commit',$I.root,$Transaction,[string](Get-PosRuntimeSchema $I $Transaction),$versions))}finally{Remove-Item -LiteralPath $versions -Force}
+            $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+        }
+        return Complete-PosWebRuntimeTraffic $I $Transaction $status
+    }
+    if($status.state -eq 'aborted'){return Complete-PosWebRuntimeTraffic $I $Transaction $status}
+    if($status.state -ne 'rollback_pending' -and $status.state -ne 'rolled_back_locked'){
+        [void](Invoke-PosRuntimeAdvance $I $Transaction 'rollback_pending' ([ordered]@{reason='interrupted';transaction=$Transaction}))
+        $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    }
+    $gateExists=Test-Path -LiteralPath $I.gate
+    if($gateExists){
+        $gate=[IO.File]::ReadAllText($I.gate)|ConvertFrom-Json;if($gate.transaction -cne $Transaction){throw 'Runtime recovery gate belongs to another transaction.'}
+        Set-Service -Name $I.state.apache_service -StartupType Manual
+        Stop-Service -Name $I.state.apache_service
+        if($status.state -ne 'rolled_back_locked' -and (Test-Path -LiteralPath (Join-Path $work 'evidence-switching.json'))){
+            Invoke-PosWebRuntimeSwap $I.root $Transaction rollback
+        }
+        [void](Invoke-PosNative -Exe $I.httpd -Arguments @('-f',$I.apache_config,'-t'))
+        Start-Service -Name $I.state.apache_service
+        [void](Test-PosRuntimeHttp $I -Locked)
+    }else{Assert-PosRuntimeOwnedServices $I -Running;[void](Test-PosRuntimeHttp $I)}
+    $finance=Get-PosRuntimeFinancialFingerprint $I $I.state.database
+    if($status.state -ne 'rolled_back_locked'){
+        [void](Invoke-PosRuntimeAdvance $I $Transaction 'rolled_back_locked' ([ordered]@{financial_digest=$finance.sha256;http_ready=$true;runtime_versions=(Get-PosWebRuntimeVersions $I);schema=(Get-PosRuntimeSchema $I $Transaction);services_ready=$true;transaction=$Transaction}))
+    }
+    [void](Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('abort',$I.root,$Transaction))
+    $status=Invoke-PosRuntimeFixedPhp $I $Transaction 'pos-runtime-control.php' @('status',$I.root)
+    Complete-PosWebRuntimeTraffic $I $Transaction $status
+}
+function Invoke-PosWebRuntimeUpdate([object]$I,[string]$Manager,[string]$Delivery,[switch]$Recover,[switch]$Preview){
+    $lease=[IO.File]::Open((Join-Path $I.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $tx='';$pending=Join-Path $I.root 'control\runtime-pending.json'
+    try{
+        if($Recover){
+            $p=[IO.File]::ReadAllText($pending)|ConvertFrom-Json;$tx=[string]$p.transaction
+            if($tx -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid pending runtime identity.'}
+            return Repair-PosWebRuntime $I $tx
+        }
+        if(-not $Delivery){throw 'Provide an independently approved signed runtime delivery.'}
+        foreach($marker in @('lan-pending.json','update-lan-continuation.json','backup-pending.json')){if(Test-Path -LiteralPath (Join-Path $I.root ('control\'+$marker))){throw 'Finish interrupted maintenance before runtime update.'}}
+        Assert-PosRuntimeOwnedServices $I -Running
+        $schema=Get-PosRuntimeSchema $I;$versions=Get-PosWebRuntimeVersions $I
+        $control=Join-Path $I.root 'control';$v=Write-PosRuntimeEvidenceFile $control $versions
+        try{$offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-package.php' @('preview',$I.root,(Join-Path $Delivery 'catalog.json'),(Join-Path $Delivery 'package.json'),(Join-Path $Delivery 'manifest.json'),[string]$schema,$v)}finally{Remove-Item -LiteralPath $v -Force}
+        $components=@($offer.components.PSObject.Properties.Name|Sort-Object)
+        if(@($components|Where-Object{$_ -cnotin @('apache','php')}).Count){throw 'This native adapter handles Apache/PHP only; other components require their dedicated path.'}
+        $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$offer.expanded_bytes) 0
+        if($Preview){return [pscustomobject]@{state='runtime_offer';version=$offer.version;components=$offer.components;archive_bytes=$offer.archive_bytes;expanded_bytes=$offer.expanded_bytes;space=$space;active=$false}}
+        if(-not $space.sufficient){throw "Insufficient disk space: required $($space.required_bytes), available $($space.available_bytes), shortfall $($space.shortfall_bytes) bytes."}
+        if((Get-PosOpenShiftCount $I) -ne 0){throw 'Cash shifts are open; close them before applying runtime maintenance.'}
+        $v=Write-PosRuntimeEvidenceFile $control $versions
+        try{$begin=Invoke-PosRuntimeFixedPhp $I '' 'pos-runtime-control.php' @('begin',$I.root,$Delivery,[string]$schema,$v)}finally{Remove-Item -LiteralPath $v -Force}
+        $tx=[string]$begin.transaction;$work=Join-Path $control ('runtime-work-'+$tx)
+        [void](Initialize-PosWebRuntimeSwap $I.root $tx)
+        $identity=@(Get-PosRuntimeStaticIdentity $I)
+        Write-PosLanRecord (Join-Path $work 'native-static.json') @{transaction=$tx;identity=$identity}
+        $smoke=Test-PosWebRuntimeSmoke $I.root $tx
+        $probe=Invoke-PosRuntimeCandidateApplicationProbe $I $Manager $tx $components
+        if(-not $smoke.loopback_http -or -not $probe.isolated -or -not $probe.http_ready){throw 'Candidate isolated HTTP/database proof missing.'}
+        $target=[ordered]@{apache=$smoke.apache;mariadb=$versions.mariadb;php=$smoke.php;vc=$versions.vc}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'probe_verified' ([ordered]@{http_ready=$true;isolated=$true;manifest_sha256=$begin.candidate.manifest_sha256;runtime_versions=$target;transaction=$tx}))
+        $space=Get-PosRuntimeFreeSpaceEstimate $I ([long]$offer.expanded_bytes) 0
+        if(-not $space.sufficient){throw "Insufficient disk space before maintenance: shortfall $($space.shortfall_bytes) bytes."}
+        Close-PosForMaintenance $I $tx
+        [void](Invoke-PosRuntimeAdvance $I $tx 'maintenance_closed' ([ordered]@{open_shifts=0;transaction=$tx;web_stopped=$true}))
+        $finance=Get-PosRuntimeFinancialFingerprint $I $I.state.database
+        $backup=New-PosMaintenanceBackup $I $work $Manager
+        if(-not $backup.backup.integrity_verified -or (Get-FileHash -LiteralPath $backup.backup.backup -Algorithm SHA256).Hash -ine $backup.backup.sha256){throw 'Runtime encrypted backup integrity mismatch.'}
+        $afterBackup=Get-PosRuntimeFinancialFingerprint $I $I.state.database
+        if($finance.sha256 -cne $afterBackup.sha256){throw 'Business data changed during runtime backup.'}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'backup_verified' ([ordered]@{backup_sha256=$backup.backup.sha256;financial_digest=$finance.sha256;transaction=$tx;verified=$true}))
+        $origin=Write-PosRuntimeEvidenceFile $work $versions
+        try{$recheck=Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-package.php' @('recheck',$I.root,(Join-Path $work 'catalog.json'),(Join-Path $work 'package.json'),[string]$schema,$origin)}finally{Remove-Item -LiteralPath $origin -Force}
+        if($recheck.candidate.id -cne $begin.candidate.id -or $recheck.candidate.manifest_sha256 -cne $begin.candidate.manifest_sha256){throw 'Candidate authorization changed before runtime switch.'}
+        if(($identity -join '|') -cne (@(Get-PosRuntimeStaticIdentity $I) -join '|')){throw 'Live application/connection configuration changed.'}
+        $nativeHash=(Get-FileHash -LiteralPath (Join-Path $work 'native-swap.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+        [void](Invoke-PosRuntimeAdvance $I $tx 'switching' ([ordered]@{candidate_rechecked=$true;native_plan_sha256=$nativeHash;rollback_material_ready=$true;transaction=$tx}))
+        Invoke-PosWebRuntimeSwap $I.root $tx forward
+        [void](Invoke-PosNative -Exe $I.httpd -Arguments @('-f',$I.apache_config,'-t'))
+        Start-Service -Name $I.state.apache_service
+        Assert-PosRuntimeOwnedServices $I -Running
+        [void](Test-PosRuntimeHttp $I -Locked)
+        $observed=Get-PosWebRuntimeVersions $I;$financial=Get-PosRuntimeFinancialFingerprint $I $I.state.database
+        if(($identity -join '|') -cne (@(Get-PosRuntimeStaticIdentity $I) -join '|')){throw 'Runtime changed the active app/configuration or LAN.'}
+        [void](Invoke-PosRuntimeAdvance $I $tx 'switched_locked' ([ordered]@{financial_digest=$financial.sha256;http_ready=$true;runtime_versions=$observed;schema=(Get-PosRuntimeSchema $I $tx);service_identity_preserved=$true;services_ready=$true;transaction=$tx}))
+        $v=Write-PosRuntimeEvidenceFile $work $observed
+        try{[void](Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-control.php' @('commit',$I.root,$tx,[string]$schema,$v))}finally{Remove-Item -LiteralPath $v -Force}
+        $status=Invoke-PosRuntimeFixedPhp $I $tx 'pos-runtime-control.php' @('status',$I.root)
+        Complete-PosWebRuntimeTraffic $I $tx $status
+    }catch{
+        $failure=$_
+        if($tx -and (Test-Path -LiteralPath $pending) -and -not $Recover){
+            try{
+                $recovered=Repair-PosWebRuntime $I $tx
+                if($recovered.state -eq 'aborted'){throw "Runtime update safely reverted: $($failure.Exception.Message)"}
+                return $recovered
+            }catch{if((Test-Path -LiteralPath $pending)){throw 'Runtime operation interrupted. Preserve gate and run RuntimeRecover; never reinstall or clear the journal.'};throw}
+        }
+        throw $failure
+    }finally{$lease.Dispose()}
+}
+
+Export-ModuleMember -Function Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate

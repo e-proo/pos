@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/deployment/PosManagerControl.php';
+require_once dirname(__DIR__).'/deployment/PosRuntimePackage.php';
 if(getenv('GITHUB_ACTIONS')!=='true'||PHP_OS_FAMILY!=='Windows'||$argc!==5)throw new RuntimeException('Disposable hosted manager publisher only.');
 [, $source,$lab,$sha,$epoch]=$argv;
 if(!preg_match('/\A[a-f0-9]{40}\z/D',$sha)||!ctype_digit($epoch))throw new RuntimeException('Invalid checked-out source identity.');
@@ -16,7 +17,7 @@ $rk=fkey();$ck=fkey();$pk=fkey();
 $root=PosUpdateTrust::sign(['format'=>1,'kind'=>'root','product'=>'pos','domain'=>'beta','version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'keys'=>array_map(static fn($k)=>['id'=>kid($k),'pem'=>pem($k)],[$rk,$ck,$pk]),
 'roles'=>['root'=>['keyids'=>[kid($rk)],'threshold'=>1],'catalog'=>['keyids'=>[kid($ck)],'threshold'=>1],'package'=>['keyids'=>[kid($pk)],'threshold'=>1]]],$rk);
 put($out.'/root.json',$root);put($out.'/root-sha.txt',hash('sha256',$root));
-$rtMin=['apache'=>'2.4.72','php'=>'8.4.29','mariadb'=>'11.8.9','vc'=>'14.52.37025.0'];$rtMax=$rtMin;$rtMax['vc']='14.99.99999.0';
+$rtMin=['apache'=>'2.4.72','php'=>'8.4.28','mariadb'=>'11.8.9','vc'=>'14.52.37025.0'];$rtMax=$rtMin;$rtMax['vc']='14.99.99999.0';
 function delivery(string $dir,array $m,string $type,int $cat,string $minManager,string $maxManager,string $name):void{
     global $out,$now,$schema,$rtMin,$rtMax,$pk,$ck;
     $p=['format'=>1,'kind'=>'package','product'=>'pos','domain'=>'beta','root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'release_id'=>$m['id'],'version'=>$m['version'],'sequence'=>$m['sequence'],'source_commit'=>$m['commit'],'package_type'=>$type,'visibility'=>'private','approval_sha256'=>str_repeat('a',64),'notes'=>'Disposable native manager fixture only',
@@ -35,4 +36,12 @@ finally{file_put_contents($path,$original);}
 delivery($p2['directory'],PosManagerRelease::inspect($p2['directory'].'/release.zip',$p2['directory'].'/manifest.json'),'manager',2,'1.0.0','1.0.0','manager-2');
 $app=PosApplicationPackage::build($source,'3.4.5-beta-lab-manager-2',$sha,2,$out,(int)$epoch);
 delivery($app['directory'],PosRelease::inspectUnsignedApplication($app['directory'].'/release.zip',$app['directory'].'/manifest.json'),'application',3,'2.0.0','2.0.0','app-2');
+// Runtime package is built from the current reviewed vendor tree, but the
+// independent installer fixture begins on actual PHP 8.4.28. No downgrade of
+// any installed runtime occurs.
+$vendor=$lab.'/runtime';
+$pin=trim(file_get_contents($lab.'/runtime-sha.txt'));
+$review=['php'=>['from'=>'8.4.28','to'=>'8.4.29','vendor_source'=>'https://downloads.php.net/~windows/releases/archives/php-8.4.29-Win32-vs17-x64.zip','vendor_sha256'=>'d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6','license'=>'https://www.php.net/license/']];
+$runtime=PosRuntimePackage::build($vendor,$pin,$review,'2.0.2',$sha,2,$out,(int)$epoch);
+delivery($runtime['directory'],PosRuntimePackage::inspect($runtime['directory'].'/release.zip',$runtime['directory'].'/manifest.json'),'runtime',4,'2.0.0','2.0.0','php-runtime-2');
 echo json_encode(['root_sha256'=>hash('sha256',$root),'schema'=>$schema,'manager_1_bytes'=>$p['archive_bytes'],'manager_2_bytes'=>$p2['archive_bytes']],JSON_THROW_ON_ERROR),PHP_EOL;

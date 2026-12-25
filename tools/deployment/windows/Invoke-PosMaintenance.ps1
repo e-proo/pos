@@ -3,7 +3,7 @@
 <# Fixed protected bootstrap entry point. The app cannot replace this launcher. #>
 [CmdletBinding()]param(
     [string]$InstallRoot='C:\ProgramData\POS',
-    [ValidateSet('Status','CenterStatus','Center','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
+    [ValidateSet('Status','CenterStatus','Center','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab','RuntimePreview','RuntimeApply','RuntimeRecover')][string]$Action='Status',
     [string]$PackageDirectory,
     [string]$GatewayOrigin,[Security.SecureString]$ActivationCode,[ValidateRange(0,15)][int]$PackageIndex=0,[ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedPackageSha256,
     [string]$TrustRootFile,
@@ -17,8 +17,8 @@
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($CenterLayoutProbe -and $Action -ne 'Center'){throw 'Layout probe is only valid for the maintenance center.'}
 $bootstrap=Split-Path -Parent $PSScriptRoot
-foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
-$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -in @('Recover','Status','Center','CenterStatus')) -AllowRuntimePending:$($Action -in @('Status','Center','CenterStatus'))
+foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1','PosRuntimeNative.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
+$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -in @('Recover','Status','Center','CenterStatus')) -AllowRuntimePending:$($Action -in @('Status','Center','CenterStatus','RuntimeRecover'))
 if((Resolve-Path -LiteralPath $bootstrap).ProviderPath -cne (Join-Path $i.root 'bootstrap')){throw 'Run fixed launcher from the protected installation bootstrap.'}
 function Assert-Protected([string]$Path){
     $item=Get-Item -LiteralPath $Path -Force
@@ -99,6 +99,13 @@ try{
         return
     }
     Assert-Protected $descriptor
+    # Recovery must not load the dynamic manager with the possibly damaged
+    # active PHP. The protected fixed adapter resolves retained recovery PHP.
+    if($Action -eq 'RuntimeRecover'){
+        if(-not $ConfirmMaintenance){throw 'Explicit runtime maintenance recovery confirmation required.'}
+        Invoke-PosWebRuntimeUpdate $i '' '' -Recover|ConvertTo-Json -Depth 8
+        return
+    }
     $current=Php @('current',$i.root)
     Assert-Protected $current.path
     $managerWindows=Join-Path $current.path 'windows'
@@ -179,6 +186,11 @@ try{
                 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
             }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
             [pscustomobject]@{state='verified_import';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
+        }
+        'RuntimePreview'{Invoke-PosWebRuntimeUpdate $i $current.path $PackageDirectory -Preview|ConvertTo-Json -Depth 8}
+        'RuntimeApply'{
+            if(-not $ConfirmMaintenance){throw 'Confirm runtime maintenance first.'}
+            Invoke-PosWebRuntimeUpdate $i $current.path $PackageDirectory|ConvertTo-Json -Depth 8
         }
         'Apply'{ManagerScript 'Update-PosApplication.ps1' @{InstallRoot=$i.root;PackageDirectory=$PackageDirectory;ConfirmMaintenance=$ConfirmMaintenance}}
         'Recover'{if(-not $RecoverTransaction){throw 'Provide exact recovery transaction.'};ManagerScript 'Update-PosWindows.ps1' @{InstallRoot=$i.root;RecoverTransaction=$RecoverTransaction;ResumeCommitted=$ResumeCommitted;ConfirmMaintenance=$ConfirmMaintenance}}
