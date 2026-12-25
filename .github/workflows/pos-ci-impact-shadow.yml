@@ -32,3 +32,21 @@ jobs:
           path: pos-ci-impact.json
           if-no-files-found: error
           retention-days: 7
+  deliberately-skipped:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1
+  decision-gate-rehearsal:
+    # Always run, even when a planned job is skipped or fails. The experiment
+    # is green only if the positive case passes AND the negative case is denied.
+    if: ${{ always() }}
+    needs: [shadow, deliberately-skipped]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reject intentionally skipped required suite using real GitHub needs
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 tools/acceptance/pos-ci-decision-rehearsal.py
