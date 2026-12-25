@@ -211,7 +211,7 @@ function Invoke-PosWebBinaryProbe([string]$Apache,[string]$Php,[string]$Scratch,
     foreach($ext in $extensions){$ini+="extension=php_$ext.dll`r`n"}
     [IO.File]::WriteAllText((Join-Path $scratchPath 'php.ini'),$ini,[Text.UTF8Encoding]::new($false))
     $nonce=[guid]::NewGuid().ToString('N')
-    $probe='<?php header("Content-Type: application/json"); echo json_encode(["nonce"=>"'+$nonce+'","version"=>PHP_VERSION,"sapi"=>PHP_SAPI,"x64"=>PHP_INT_SIZE===8,"zts"=>PHP_ZTS===1,"extensions"=>get_loaded_extensions()]);'
+    $probe='<?php header("Content-Type: application/json"); echo json_encode(["nonce"=>"'+$nonce+'","version"=>PHP_VERSION,"sapi"=>PHP_SAPI,"x64"=>PHP_INT_SIZE===8,"zts"=>(bool)PHP_ZTS,"extensions"=>get_loaded_extensions()]);'
     [IO.File]::WriteAllText((Join-Path $scratchPath 'probe.php'),$probe,[Text.UTF8Encoding]::new($false))
     $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
     $listener.Start();$port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
@@ -254,7 +254,8 @@ DocumentRoot "$w"
         $av=(Invoke-PosNative -Exe $httpd -Arguments @('-v')).Output
         if([regex]::Match($av,'Apache/(\d+\.\d+\.\d+)').Groups[1].Value -cne $ApacheVersion){throw 'Apache candidate binary version differs.'}
         $cli=(Invoke-PosNative -Exe $phpExe -Arguments @('-c',(Join-Path $scratchPath 'php.ini'),(Join-Path $scratchPath 'probe.php'))).Output|ConvertFrom-Json
-        if($cli.version -cne $PhpVersion -or $cli.sapi -cne 'cli' -or -not $cli.x64 -or -not $cli.zts -or @($extensions|Where-Object{$_ -notin $cli.extensions}).Count){throw 'PHP candidate CLI version/ABI/extensions differ.'}
+        $missing=@($extensions|Where-Object{$_ -notin $cli.extensions})
+        if($cli.version -cne $PhpVersion -or $cli.sapi -cne 'cli' -or -not $cli.x64 -or -not $cli.zts -or $missing.Count){throw ('PHP CLI candidate mismatch: version={0}, sapi={1}, x64={2}, thread_safe={3}, missing={4}' -f $cli.version,$cli.sapi,$cli.x64,$cli.zts,($missing -join ','))}
         [void](Invoke-PosNative -Exe $httpd -Arguments @('-f',$conf,'-t') -WorkingDirectory $scratchPath)
         $start=[Diagnostics.ProcessStartInfo]::new()
         $start.FileName=$httpd;$start.Arguments=(@('-X','-f',$conf)|ForEach-Object{ConvertTo-PosNativeArgument $_}) -join ' '
@@ -270,7 +271,9 @@ DocumentRoot "$w"
                 break
             }catch{Start-Sleep -Milliseconds 200}
         }
-        if(-not $response -or $response.nonce -cne $nonce -or $response.version -cne $PhpVersion -or $response.sapi -cne 'apache2handler' -or -not $response.x64 -or -not $response.zts -or @($extensions|Where-Object{$_ -notin $response.extensions}).Count){throw 'Isolated Apache/PHP HTTP module probe failed.'}
+        if(-not $response){throw 'Isolated Apache/PHP HTTP module returned no JSON.'}
+        $missing=@($extensions|Where-Object{$_ -notin $response.extensions})
+        if($response.nonce -cne $nonce -or $response.version -cne $PhpVersion -or $response.sapi -cne 'apache2handler' -or -not $response.x64 -or -not $response.zts -or $missing.Count){throw ('PHP HTTP candidate mismatch: version={0}, sapi={1}, x64={2}, thread_safe={3}, missing={4}' -f $response.version,$response.sapi,$response.x64,$response.zts,($missing -join ','))}
         $bound=@(Get-NetTCPConnection -State Listen -LocalPort $port)
         if($bound.Count -ne 1 -or $bound[0].LocalAddress -cne '127.0.0.1' -or $bound[0].OwningProcess -ne $process.Id){throw 'Isolated web probe listener ownership differs.'}
         return [pscustomobject]@{apache=$ApacheVersion;php=$PhpVersion;x64=$true;thread_safe=$true;extensions=$extensions;loopback_http=$true;database_tested=$false}
