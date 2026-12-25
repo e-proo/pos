@@ -2288,9 +2288,13 @@ class ItemsControllerTest extends CIUnitTestCase
         };
         Events::on('item_saved', $listener);
 
+        // A real HTTP request ends after CSV import, but the feature test runs
+        // in the same CLI process as the remaining suite. Restore its budget.
+        $previousTimeLimit = (int) ini_get('max_execution_time');
         try {
             $body = json_decode($this->post('/items/importCsvFile')->getJSON(), true);
         } finally {
+            set_time_limit($previousTimeLimit);
             Events::removeListener('item_saved', $listener);
             unset($_FILES['file_path']);
             if (file_exists($tempFile)) {

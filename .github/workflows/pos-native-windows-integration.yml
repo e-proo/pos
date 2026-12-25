@@ -301,6 +301,7 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos56-manager-lab-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos56-schema-finance-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json

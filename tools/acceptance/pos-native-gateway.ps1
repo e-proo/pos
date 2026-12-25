@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
-[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[switch]$ManagerFirst)
+[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[switch]$ManagerFirst,[switch]$SchemaDelivery)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $Root -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID)){throw 'Disposable manager runner only.'}
 $launcher=Join-Path $Root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
-$work=Join-Path $Lab $(if($ManagerFirst){'gateway-manager-fixture'}else{'gateway-fixture'});[void](New-Item -ItemType Directory -Path $work)
+$work=Join-Path $Lab $(if($ManagerFirst){'gateway-manager-fixture'}elseif($SchemaDelivery){'gateway-schema-fixture'}else{'gateway-fixture'});[void](New-Item -ItemType Directory -Path $work)
 & "$env:SystemRoot\System32\icacls.exe" $work '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)'|Out-Null
 if($LASTEXITCODE -ne 0){throw 'Cannot protect gateway fixture.'}
 $cert=$null;$process=$null;$publicCert=$null;$rootStore=$null
@@ -29,7 +29,7 @@ try{
     if(-not(Test-Path ('Cert:\LocalMachine\Root\'+$cert.Thumbprint))){throw 'Temporary TLS trust anchor not installed.'}
     Write-Host 'GATEWAY: starting isolated HTTPS fixture.'
     $fixture=Join-Path (Get-Location).Path 'update-gateway\test\windows-native-fixture.mjs'
-    $argsList=@(('"' + $fixture + '"'),('"' + (Join-Path $Lab 'manager-fixtures') + '"'),('"' + $work + '"'));if($ManagerFirst){$argsList+=@('manager')}
+    $argsList=@(('"' + $fixture + '"'),('"' + (Join-Path $Lab 'manager-fixtures') + '"'),('"' + $work + '"'));if($ManagerFirst){$argsList+=@('manager')}elseif($SchemaDelivery){$argsList+=@('schema')}
     $process=Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList $argsList -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $work 'fixture.out') -RedirectStandardError (Join-Path $work 'fixture.err')
     $ready=Join-Path $work 'ready.json'
     for($n=0;$n -lt 90 -and -not(Test-Path -LiteralPath $ready);$n++){if($process.HasExited){throw 'Gateway fixture stopped.'};Start-Sleep -Seconds 1}
@@ -48,6 +48,51 @@ try{
     $status=& $launcher -InstallRoot $Root -Action Status|ConvertFrom-Json;if(-not $status.gateway_configured){throw 'Gateway status not configured.'}
     Write-Host 'GATEWAY: verifying signed catalog.'
     $checked=& $launcher -InstallRoot $Root -Action Check|ConvertFrom-Json
+    # Schema delivery uses the same pinned root and a later aggregate catalog;
+    # the already committed manager/runtime remain present, not offered again.
+    if($SchemaDelivery){
+        if($checked.state -cne 'verified_catalog' -or $checked.version -ne 8 -or @($checked.packages).Count -ne 3 -or @($checked.offers).Count -ne 1){throw 'Schema catalog aggregate or installed role filtering differs.'}
+        $schemaOffer=$checked.offers[0]
+        if($schemaOffer.package_type -cne 'application' -or $schemaOffer.sequence -ne 3 -or $schemaOffer.migration -cne 'schema' -or -not $schemaOffer.compatible -or -not $schemaOffer.space.sufficient){throw 'Signed schema offer not compatible.'}
+        $blob=Join-Path $Root ('control\gateway-cache\'+$schemaOffer.archive_sha256+'.blob')
+        if(Test-Path -LiteralPath $blob){throw 'Schema archive fetched before explicit selection.'}
+        # Simulate one low-space measurement AFTER a real complete HTTPS
+        # transfer. The actual product has no capacity override; this is
+        # scoped inside the test module, removed immediately after denial.
+        $appNative=Import-Module (Join-Path $Root 'management\windows\PosMaintenanceNative.psm1') -PassThru
+        $beforeCandidates=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-candidates') -Directory|ForEach-Object Name|Sort-Object)
+        $cut=$false;$schemaTls=[Net.ServicePointManager]::SecurityProtocol
+        try{
+            [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+            & $appNative {
+                param($root,$index,$digest)
+                $original=(Get-Item Function:Get-PosReadOnlyApplicationOffer).ScriptBlock
+                $script:schemaCapacityOriginal=$original;$script:schemaCapacityCount=0
+                function script:Get-PosReadOnlyApplicationOffer([object]$I,[string]$Manager,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+                    $real=& $script:schemaCapacityOriginal $I $Manager $Catalog $Package $Manifest $RemainingDownload $DeliveryCopy
+                    $script:schemaCapacityCount++
+                    if($script:schemaCapacityCount -eq 2){$real.space.available_bytes=[long]($real.space.required_bytes-1MB);$real.space.shortfall_bytes=1MB;$real.space.sufficient=$false}
+                    $real
+                }
+                try{
+                    $i=Get-PosMaintenanceInstall $root;$manager=Join-Path $root 'management';$plan=Join-Path $manager 'pos-application-plan.php'
+                    $ledger=Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $i.state.database
+                    $schema=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'schema') -InputText ($ledger+"`n")).Output|ConvertFrom-Json
+                    Invoke-PosGatewayMaintenance $i $manager 'Download' $schema.schema_version '' $null $index $digest
+                }finally{Set-Item Function:script:Get-PosReadOnlyApplicationOffer $original;Remove-Variable schemaCapacityOriginal,schemaCapacityCount -Scope Script -ErrorAction SilentlyContinue}
+            } $Root $schemaOffer.index $schemaOffer.envelope_sha256 | Out-Null
+        }catch{$cut=$_.Exception.Message -like '*Insufficient disk space*'}finally{[Net.ServicePointManager]::SecurityProtocol=$schemaTls}
+        $afterCandidates=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-candidates') -Directory|ForEach-Object Name|Sort-Object)
+        if(-not $cut -or -not(Test-Path -LiteralPath $blob) -or (Get-FileHash -LiteralPath $blob -Algorithm SHA256).Hash.ToLowerInvariant() -cne $schemaOffer.archive_sha256 -or ($beforeCandidates -join ',') -cne ($afterCandidates -join ',') -or (Get-FileHash -LiteralPath (Join-Path $Root 'control\installed.json')).Hash -cne $stateBefore){throw 'Schema low-space denial lost verified payload or staged/activated application.'}
+        $download=& $launcher -InstallRoot $Root -Action Download -PackageIndex $schemaOffer.index -ExpectedPackageSha256 $schemaOffer.envelope_sha256|ConvertFrom-Json
+        if($download.state -cne 'verified_download' -or $download.package_type -cne 'application' -or $download.mode -cne 'comprehensive' -or $download.active -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $schemaOffer.archive_sha256){throw 'Actual online schema delivery verification failed.'}
+        $revoke=Invoke-RestMethod -Uri ($meta.origin+'/v1/support/revoke') -TimeoutSec 15 -Method Post -Headers @{Authorization=('Bearer '+$meta.support)} -ContentType 'application/json' -Body (@{device=$meta.device}|ConvertTo-Json -Compress)
+        if($revoke.state -cne 'revoked'){throw 'Schema fixture revocation failed.'}
+        $pidsAfter=(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
+        if($pidsBefore -cne $pidsAfter -or $stateBefore -cne (Get-FileHash -LiteralPath (Join-Path $Root 'control\installed.json')).Hash){throw 'Schema delivery affected live services or active generation.'}
+        Write-Host 'PASS actual signed schema app archive over HTTPS; simulated post-transfer low-space denial retained verified cache, safe retry, no activation before maintenance.'
+        return $download.delivery
+    }
     if($checked.state -cne 'verified_catalog' -or @($checked.packages).Count -ne 2){throw 'Native verified catalog not offered.'}
     if($ManagerFirst){
         $application=@($checked.offers|Where-Object{$_.package_type -ceq 'application'})

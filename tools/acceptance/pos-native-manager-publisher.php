@@ -18,11 +18,11 @@ $root=PosUpdateTrust::sign(['format'=>1,'kind'=>'root','product'=>'pos','domain'
 'roles'=>['root'=>['keyids'=>[kid($rk)],'threshold'=>1],'catalog'=>['keyids'=>[kid($ck)],'threshold'=>1],'package'=>['keyids'=>[kid($pk)],'threshold'=>1]]],$rk);
 put($out.'/root.json',$root);put($out.'/root-sha.txt',hash('sha256',$root));
 $rtMin=['apache'=>'2.4.71','php'=>'8.4.28','mariadb'=>'11.8.8','vc'=>'14.52.37025.0'];$rtMax=$rtMin;$rtMax['vc']='14.99.99999.0';
-function delivery(string $dir,array $m,string $type,int $cat,string $minManager,string $maxManager,string $name):void{
+function delivery(string $dir,array $m,string $type,int $cat,string $minManager,string $maxManager,string $name,?int $targetSchema=null):void{
     global $out,$now,$schema,$rtMin,$rtMax,$pk,$ck;
     $p=['format'=>1,'kind'=>'package','product'=>'pos','domain'=>'beta','root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+86400,'release_id'=>$m['id'],'version'=>$m['version'],'sequence'=>$m['sequence'],'source_commit'=>$m['commit'],'package_type'=>$type,'visibility'=>'private','approval_sha256'=>str_repeat('a',64),'notes'=>'Disposable native manager fixture only',
     'archive_sha256'=>$m['archive_sha256'],'archive_bytes'=>$m['archive_bytes'],'file_manifest_sha256'=>hash_file('sha256',$dir.'/manifest.json'),
-    'compatibility'=>['platform'=>'windows','architecture'=>'x64','manager_min'=>$minManager,'manager_max'=>$maxManager,'runtime_min'=>$rtMin,'runtime_max'=>$rtMax,'schema_from_min'=>$schema,'schema_from_max'=>$schema,'schema_to'=>$schema,'migration'=>'none','from_sequence_min'=>$m['sequence']-1,'from_sequence_max'=>$m['sequence']-1]];
+    'compatibility'=>['platform'=>'windows','architecture'=>'x64','manager_min'=>$minManager,'manager_max'=>$maxManager,'runtime_min'=>$rtMin,'runtime_max'=>$rtMax,'schema_from_min'=>$schema,'schema_from_max'=>$schema,'schema_to'=>$targetSchema??$schema,'migration'=>$targetSchema===null?'none':'schema','from_sequence_min'=>$m['sequence']-1,'from_sequence_max'=>$m['sequence']-1]];
     $signed=PosUpdateTrust::sign($p,$pk);
     $catalog=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>$cat,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'packages'=>[['release_id'=>$p['release_id'],'package_type'=>$type,'sequence'=>$p['sequence'],'visibility'=>'private','envelope_sha256'=>hash('sha256',$signed),'archive_bytes'=>$p['archive_bytes'],'archive_sha256'=>$p['archive_sha256']]]],$ck);
     $d=$out.'/'.$name;mkdir($d);put($d.'/package.json',$signed);put($d.'/catalog.json',$catalog);copy($dir.'/release.zip',$d.'/release.zip');copy($dir.'/manifest.json',$d.'/manifest.json');
@@ -83,4 +83,34 @@ put($out.'/aggregate-app-php.json',$both);
 // Native offline and online proofs must observe exactly the same catalog
 // identity; no different bytes under an already seen version.
 if(file_put_contents($out.'/php-runtime-2/catalog.json',$both)!==strlen($both))throw new RuntimeException('Cannot write exact aggregate runtime catalog.');
-echo json_encode(['root_sha256'=>hash('sha256',$root),'schema'=>$schema,'manager_1_bytes'=>$p['archive_bytes'],'manager_2_bytes'=>$p2['archive_bytes']],JSON_THROW_ON_ERROR),PHP_EOL;
+// After manager + independent runtime updates, exercise a genuine signed
+// app-only schema migration over the same protected Beta trust in the lab.
+$rtMin['vc']='14.52.37025.0';
+$newSchema=20261225020000;
+if($schema>=$newSchema)throw new RuntimeException('Fixture migration timestamp must be newer than existing ledger.');
+$migration=$source.'/app/Database/Migrations/'.$newSchema.'_Pos56LabOnly.php';
+try{
+    put($migration,<<<'MIG'
+<?php
+namespace App\Database\Migrations;
+use CodeIgniter\Database\Migration;
+class Pos56LabOnly extends Migration
+{
+    public function up()
+    {
+        $this->forge->addField(['id'=>['type'=>'INT','constraint'=>11,'auto_increment'=>true],'value'=>['type'=>'VARCHAR','constraint'=>80]]);
+        $this->forge->addKey('id',true);
+        $this->forge->createTable('pos56_lab_only');
+    }
+    public function down(){ $this->forge->dropTable('pos56_lab_only',true); }
+}
+MIG);
+    $app3=PosApplicationPackage::build($source,'3.4.5-beta-lab-manager-schema-3',$sha,3,$out,(int)$epoch);
+    delivery($app3['directory'],PosRelease::inspectUnsignedApplication($app3['directory'].'/release.zip',$app3['directory'].'/manifest.json'),'application',8,'2.0.0','2.0.0','app-schema-3',$newSchema);
+}finally{if(is_file($migration))unlink($migration);}
+$schemaEnvelope=file_get_contents($out.'/app-schema-3/package.json');
+$vcEnvelope=file_get_contents($out.'/vc-runtime-5/package.json');
+$aggregate=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>8,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'packages'=>[$entry($schemaEnvelope),$entry($managerEnvelope),$entry($vcEnvelope)]],$ck);
+put($out.'/aggregate-app-schema.json',$aggregate);
+if(file_put_contents($out.'/app-schema-3/catalog.json',$aggregate)!==strlen($aggregate))throw new RuntimeException('Cannot bind signed schema aggregate catalog.');
+echo json_encode(['root_sha256'=>hash('sha256',$root),'schema'=>$schema,'schema_target'=>$newSchema,'manager_1_bytes'=>$p['archive_bytes'],'manager_2_bytes'=>$p2['archive_bytes']],JSON_THROW_ON_ERROR),PHP_EOL;

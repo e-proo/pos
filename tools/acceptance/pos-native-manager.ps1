@@ -478,6 +478,7 @@ $fixturePidsAfter=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @("$p
 if(($fixturePids -join ',') -cne ($fixturePidsAfter -join ',') -or $fixtureFinance.logical.sha256 -cne $fixtureAfter.logical.sha256 -or $fixtureFinance.privileges.sha256 -cne $fixtureAfter.privileges.sha256 -or (Get-FileHash -LiteralPath $descriptorPath).Hash -cne $retentionPointer -or (Get-FileHash -LiteralPath $historyBackup[0].FullName -Algorithm SHA256).Hash -ine $selected[0].backup_sha256){throw 'Retirement fixture disturbed actual disposable store.'}
 Write-Host 'PASS native isolated retirement with actual encrypted pre-update backup, synthetic eligible inventory, confirmation/backup denial, exact removal, idempotence and unchanged actual store services/data.'
 
+& (Join-Path $PSScriptRoot 'pos-native-schema-acceptance.ps1') -Root $root -Lab $Lab -TargetSchema ([long]$metadata.schema_target)
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
 # Lab-only report; use a different name from production publisher candidates.
