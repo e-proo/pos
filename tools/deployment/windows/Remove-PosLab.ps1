@@ -133,7 +133,7 @@ function Test-OwnedCenterShortcut {
     $file=Get-Item -LiteralPath $centerShortcut -Force;$record=Join-Path $control 'center-shortcut.json'
     if($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.PSIsContainer -or -not(Test-Path -LiteralPath $record -PathType Leaf)){throw 'Unknown maintenance shortcut; it will not be removed.'}
     if((Get-Item -LiteralPath $record -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe shortcut ownership record.'}
-    $owned=Get-Content -LiteralPath $record -Raw|ConvertFrom-Json
+    $owned=[IO.File]::ReadAllText($record,[Text.Encoding]::UTF8)|ConvertFrom-Json
     if($owned.name -cne $centerName -or (Get-FileHash -LiteralPath $centerShortcut -Algorithm SHA256).Hash -ine $owned.sha256){throw 'Maintenance shortcut changed; refusing removal.'}
     return $true
 }

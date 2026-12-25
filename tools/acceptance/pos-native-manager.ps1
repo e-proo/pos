@@ -39,7 +39,7 @@ if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAf
 Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
 $center= & $launcher -InstallRoot $root -Action CenterStatus|ConvertFrom-Json
 if($center.state -cne 'center_status' -or $center.manager -cne '2.0.0' -or $center.application_sequence -ne 1 -or -not $center.http_ready -or $center.pending -or $center.open_shifts -ne 0 -or -not $center.runtime.php){throw 'Maintenance center read-only status mismatch.'}
-$centerRecord=Get-Content -LiteralPath (Join-Path $root 'control\center-shortcut.json') -Raw|ConvertFrom-Json
+$centerRecord=[IO.File]::ReadAllText((Join-Path $root 'control\center-shortcut.json'),[Text.Encoding]::UTF8)|ConvertFrom-Json
 $centerLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) $centerRecord.name
 if((Get-FileHash -LiteralPath $centerLink -Algorithm SHA256).Hash -ine $centerRecord.sha256){throw 'Desktop maintenance shortcut missing or changed.'}
 $shortcutShell=New-Object -ComObject WScript.Shell;$shortcutObject=$shortcutShell.CreateShortcut($centerLink)
