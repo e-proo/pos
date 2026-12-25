@@ -1,11 +1,39 @@
 PRAGMA foreign_keys = ON;
+CREATE TABLE customers (
+  id TEXT PRIMARY KEY, active INTEGER NOT NULL CHECK(active IN (0,1)),
+  channel TEXT NOT NULL CHECK(channel IN ('beta','stable'))
+);
+CREATE TABLE support_accounts (
+  id TEXT PRIMARY KEY, customer_id TEXT REFERENCES customers(id),
+  credential_hash TEXT UNIQUE NOT NULL CHECK(length(credential_hash)=64),
+  active INTEGER NOT NULL CHECK(active IN (0,1)), expires INTEGER NOT NULL
+);
 CREATE TABLE devices (
-  id TEXT PRIMARY KEY, customer_id TEXT NOT NULL,
+  id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id),
   credential_hash TEXT NOT NULL UNIQUE CHECK(length(credential_hash)=64),
   channel TEXT NOT NULL CHECK(channel IN ('beta','stable')),
   active INTEGER NOT NULL CHECK(active IN (0,1)),
-  cohort INTEGER NOT NULL CHECK(cohort BETWEEN 0 AND 9999)
+  cohort INTEGER NOT NULL CHECK(cohort BETWEEN 0 AND 9999),
+  created INTEGER NOT NULL, expires INTEGER NOT NULL CHECK(expires>created),
+  activation_id TEXT UNIQUE REFERENCES activations(id),
+  replaces TEXT UNIQUE REFERENCES devices(id)
 );
+CREATE TABLE activations (
+  id TEXT PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL CHECK(length(code_hash)=64),
+  customer_id TEXT NOT NULL REFERENCES customers(id), device_id TEXT UNIQUE NOT NULL,
+  channel TEXT NOT NULL CHECK(channel IN ('beta','stable')),
+  support_id TEXT NOT NULL REFERENCES support_accounts(id),
+  previous_device TEXT REFERENCES devices(id), cohort INTEGER NOT NULL CHECK(cohort BETWEEN 0 AND 9999),
+  created INTEGER NOT NULL, expires INTEGER NOT NULL CHECK(expires>created), consumed INTEGER
+);
+CREATE INDEX activations_expiry ON activations(expires);
+CREATE TRIGGER consume_activation AFTER INSERT ON devices WHEN NEW.activation_id IS NOT NULL
+BEGIN
+  UPDATE activations SET consumed=NEW.created WHERE id=NEW.activation_id AND consumed IS NULL;
+  UPDATE devices SET active=0 WHERE id=NEW.replaces AND customer_id=NEW.customer_id;
+  INSERT INTO audit(at,kind,actor,release_id) VALUES(NEW.created,'enroll',NEW.id,NULL);
+END;
+
 CREATE TABLE blobs (
   sha TEXT PRIMARY KEY CHECK(length(sha)=64),
   bytes INTEGER NOT NULL CHECK(bytes BETWEEN 1 AND 1073741824)
@@ -73,3 +101,10 @@ CREATE INDEX audit_at ON audit(at);
 CREATE TRIGGER release_publish_order BEFORE UPDATE ON releases WHEN NEW.state='published'
 AND EXISTS (SELECT 1 FROM releases r WHERE r.channel=NEW.channel AND r.state IN ('published','withdrawn') AND r.version>=NEW.version)
 BEGIN SELECT RAISE(ABORT,'stale catalog version'); END;
+CREATE TABLE credential_history (
+  digest TEXT PRIMARY KEY CHECK(length(digest)=64), device_id TEXT NOT NULL REFERENCES devices(id)
+);
+CREATE TRIGGER register_credential AFTER INSERT ON devices
+BEGIN INSERT INTO credential_history(digest,device_id) VALUES(NEW.credential_hash,NEW.id); END;
+CREATE TRIGGER rotate_credential AFTER UPDATE OF credential_hash ON devices WHEN NEW.credential_hash<>OLD.credential_hash
+BEGIN INSERT INTO credential_history(digest,device_id) VALUES(NEW.credential_hash,NEW.id); END;

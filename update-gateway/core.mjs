@@ -8,6 +8,7 @@ const CHANNELS = new Set(['beta','stable']);
 const VIS = new Set(['private','public']);
 const MAX_JSON = 4096;
 const GRANT_TTL = 600;
+const ENROLL_TTL=900, CREDENTIAL_TTL=90*86400;
 export const sha256 = async (v) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', typeof v === 'string' ? new TextEncoder().encode(v) : v))].map(b=>b.toString(16).padStart(2,'0')).join('');
 export const random = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
 export const keyFor = sha => { if(!SHA.test(sha)) throw Error('bad digest'); return 'sha256/'+sha; };
@@ -54,7 +55,50 @@ export class SqlStore {
       RETURNING count`,scope,Math.floor(now/60),max);
     if(!result) fail(429,'rate_limited');
   }
-  async device(hash){return this.one('SELECT id,channel,cohort,credential_hash FROM devices WHERE credential_hash=? AND active=1',hash);}
+  async device(hash,now=epoch()){return this.one(`SELECT d.id,d.channel,d.cohort,d.credential_hash,d.expires FROM devices d
+    JOIN customers c ON c.id=d.customer_id WHERE d.credential_hash=? AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel`,hash,now);}
+  async support(hash,now){return this.one('SELECT id,customer_id,credential_hash FROM support_accounts WHERE credential_hash=? AND active=1 AND expires>?',hash,now);}
+  async issueActivation(actor,customer,previous,now) {
+    const id=random(),code=random(),device=random(),cohort=crypto.getRandomValues(new Uint32Array(1))[0]%10000;
+    const [row]=await this.db.batch([this.q(`INSERT INTO activations(id,code_hash,customer_id,device_id,channel,support_id,previous_device,cohort,created,expires)
+      SELECT ?,?,c.id,?,c.channel,a.id,?,?,?,? FROM customers c JOIN support_accounts a ON a.id=?
+      WHERE c.id=? AND c.active=1 AND a.active=1 AND a.credential_hash=? AND a.expires>? AND (a.customer_id IS NULL OR a.customer_id=c.id)
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM devices d WHERE d.id=? AND d.customer_id=c.id
+        AND NOT EXISTS(SELECT 1 FROM devices n WHERE n.replaces=d.id)))`,
+      id,await sha256(code),device,previous,cohort,now,now+ENROLL_TTL,actor.id,customer,actor.credential_hash,now,previous,previous),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'activation_issued',actor.id)]);
+    if(Number(row.meta?.changes??row.changes)!==1)fail(404,'not_available');
+    return {code,device,expires:now+ENROLL_TTL};
+  }
+  async enroll(codeHash,digest,now) {
+    const r=await this.one(`INSERT INTO devices(id,customer_id,credential_hash,channel,active,cohort,created,expires,activation_id,replaces)
+      SELECT a.device_id,a.customer_id,?,c.channel,1,a.cohort,?,?,a.id,a.previous_device
+      FROM activations a JOIN customers c ON c.id=a.customer_id JOIN support_accounts s ON s.id=a.support_id
+      WHERE a.code_hash=? AND a.consumed IS NULL AND a.expires>? AND c.active=1 AND c.channel=a.channel AND s.active=1 AND s.expires>?
+      AND (s.customer_id IS NULL OR s.customer_id=c.id)
+      AND NOT EXISTS(SELECT 1 FROM credential_history WHERE digest=?)
+      AND NOT EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=?)
+      AND NOT EXISTS(SELECT 1 FROM activations WHERE code_hash=?)
+      AND (a.previous_device IS NULL OR (EXISTS(SELECT 1 FROM devices d WHERE d.id=a.previous_device AND d.customer_id=c.id)
+        AND NOT EXISTS(SELECT 1 FROM devices d WHERE d.replaces=a.previous_device)))
+      RETURNING id,channel,expires`,digest,now,now+CREDENTIAL_TTL,codeHash,now,now,digest,digest,digest);
+    if(!r)fail(401,'activation_unavailable');return r;
+  }
+  async rotate(device,digest,now) {
+    const [r]=await this.db.batch([this.q(`UPDATE devices SET credential_hash=?,expires=? WHERE id=? AND credential_hash=? AND active=1
+      AND expires>? AND NOT EXISTS(SELECT 1 FROM credential_history WHERE digest=?)
+      AND NOT EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=?)
+      AND NOT EXISTS(SELECT 1 FROM activations WHERE code_hash=?)
+      AND EXISTS(SELECT 1 FROM customers c WHERE c.id=devices.customer_id AND c.active=1 AND c.channel=devices.channel)
+      `,digest,now+CREDENTIAL_TTL,device.id,device.credential_hash,now,digest,digest,digest),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'credential_rotated',device.id)]);
+    if(!(Number(r.meta?.changes??r.changes)>=1))fail(409,'rotation_unavailable');
+    return {id:device.id,channel:device.channel,expires:now+CREDENTIAL_TTL};
+  }
+  async revoke(actor,id,now) {
+    const [r]=await this.db.batch([this.q(`UPDATE devices SET active=0 WHERE id=? AND active=1 AND EXISTS
+       (SELECT 1 FROM support_accounts a WHERE a.id=? AND a.active=1 AND a.credential_hash=? AND a.expires>?
+         AND (a.customer_id IS NULL OR a.customer_id=devices.customer_id))`,id,actor.id,actor.credential_hash,now),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'device_revoked',actor.id)]);
+    if(Number(r.meta?.changes??r.changes)!==1)fail(404,'not_available');
+  }
   async current(channel,visibility,cohort,now){
     return this.one(`SELECT r.* FROM channel_heads h JOIN releases r ON r.id=h.release_id
       WHERE h.channel=? AND h.visibility=? AND r.state='published' AND r.expires>? AND r.rollout>?`,channel,visibility,now,cohort);
@@ -67,8 +111,8 @@ export class SqlStore {
       JOIN release_files f ON f.release_id=r.id
       WHERE r.id=? AND f.name=? AND r.state='published' AND r.expires>? AND
       ((r.visibility='public' AND ? IS NULL AND r.rollout=10000) OR
-      (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d WHERE d.id=? AND d.credential_hash=? AND d.active=1 AND d.channel=r.channel AND d.cohort<r.rollout)))
-      RETURNING expires`,id,hash,device?.id??null,device?.credential_hash??null,now+GRANT_TTL,r.id,name,now,device?.id??null,device?.id??null,device?.credential_hash??null);
+      (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d JOIN customers c ON c.id=d.customer_id WHERE d.id=? AND d.credential_hash=? AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout)))
+      RETURNING expires`,id,hash,device?.id??null,device?.credential_hash??null,now+GRANT_TTL,r.id,name,now,device?.id??null,device?.id??null,device?.credential_hash??null,now);
     if(!row)fail(404,'not_available');
     return {id,secret,expires:row.expires};
   }
@@ -79,8 +123,8 @@ export class SqlStore {
       JOIN channel_heads h ON h.release_id=r.id
       WHERE g.id=? AND g.secret_hash=? AND g.expires>? AND r.expires>? AND r.state='published' AND r.visibility=?
       AND ((r.visibility='public' AND g.device_id IS NULL AND r.rollout=10000)
-      OR (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d WHERE d.id=g.device_id
-       AND d.credential_hash=g.credential_hash AND d.active=1 AND d.channel=r.channel AND d.cohort<r.rollout)))`,id,hash,now,now,visibility);
+      OR (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d JOIN customers c ON c.id=d.customer_id WHERE d.id=g.device_id
+       AND d.credential_hash=g.credential_hash AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout)))`,id,hash,now,now,visibility,now);
   }
   async audit(at,kind,actor,release=null){await this.run('INSERT INTO audit(at,kind,actor,release_id) VALUES(?,?,?,?)',at,kind,actor,release);}
 }
@@ -107,12 +151,33 @@ export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
     try {
       const u=new URL(req.url);
       if(u.origin!==origin || u.search || u.hash || /%|\\/.test(u.pathname))fail(404,'not_found');
-      const m=/^\/v1\/(private|public)\/(check|grants|download\/([a-f0-9]{64}))$/.exec(u.pathname);
+      const m=/^\/v1\/(private|public|support)\/(check|grants|enroll|rotate|activation|revoke|download\/([a-f0-9]{64}))$/.exec(u.pathname);
       if(!m)fail(404,'not_found');
       const [,visibility,route,id]=m, t=now();
       const network=remoteIdentity(req);
       if(typeof network!=='string'||network.length<1||network.length>128)fail(503,'gateway_unavailable');
-      await store.limit('network:'+await sha256(network),t,120);
+      const netHash=await sha256(network);
+      await store.limit('network:'+netHash,t,120);
+      if(visibility==='support'){
+        if(req.method!=='POST'||!['activation','revoke'].includes(route))fail(404,'not_found');
+        const actor=await store.support(await sha256(bearer(req)),t);if(!actor)fail(401,'authorization_required');
+        await store.limit('support:'+actor.id,t,20);
+        const v=await body(req);
+        if(route==='activation'){
+          if(!fields(v,['customer','replace'])||typeof v.customer!=='string'||!ID.test(v.customer)||!(v.replace===null||(typeof v.replace==='string'&&ID.test(v.replace))))fail(400,'invalid_body');
+          return reply(await store.issueActivation(actor,v.customer,v.replace,t),201);
+        }
+        if(!fields(v,['device'])||typeof v.device!=='string'||!ID.test(v.device))fail(400,'invalid_body');
+        await store.revoke(actor,v.device,t);return reply({state:'revoked'});
+      }
+      if(route==='enroll'){
+        if(visibility!=='private'||req.method!=='POST'||req.headers.has('Authorization'))fail(404,'not_found');
+        await store.limit('enroll:'+netHash,t,10);
+        const v=await body(req);
+        if(!fields(v,['code','credential_sha256'])||typeof v.code!=='string'||typeof v.credential_sha256!=='string'||!SHA.test(v.code)||!SHA.test(v.credential_sha256))fail(400,'invalid_body');
+        const d=await store.enroll(await sha256(v.code),v.credential_sha256,t);return reply({state:'enrolled',device:d.id,channel:d.channel,expires:d.expires},201);
+      }
+      if(!id&&!['check','grants','rotate'].includes(route))fail(404,'not_found');
       if(id) {
         if(req.method!=='GET')fail(405,'method_not_allowed');
         const grant=await store.grant(id,await sha256(bearer(req)),visibility,t);
@@ -132,11 +197,15 @@ export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
       if(req.method!=='POST')fail(405,'method_not_allowed');
       let device=null,v,channel;
       if(visibility==='private'){
-        device=await store.device(await sha256(bearer(req)));
+        device=await store.device(await sha256(bearer(req)),t);
         if(!device)fail(401,'authorization_required');
         await store.limit('device:'+device.id,t,60);
       }else if(req.headers.has('Authorization'))fail(400,'public_credentials_forbidden');
       v=await body(req);
+      if(route==='rotate'){
+        if(!device||!fields(v,['credential_sha256'])||typeof v.credential_sha256!=='string'||!SHA.test(v.credential_sha256))fail(400,'invalid_body');
+        const d=await store.rotate(device,v.credential_sha256,t);return reply({state:'rotated',device:d.id,channel:d.channel,expires:d.expires});
+      }
       if(route==='check'){
         if(!fields(v,visibility==='private'?[]:['channel']))fail(400,'invalid_body');
       }else if(!fields(v,visibility==='private'?['release','name']:['channel','release','name']) || typeof v.release!=='string'||typeof v.name!=='string'||!ID.test(v.release)||!FILE.test(v.name))fail(400,'invalid_body');
@@ -144,9 +213,9 @@ export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
       if(!CHANNELS.has(channel)||(visibility==='public'&&channel!=='stable'))fail(400,'invalid_channel');
       const r=await store.current(channel,visibility,device?.cohort??9999,t);
       if(route==='check') {
-        if(!r)return reply({state:'no_eligible_release'});
+        if(!r)return reply({state:'no_eligible_release',...(device?{device:device.id,credential_expires:device.expires}:{})});
         const files=await store.files(r.id);
-        return reply({state:'available',channel,visibility,release:r.id,version:r.version,expires:r.expires,files});
+        return reply({state:'available',channel,visibility,release:r.id,version:r.version,expires:r.expires,files,...(device?{device:device.id,credential_expires:device.expires}:{})});
       }
       if(!r||r.id!==v.release)fail(404,'not_available');
       const file=(await store.files(r.id)).find(f=>f.name===v.name);

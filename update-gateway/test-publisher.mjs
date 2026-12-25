@@ -27,7 +27,7 @@ export class TestPublisher {
   async device({id,customer,channel,cohort=0,actor,now=Math.floor(Date.now()/1000)}) {
     insist(actor?.role==='support'&&ID.test(actor.id)&&ID.test(id)&&ID.test(customer)&&['beta','stable'].includes(channel)&&Number.isInteger(cohort)&&cohort>=0&&cohort<10000);
     const secret=random();
-    await this.store.db.batch([this.store.q('INSERT INTO devices(id,customer_id,channel,cohort,active,credential_hash) VALUES(?,?,?,?,1,?)',id,customer,channel,cohort,await sha256(secret)),this.store.q('INSERT INTO audit(at,kind,actor,release_id) VALUES(?,?,?,NULL)',now,'device_created',actor.id)]);
+    await this.store.db.batch([this.store.q('INSERT INTO customers(id,active,channel) VALUES(?,1,?) ON CONFLICT DO NOTHING',customer,channel),this.store.q('INSERT INTO devices(id,customer_id,channel,cohort,active,credential_hash,created,expires) VALUES(?,?,?,?,1,?,?,?)',id,customer,channel,cohort,await sha256(secret),now,now+90*86400),this.store.q('INSERT INTO audit(at,kind,actor,release_id) VALUES(?,?,?,NULL)',now,'device_created',actor.id)]);
     return secret;
   }
   async revokeDevice(id,actor,now) {

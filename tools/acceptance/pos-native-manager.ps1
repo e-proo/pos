@@ -40,10 +40,12 @@ Write-Host 'PASS manager 1 to 2 independent update; application, database, runti
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}
 $import=& $launcher -InstallRoot $root -Action Import -PackageDirectory (Join-Path $delivery 'app-2')|ConvertFrom-Json
 if($import.state -cne 'verified_import' -or $import.active){throw 'Manager 2 offline application import failed.'}
-& $launcher -InstallRoot $root -Action Apply -PackageDirectory $import.delivery -ConfirmMaintenance|Out-Null
+$download=& (Join-Path $PSScriptRoot 'pos-native-gateway.ps1') -Root $root -Lab $Lab
+if((Invoke-WebRequest -Uri 'http://127.0.0.1:18091/login' -UseBasicParsing -TimeoutSec 10).StatusCode -ne 200){throw 'POS stopped after gateway shutdown.'}
+& $launcher -InstallRoot $root -Action Apply -PackageDirectory $download -ConfirmMaintenance|Out-Null
 $state=Status
 if($state.application_sequence -ne 2 -or $state.manager -cne '2.0.0'){throw 'Application requiring new manager not committed.'}
-Write-Host 'PASS same fixed launcher imported and applied application requiring manager 2.'
+Write-Host 'PASS same fixed launcher imported and applied downloaded application requiring manager 2.'
 & $launcher -InstallRoot $root -Action Backup -ConfirmMaintenance|Out-Null
 $backup=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -Raw|ConvertFrom-Json
 if(-not $backup.integrity_verified){throw 'Manager backup did not verify.'}
@@ -57,4 +59,4 @@ if(-not $ok){throw 'Fixed launcher scheduled backup failed.'}
 Write-Host 'PASS future scheduled backup follows committed manager through stable launcher.'
 & (Join-Path $dist 'deployment\windows\Remove-PosLab.ps1') -InstallRoot $root -ExpectedServicePrefix $prefix -ConfirmRemoveLab -DiscardTrialData|Out-Null
 if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not removed.'}
-[IO.File]::WriteAllText((Join-Path $Lab 'pos50-evidence.json'),(@{initial_manager=1;updated_manager=2;manager_1_archive_bytes=$metadata.manager_1_bytes;manager_2_archive_bytes=$metadata.manager_2_bytes;manager_corrupt_denied=$true;interrupted_manager_retained=$true;application_requires_manager_2=$true;scheduled_backup_fixed_launcher=$true;isolated_uninstall=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $Lab 'pos50-evidence.json'),(@{initial_manager=1;updated_manager=2;manager_1_archive_bytes=$metadata.manager_1_bytes;manager_2_archive_bytes=$metadata.manager_2_bytes;manager_corrupt_denied=$true;interrupted_manager_retained=$true;application_requires_manager_2=$true;gateway_native_resume=$true;scheduled_backup_fixed_launcher=$true;isolated_uninstall=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

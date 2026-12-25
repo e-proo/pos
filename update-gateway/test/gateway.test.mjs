@@ -11,9 +11,9 @@ async function setup(){
   const p=new TestPublisher(store,r2,verifyFixture,'isolated-test'),objects=new R2Objects(r2);
   const gw=createGateway({store,objects,origin:base,now:()=>now,remoteIdentity:()=> 'test-network'});
   const send=(route,{token,method='POST',body={},range,ifRange,auth,origin=base}={})=>gw(new Request(origin+'/v1/'+route,{method,headers:{...(token?{Authorization:'Bearer '+token}:auth?{Authorization:auth}:{}),...(method==='POST'?{'Content-Type':'application/json'}:{}),...(range?{Range:range}:{}),...(ifRange?{'If-Range':ifRange}:{})},body:method==='POST'?JSON.stringify(body):undefined}));
-  const device=await p.device({id:'d1',customer:'c1',channel:'beta',cohort:10,actor:support});
-  const other=await p.device({id:'d2',customer:'c2',channel:'stable',cohort:9000,actor:support});
-  const pilotOut=await p.device({id:'d3',customer:'c3',channel:'beta',cohort:9000,actor:support});
+  const device=await p.device({id:'d1',customer:'c1',channel:'beta',cohort:10,actor:support,now});
+  const other=await p.device({id:'d2',customer:'c2',channel:'stable',cohort:9000,actor:support,now});
+  const pilotOut=await p.device({id:'d3',customer:'c3',channel:'beta',cohort:9000,actor:support,now});
   const publish=async(f)=>{const d=await p.draft(f);await p.approve(f.id,d,approver,now);await p.publish(f.id,publisher,now);return d;};
   return {db,r2,store,p,send,device,other,pilotOut,publish,get now(){return now;},advance:n=>now+=n};
 }
@@ -136,7 +136,7 @@ test('independent fixture backup/restore matches immutable blobs and preserves w
       await objects.put(keyFor(sha),data,{sha256:sha,onlyIf:{etagDoesNotMatch:'*'}});
     }
     assert.equal((await store.one('PRAGMA integrity_check')).integrity_check,'ok');
-    assert.equal(await store.device(await sha256(s.device)),null);
+    assert.equal(await store.device(await sha256(s.device),s.now),null);
     assert.equal(await store.current('beta','private',0,s.now),null);
     assert.equal(await store.grant(new URL(old.url).pathname.split('/').at(-1),await sha256(old.authorization.slice(7)),'private',s.now),null);
     assert.equal((await store.current('stable','public',9999,s.now)).id,q.id);
@@ -155,4 +155,56 @@ test('credential rotation invalidates every previously issued grant; broken data
   const bad=createGateway({store:{limit:async()=>{throw Error('sensitive internal db error');}},objects:{get:async()=>{reads++;}},origin:base,remoteIdentity:()=> 'test'});
   const r=await bad(new Request(g2.url,{headers:{Authorization:g2.authorization}}));
   assert.equal(r.status,503);assert.equal(await r.text(),'{"error":"gateway_unavailable"}');assert.equal(reads,0);
+});
+
+test('support scopes and single-use activation, rotation, expiry, replacement, customer suspension',async()=>{
+  const s=await setup(),f=await fixture(1,s.now);await s.publish(f);
+  // Fixture support identity provisioned outside customer endpoints.
+  const help='b'.repeat(64),otherHelp='c'.repeat(64);
+  await s.store.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','support-a','c1',await sha256(help),1,s.now+10000000);
+  await s.store.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','support-b','c2',await sha256(otherHelp),1,s.now+10000000);
+  await check(s,'support/activation',{token:s.device,body:{customer:'c1',replace:null}},401);
+  await check(s,'support/activation',{token:help,body:{customer:'c2',replace:null}},404);
+  await check(s,'support/activation',{token:help,body:{customer:'c1',replace:'d2'}},404);
+  await check(s,'support/revoke',{token:help,body:{device:'d2'}},404);
+  await check(s,'private/check',{token:help},401);
+  const issue=async replace=>(await check(s,'support/activation',{token:help,body:{customer:'c1',replace}},201)).json();
+  const enroll=async(code,token,status=201)=>(await check(s,'private/enroll',{body:{code,credential_sha256:await sha256(token)}},status)).json();
+  const a=await issue(null),newToken='d'.repeat(64),newToken2='e'.repeat(64);
+  assert.equal(a.expires,s.now+900);
+  // Concurrent activation cannot create two enrolled devices; only a digest is sent.
+  const [x,y]=await Promise.all([s.send('private/enroll',{body:{code:a.code,credential_sha256:await sha256(newToken)}}),s.send('private/enroll',{body:{code:a.code,credential_sha256:await sha256(newToken2)}})]);
+  assert.deepEqual([x.status,y.status].sort(),[201,401]);
+  const live=x.status===201?newToken:newToken2,failed=x.status===201?newToken2:newToken;
+  await check(s,'private/check',{token:failed},401);
+  const d=(await (await check(s,'private/check',{token:live},200)).json()).device;assert.equal(d,a.device);
+  await enroll(a.code,'f'.repeat(64),401);
+  const g=await grant(s,f,live);
+  const rotate='1'.repeat(64);
+  await check(s,'private/rotate',{token:live,body:{credential_sha256:await sha256(help)}},409);
+  const result=await (await check(s,'private/rotate',{token:live,body:{credential_sha256:await sha256(rotate)}},200)).json();
+  assert.equal(result.device,d);
+  await check(s,path(g),dl(g),404);
+  await check(s,'private/check',{token:live},401);
+  await check(s,'private/rotate',{token:rotate,body:{credential_sha256:await sha256(live)}},409);
+  const g2=await grant(s,f,rotate);
+  const replace=await issue(d),replacement=await issue(d);
+  const moved='2'.repeat(64);assert.equal((await enroll(replace.code,moved)).device,replace.device);
+  await enroll(replacement.code,'3'.repeat(64),401);
+  await check(s,path(g2),dl(g2),404);
+  await check(s,'private/check',{token:rotate},401);
+  const before=await grant(s,f,moved);
+  await check(s,'support/revoke',{token:otherHelp,body:{device:replace.device}},404);
+  await s.store.run('UPDATE customers SET active=0 WHERE id=?','c1');
+  await check(s,path(before),dl(before),404);
+  await check(s,'private/check',{token:moved},401);
+  await check(s,'support/activation',{token:help,body:{customer:'c1',replace:null}},404);
+  await s.store.run('UPDATE customers SET active=1 WHERE id=?','c1');
+  const exp=await issue(null);s.advance(901);await enroll(exp.code,'4'.repeat(64),401);
+  await check(s,'support/revoke',{token:help,body:{device:replace.device}},200);
+  await check(s,'private/check',{token:moved},401);
+  // Support or device credential expiry is independent of application availability.
+  s.advance(91*86400);await check(s,'private/check',{token:s.device},401);
+  const raw=JSON.stringify(await s.store.all('SELECT * FROM audit'));
+  for(const secret of [help,otherHelp,a.code,live,rotate,moved])assert.ok(!raw.includes(secret));
 });

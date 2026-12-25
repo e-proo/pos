@@ -3,8 +3,9 @@
 <# Fixed protected bootstrap entry point. The app cannot replace this launcher. #>
 [CmdletBinding()]param(
     [string]$InstallRoot='C:\ProgramData\POS',
-    [ValidateSet('Status','Check','Download','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
+    [ValidateSet('Status','Check','Download','Enroll','RotateCredential','Inspect','Import','Apply','Recover','ResumeLan','Backup','ScheduleBackup','ManagerUpdate','RecoverManager','Initialize','RemoveLab')][string]$Action='Status',
     [string]$PackageDirectory,
+    [string]$GatewayOrigin,[Security.SecureString]$ActivationCode,[ValidateRange(0,15)][int]$PackageIndex=0,
     [string]$TrustRootFile,
     [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRootSha256,
     [ValidateSet('beta','stable')][string]$TrustDomain='beta',
@@ -103,15 +104,20 @@ try{
     function ManagerScript([string]$Name,[hashtable]$Arguments){$script=Join-Path $managerWindows $Name;& $script @Arguments}
     switch($Action){
         'Status'{
-            [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=$false;manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
+            [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'));manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
         }
-        'Check'{
-            # Gateway check will be connected in POS-51/52. Local delivery
-            # checks are optional and never claim online availability.
-            if($PackageDirectory){& $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Local inspection failed.'}}
-            else{[pscustomobject]@{state='not_connected';message='Update gateway is not configured. Import an approved signed package from offline media.'}|ConvertTo-Json}
+        {$_ -in @('Check','Download','Enroll','RotateCredential')}{
+            if($Action -eq 'Check' -and $PackageDirectory){& $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Local inspection failed.'};return}
+            # Only dispatch a fixed command from the independently verified
+            # current manager generation. No arbitrary script path or URL from a reply.
+            $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
+            $command=$mod.ExportedCommands['Invoke-PosGatewayMaintenance']
+            if(-not $command){if($Action -eq 'Check'){[pscustomobject]@{state='not_connected';message='Manager update required for online check.'}|ConvertTo-Json;return};throw 'Manager update required for gateway operations.'}
+            $tls=[Net.ServicePointManager]::SecurityProtocol
+            try{[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+                & $command -I $i -Manager $current.path -Action $Action -Schema (Schema) -Origin $GatewayOrigin -Code $ActivationCode -PackageIndex $PackageIndex|ConvertTo-Json -Depth 12
+            }finally{[Net.ServicePointManager]::SecurityProtocol=$tls}
         }
-        'Download'{throw 'Online update gateway is not configured. Import an approved signed package from offline media.'}
         'Inspect'{
             if(-not $PackageDirectory){throw 'Provide delivery folder.'}
             & $i.php -c $i.php_ini (Join-Path $current.path 'pos-application-package.php') inspect $PackageDirectory;if($LASTEXITCODE -ne 0){throw 'Inspection failed.'}

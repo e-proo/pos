@@ -24,7 +24,14 @@ test('actual Workers runtime local D1/R2 bindings: schema, private grant, Range,
     await db.batch(statements.map(s=>db.prepare(s)));
     const store=new SqlStore(db),p=new TestPublisher(store,r2,verifyFixture,'isolated-test');
     const now=Math.floor(Date.now()/1000);
-    const token=await p.device({id:'native1',customer:'test-shop',channel:'beta',actor:support});
+    const supportToken='d'.repeat(64);
+    await store.run('INSERT INTO customers VALUES(?,?,?)','test-shop',1,'beta');
+    await store.run('INSERT INTO support_accounts VALUES(?,?,?,?,?)','fixture-admin','test-shop',await sha256(supportToken),1,now+3600);
+    const issue=await mf.dispatchFetch(origin+'/v1/support/activation',{method:'POST',headers:{Authorization:'Bearer '+supportToken,'Content-Type':'application/json'},body:JSON.stringify({customer:'test-shop',replace:null})});
+    assert.equal(issue.status,201);const activation=await issue.json();let token='e'.repeat(64);
+    const enroll=await mf.dispatchFetch(origin+'/v1/private/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:activation.code,credential_sha256:await sha256(token)})});
+    assert.equal(enroll.status,201,await enroll.clone().text());const enrolled=await enroll.json();
+    const replay=await mf.dispatchFetch(origin+'/v1/private/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:activation.code,credential_sha256:await sha256('f'.repeat(64))})});assert.equal(replay.status,401);
     const f=await fixture(1,now);
     const digest=await p.draft(f);await p.approve(f.id,digest,approver,now);await p.publish(f.id,publisher,now);
     const request=(route,options={})=>mf.dispatchFetch(origin+'/v1/'+route,options);
@@ -52,7 +59,9 @@ test('actual Workers runtime local D1/R2 bindings: schema, private grant, Range,
     // Count/hash incrementally; the actual response is never materialized by Worker.
     let total=0;const hash=createHash('sha256');for await(const chunk of bigResponse.body){total+=chunk.length;hash.update(chunk);}
     assert.equal(total,large.length);assert.equal(hash.digest('hex'),bigGrant.sha256);
-    await p.revokeDevice('native1',support,now);
+    const rotated='f'.repeat(64);const rotation=await request('private/rotate',{method:'POST',headers:auth,body:JSON.stringify({credential_sha256:await sha256(rotated)})});assert.equal(rotation.status,200,await rotation.clone().text());
+    assert.equal((await request(new URL(bigGrant.url).pathname.slice(4),{headers:{Authorization:bigGrant.authorization}})).status,404);
+    const revoke=await request('support/revoke',{method:'POST',headers:{Authorization:'Bearer '+supportToken,'Content-Type':'application/json'},body:JSON.stringify({device:enrolled.device})});assert.equal(revoke.status,200);
     assert.equal((await request(route,{headers:{Authorization:grant.authorization}})).status,404);
     assert.equal((await request(new URL(bigGrant.url).pathname.slice(4),{headers:{Authorization:bigGrant.authorization}})).status,404);
     assert.equal((await request('private/check',{method:'POST',headers:auth,body:'{}'})).status,401);

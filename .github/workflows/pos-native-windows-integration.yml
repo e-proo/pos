@@ -17,6 +17,8 @@ on:
       - 'tools/acceptance/pos-native-update-publisher.php'
       - 'tools/acceptance/pos-native-signed-apply.ps1'
       - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-gateway.ps1'
+      - 'update-gateway/**'
       - 'tools/acceptance/pos-native-manager-publisher.php'
       - 'tools/acceptance/pos-native-postcommit-sale.py'
       - 'tools/acceptance/pos-native-app-package.ps1'
@@ -168,7 +170,10 @@ jobs:
           $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
           & ./tools/acceptance/pos-native-uninstall.ps1 -Root $root -Lab $lab
           & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
-      - name: Fresh independent manager install, self-update, required app and fixed scheduled backup
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Fresh independent manager install, self-update, HTTPS enrollment and resumed verified app, fixed scheduled backup
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -218,4 +223,5 @@ jobs:
             ${{ runner.temp }}/pos-native-lab/pos48-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
             ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
           retention-days: 5
