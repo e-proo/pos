@@ -35,7 +35,41 @@ on:
 permissions:
   contents: read
 jobs:
+  center-primitives:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fast native WinForms layout and background event smoke (synthetic status, not integration)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLabMgr'+$env:GITHUB_RUN_ID
+          if(Test-Path -LiteralPath $root){throw 'Unexpected existing UI fixture root.'}
+          New-Item -ItemType Directory -Path $root|Out-Null
+          & icacls.exe $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'|Out-Null
+          if($LASTEXITCODE -ne 0){throw 'UI fixture protected ACL failed.'}
+          try {
+            New-Item -ItemType Directory -Path (Join-Path $root 'control')|Out-Null
+            $launcher=Join-Path $root 'fixture-launcher.ps1'
+            @'
+          #Requires -RunAsAdministrator
+          param([string]$InstallRoot,[ValidateSet('CenterStatus','Check')][string]$Action)
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -ne 'true' -or $InstallRoot -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID)){throw 'Not an isolated UI fixture.'}
+          Start-Sleep -Milliseconds 700
+          if($Action -eq 'Check'){@{state='not_connected';offers=@()}|ConvertTo-Json -Compress;return}
+          @{state='center_status';application='fixture';application_sequence=1;manager='2.0.0';domain='beta';runtime=@{apache='2.4.0';php='8.4.0';mariadb='11.8.0';vc='14.52.0'};services=@('Running','Running');http_ready=$true;last_backup_utc=$null;last_check_utc=$null;open_shifts=0;pending=$false;gateway_configured=$false}|ConvertTo-Json -Compress
+          '@ | Set-Content -LiteralPath $launcher -Encoding ASCII
+            Import-Module ./tools/deployment/windows/PosMaintenanceNative.psm1 -Force
+            $result=Show-PosMaintenanceCenter -InstallRoot $root -Launcher $launcher -LayoutProbe
+            if(@($result.layout).Count -ne 6 -or -not $result.background_status -or -not $result.offline_check -or -not $result.busy_close_blocked){throw 'UI primitive acceptance not completed.'}
+            Write-Host 'PASS isolated native controls and real event/runspace with fixture responses; full HTTPS/live service integration remains separate.'
+          } finally {
+            if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+          }
   native-install:
+    needs: center-primitives
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

@@ -42,14 +42,31 @@ if($center.state -cne 'center_status' -or $center.manager -cne '2.0.0' -or $cent
 $centerRecord=[IO.File]::ReadAllText((Join-Path $root 'control\center-shortcut.json'),[Text.Encoding]::UTF8)|ConvertFrom-Json
 $centerLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) $centerRecord.name
 if((Get-FileHash -LiteralPath $centerLink -Algorithm SHA256).Hash -ine $centerRecord.sha256){throw 'Desktop maintenance shortcut missing or changed.'}
-$shortcutShell=New-Object -ComObject WScript.Shell;$shortcutObject=$shortcutShell.CreateShortcut($centerLink)
+# Verify the exact final link bytes under an ASCII inspection path: legacy WScript
+# automation may fail to reopen an Arabic filename, though Explorer supports Unicode.
+# This does not rewrite the desktop link or alter the bytes being inspected.
+$inspectLink=Join-Path $Lab ('center-inspect-'+[Guid]::NewGuid().ToString('N')+'.lnk')
+[IO.File]::Copy($centerLink,$inspectLink)
+$shortcutShell=$null;$shortcutObject=$null
 $expectedTarget=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$expectedArguments="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $launcher -InstallRoot $root -Action Center"
+$actualRoot=(Resolve-Path -LiteralPath $root).ProviderPath
+$actualLauncher=Join-Path $actualRoot 'bootstrap\windows\Invoke-PosMaintenance.ps1'
+$expectedArguments="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $actualLauncher -InstallRoot $actualRoot -Action Center"
 $header=[IO.File]::ReadAllBytes($centerLink)
 try{
-    if($shortcutObject.TargetPath -ine $expectedTarget -or $shortcutObject.Arguments -cne $expectedArguments){throw 'Shortcut fixed launcher target/arguments differ after saving.'}
+    if((Get-FileHash -LiteralPath $inspectLink).Hash -cne (Get-FileHash -LiteralPath $centerLink).Hash){throw 'Shortcut inspection copy differs.'}
+    $shortcutShell=New-Object -ComObject WScript.Shell;$shortcutObject=$shortcutShell.CreateShortcut($inspectLink)
+    if($shortcutObject.TargetPath -ine $expectedTarget -or $shortcutObject.Arguments -cne $expectedArguments){
+        Write-Host "CENTER shortcut target='$($shortcutObject.TargetPath)' args='$($shortcutObject.Arguments)' expected='$expectedArguments'"
+        throw 'Shortcut fixed launcher target/arguments differ after saving.'
+    }
     if($header.Length -lt 76 -or [BitConverter]::ToUInt32($header,0) -ne 76 -or ([BitConverter]::ToUInt32($header,20) -band 0x2000) -eq 0){throw 'Shortcut lacks native Windows RunAsUser elevation flag.'}
-}finally{[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutObject);[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutShell)}
+}finally{
+    if($shortcutObject){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutObject)}
+    if($shortcutShell){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutShell)}
+    Remove-Item -LiteralPath $inspectLink -Force
+}
+Write-Host 'PASS Arabic shortcut filename, ownership digest, exact persisted target/arguments and native RunAsUser flag.'
 foreach($rule in (Get-Acl -LiteralPath $launcher).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
     if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Fixed launcher accessible outside Windows administrative boundary.'}
 }

@@ -375,7 +375,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $out=$u.worker.EndInvoke($u.async)
                 if($u.worker.HadErrors){throw $u.worker.Streams.Error[0]}
                 $result=($out|Out-String)|ConvertFrom-Json -ErrorAction Stop
-            }catch{$failure=ErrorText $_.Exception.Message}
+            }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';RefreshControls;return}
             if($failure){$u.error=$failure;$banner.Text=$failure;if($action -eq 'Apply'){$u.delivery=$null;$u.verify=$null;$u.status=$null};RefreshControls;return}
