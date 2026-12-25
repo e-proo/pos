@@ -502,27 +502,49 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
             $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
             # Exercise the actual WinForms event loop, not merely synthetic control state.
-            # This runs only before enrollment on the isolated native lab installation.
+            # Runs before enrollment and against the isolated HTTPS fixture only.
             $u.busy=$false;$u.status=$null;$u.delivery=$null;$u.offer=$null;$u.last_result='';RefreshControls
             $timer.Start();$form.Show()
             [Windows.Forms.Application]::DoEvents()
             if(-not $u.busy -or -not $u.async){throw 'Center did not start its real background status request.'}
             $form.Close()
             if($form.IsDisposed -or -not $form.Visible){throw 'Active maintenance window could be closed prematurely.'}
-            function WaitCenterProbe([string]$Expected){
-                $deadline=[DateTime]::UtcNow.AddSeconds(90)
+            function WaitCenterIdle([int]$Seconds=90){
+                $deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
                 while($u.busy -and [DateTime]::UtcNow -lt $deadline){
                     [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50
                 }
-                if($u.busy -or $u.error -or $u.last_result -cne $Expected){throw "Center real background event failed: $Expected."}
+                if($u.busy){throw 'Center background operation did not settle.'}
+            }
+            function WaitCenterProbe([string]$Expected,[int]$Seconds=90){
+                WaitCenterIdle $Seconds
+                if($u.error -or $u.last_result -cne $Expected){throw "Center real background event failed: $Expected."}
             }
             WaitCenterProbe 'CenterStatus'
             if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
             $check.PerformClick();WaitCenterProbe 'Check'
-            if($u.offer -or $u.delivery -or $apply.Enabled -or $download.Enabled){throw 'Offline check enabled unverified package controls.'}
+            $offline=$false;$online=$false;$partialBytes=0;$verified=$null
+            if(-not $u.status.gateway_configured){
+                if($u.offer -or $u.delivery -or $apply.Enabled -or $download.Enabled){throw 'Offline check enabled unverified package controls.'}
+                $offline=$true
+                Write-Host 'PASS real WinForms background status/offline check and close-during-work protection.'
+            }else{
+                # The isolated HTTPS fixture deliberately cuts the first archive.
+                # Drive the same buttons the operator uses, never bypass confirmation.
+                if(-not $u.offer -or -not $u.offer.compatible -or -not $download.Enabled -or $apply.Enabled){throw 'Online signed offer was not presented correctly.'}
+                $download.PerformClick();WaitCenterIdle 180
+                if(-not $u.error -or $u.delivery -or $apply.Enabled -or -not $download.Enabled){throw 'Interrupted GUI download did not permit safe resume.'}
+                $part=Join-Path $InstallRoot ('control\gateway-cache\'+$u.offer.archive_sha256+'.part')
+                Assert-PosGatewayPath $part
+                $partialBytes=(Get-Item -LiteralPath $part).Length
+                if($partialBytes -le 0){throw 'GUI interruption did not retain partial bytes.'}
+                $download.PerformClick();WaitCenterProbe 'Download' 180
+                if(-not $u.verify -or $u.verify.state -cne 'verified_download' -or $u.verify.active -or -not $u.delivery -or -not $apply.Enabled -or $download.Enabled){throw 'GUI resume did not produce verified inactive delivery.'}
+                $verified=$u.verify;$online=$true
+                Write-Host 'PASS real WinForms signed offer, interrupted download, retained partial bytes, resumed verified delivery and explicit apply gate.'
+            }
             $form.Close()
-            Write-Host 'PASS real WinForms background status/offline check and close-during-work protection.'
-            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$true;busy_close_blocked=$true}
+            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
         }
         $timer.Start();[void]$form.ShowDialog()
     }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}

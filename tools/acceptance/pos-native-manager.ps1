@@ -70,10 +70,46 @@ Write-Host 'PASS Arabic shortcut filename, ownership digest, exact persisted tar
 foreach($rule in (Get-Acl -LiteralPath $launcher).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
     if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Fixed launcher accessible outside Windows administrative boundary.'}
 }
+# Prove the cashier OS boundary with a newly created standard Windows account,
+# not merely an elevated-process ACL inspection. Disposable GitHub runner only.
+$testUser='PosCash'+$env:GITHUB_RUN_ID.Substring([Math]::Max(0,$env:GITHUB_RUN_ID.Length-10))
+$localUser=$null;$testProcess=$null
+$publicProbe=Join-Path $env:PUBLIC ('pos-cashier-probe-'+[Guid]::NewGuid().ToString('N')+'.ps1')
+try{
+    if(Get-LocalUser -Name $testUser -ErrorAction SilentlyContinue){throw 'Unexpected existing cashier fixture account.'}
+    $credentialText=[Guid]::NewGuid().ToString('N')+'Aa!9'
+    $credentialPassword=ConvertTo-SecureString $credentialText -AsPlainText -Force
+    $localUser=New-LocalUser -Name $testUser -Password $credentialPassword -AccountNeverExpires -PasswordNeverExpires
+    $usersGroup=Get-LocalGroup -SID 'S-1-5-32-545'
+    if(@(Get-LocalGroupMember -Group $usersGroup|Where-Object{$_.SID.Value -ceq $localUser.SID.Value}).Count -eq 0){Add-LocalGroupMember -Group $usersGroup -Member $localUser}
+    @'
+param([string]$Launcher,[string]$Root,[string]$ExpectedSid)
+$ErrorActionPreference='Stop'
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if(([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){exit 10}
+if($identity.User.Value -cne $ExpectedSid){exit 11}
+$read=$false;try{Get-Content -LiteralPath $Launcher -ErrorAction Stop|Out-Null;$read=$true}catch{}
+if($read){exit 12}
+$ran=$false;try{& $Launcher -InstallRoot $Root -Action CenterStatus|Out-Null;$ran=$true}catch{}
+if($ran){exit 13}
+exit 0
+'@ | Set-Content -LiteralPath $publicProbe -Encoding ASCII
+    & icacls.exe $publicProbe /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ('*'+$localUser.SID.Value+':RX')|Out-Null
+    if($LASTEXITCODE -ne 0){throw 'Could not grant standard cashier read-only probe access.'}
+    $cred=[PSCredential]::new(($env:COMPUTERNAME+'\'+$testUser),$credentialPassword)
+    $testProcess=Start-Process -FilePath $expectedTarget -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"'+$publicProbe+'"'),'-Launcher',('"'+$actualLauncher+'"'),'-Root',('"'+$actualRoot+'"'),'-ExpectedSid',$localUser.SID.Value) -Credential $cred -WorkingDirectory $env:SystemRoot -PassThru
+    if(-not $testProcess.WaitForExit(30000)){Stop-Process -Id $testProcess.Id -Force;throw 'Standard cashier probe timed out.'}
+    if($testProcess.ExitCode -ne 0){throw ('Standard cashier boundary failed, exit '+$testProcess.ExitCode)}
+    Write-Host 'PASS real standard Windows cashier cannot read or run protected maintenance launcher.'
+}finally{
+    if($testProcess){$testProcess.Dispose()}
+    if(Test-Path -LiteralPath $publicProbe){Remove-Item -LiteralPath $publicProbe -Force}
+    if($localUser){Remove-LocalUser -SID $localUser.SID}
+}
 $layout=& $launcher -InstallRoot $root -Action Center -CenterLayoutProbe
 if(@($layout.layout).Count -ne 6 -or -not $layout.unverified_apply_denied -or -not $layout.open_shift_blocked -or -not $layout.busy_apply_blocked -or -not $layout.background_status -or -not $layout.offline_check -or -not $layout.busy_close_blocked){throw 'Maintenance center layout coverage missing.'}
 Write-Host 'PASS maintenance shortcut UAC, read-only live status and six RTL simulated layouts.'
-[IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked;background_status=$layout.background_status;offline_check=$layout.offline_check;busy_close_blocked=$layout.busy_close_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;standard_cashier_denied=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked;background_status=$layout.background_status;offline_check=$layout.offline_check;busy_close_blocked=$layout.busy_close_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 
 Write-Host 'MANAGER: rejecting replay of old version.'
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}

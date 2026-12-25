@@ -59,15 +59,12 @@ try{
     [IO.File]::WriteAllBytes($identity,$damaged)
     $rejected=$false;try{& $launcher -InstallRoot $Root -Action Check|Out-Null}catch{$rejected=$true}finally{[IO.File]::WriteAllBytes($identity,$encrypted)}
     if(-not $rejected){throw 'Tampered DPAPI record accepted.'}
-    Write-Host 'GATEWAY: interrupting first archive download.'
-    $interrupted=$false;try{& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 $checked.offers[0].envelope_sha256|Out-Null}catch{$interrupted=$true}
-    if(-not $interrupted){throw 'Interrupted archive unexpectedly downloaded.'}
-    $partial=Join-Path $Root ('control\gateway-cache\'+$meta.archive_sha256+'.part')
-    if(-not(Test-Path -LiteralPath $partial) -or (Get-Item -LiteralPath $partial).Length -le 0){throw 'Interrupted download did not retain partial bytes.'}
-    $partialBytes=(Get-Item -LiteralPath $partial).Length
-    Write-Host 'GATEWAY: resuming partial archive and verifying delivery.'
-    $download=& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 $checked.offers[0].envelope_sha256|ConvertFrom-Json
-    if($download.state -cne 'verified_download' -or $download.active -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $meta.archive_sha256){throw 'Resumed native download failed verification.'}
+    Write-Host 'GATEWAY: exercising real WinForms offer, interruption and resume.'
+    $gui=& $launcher -InstallRoot $Root -Action Center -CenterLayoutProbe
+    if(-not $gui.online_resume -or $gui.offline_check -or -not $gui.background_status -or -not $gui.busy_close_blocked){throw 'Live online WinForms acceptance failed.'}
+    $partialBytes=$gui.partial_bytes
+    $download=$gui.verified_delivery
+    if($partialBytes -le 0 -or $download.state -cne 'verified_download' -or $download.active -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $meta.archive_sha256){throw 'Resumed native GUI download failed verification.'}
     $stats=Get-Content -LiteralPath (Join-Path $work 'stats.json') -Raw|ConvertFrom-Json
     if(-not $stats.cut -or $stats.ranges -lt 1){throw 'No actual resumed Range request.'}
     Write-Host 'GATEWAY: rotating and revoking credential.'
@@ -84,7 +81,7 @@ try{
     $login=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18091/login' -TimeoutSec 10
     if($login.StatusCode -ne 200){throw 'POS stopped after revoked credential.'}
     Write-Host 'PASS real HTTPS interrupted download resumed with Range, independently verified application, credential rotation/revocation and healthy offline POS.'
-    [IO.File]::WriteAllText((Join-Path $Lab 'pos52-evidence.json'),(@{enrolled=$true;dpapi_tamper_denied=$true;archive_bytes=$meta.archive_bytes;partial_bytes=$partialBytes;range_requests=$stats.ranges;signed_verified=$true;rotated=$true;revoked=$true;live_pids_preserved=$true;pos_login_ready=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $Lab 'pos52-evidence.json'),(@{enrolled=$true;dpapi_tamper_denied=$true;archive_bytes=$meta.archive_bytes;partial_bytes=$partialBytes;range_requests=$stats.ranges;signed_verified=$true;real_gui_online_resume=$true;rotated=$true;revoked=$true;live_pids_preserved=$true;pos_login_ready=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     # Preserve only path to independently verified delivery for existing Apply.
     $download.delivery
 }finally{
