@@ -94,6 +94,14 @@ try {
         $floor=Get-PosRuntimeSpaceBudget (2GB+50MB) 1MB 100MB 1MB 1MB 1MB 1MB
         Assert (-not $floor.sufficient -and $floor.required_bytes -eq (2GB+100MB) -and $floor.shortfall_bytes -eq 50MB) 'Archive fits alone but must not consume the required post-download staging margin'
         Deny {Get-PosRuntimeSpaceBudget -1 1 1 1 1 1 1} 'Negative free space fails closed'
+        $manager=Get-PosManagerSpaceBudget (2GB+12MB) 4MB 8MB 8MB
+        Assert (-not $manager.sufficient -and $manager.required_bytes -eq (2GB+16MB) -and $manager.shortfall_bytes -eq 4MB) 'Manager requires transfer plus protected delivery capacity beyond the reserve'
+        $cached=Get-PosManagerSpaceBudget (2GB+12MB) 4MB 0 8MB
+        Assert ($cached.sufficient -and $cached.download_bytes -eq 0 -and $cached.delivery_copy_bytes -eq 8MB) 'Verified cached manager bytes do not charge network transfer twice'
+        $staged=Get-PosManagerSpaceBudget (2GB-1) 4MB 0 0
+        Assert (-not $staged.sufficient -and $staged.shortfall_bytes -eq 1) 'Manager activation rechecks retained reserve even after verified transfer'
+        Deny {Get-PosManagerSpaceBudget 3GB -1 0 0} 'Manager capacity rejects invalid expanded size'
+        Deny {Get-PosManagerSpaceBudget 3GB 1MB 2GB 0} 'Manager capacity rejects out-of-bounds transfer'
         if($env:OS -eq 'Windows_NT'){
             $junction=Join-Path $candidate 'junction'
             [void](New-Item -ItemType Junction -Path $junction -Target $replica)

@@ -93,6 +93,8 @@ try{
             $prepared=Php @('bootstrap',$i.root,$TrustRootFile,$ExpectedRootSha256,$TrustDomain,$ctx,$schema,$PackageDirectory) '' 600
         }else{
             Assert-Protected $descriptor
+            $candidate=Get-PosManagerNativeOffer $i (Join-Path $PackageDirectory 'catalog.json') (Join-Path $PackageDirectory 'package.json') (Join-Path $PackageDirectory 'manifest.json') 0 0 $PackageDirectory
+            if(-not $candidate.payload_verified -or -not $candidate.space.sufficient){throw 'Verified manager candidate or disk capacity insufficient.'}
             $prepared=Php @('prepare',$i.root,$PackageDirectory,$schema) '' 600
         }
         try{HealthProof $prepared;Php @('commit',$i.root,$prepared.transaction,$schema) '' 600|ConvertTo-Json -Depth 8}
@@ -180,6 +182,12 @@ try{
                 $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
                 $cmd=$mod.ExportedCommands['Import-PosRuntimeDelivery'];if(-not $cmd){throw 'Manager does not support runtime import.'}
                 & $cmd $i $current.path $PackageDirectory | ConvertTo-Json -Depth 10
+                return
+            }
+            if($header.PSObject.Properties['kind'] -and $header.kind -ceq 'manager'){
+                $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
+                $cmd=$mod.ExportedCommands['Import-PosManagerDelivery'];if(-not $cmd){throw 'Manager does not support verified manager import.'}
+                & $cmd $i $PackageDirectory | ConvertTo-Json -Depth 10
                 return
             }
             $schema=Schema;$plan=Join-Path $current.path 'pos-application-plan.php'

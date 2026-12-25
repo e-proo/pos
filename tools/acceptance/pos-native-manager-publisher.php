@@ -73,6 +73,11 @@ delivery($vcCandidates[0][0],$vcCandidates[0][1],'runtime',7,'2.0.0','2.0.0','vc
 $appEnvelope=file_get_contents($out.'/app-2/package.json');
 $phpEnvelope=file_get_contents($out.'/php-runtime-2/package.json');
 $entry=static fn(string $raw):array=>array_intersect_key(PosUpdateTrust::payload($raw),array_flip(['release_id','package_type','sequence','visibility','archive_bytes','archive_sha256']))+['envelope_sha256'=>hash('sha256',$raw)];
+// Independently sequenced manager and app bind the same catalog 3.
+$managerEnvelope=file_get_contents($out.'/manager-2/package.json');
+$managerCatalog=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>3,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'packages'=>[$entry($appEnvelope),$entry($managerEnvelope)]],$ck);
+put($out.'/aggregate-app-manager.json',$managerCatalog);
+foreach(['manager-2','app-2'] as $name)if(file_put_contents($out.'/'.$name.'/catalog.json',$managerCatalog)!==strlen($managerCatalog))throw new RuntimeException('Cannot bind exact manager aggregate catalog.');
 $both=PosUpdateTrust::sign(['format'=>1,'kind'=>'catalog','product'=>'pos','domain'=>'beta','version'=>4,'root_version'=>1,'issued_at'=>$now-30,'expires_at'=>$now+3600,'packages'=>[$entry($appEnvelope),$entry($phpEnvelope)]],$ck);
 put($out.'/aggregate-app-php.json',$both);
 // Native offline and online proofs must observe exactly the same catalog

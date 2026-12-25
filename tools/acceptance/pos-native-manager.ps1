@@ -74,7 +74,7 @@ if($LASTEXITCODE -ne 0){throw 'Preparation for interruption fixture failed.'}
 & $launcher -InstallRoot $root -Action RecoverManager|Out-Null
 if((Status).manager -cne '1.0.0'){throw 'Precommit interrupted manager pointer not retained.'}
 Write-Host 'PASS interrupted manager preparation leaves committed version 1.'
-& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-2')|Out-Null
+& (Join-Path $PSScriptRoot 'pos-native-gateway.ps1') -Root $root -Lab $Lab -ManagerFirst
 if((Status).manager -cne '2.0.0'){throw 'Manager 2 not committed.'}
 $after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
@@ -485,7 +485,7 @@ if(Test-Path -LiteralPath $root){throw 'Disposable manager installation not remo
 # not two versions synthesized from this same source tree.
 $managerBaseDir=Join-Path $delivery 'manager-1';$managerTargetDir=Join-Path $delivery 'manager-2'
 $managerEvidence=[ordered]@{
-    format=1; base_origin='lab_fixture'; commercial=$false; commit=$env:GITHUB_SHA
+    format=1; base_origin='lab_fixture'; commercial=$false; actual_https_manager_first=$true; commit=$env:GITHUB_SHA
     native_run_id=[long]$env:GITHUB_RUN_ID
     base_version='1.0.0';base_sequence=1
     base_manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $managerBaseDir 'manifest.json')).Hash.ToLowerInvariant()

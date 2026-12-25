@@ -671,6 +671,36 @@ function Repair-PosWebRuntime([object]$I,[string]$Transaction){
 # A metadata preview is deliberately independent of payload download.
 # It authenticates the catalog, role and exact manifest, then measures disk
 # without opening the update gate or advancing package observations.
+# Manager payloads do not require copying the application or DB. Reserve
+# the signed expanded candidate plus transfer/copy and a 2 GiB safety floor.
+function Get-PosManagerSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$Copy){
+    if($Free -lt 0 -or $Expanded -lt 1 -or $Expanded -gt 128MB -or $Download -lt 0 -or $Download -gt 1GB -or $Copy -lt 0 -or $Copy -gt 1GB){throw 'Invalid manager capacity input.'}
+    [long]$required=[Math]::Max([long](2GB),[long](2*$Expanded+64MB))+$Download+$Copy
+    [pscustomobject]@{required_bytes=$required;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($required-$Free));sufficient=$Free -ge $required;download_bytes=$Download;delivery_copy_bytes=$Copy}
+}
+function Get-PosManagerNativeOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0,[string]$Delivery=''){
+    foreach($file in @($Catalog,$Package,$Manifest)){[void](Assert-PosRuntimeRegular $file)}
+    if((Get-Item -LiteralPath $Catalog).Length -gt 1MB -or (Get-Item -LiteralPath $Package).Length -gt 1MB -or (Get-Item -LiteralPath $Manifest).Length -gt 16MB){throw 'Signed manager metadata too large.'}
+    Assert-PosRuntimeOwnedServices $I -Running
+    $descriptor=Join-Path $I.root 'control\update-trust.json';[void](Assert-PosRuntimeRegular $descriptor)
+    $d=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
+    $versions=Get-PosWebRuntimeVersions $I
+    foreach($kind in @('apache','php','mariadb','vc')){
+        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw 'Measured native runtime differs from trusted descriptor. Resolve runtime servicing first.'}
+    }
+    $schema=Get-PosRuntimeSchema $I
+    if($Delivery){
+        foreach($name in @('catalog.json','package.json','manifest.json','release.zip')){[void](Assert-PosRuntimeRegular (Join-Path $Delivery $name))}
+        $offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-manager.php' @('verify',$I.root,$Delivery,[string]$schema)
+        if(-not $offer.payload_verified){throw 'Manager payload was not independently verified.'}
+    }else{
+        $offer=Invoke-PosRuntimeFixedPhp $I '' 'pos-manager.php' @('preview',$I.root,$Catalog,$Package,$Manifest,[string]$schema)
+    }
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root))
+    $space=Get-PosManagerSpaceBudget ([long]$drive.AvailableFreeSpace) ([long]$offer.expanded_bytes) $RemainingDownload $DeliveryCopy
+    $offer|Add-Member -Force -NotePropertyName space -NotePropertyValue $space
+    $offer
+}
 function Get-PosRuntimeMetadataOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
     if($RemainingDownload -lt 0 -or $RemainingDownload -gt 1GB -or $DeliveryCopy -lt 0 -or $DeliveryCopy -gt 1GB){throw 'Invalid signed runtime transfer budget.'}
     foreach($file in @($Catalog,$Package,$Manifest)){[void](Assert-PosRuntimeRegular $file)}
@@ -1142,4 +1172,4 @@ function Invoke-PosRuntimeRetention([object]$I,[string]$Manager,[int]$Days=30,[s
     }finally{$lease.Dispose()}
 }
 
-Export-ModuleMember -Function Invoke-PosRuntimeRetention,Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer
+Export-ModuleMember -Function Get-PosManagerNativeOffer,Get-PosManagerSpaceBudget,Invoke-PosRuntimeRetention,Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer

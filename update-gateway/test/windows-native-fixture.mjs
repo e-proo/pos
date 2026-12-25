@@ -7,8 +7,10 @@ import {verify} from 'node:crypto';
 import {LocalD1,LocalR2} from './local-adapter.mjs';
 import {TestPublisher} from '../test-publisher.mjs';
 import {SqlStore,R2Objects,createGateway,sha256,random} from '../core.mjs';
-if(process.env.GITHUB_ACTIONS!=='true'||process.platform!=='win32'||process.argv.length!==4)throw Error('Disposable hosted Windows fixture only');
-const [, ,fixture,work]=process.argv;
+if(process.env.GITHUB_ACTIONS!=='true'||process.platform!=='win32'||![4,5].includes(process.argv.length))throw Error('Disposable hosted Windows fixture only');
+const [, ,fixture,work,mode]=process.argv;
+if(mode&&mode!=='manager')throw Error('Invalid lab mode');
+const managerMode=mode==='manager';
 const unpack=b=>{const e=JSON.parse(b);return {e,b:Buffer.from(e.payload,'base64'),m:JSON.parse(Buffer.from(e.payload,'base64'))};};
 const rawRoot=readFileSync(join(fixture,'root.json'));
 if(await sha256(rawRoot)!==readFileSync(join(fixture,'root-sha.txt'),'utf8').trim())throw Error('Root fixture changed');
@@ -22,8 +24,8 @@ const verifier=async(bytes,role,channel,now)=>{
 const db=new LocalD1(),bucket=new LocalR2(),store=new SqlStore(db),publisher=new TestPublisher(store,bucket,verifier,'isolated-test');
 const now=Math.floor(Date.now()/1000);
 const app=join(fixture,'app-2');
-const runtime=join(fixture,'php-runtime-2');
-const catalog=readFileSync(join(fixture,'aggregate-app-php.json')),archive=readFileSync(join(app,'release.zip'));
+const runtime=join(fixture,managerMode?'manager-2':'php-runtime-2');
+const catalog=readFileSync(join(fixture,managerMode?'aggregate-app-manager.json':'aggregate-app-php.json')),archive=readFileSync(join(app,'release.zip'));
 const draft=await publisher.draft({id:'native-app2',channel:'beta',visibility:'private',rollout:10000,catalog,packages:[{envelope:readFileSync(join(app,'package.json')),manifest:readFileSync(join(app,'manifest.json')),archive},{envelope:readFileSync(join(runtime,'package.json')),manifest:readFileSync(join(runtime,'manifest.json')),archive:readFileSync(join(runtime,'release.zip'))}],actor:{id:'builder',role:'builder'},now});
 await publisher.approve('native-app2',draft,{id:'owner',role:'approver'},now);
 await publisher.publish('native-app2',{id:'publisher',role:'publisher'},now);
@@ -38,7 +40,7 @@ const server=https.createServer(tls,async(req,res)=>{
     const r=await gateway(request);
     res.writeHead(r.status,Object.fromEntries(r.headers.entries()));
     if(r.status===206){ranges++;writeFileSync(join(work,'stats.json'),JSON.stringify({cut,ranges}));}
-    if(!cut&&r.status===200&&Number(r.headers.get('Content-Length'))>1000000&&req.url.startsWith('/v1/private/download/')){
+    if(!managerMode&&!cut&&r.status===200&&Number(r.headers.get('Content-Length'))>1000000&&req.url.startsWith('/v1/private/download/')){
       cut=true;writeFileSync(join(work,'stats.json'),JSON.stringify({cut,ranges}));
       const reader=r.body.getReader();let sent=0;
       try{while(sent<262144){const {done,value}=await reader.read();if(done)break;const chunk=value.subarray(0,Math.min(value.length,262144-sent));res.write(chunk);sent+=chunk.length;}

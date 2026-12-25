@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
-[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab)
+[CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[switch]$ManagerFirst)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $Root -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID)){throw 'Disposable manager runner only.'}
 $launcher=Join-Path $Root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
-$work=Join-Path $Lab 'gateway-fixture';[void](New-Item -ItemType Directory -Path $work)
+$work=Join-Path $Lab $(if($ManagerFirst){'gateway-manager-fixture'}else{'gateway-fixture'});[void](New-Item -ItemType Directory -Path $work)
 & "$env:SystemRoot\System32\icacls.exe" $work '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)'|Out-Null
 if($LASTEXITCODE -ne 0){throw 'Cannot protect gateway fixture.'}
 $cert=$null;$process=$null;$publicCert=$null;$rootStore=$null
@@ -29,7 +29,8 @@ try{
     if(-not(Test-Path ('Cert:\LocalMachine\Root\'+$cert.Thumbprint))){throw 'Temporary TLS trust anchor not installed.'}
     Write-Host 'GATEWAY: starting isolated HTTPS fixture.'
     $fixture=Join-Path (Get-Location).Path 'update-gateway\test\windows-native-fixture.mjs'
-    $process=Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @(('"' + $fixture + '"'),('"' + (Join-Path $Lab 'manager-fixtures') + '"'),('"' + $work + '"')) -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $work 'fixture.out') -RedirectStandardError (Join-Path $work 'fixture.err')
+    $argsList=@(('"' + $fixture + '"'),('"' + (Join-Path $Lab 'manager-fixtures') + '"'),('"' + $work + '"'));if($ManagerFirst){$argsList+=@('manager')}
+    $process=Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList $argsList -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $work 'fixture.out') -RedirectStandardError (Join-Path $work 'fixture.err')
     $ready=Join-Path $work 'ready.json'
     for($n=0;$n -lt 90 -and -not(Test-Path -LiteralPath $ready);$n++){if($process.HasExited){throw 'Gateway fixture stopped.'};Start-Sleep -Seconds 1}
     if(-not(Test-Path -LiteralPath $ready)){throw 'Gateway fixture readiness timed out.'}
@@ -48,6 +49,46 @@ try{
     Write-Host 'GATEWAY: verifying signed catalog.'
     $checked=& $launcher -InstallRoot $Root -Action Check|ConvertFrom-Json
     if($checked.state -cne 'verified_catalog' -or @($checked.packages).Count -ne 2){throw 'Native verified catalog not offered.'}
+    if($ManagerFirst){
+        $application=@($checked.offers|Where-Object{$_.package_type -ceq 'application'})
+        $manager=@($checked.offers|Where-Object{$_.package_type -ceq 'manager'})
+        if($application.Count -ne 1 -or $application[0].compatible -or $manager.Count -ne 1 -or -not $manager[0].compatible -or -not $manager[0].space.sufficient -or $manager[0].version -cne '2.0.0'){throw 'Manager-first signed offer selection failed.'}
+        $manager=$manager[0];$application=$application[0]
+        $descriptorFile=Join-Path $Root 'control\update-trust.json';$oldDescriptor=(Get-FileHash -LiteralPath $descriptorFile).Hash
+        $beforeCandidates=@(Get-ChildItem -LiteralPath (Join-Path $Root 'managers') -Force).Count
+        function LabManagerObservation{
+            $records=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-trust') -File|Where-Object{$_.Name -cmatch '^record-[0-9]{8}\.json$'}|Sort-Object Name)
+            if(-not $records.Count){throw 'Missing protected trust journal in manager fixture.'}
+            $s=([IO.File]::ReadAllText($records[-1].FullName)|ConvertFrom-Json).state
+            if($s.observed.PSObject.Properties['manager']){return ($s.observed.manager|ConvertTo-Json -Compress)}
+            return 'unobserved'
+        }
+        $beforeObservation=LabManagerObservation
+        $managerBlob=Join-Path $Root ('control\gateway-cache\'+$manager.archive_sha256+'.blob')
+        $appBlob=Join-Path $Root ('control\gateway-cache\'+$meta.archive_sha256+'.blob')
+        if((Test-Path -LiteralPath $managerBlob) -or (Test-Path -LiteralPath $appBlob)){throw 'Payload fetched before explicit manager selection.'}
+        $denied=$false;try{& $launcher -InstallRoot $Root -Action Download -PackageIndex $application.index -ExpectedPackageSha256 $application.envelope_sha256|Out-Null}catch{$denied=$true}
+        if(-not $denied -or (Test-Path -LiteralPath $appBlob)){throw 'Application requiring manager 2 downloaded on manager 1.'}
+        $gui=& $launcher -InstallRoot $Root -Action Center -CenterLayoutProbe
+        if(-not $gui.manager_first_preview -or -not $gui.background_status -or $gui.offline_check -or $gui.online_resume){throw 'Actual manager-first center did not present and verify selected update.'}
+        $download=$gui.verified_delivery
+        if($download.state -cne 'verified_download' -or $download.package_type -cne 'manager' -or $download.active -or -not $download.payload_verified -or (Get-FileHash -LiteralPath (Join-Path $download.delivery 'release.zip')).Hash.ToLowerInvariant() -cne $manager.archive_sha256){throw 'Verified manager HTTPS transfer failed.'}
+        $import=& $launcher -InstallRoot $Root -Action Import -PackageDirectory $download.delivery|ConvertFrom-Json
+        if($import.state -cne 'verified_import' -or $import.package_type -cne 'manager' -or $import.active -or $import.envelope_sha256 -cne $manager.envelope_sha256 -or (Get-FileHash -LiteralPath $descriptorFile).Hash -cne $oldDescriptor -or (LabManagerObservation) -cne $beforeObservation -or @(Get-ChildItem -LiteralPath (Join-Path $Root 'managers') -Force).Count -ne $beforeCandidates -or (Test-Path -LiteralPath (Join-Path $Root 'control\manager-pending.json'))){throw 'Manager transfer/import changed observation, staged or activated candidate.'}
+        $committed=& $launcher -InstallRoot $Root -Action ManagerUpdate -PackageDirectory $import.delivery|ConvertFrom-Json
+        if($committed.state -cne 'committed' -or $committed.manager.version -cne '2.0.0'){throw 'Native HTTPS manager selection did not activate exact signed package.'}
+        $after=& $launcher -InstallRoot $Root -Action Check|ConvertFrom-Json
+        $appNow=@($after.offers|Where-Object{$_.package_type -ceq 'application'})
+        if($appNow.Count -ne 1 -or -not $appNow[0].compatible -or @($after.offers|Where-Object{$_.package_type -ceq 'manager'}).Count -or (Test-Path -LiteralPath $appBlob)){throw 'New manager did not unlock application metadata without payload download.'}
+        $pidsAfter=(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
+        if($pidsBefore -cne $pidsAfter -or $stateBefore -cne (Get-FileHash -LiteralPath (Join-Path $Root 'control\installed.json')).Hash){throw 'Manager HTTPS upgrade disturbed application or services.'}
+        # Revoke only disposable fixture identity before independent app/engine fixture.
+        $revoke=Invoke-RestMethod -Uri ($meta.origin+'/v1/support/revoke') -TimeoutSec 15 -Method Post -Headers @{Authorization=('Bearer '+$meta.support)} -ContentType 'application/json' -Body (@{device=$meta.device}|ConvertTo-Json -Compress)
+        if($revoke.state -cne 'revoked'){throw 'Manager fixture revoke failed.'}
+        Remove-Item -LiteralPath $identity -Force
+        Write-Host 'PASS actual HTTPS manager-first offer; blocked app archive, verified download/USB import inactive, actual manager update then app eligible without payload, services unchanged.'
+        return
+    }
     if(@($checked.offers).Count -ne 2 -or -not $checked.offers[0].compatible -or $checked.offers[0].notes -cne 'Disposable native manager fixture only' -or $checked.offers[0].archive_bytes -ne $meta.archive_bytes){throw 'Signed package preview failed.'}
     $runtimeOffer=@($checked.offers|Where-Object{$_.package_type -ceq 'runtime'})
     if($runtimeOffer.Count -ne 1 -or -not $runtimeOffer[0].compatible -or -not $runtimeOffer[0].space.sufficient -or $runtimeOffer[0].components.php.to -cne '8.4.29' -or $runtimeOffer[0].space.download_bytes -ne $runtimeOffer[0].archive_bytes){throw 'Signed runtime metadata offer or capacity preview failed.'}

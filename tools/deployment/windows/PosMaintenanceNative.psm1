@@ -287,6 +287,50 @@ function Import-PosRuntimeDelivery([object]$I,[string]$Manager,[string]$Folder){
     $verified=Confirm-PosRuntimeDelivery $I $Manager $target
     [pscustomobject]@{state='verified_import';package_type='runtime';delivery=$target;id=$verified.id;version=$verified.version;notes=$verified.notes;components=$verified.components;archive_bytes=$verified.archive_bytes;space=$verified.space;active=$false}
 }
+function Get-PosReadOnlyManagerOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0,[string]$Delivery=''){
+    $modulePath=Join-Path $I.root 'bootstrap\windows\PosRuntimeNative.psm1';Assert-PosGatewayPath $modulePath
+    $mod=Import-Module -Name $modulePath -PassThru
+    $command=$mod.ExportedCommands['Get-PosManagerNativeOffer']
+    if(-not $command){throw 'Fixed bootstrap update required for manager verification.'}
+    & $command $I $Catalog $Package $Manifest $RemainingDownload $DeliveryCopy $Delivery
+}
+function Confirm-PosManagerDelivery([object]$I,[string]$Folder){
+    Assert-PosGatewayPath $Folder
+    $names=@(Get-ChildItem -LiteralPath $Folder -Force|ForEach-Object Name|Sort-Object)
+    if(($names -join ',') -cne 'catalog.json,manifest.json,package.json,release.zip'){throw 'Exact manager delivery inventory required.'}
+    $cat=Join-Path $Folder 'catalog.json';$pkg=Join-Path $Folder 'package.json';$man=Join-Path $Folder 'manifest.json';$zip=Join-Path $Folder 'release.zip'
+    foreach($path in @($cat,$pkg,$man,$zip)){Assert-PosGatewayPath $path}
+    $offer=Get-PosReadOnlyManagerOffer $I $cat $pkg $man 0 0 $Folder
+    Assert-PosRuntimeOfferCapacity $offer
+    $offer
+}
+function Import-PosManagerDelivery([object]$I,[string]$Folder){
+    $source=Get-Item -LiteralPath $Folder -Force
+    if(-not $source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe manager delivery source.'}
+    $items=@(Get-ChildItem -LiteralPath $Folder -Force|Sort-Object Name)
+    if(($items.Name -join ',') -cne 'catalog.json,manifest.json,package.json,release.zip' -or @($items|Where-Object{$_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}).Count){throw 'Exact regular manager delivery files required.'}
+    $cat=Join-Path $Folder 'catalog.json';$pkg=Join-Path $Folder 'package.json';$man=Join-Path $Folder 'manifest.json';$zip=Join-Path $Folder 'release.zip'
+    $offer=Get-PosReadOnlyManagerOffer $I $cat $pkg $man
+    if((Get-Item -LiteralPath $zip).Length -ne $offer.archive_bytes){throw 'Manager archive differs from signed size.'}
+    $cache=Join-Path $I.root 'control\delivery-cache';if(-not(Test-Path -LiteralPath $cache)){[void](New-Item -ItemType Directory -Path $cache)}
+    Assert-PosGatewayPath $cache
+    $target=Join-Path $cache ('manager-'+$offer.envelope_sha256+'-'+(Get-FileHash -LiteralPath $cat -Algorithm SHA256).Hash.ToLowerInvariant())
+    if(-not(Test-Path -LiteralPath $target)){
+        $offer=Get-PosReadOnlyManagerOffer $I $cat $pkg $man 0 ([long]$offer.archive_bytes)
+        Assert-PosRuntimeOfferCapacity $offer
+        $tmp=Join-Path $cache ('.manager-copy-'+[guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $tmp)
+        try{
+            foreach($name in @('catalog.json','package.json','manifest.json','release.zip')){Copy-Item -LiteralPath (Join-Path $Folder $name) -Destination $tmp}
+            $verified=Confirm-PosManagerDelivery $I $tmp
+            if($verified.envelope_sha256 -cne $offer.envelope_sha256){throw 'Manager delivery changed during copy.'}
+            Move-Item -LiteralPath $tmp -Destination $target
+        }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
+    }
+    $verified=Confirm-PosManagerDelivery $I $target
+    $verified.state='verified_import'
+    $verified|Add-Member -NotePropertyName delivery -NotePropertyValue $target
+    $verified
+}
 function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Action,[long]$Schema,[string]$Origin,[Security.SecureString]$Code,[int]$PackageIndex=0,[string]$ExpectedPackageSha256){
     if($Action -eq 'Enroll'){return Invoke-PosGatewayEnrollment $I.root $Origin $Code}
     if($Action -eq 'RotateCredential'){return Invoke-PosGatewayRotation $I.root}
@@ -311,10 +355,10 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
     if($Action -eq 'Check'){
         $descriptor=Join-Path $I.root 'control\update-trust.json';Assert-PosGatewayPath $descriptor
         $installedTrust=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
-        if(-not $installedTrust.PSObject.Properties['runtime_sequence']){throw 'Installed runtime sequence unavailable.'}
+        if(-not $installedTrust.PSObject.Properties['runtime_sequence'] -or -not $installedTrust.PSObject.Properties['manager_sequence']){throw 'Installed runtime sequence unavailable.'}
         $offers=@(for($n=0;$n -lt @($signed.packages).Count;$n++){
             $entry=@($signed.packages)[$n]
-            if($entry.package_type -cnotin @('application','runtime') -or ($entry.package_type -ceq 'application' -and $entry.sequence -le $I.state.sequence) -or ($entry.package_type -ceq 'runtime' -and $entry.sequence -le $installedTrust.runtime_sequence)){continue}
+            if($entry.package_type -cnotin @('application','runtime','manager') -or ($entry.package_type -ceq 'application' -and $entry.sequence -le $I.state.sequence) -or ($entry.package_type -ceq 'runtime' -and $entry.sequence -le $installedTrust.runtime_sequence) -or ($entry.package_type -ceq 'manager' -and $entry.sequence -le $installedTrust.manager_sequence)){continue}
             # Fetch only signed metadata; never treat an unsigned gateway description as release notes.
             $envelope=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $files["p$n.package.json"]
             try{
@@ -324,6 +368,12 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
                     $copy=Get-PosGatewayDeliveryCopyBytes $I.root $entry.envelope_sha256 $files['catalog.json'].sha $files["p$n.zip"]
                     $preview=Get-PosReadOnlyRuntimeOffer $I $catalog $envelope $manifest $remaining $copy
                     [pscustomobject]@{index=$n;package_type='runtime';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;components=$preview.components;archive_bytes=$preview.archive_bytes;archive_sha256=$entry.archive_sha256;envelope_sha256=$entry.envelope_sha256;space=$preview.space;compatible=$true}
+                }elseif($entry.package_type -ceq 'manager'){
+                    $manifest=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $files["p$n.manifest.json"]
+                    $remaining=Get-PosGatewayRemainingBytes $I.root $files["p$n.zip"]
+                    $copy=Get-PosGatewayDeliveryCopyBytes $I.root $entry.envelope_sha256 $files['catalog.json'].sha $files["p$n.zip"]
+                    $preview=Get-PosReadOnlyManagerOffer $I $catalog $envelope $manifest $remaining $copy
+                    [pscustomobject]@{index=$n;package_type='manager';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$entry.archive_sha256;envelope_sha256=$entry.envelope_sha256;space=$preview.space;compatible=$true}
                 }else{
                     $preview=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'preview',$I.root,$catalog,$envelope,[string]$Schema) -TimeoutSeconds 120).Output|ConvertFrom-Json
                     [pscustomobject]@{index=$n;package_type='application';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$preview.archive_sha256;envelope_sha256=$preview.envelope_sha256;migration=$preview.migration;compatible=$true}
@@ -337,8 +387,8 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
     if($Action -ne 'Download' -or $PackageIndex -lt 0 -or $PackageIndex -ge @($signed.packages).Count){throw 'Invalid package selection.'}
     $p=@($signed.packages)[$PackageIndex]
     if($ExpectedPackageSha256 -and ($ExpectedPackageSha256 -cnotmatch '^[a-f0-9]{64}$' -or $ExpectedPackageSha256 -cne $p.envelope_sha256)){throw 'Selected update changed; check again before downloading.'}
-    if($p.package_type -cnotin @('application','runtime')){throw 'Select a supported application or runtime update.'}
-    if($p.package_type -ceq 'runtime' -and -not $ExpectedPackageSha256){throw 'Explicit signed runtime selection required; check again.'}
+    if($p.package_type -cnotin @('application','runtime','manager')){throw 'Select a supported application, manager or runtime update.'}
+    if($p.package_type -cin @('runtime','manager') -and -not $ExpectedPackageSha256){throw 'Explicit signed component selection required; check again.'}
     $folder=Join-Path $I.root ('control\gateway-cache\delivery-'+$p.envelope_sha256+'-'+$files['catalog.json'].sha)
     if(-not(Test-Path -LiteralPath $folder)){[void](New-Item -ItemType Directory -Path $folder)};Assert-PosGatewayPath $folder
     $map=@{'catalog.json'=$catalog}
@@ -349,11 +399,23 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
         $before=Get-PosReadOnlyRuntimeOffer $I $catalog $map['package.json'] $map['manifest.json'] $remaining $copy
         Assert-PosRuntimeOfferCapacity $before
+    }elseif($p.package_type -ceq 'manager'){
+        $remaining=Get-PosGatewayRemainingBytes $I.root $archiveFile
+        $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
+        $before=Get-PosReadOnlyManagerOffer $I $catalog $map['package.json'] $map['manifest.json'] $remaining $copy
+        Assert-PosRuntimeOfferCapacity $before
+    }else{
+        # Refuse to download the application payload if a new manager or another dependency is required.
+        [void](Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'preview',$I.root,$catalog,$map['package.json'],[string]$Schema) -TimeoutSeconds 120)
     }
     $map['release.zip']=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $archiveFile
     if($p.package_type -ceq 'runtime'){
         $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
         $after=Get-PosReadOnlyRuntimeOffer $I $catalog $map['package.json'] $map['manifest.json'] 0 $copy
+        Assert-PosRuntimeOfferCapacity $after
+    }elseif($p.package_type -ceq 'manager'){
+        $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
+        $after=Get-PosReadOnlyManagerOffer $I $catalog $map['package.json'] $map['manifest.json'] 0 $copy
         Assert-PosRuntimeOfferCapacity $after
     }
     foreach($name in @('catalog.json','package.json','manifest.json','release.zip')){
@@ -365,10 +427,15 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         $verified=Confirm-PosRuntimeDelivery $I $Manager $folder
         return [pscustomobject]@{state='verified_download';package_type='runtime';delivery=$folder;id=$verified.id;version=$verified.version;notes=$verified.notes;archive_bytes=$verified.archive_bytes;components=$verified.components;space=$verified.space;active=$false}
     }
+    if($p.package_type -ceq 'manager'){
+        $verified=Confirm-PosManagerDelivery $I $folder
+        $verified|Add-Member -NotePropertyName delivery -NotePropertyValue $folder
+        return $verified
+    }
     $prepared=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'prepare',$I.root,$folder,[string]$Schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
     [pscustomobject]@{state='verified_download';package_type='application';delivery=$folder;id=$prepared.id;version=$prepared.version;notes=$prepared.notes;archive_bytes=$prepared.archive_bytes;mode=$prepared.mode;active=$false}
 }
-Export-ModuleMember -Function Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance,Import-PosRuntimeDelivery,Get-PosGatewayRemainingBytes,Get-PosGatewayDeliveryCopyBytes
+Export-ModuleMember -Function Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance,Import-PosRuntimeDelivery,Import-PosManagerDelivery,Get-PosGatewayRemainingBytes,Get-PosGatewayDeliveryCopyBytes
 
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
@@ -427,6 +494,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             return $true
         }
         function RuntimeLabel([object]$Result){
+            if($Result.PSObject.Properties['package_type'] -and $Result.package_type -eq 'manager'){return 'تحديث مدير الصيانة'}
             if(-not $Result.PSObject.Properties['package_type'] -or $Result.package_type -ne 'runtime'){return 'تحديث التطبيق'}
             return 'مكونات التشغيل: '+(@($Result.components.PSObject.Properties.Name) -join ' / ')
         }
@@ -457,7 +525,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $backupButton.Enabled=$ready -and $u.status -and -not $u.status.pending -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
             $download.Enabled=$ready -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $u.delivery
             $apply.Text=if(RuntimeRecoveryAvailable){'استكمال الاسترداد'}else{'تثبيت التحديث'}
-            $apply.Enabled=$ready -and ((RuntimeRecoveryAvailable) -or ($null -ne $u.delivery -and $u.status -and -not $u.status.pending -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0 -and (-not $u.verify -or (CapacityReady $u.verify))))
+            $verifiedManager=$u.verify -and $u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -ceq 'manager' -and $u.verify.PSObject.Properties['payload_verified'] -and $u.verify.payload_verified
+            $apply.Enabled=$ready -and ((RuntimeRecoveryAvailable) -or ($null -ne $u.delivery -and $u.status -and -not $u.status.pending -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (-not $u.verify -or (CapacityReady $u.verify))))
             $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
             $progress.Style='Marquee';$progress.MarqueeAnimationSpeed=if($u.busy){30}else{0}
             $form.UseWaitCursor=$u.busy
@@ -475,7 +544,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
             if($u.busy){return}
-            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
+            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
             $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;RefreshControls
             $u.worker=[PowerShell]::Create()
             [void]$u.worker.AddScript({
@@ -510,7 +579,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';RefreshControls;return}
-            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover')){$u.delivery=$null;$u.verify=$null;$u.status=$null};RefreshControls;return}
+            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};RefreshControls;return}
             $u.error='';$u.last_result=$action
             switch($action){
                 'CenterStatus'{
@@ -530,7 +599,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     elseif($result.state -eq 'verified_catalog'){
                         $appOffers=@($result.offers|Where-Object{$_.compatible -and $_.package_type -eq 'application'}|Sort-Object sequence -Descending)
                         $runtimeOffers=@($result.offers|Where-Object{$_.compatible -and $_.package_type -eq 'runtime'}|Sort-Object sequence)
-                        $eligible=@($appOffers)+@($runtimeOffers)
+                        $managerOffers=@($result.offers|Where-Object{$_.compatible -and $_.package_type -eq 'manager'}|Sort-Object sequence)
+                        $eligible=@($appOffers)+@($managerOffers)+@($runtimeOffers)
                         if($eligible.Count){
                             $u.offers=$eligible
                             foreach($o in $eligible){[void]$selector.Items.Add([pscustomobject]@{label="$(RuntimeLabel $o) — $($o.version)"})}
@@ -544,7 +614,14 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 {$_ -in @('Download','Import')}{
                     if($result.state -notin @('verified_download','verified_import') -or $result.active){$banner.Text='لم يتم التحقق من الحزمة.';break}
                     $u.delivery=[string]$result.delivery;$u.verify=$result;$banner.Text='الحزمة جاهزة ومتحقق منها. لم يتغير النظام المحلي.'
-                    $detail.Text="$(RuntimeLabel $result) — الإصدار: $($result.version)`r`nالحجم: $([Math]::Round($result.archive_bytes/1MB,2)) ميغابايت`r`n$(SpaceText $result)`r`n$($result.notes)`r`nيلزم إغلاق الورديات والتأكيد قبل التثبيت."
+                    $instruction=if($result.PSObject.Properties['package_type'] -and $result.package_type -ceq 'manager'){'تحديث المدير مستقل ولا يوقف البيع. أكّد التثبيت ثم أعد فتح مركز الصيانة.'}else{'يلزم إغلاق الورديات والتأكيد قبل التثبيت.'}
+                    $detail.Text="$(RuntimeLabel $result) — الإصدار: $($result.version)`r`nالحجم: $([Math]::Round($result.archive_bytes/1MB,2)) ميغابايت`r`n$(SpaceText $result)`r`n$($result.notes)`r`n$instruction"
+                }
+                'ManagerUpdate'{
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@()
+                    if($result.state -ne 'committed'){$banner.Text='راجع نتيجة تحديث مدير الصيانة مع المسؤول.';break}
+                    [void][Windows.Forms.MessageBox]::Show($form,'تم تحديث مدير الصيانة بنجاح. أعد فتح مركز الصيانة من الاختصار ثم افحص تحديثات التطبيق. لم يتم تغيير نظام البيع.','اكتمل تحديث مدير الصيانة','OK','Information','Button1','RightAlign,RtlReading')
+                    $form.Close();return
                 }
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{
                     $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
@@ -572,6 +649,10 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             if(-not $apply.Enabled){return}
             if(RuntimeRecoveryAvailable){
                 if([Windows.Forms.MessageBox]::Show($form,'سيستكمل النظام عملية الاسترداد المحمية دون إعادة التثبيت. هل تعتمد المتابعة؟','استكمال الاسترداد','YesNo','Warning','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'RuntimeRecover' @{} 'جارٍ استكمال الاسترداد الآمن…'}
+                return
+            }
+            if($u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -eq 'manager'){
+                if([Windows.Forms.MessageBox]::Show($form,"سيتم تحديث مدير الصيانة إلى $($u.verify.version) فقط. لا يتم تغيير التطبيق أو قاعدة البيانات. هل تعتمد التحديث؟",'تأكيد تحديث مدير الصيانة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'ManagerUpdate' @{PackageDirectory=$u.delivery} 'جارٍ تحديث مدير الصيانة…'}
                 return
             }
             $ok=[Windows.Forms.MessageBox]::Show($form,"سيتم تثبيت الإصدار $($u.verify.version) بعد النسخ الاحتياطي والفحص. تأكد من إغلاق الورديات؛ قد يتوقف البيع مؤقتًا. هل تعتمد التثبيت؟",'تأكيد إدارة الصيانة','YesNo','Warning','Button2','RightAlign,RtlReading')
@@ -644,6 +725,10 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
             $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
             RefreshControls;if($apply.Enabled -or $backupButton.Enabled){throw 'Open shifts did not disable destructive maintenance controls.'}
+            $u.verify=[pscustomobject]@{package_type='manager';payload_verified=$true}
+            RefreshControls;if(-not $apply.Enabled -or $backupButton.Enabled){throw 'Independent verified manager update should not block an open sales shift.'}
+            $u.status.pending=$true;RefreshControls;if($apply.Enabled){throw 'Manager update must never bypass pending maintenance protection.'}
+            $u.status.pending=$false;$u.verify=$null
             $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
             $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
             # Exercise the actual WinForms event loop, not merely synthetic control state.
@@ -668,11 +753,21 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             WaitCenterProbe 'CenterStatus'
             if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
             $check.PerformClick();WaitCenterProbe 'Check'
-            $offline=$false;$online=$false;$partialBytes=0;$verified=$null
+            $offline=$false;$online=$false;$managerFirstPreview=$false;$partialBytes=0;$verified=$null
             if(-not $u.status.gateway_configured){
                 if($u.offer -or $u.delivery -or $apply.Enabled -or $download.Enabled){throw 'Offline check enabled unverified package controls.'}
                 $offline=$true
                 Write-Host 'PASS real WinForms background status/offline check and close-during-work protection.'
+            }elseif($u.offer -and $u.offer.PSObject.Properties['package_type'] -and $u.offer.package_type -eq 'manager'){
+                # Manager is the only compatible first step. Exercise real
+                # GUI selection and verification, but never bypass the user's
+                # explicit activation confirmation. Native launcher test
+                # performs activation independently afterward.
+                if(-not $u.offer.compatible -or -not $download.Enabled -or $apply.Enabled -or $detail.Text -notmatch 'تحديث مدير الصيانة'){throw 'Manager-first offer was not presented correctly.'}
+                $download.PerformClick();WaitCenterProbe 'Download' 180
+                if(-not $u.verify -or $u.verify.package_type -cne 'manager' -or $u.verify.state -cne 'verified_download' -or $u.verify.active -or -not $apply.Enabled -or $download.Enabled){throw 'Manager GUI did not deliver verified inactive package.'}
+                $verified=$u.verify;$managerFirstPreview=$true
+                Write-Host 'PASS real WinForms manager-first signed selection and verified inactive download; explicit apply gate.'
             }else{
                 # The isolated HTTPS fixture deliberately cuts the first archive.
                 # Drive the same buttons the operator uses, never bypass confirmation.
@@ -689,7 +784,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 Write-Host 'PASS real WinForms signed offer, interrupted download, retained partial bytes, resumed verified delivery and explicit apply gate.'
             }
             $form.Close()
-            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
+            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;manager_first_preview=$managerFirstPreview;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
         }
         $timer.Start();[void]$form.ShowDialog()
     }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}
