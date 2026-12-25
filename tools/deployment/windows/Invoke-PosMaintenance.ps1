@@ -190,22 +190,36 @@ try{
                 & $cmd $i $PackageDirectory | ConvertTo-Json -Depth 10
                 return
             }
-            $schema=Schema;$plan=Join-Path $current.path 'pos-application-plan.php'
-            $result=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$PackageDirectory,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
-            # The future gateway will use this same validated offline path.
+            $mod=Import-Module (Join-Path $managerWindows 'PosMaintenanceNative.psm1') -Force -PassThru
+            $capacity=$mod.ExportedCommands['Assert-PosApplicationDeliveryCapacity']
+            if(-not $capacity){throw 'Manager update required for application capacity verification.'}
+            $sourceArchive=Join-Path $PackageDirectory 'release.zip'
+            $sourceOffer=& $capacity $i $current.path $PackageDirectory
             $cacheRoot=Join-Path $i.root 'control\delivery-cache';if(-not(Test-Path -LiteralPath $cacheRoot)){[void](New-Item -ItemType Directory -Path $cacheRoot)}
             Assert-Protected $cacheRoot
-            $target=Join-Path $cacheRoot $result.id
+            $target=Join-Path $cacheRoot $sourceOffer.id
+            if(-not(Test-Path -LiteralPath $target)){$sourceOffer=& $capacity $i $current.path $PackageDirectory ([long](Get-Item -LiteralPath $sourceArchive).Length)}
+
+            $schema=Schema;$plan=Join-Path $current.path 'pos-application-plan.php'
+            $result=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$PackageDirectory,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
+            if($result.id -cne $sourceOffer.id -or $result.package_sha256 -cne $sourceOffer.envelope_sha256){throw 'Application delivery changed during preparation.'}
             if(-not(Test-Path -LiteralPath $target)){
+                [void](& $capacity $i $current.path $PackageDirectory ([long](Get-Item -LiteralPath $sourceArchive).Length))
                 $tmp=Join-Path $cacheRoot ('.copy-'+[Guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $tmp)
                 try{
                     foreach($name in @('release.zip','manifest.json','package.json','catalog.json')){Copy-Item -LiteralPath (Join-Path $PackageDirectory $name) -Destination $tmp}
+                    [void](& $capacity $i $current.path $tmp)
                     $again=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$tmp,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
                     if($again.package_sha256 -cne $result.package_sha256){throw 'Delivery changed during import.'}
                     Move-Item -LiteralPath $tmp -Destination $target
                 }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}}
-            }else{[void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600)}
-            [pscustomobject]@{state='verified_import';package_type='application';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;active=$false}|ConvertTo-Json
+            }else{
+                $cached=& $capacity $i $current.path $target
+                if($cached.envelope_sha256 -cne $sourceOffer.envelope_sha256){throw 'Cached application delivery differs.'}
+                $again=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'prepare',$i.root,$target,$schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
+                if($again.package_sha256 -cne $result.package_sha256){throw 'Cached application identity changed.'}
+            }
+            [pscustomobject]@{state='verified_import';package_type='application';delivery=$target;id=$result.id;version=$result.version;notes=$result.notes;archive_bytes=$result.archive_bytes;mode=$result.mode;space=$sourceOffer.space;active=$false}|ConvertTo-Json
         }
         'RuntimeRetentionPreview'{Invoke-PosRuntimeRetention $i $current.path $RuntimeRetentionDays|ConvertTo-Json -Depth 10}
         'RuntimeRetentionPurge'{

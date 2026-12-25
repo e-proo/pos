@@ -100,12 +100,14 @@ final class PosApplicationPlan
     }
 
     /** Signed release details for the local maintenance center; no staging or activation. */
-    public static function preview(string $installation,string $catalog,string $package,int $schema,int $now):array
+    public static function preview(string $installation,string $catalog,string $package,int $schema,int $now,?string $manifest=null):array
     {
         $x=self::local($installation,$schema);
         $raw=PosUpdateTrust::read($package);
-        $v=PosUpdateTrustStore::previewApplication($x['trust'],$x['anchor'],PosUpdateTrust::read($catalog),$raw,$x['context'],$now)['package'];
-        return ['id'=>$v['release_id'],'version'=>$v['version'],'sequence'=>$v['sequence'],'notes'=>$v['notes'],
+        $signed=PosUpdateTrust::read($catalog);
+        $result=$manifest===null?PosUpdateTrustStore::previewApplication($x['trust'],$x['anchor'],$signed,$raw,$x['context'],$now):PosUpdateTrustStore::previewApplicationManifest($x['trust'],$x['anchor'],$signed,$raw,$x['context'],$manifest,$now);
+        $v=$result['package'];
+        return array_intersect_key($result,array_flip(['expanded_bytes','file_count']))+['id'=>$v['release_id'],'version'=>$v['version'],'sequence'=>$v['sequence'],'notes'=>$v['notes'],
             'archive_bytes'=>$v['archive_bytes'],'archive_sha256'=>$v['archive_sha256'],'envelope_sha256'=>hash('sha256',$raw),
             'migration'=>$v['compatibility']['migration'],'compatible'=>true,'payload_verified'=>false,'active'=>false];
     }
@@ -115,6 +117,11 @@ final class PosApplicationPlan
     {
         if(file_exists($installation.'/control/runtime-pending.json')||is_link($installation.'/control/runtime-pending.json'))self::fail('Runtime maintenance pending; recover it first.');
         $x=self::local($installation,$schema);$b=PosApplicationPackage::bundle($delivery);
+        // Check signed manifest before any candidate staging or package observation.
+        // Native admission additionally measures actual DB/media/transfer capacity.
+        $size=PosUpdateTrustStore::previewApplicationManifest($x['trust'],$x['anchor'],$b['catalog'],$b['package'],$x['context'],$b['manifest'],$now);
+        $free=disk_free_space($x['stage']);
+        if(PHP_OS_FAMILY==='Windows'&&($free===false||$free<2147483648+2*$size['expanded_bytes']))self::fail('Insufficient disk space for verified application staging and live store reserve.');
         $verified=PosUpdateTrustStore::prepareApplication($x['trust'],$x['anchor'],$b['catalog'],$b['package'],$x['context'],$b['archive'],$b['manifest'],null,$now);
         $p=PosUpdateTrust::payload($b['package']);
         $target=$x['stage'].DIRECTORY_SEPARATOR.$p['release_id'];

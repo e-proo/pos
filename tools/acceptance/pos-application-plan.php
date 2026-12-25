@@ -79,4 +79,27 @@ $pkg['notes']='tampered';put($gateway.'/preview-wrong.json',PosUpdateTrust::sign
 deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/catalog3.json',$gateway.'/preview-wrong.json',$schema,$now),'preview rejects package not bound to catalog');
 deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/catalog3.json',$gateway.'/preview.json',$schema+1,$now),'preview rejects measured schema mismatch');
 check(hash_file('sha256',$gateway.'/control/installed.json')===$installedHash,'preview leaves installed generation unchanged');
+// Exact signed manifest-only preflight for offline and online capacity.
+$files=[];
+foreach(['app/Config/Paths.php','public/index.php','public/.htaccess','public/uploads/.htaccess','writable/.htaccess','writable/uploads/importCustomers.csv','.env.example','vendor/autoload.php','vendor/composer/installed.php','spark','composer.lock','LICENSE','public/resources/js/fixture.js'] as $path)$files[$path]=['bytes'=>1000,'sha256'=>str_repeat('e',64)];
+ksort($files,SORT_STRING);
+$manifest=['format'=>1,'id'=>$pkg['release_id'],'version'=>$pkg['version'],'commit'=>$pkg['source_commit'],'sequence'=>2,'archive_bytes'=>$pkg['archive_bytes'],'archive_sha256'=>$pkg['archive_sha256'],'files'=>$files];
+$raw=json_encode($manifest,JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR)."\n";
+put($gateway.'/capacity-manifest.json',$raw);
+$pkg['file_manifest_sha256']=hash('sha256',$raw);$pkg['notes']='Exact manifest capacity';
+$signed=PosUpdateTrust::sign($pkg,$keys['package']);put($gateway.'/capacity-package.json',$signed);
+$cat['version']=4;$cat['packages'][0]['envelope_sha256']=hash('sha256',$signed);put($gateway.'/capacity-catalog.json',PosUpdateTrust::sign($cat,$keys['catalog']));
+$old=PosUpdateTrustStore::status($gateway.'/control/update-trust',$anchor,$now)['state'];
+$size=PosApplicationPlan::preview($gateway,$gateway.'/capacity-catalog.json',$gateway.'/capacity-package.json',$schema,$now,$gateway.'/capacity-manifest.json');
+check($size['expanded_bytes']===13000&&$size['archive_bytes']===204800&&$size['file_count']===13&&!$size['payload_verified']&&!$size['active'],'prospective signed manifest gives exact expanded and transfer sizes before payload');
+check($old===PosUpdateTrustStore::status($gateway.'/control/update-trust',$anchor,$now)['state'],'prospective catalog/manifest preview leaves catalog and package observation untouched');
+put($gateway.'/capacity-tampered.json',$raw.' ');
+deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/capacity-catalog.json',$gateway.'/capacity-package.json',$schema,$now,$gateway.'/capacity-tampered.json'),'changed signed manifest denied before payload');
+$manifest['files']['public/resources/js/fixture.js']['bytes']=1073741824;
+$rawBad=json_encode($manifest,JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR)."\n";
+put($gateway.'/capacity-oversize.json',$rawBad);$pkg['file_manifest_sha256']=hash('sha256',$rawBad);
+$bad=PosUpdateTrust::sign($pkg,$keys['package']);put($gateway.'/capacity-bad-package.json',$bad);
+$cat['packages'][0]['envelope_sha256']=hash('sha256',$bad);put($gateway.'/capacity-bad-catalog.json',PosUpdateTrust::sign($cat,$keys['catalog']));
+deny(fn()=>PosApplicationPlan::preview($gateway,$gateway.'/capacity-bad-catalog.json',$gateway.'/capacity-bad-package.json',$schema,$now,$gateway.'/capacity-oversize.json'),'even signed oversized expanded manifest denied');
+check($old===PosUpdateTrustStore::status($gateway.'/control/update-trust',$anchor,$now)['state']&&hash_file('sha256',$gateway.'/control/installed.json')===$installedHash,'denials leave trust and installed pointer unchanged');
 echo "Application plan acceptance: $n checks passed.".PHP_EOL;

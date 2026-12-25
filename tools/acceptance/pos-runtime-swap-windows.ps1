@@ -9,6 +9,14 @@ try {
         param($work)
         function Assert($condition,[string]$message){if(-not $condition){throw $message};Write-Host "PASS $message"}
         function Deny([scriptblock]$operation,[string]$message){$denied=$false;try{& $operation|Out-Null}catch{$denied=$true};Assert $denied $message}
+        $appBudget=Get-PosApplicationSpaceBudget 3GB 100MB 50MB 50MB 256MB 10MB
+        Assert (-not $appBudget.sufficient -and $appBudget.required_bytes -gt 3GB -and $appBudget.shortfall_bytes -gt 0) 'Compressed app fits but peak capacity does not'
+        $appEnough=Get-PosApplicationSpaceBudget 6GB 100MB 50MB 50MB 256MB 10MB
+        Assert ($appEnough.sufficient -and $appEnough.download_bytes -eq 50MB -and $appEnough.delivery_copy_bytes -eq 50MB) 'Application budget reports actual transfer/copy and adequate operation capacity'
+        $appCached=Get-PosApplicationSpaceBudget 6GB 100MB 0 0 256MB 10MB
+        Assert ($appEnough.required_bytes-$appCached.required_bytes -eq 100MB) 'Verified cached delivery avoids counting completed transfer and copy'
+        Deny {Get-PosApplicationSpaceBudget 3GB 100MB -1 0 0 0} 'Invalid negative app capacity input denied'
+        Deny {Get-PosApplicationSpaceBudget 3GB 100MB 0 0 ([long]::MaxValue) 0} 'Application capacity arithmetic overflow denied'
         # Real Windows file filtering must not treat next.json as an event.
         $journal=Join-Path $work 'journal';[void][IO.Directory]::CreateDirectory($journal)
         foreach($f in @('next.json','original.json','000001.json','000002.json','state.json','backup.json')){

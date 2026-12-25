@@ -99,6 +99,36 @@ try{
     if(Test-Path -LiteralPath $blob){throw 'Runtime payload fetched before explicit selection.'}
     $wrongSelection=$false;try{& $launcher -InstallRoot $Root -Action Download -ExpectedPackageSha256 ('0'*64)|Out-Null}catch{$wrongSelection=$true}
     if(-not $wrongSelection){throw 'Changed selected package was not denied.'}
+    # App metadata exposes the complete signed staging + transfer + DB/media budget.
+    $appOffer=$checked.offers[0]
+    if(-not $appOffer.space.sufficient -or $appOffer.space.download_bytes -ne $appOffer.archive_bytes -or $appOffer.space.required_bytes -le $appOffer.archive_bytes){throw 'Application full-operation capacity preview missing.'}
+    $appBlob=Join-Path $Root ('control\gateway-cache\'+$appOffer.archive_sha256+'.blob')
+    if(Test-Path -LiteralPath $appBlob){throw 'Application archive fetched before explicit capacity approval.'}
+    $appCandidates=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-candidates') -Directory|ForEach-Object Name|Sort-Object)
+    $appNative=Import-Module (Join-Path $Root 'management\windows\PosMaintenanceNative.psm1') -PassThru
+    $blocked=$false;$appTls=[Net.ServicePointManager]::SecurityProtocol
+    try{
+        [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+        & $appNative {
+            param($root,$index,$digest)
+            $original=(Get-Item Function:Get-PosReadOnlyApplicationOffer).ScriptBlock
+            $script:labAppCapacityOriginal=$original
+            function script:Get-PosReadOnlyApplicationOffer([object]$I,[string]$Manager,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+                $real=& $script:labAppCapacityOriginal $I $Manager $Catalog $Package $Manifest $RemainingDownload $DeliveryCopy
+                $real.space.available_bytes=[long]($real.space.required_bytes-1MB);$real.space.shortfall_bytes=1MB;$real.space.sufficient=$false
+                $real
+            }
+            try{
+                $i=Get-PosMaintenanceInstall $root;$manager=Join-Path $root 'management';$plan=Join-Path $manager 'pos-application-plan.php'
+                $ledger=Invoke-PosSql $i 'SELECT version FROM ospos_migrations ORDER BY version;' '' $i.state.database
+                $schema=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$plan,'schema') -InputText ($ledger+"`n")).Output|ConvertFrom-Json
+                Invoke-PosGatewayMaintenance $i $manager 'Download' $schema.schema_version '' $null $index $digest
+            }finally{Set-Item Function:script:Get-PosReadOnlyApplicationOffer $original;Remove-Variable labAppCapacityOriginal -Scope Script -ErrorAction SilentlyContinue}
+        } $Root $appOffer.index $appOffer.envelope_sha256 | Out-Null
+    }catch{$blocked=$_.Exception.Message -like '*Insufficient disk space*'}finally{[Net.ServicePointManager]::SecurityProtocol=$appTls}
+    $appNow=@(Get-ChildItem -LiteralPath (Join-Path $Root 'control\update-candidates') -Directory|ForEach-Object Name|Sort-Object)
+    if(-not $blocked -or (Test-Path -LiteralPath $appBlob) -or (($appCandidates -join ',') -cne ($appNow -join ',')) -or (Get-FileHash -LiteralPath (Join-Path $Root 'control\installed.json')).Hash -cne $stateBefore){throw 'Application capacity denial did not preserve active installation and avoid archive/staging.'}
+    Write-Host 'PASS actual signed application metadata with simulated insufficient peak capacity denies archive and staging.'
     Write-Host 'PASS verified release notes and compatibility, changed download selection denied.'
     Write-Host 'PASS HTTPS enrollment, DPAPI-backed identity, signed catalog verified by pinned root.'
     # Simulate lost/tampered local credential record without changing POS.

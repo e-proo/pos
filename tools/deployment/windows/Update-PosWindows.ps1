@@ -7,7 +7,7 @@ if(-not $ConfirmMaintenance){throw 'Confirm closed-shift maintenance first.'}
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
 $i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$([bool]$RecoverTransaction)
 $lease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-$manager=Split-Path -Parent $PSScriptRoot;$journal=Join-Path $manager 'pos-update-journal.php';$candidateTool=Join-Path $manager 'pos-candidate.php';$releaseTool=Join-Path $manager 'pos-release.php';$planTool=Join-Path $manager 'pos-application-plan.php';$transaction=$RecoverTransaction;$work=$null;$probeProcess=$null;$committed=$false;$meta=$null;$oldPath=$env:PATH;$oldEnv=$env:OSPOS_ENV_DIR;$plan=$null;$fast=$false;$schema=$null
+$manager=Split-Path -Parent $PSScriptRoot;$journal=Join-Path $manager 'pos-update-journal.php';$candidateTool=Join-Path $manager 'pos-candidate.php';$releaseTool=Join-Path $manager 'pos-release.php';$planTool=Join-Path $manager 'pos-application-plan.php';$transaction=$RecoverTransaction;$work=$null;$probeProcess=$null;$committed=$false;$meta=$null;$oldPath=$env:PATH;$oldEnv=$env:OSPOS_ENV_DIR;$plan=$null;$fast=$false;$schema=$null;$capacityRefusedBeforeGate=$false
 function Php([string[]]$Arg,[string]$InputText='', [string]$Cwd='', [int]$Timeout=120){Invoke-PosNative -Exe $i.php -Arguments (@('-c',$i.php_ini)+$Arg) -InputText $InputText -WorkingDirectory $Cwd -TimeoutSeconds $Timeout -LogFile $i.log}
 function Journal([string]$State,[object]$Evidence){$path=Join-Path $work ('proof-'+$State+'-'+[Guid]::NewGuid().ToString('N')+'.json');Write-PosLanRecord $path $Evidence;$hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant();[void](Php @($journal,'advance',$i.root,$transaction,$State,$hash))}
 function Inspect-Journal{(Php @($journal,'inspect',$i.root,$transaction)).Output|ConvertFrom-Json}
@@ -80,18 +80,20 @@ try{
     if(Test-Path -LiteralPath (Join-Path $i.root 'control\lan-state.json')){throw 'Disable LAN using the verified LAN rollback first; re-enable the same trusted certificate after update. No data is changed.'}
     if($RecoverTransaction){$work=Join-Path $i.root ('control\updatework-'+$transaction);$meta=Read-Meta;if($ResumeCommitted){$committed=$true;Resume-NewGeneration;Clear-PlaintextWork;Write-Host 'Committed new generation resumed; old database remains locked.'}else{Recover-Original;Clear-PlaintextWork;Write-Host 'Original generation recovered; candidate database preserved for diagnosis.'};return}
     if(-not $PackageDirectory){throw 'Approved signed package directory required.'}
+    $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
+    $descriptor=Join-Path $i.root 'control\update-trust.json'
+    $signedNew=Test-Path -LiteralPath $descriptor -PathType Leaf
+    if($signedNew){[void](Assert-PosApplicationDeliveryCapacity $i $manager $package)}
     if((Get-PosOpenShiftCount $i) -ne 0 -or (Test-Path -LiteralPath $i.gate)){throw 'Close all shifts and finish previous maintenance first.'}
     if(@(Get-NetTCPConnection -State Listen -LocalPort $ProbePort -ErrorAction SilentlyContinue).Count){throw 'Probe port occupied.'}
     if(Test-Path -LiteralPath (Join-Path $i.root 'control\backup-pending.json')){throw 'Recover interrupted backup before updating.'}
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($i.root));if($drive.AvailableFreeSpace -lt 2GB){throw 'Insufficient free disk space for maintenance staging and encrypted backup.'}
-    $package=(Resolve-Path -LiteralPath $PackageDirectory).ProviderPath
-    $descriptor=Join-Path $i.root 'control\update-trust.json'
-    $signedNew=Test-Path -LiteralPath $descriptor -PathType Leaf
     if(-not $signedNew -and ($i.state.PSObject.Properties['trust_domain'] -or $i.state.PSObject.Properties['schema_version'] -or (Test-Path -LiteralPath (Join-Path $i.root 'control\manager-bootstrap.json')))){throw 'Missing protected independent trust descriptor; legacy fallback forbidden.'}
     if($signedNew){
         foreach($p in @($descriptor,(Join-Path $i.root 'control\update-trust'),(Join-Path $i.root 'control\update-candidates'))){Assert-UpdateProtectedPath $p}
         $schema=Get-SchemaVersion $i.state.database
         $plan=(Php @($planTool,'prepare',$i.root,$package,[string]$schema) '' '' 600).Output|ConvertFrom-Json
+        [void](Assert-PosApplicationDeliveryCapacity $i $manager $package)
         $verified=$plan;$fast=$plan.mode -eq 'fast'
         $stagedPath=Join-Path (Join-Path $i.root 'releases') $verified.id
         if(Test-Path -LiteralPath $stagedPath){throw 'Inactive release already exists after previous attempt; use recovery or a new approved sequence.'}
@@ -121,7 +123,11 @@ try{
     }
     $expectedLocal=Join-Path $work 'canonical-original-httpd.conf';[void](Php @($candidateTool,'apache',$i.root,$original.id,[string]([uri]$i.state.url).Port,$expectedLocal));if(([IO.File]::ReadAllText($expectedLocal).Replace("`r`n","`n")) -cne ([IO.File]::ReadAllText($i.apache_config).Replace("`r`n","`n"))){throw 'Unexpected original web configuration; review before overwriting.'}
     $dbBytes=[long](Invoke-PosSql $i "SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$($i.state.database)';")
-    if($drive.AvailableFreeSpace -lt ([Math]::Max(2GB,($dbBytes*4+512MB)))){throw 'Insufficient space for verified snapshot and isolated DB probe.'}
+    if($drive.AvailableFreeSpace -lt ([Math]::Max(2GB,($dbBytes*4+512MB)))){$capacityRefusedBeforeGate=$signedNew;throw 'Insufficient space for verified snapshot and isolated DB probe.'}
+    if($signedNew){
+        try{[void](Assert-PosApplicationDeliveryCapacity $i $manager $package)}
+        catch{if($_.Exception.Message -like '*Insufficient disk space*'){$capacityRefusedBeforeGate=$true};throw}
+    }
     Close-PosForMaintenance $i $transaction;Journal 'maintenance_closed' @{apache='stopped';shifts=0}
     $backup=New-PosMaintenanceBackup $i $work $manager -KeepRestoreStage;Journal 'backup_verified' @{encrypted_sha256=$backup.backup.sha256;recovery_stage_verified=$true}
     $sourceDb=$i.state.database;$before=Get-TableChecksums $sourceDb
@@ -197,7 +203,23 @@ try{
     [pscustomobject]@{state='committed';release=$verified.id;database=$targetDb;mode=$mode;backup=$backup.backup.backup;original_database_retained=$sourceDb;lan_reenable_required=$true}|ConvertTo-Json -Depth 4
 }catch{
     if($probeProcess -and -not $probeProcess.HasExited){try{$probeProcess.Kill();$probeProcess.WaitForExit()}catch{}}
-    if($transaction -and $work -and $meta -and -not $committed -and -not $RecoverTransaction){try{Recover-Original;Clear-PlaintextWork}catch{throw 'Update interrupted; keep Apache closed and run explicit recovery using the pending journal.'}}
+    if($transaction -and $work -and $meta -and -not $committed -and -not $RecoverTransaction){
+        try{Recover-Original;Clear-PlaintextWork}catch{throw 'Update interrupted; keep Apache closed and run explicit recovery using the pending journal.'}
+        # Only a verified pre-gate capacity refusal can put the untouched
+        # candidate back in the protected staging area for the same delivery.
+        # Other aborted releases are preserved for diagnosis; no auto-delete.
+        if($capacityRefusedBeforeGate){
+            try{
+                if((Inspect-Journal).state -cne 'aborted' -or (Test-Path -LiteralPath $i.gate) -or (Get-Service -Name $i.state.apache_service).Status -ne 'Running' -or (Get-FileHash -LiteralPath (Join-Path $i.root 'control\installed.json')).Hash -ine $meta.original_state_sha){throw 'Original generation not verified after capacity denial.'}
+                $target=Join-Path (Join-Path $i.root 'control\update-candidates') $plan.id
+                if($target -cne $plan.candidate_path -or (Test-Path -LiteralPath $target)){throw 'Application retry staging identity differs.'}
+                Assert-UpdateProtectedPath $stagedPath
+                $retry=(Php @($planTool,'recheck',$i.root,(Join-Path $work 'signed-catalog.json'),(Join-Path $work 'signed-package.json'),[string]$schema) '' '' 600).Output|ConvertFrom-Json
+                if(-not $retry.verified -or $retry.id -cne $plan.id -or $retry.package_sha256 -cne $plan.package_sha256){throw 'Application retry candidate differs.'}
+                Move-Item -LiteralPath $stagedPath -Destination $target
+            }catch{throw 'Insufficient disk space; original store is running. Inactive candidate retained for technician review; no rollback of sales.'}
+        }
+    }
     elseif($committed){try{if(-not(Test-Path -LiteralPath $i.gate)){Write-PosLanRecord $i.gate @{transaction=$transaction;committed=$true}};Stop-Service -Name $i.state.apache_service;Set-Service -Name $i.state.apache_service -StartupType Manual}catch{};throw 'Update committed. New generation must be repaired or resumed; old database rollback is forbidden.'}
     throw
 }finally{$env:PATH=$oldPath;$env:OSPOS_ENV_DIR=$oldEnv;$lease.Dispose()}

@@ -392,6 +392,44 @@ function Get-PosRuntimeSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[
     $need=[long]$total
     [pscustomobject]@{download_bytes=$Download;required_bytes=$need;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($need-$Free));sufficient=$Free -ge $need}
 }
+# Application updates need room even when the compressed archive fits:
+# signed candidate + verification/staging, SQL snapshot and isolated DB,
+# copied media and a reserve for the active store. All sizes are measured
+# locally and metadata is authenticated before they are used.
+function Get-PosApplicationSpaceBudget([long]$Free,[long]$Expanded,[long]$Download,[long]$Copy,[long]$Database,[long]$Media){
+    if($Free -lt 0 -or $Expanded -lt 1 -or $Expanded -gt 1GB -or $Download -lt 0 -or $Download -gt 1GB -or $Copy -lt 0 -or $Copy -gt 1GB -or $Database -lt 0 -or $Media -lt 0){throw 'Invalid application capacity input.'}
+    $required=2GB+2*[decimal]$Expanded+6*[decimal]$Database+3*[decimal]$Media+512MB+[decimal]$Download+[decimal]$Copy
+    if($required -gt [long]::MaxValue){throw 'Application capacity estimate overflow.'}
+    $need=[long]$required
+    [pscustomobject]@{download_bytes=$Download;delivery_copy_bytes=$Copy;required_bytes=$need;available_bytes=$Free;shortfall_bytes=[long][Math]::Max([long]0,($need-$Free));sufficient=$Free -ge $need}
+}
+function Get-PosApplicationNativeOffer([object]$I,[string]$Manager,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+    foreach($p in @($Catalog,$Package,$Manifest)){[void](Assert-PosRuntimeRegular $p)}
+    if((Get-Item -LiteralPath $Catalog).Length -gt 1MB -or (Get-Item -LiteralPath $Package).Length -gt 1MB -or (Get-Item -LiteralPath $Manifest).Length -gt 16MB){throw 'Signed application metadata too large.'}
+    Assert-PosRuntimeOwnedServices $I -Running
+    $descriptor=Join-Path $I.root 'control\update-trust.json';[void](Assert-PosRuntimeRegular $descriptor)
+    $d=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
+    $versions=Get-PosWebRuntimeVersions $I
+    foreach($kind in @('apache','php','mariadb','vc')){
+        if(-not $d.runtime_versions.PSObject.Properties[$kind] -or $versions[$kind] -cne $d.runtime_versions.$kind){throw 'Measured native runtime differs from trusted descriptor. Resolve runtime servicing first.'}
+    }
+    $tool=Join-Path $Manager 'pos-application-plan.php';[void](Assert-PosRuntimeRegular $tool)
+    $db=[string]$I.state.database
+    if($db -cnotmatch '^pos_[a-z0-9_]{1,55}$'){throw 'Invalid POS database identity.'}
+    $ledger=Invoke-PosSql $I 'SELECT version FROM ospos_migrations ORDER BY version;' '' $db 120
+    $schema=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'schema') -InputText ($ledger+"`n") -TimeoutSeconds 120).Output|ConvertFrom-Json
+    $offer=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$tool,'preview-manifest',$I.root,$Catalog,$Package,$Manifest,[string]$schema.schema_version) -TimeoutSeconds 120).Output|ConvertFrom-Json
+    $raw=Invoke-PosSql $I "SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$db';"
+    [long]$dbBytes=0;if(-not [long]::TryParse($raw,[ref]$dbBytes) -or $dbBytes -lt 0){throw 'Cannot estimate POS database size.'}
+    $physical=Get-PosRuntimeDirectoryBytes (Join-Path $I.root ('data\mariadb\'+$db))
+    $dbBytes=[Math]::Max([long]$physical,$dbBytes)
+    $media=Get-PosRuntimeDirectoryBytes (Join-Path $I.root 'media')
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($I.root))
+    $space=Get-PosApplicationSpaceBudget ([long]$drive.AvailableFreeSpace) ([long]$offer.expanded_bytes) $RemainingDownload $DeliveryCopy $dbBytes $media
+    $space|Add-Member -NotePropertyName drive -NotePropertyValue $drive.Name
+    $offer|Add-Member -Force -NotePropertyName space -NotePropertyValue $space
+    $offer
+}
 function Get-PosRuntimeFreeSpaceEstimate([object]$I,[long]$ExpandedBytes,[long]$DownloadBytes=0,[switch]$Maria){
     if($ExpandedBytes -lt 0 -or $ExpandedBytes -gt 4GB -or $DownloadBytes -lt 0 -or $DownloadBytes -gt 2GB){throw 'Signed runtime payload size invalid.'}
     $db=[string]$I.state.database
@@ -1172,4 +1210,4 @@ function Invoke-PosRuntimeRetention([object]$I,[string]$Manager,[int]$Days=30,[s
     }finally{$lease.Dispose()}
 }
 
-Export-ModuleMember -Function Get-PosManagerNativeOffer,Get-PosManagerSpaceBudget,Invoke-PosRuntimeRetention,Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer
+Export-ModuleMember -Function Get-PosApplicationNativeOffer,Get-PosApplicationSpaceBudget,Get-PosManagerNativeOffer,Get-PosManagerSpaceBudget,Invoke-PosRuntimeRetention,Initialize-PosWebRuntimeSwap,Get-PosWebRuntimeRecoveryPhp,Invoke-PosWebRuntimeSwap,Test-PosWebRuntimeSmoke,Get-PosRuntimeFinancialFingerprint,Get-PosRuntimeFreeSpaceEstimate,Invoke-PosRuntimeCandidateApplicationProbe,Invoke-PosWebRuntimeUpdate,Get-PosRuntimeMetadataOffer

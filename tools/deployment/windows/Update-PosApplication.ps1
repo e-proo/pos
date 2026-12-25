@@ -40,6 +40,8 @@ try{
     if(Test-Path -LiteralPath $recordPath){throw 'Resume previous LAN continuation before another update.'}
     if(-not $PackageDirectory){throw 'Approved signed application delivery required.'}
     $m=Get-PosMaintenanceInstall $InstallRoot
+    $manager=Split-Path -Parent $PSScriptRoot
+    [void](Assert-PosApplicationDeliveryCapacity $m $manager $PackageDirectory)
     if((Get-PosOpenShiftCount $m) -ne 0){throw 'Close all shifts before application maintenance.'}
     if(Test-Path -LiteralPath $i.pending){throw 'Recover unfinished LAN operation first.'}
     if(Test-Path -LiteralPath $i.active){
@@ -55,10 +57,12 @@ try{
         }
         $preLease=[IO.File]::Open((Join-Path $i.root 'control\.update-operation.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         try{
+            [void](Assert-PosApplicationDeliveryCapacity $m $manager $PackageDirectory)
             $tool=Join-Path (Split-Path -Parent $PSScriptRoot) 'pos-application-plan.php'
             $ledger=Invoke-PosSql $m 'SELECT version FROM ospos_migrations ORDER BY version;' '' $m.state.database 120
             $measured=(Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$tool,'schema') -InputText ($ledger+"`n")).Output|ConvertFrom-Json
             [void](Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$tool,'prepare',$i.root,$PackageDirectory,[string]$measured.schema_version) -TimeoutSeconds 600)
+            [void](Assert-PosApplicationDeliveryCapacity $m $manager $PackageDirectory)
         }finally{$preLease.Dispose()}
         $network=Get-PosLanInterface $lan.ip
         $rec=New-PosLanUpdateContinuation $i.root $i.state $lan

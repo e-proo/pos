@@ -287,6 +287,24 @@ function Import-PosRuntimeDelivery([object]$I,[string]$Manager,[string]$Folder){
     $verified=Confirm-PosRuntimeDelivery $I $Manager $target
     [pscustomobject]@{state='verified_import';package_type='runtime';delivery=$target;id=$verified.id;version=$verified.version;notes=$verified.notes;components=$verified.components;archive_bytes=$verified.archive_bytes;space=$verified.space;active=$false}
 }
+# Use the independently verified current manager module. This capacity
+# implementation can advance with the manager without replacing the fixed bootstrap.
+function Get-PosReadOnlyApplicationOffer([object]$I,[string]$Manager,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0){
+    $modulePath=Join-Path $Manager 'windows\PosRuntimeNative.psm1';Assert-PosGatewayPath $modulePath
+    $mod=Import-Module -Name $modulePath -PassThru
+    $cmd=$mod.ExportedCommands['Get-PosApplicationNativeOffer']
+    if(-not $cmd){throw 'Manager update required for verified application capacity.'}
+    & $cmd $I $Manager $Catalog $Package $Manifest $RemainingDownload $DeliveryCopy
+}
+function Assert-PosApplicationDeliveryCapacity([object]$I,[string]$Manager,[string]$Folder,[long]$Copy=0){
+    $source=Get-Item -LiteralPath $Folder -Force
+    $items=@(Get-ChildItem -LiteralPath $Folder -Force|Sort-Object Name)
+    if(-not $source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($items.Name -join ',') -cne 'catalog.json,manifest.json,package.json,release.zip' -or @($items|Where-Object{$_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}).Count){throw 'Exact regular application delivery files required.'}
+    $offer=Get-PosReadOnlyApplicationOffer $I $Manager (Join-Path $Folder 'catalog.json') (Join-Path $Folder 'package.json') (Join-Path $Folder 'manifest.json') 0 $Copy
+    if((Get-Item -LiteralPath (Join-Path $Folder 'release.zip')).Length -ne $offer.archive_bytes){throw 'Application archive differs from signed size.'}
+    Assert-PosRuntimeOfferCapacity $offer
+    $offer
+}
 function Get-PosReadOnlyManagerOffer([object]$I,[string]$Catalog,[string]$Package,[string]$Manifest,[long]$RemainingDownload=0,[long]$DeliveryCopy=0,[string]$Delivery=''){
     $modulePath=Join-Path $I.root 'bootstrap\windows\PosRuntimeNative.psm1';Assert-PosGatewayPath $modulePath
     $mod=Import-Module -Name $modulePath -PassThru
@@ -375,8 +393,11 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
                     $preview=Get-PosReadOnlyManagerOffer $I $catalog $envelope $manifest $remaining $copy
                     [pscustomobject]@{index=$n;package_type='manager';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$entry.archive_sha256;envelope_sha256=$entry.envelope_sha256;space=$preview.space;compatible=$true}
                 }else{
-                    $preview=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'preview',$I.root,$catalog,$envelope,[string]$Schema) -TimeoutSeconds 120).Output|ConvertFrom-Json
-                    [pscustomobject]@{index=$n;package_type='application';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$preview.archive_sha256;envelope_sha256=$preview.envelope_sha256;migration=$preview.migration;compatible=$true}
+                    $manifest=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $files["p$n.manifest.json"]
+                    $remaining=Get-PosGatewayRemainingBytes $I.root $files["p$n.zip"]
+                    $copy=Get-PosGatewayDeliveryCopyBytes $I.root $entry.envelope_sha256 $files['catalog.json'].sha $files["p$n.zip"]
+                    $preview=Get-PosReadOnlyApplicationOffer $I $Manager $catalog $envelope $manifest $remaining $copy
+                    [pscustomobject]@{index=$n;package_type='application';id=$preview.id;sequence=$preview.sequence;version=$preview.version;notes=$preview.notes;archive_bytes=$preview.archive_bytes;archive_sha256=$preview.archive_sha256;envelope_sha256=$preview.envelope_sha256;migration=$preview.migration;space=$preview.space;compatible=$true}
                 }
             }catch{
                 [pscustomobject]@{index=$n;package_type=$entry.package_type;id=$entry.release_id;sequence=$entry.sequence;archive_bytes=$entry.archive_bytes;envelope_sha256=$entry.envelope_sha256;compatible=$false}
@@ -405,8 +426,10 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         $before=Get-PosReadOnlyManagerOffer $I $catalog $map['package.json'] $map['manifest.json'] $remaining $copy
         Assert-PosRuntimeOfferCapacity $before
     }else{
-        # Refuse to download the application payload if a new manager or another dependency is required.
-        [void](Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'preview',$I.root,$catalog,$map['package.json'],[string]$Schema) -TimeoutSeconds 120)
+        $remaining=Get-PosGatewayRemainingBytes $I.root $archiveFile
+        $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
+        $before=Get-PosReadOnlyApplicationOffer $I $Manager $catalog $map['package.json'] $map['manifest.json'] $remaining $copy
+        Assert-PosRuntimeOfferCapacity $before
     }
     $map['release.zip']=Receive-PosGatewayFile $I.root $identity ([string]$offer.release) $archiveFile
     if($p.package_type -ceq 'runtime'){
@@ -416,6 +439,10 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
     }elseif($p.package_type -ceq 'manager'){
         $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
         $after=Get-PosReadOnlyManagerOffer $I $catalog $map['package.json'] $map['manifest.json'] 0 $copy
+        Assert-PosRuntimeOfferCapacity $after
+    }else{
+        $copy=Get-PosGatewayDeliveryCopyBytes $I.root $p.envelope_sha256 $files['catalog.json'].sha $archiveFile
+        $after=Get-PosReadOnlyApplicationOffer $I $Manager $catalog $map['package.json'] $map['manifest.json'] 0 $copy
         Assert-PosRuntimeOfferCapacity $after
     }
     foreach($name in @('catalog.json','package.json','manifest.json','release.zip')){
@@ -432,10 +459,11 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
         $verified|Add-Member -NotePropertyName delivery -NotePropertyValue $folder
         return $verified
     }
+    $ready=Assert-PosApplicationDeliveryCapacity $I $Manager $folder
     $prepared=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,$plan,'prepare',$I.root,$folder,[string]$Schema) -TimeoutSeconds 600).Output|ConvertFrom-Json
-    [pscustomobject]@{state='verified_download';package_type='application';delivery=$folder;id=$prepared.id;version=$prepared.version;notes=$prepared.notes;archive_bytes=$prepared.archive_bytes;mode=$prepared.mode;active=$false}
+    [pscustomobject]@{state='verified_download';package_type='application';delivery=$folder;id=$prepared.id;version=$prepared.version;notes=$prepared.notes;archive_bytes=$prepared.archive_bytes;mode=$prepared.mode;space=$ready.space;active=$false}
 }
-Export-ModuleMember -Function Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance,Import-PosRuntimeDelivery,Import-PosManagerDelivery,Get-PosGatewayRemainingBytes,Get-PosGatewayDeliveryCopyBytes
+Export-ModuleMember -Function Assert-PosApplicationDeliveryCapacity,Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance,Import-PosRuntimeDelivery,Import-PosManagerDelivery,Get-PosGatewayRemainingBytes,Get-PosGatewayDeliveryCopyBytes
 
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){

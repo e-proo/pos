@@ -187,6 +187,16 @@ final class PosUpdateTrustStore
         });
     }
 
+    /** Authenticate a prospective catalog + exact signed manifest without observing either. */
+    public static function previewApplicationManifest(string $directory,string $anchor,string $catalog,string $package,array $installed,string $manifest,int $now): array
+    {
+        return self::operate($directory,$anchor,$now,static function(array $old)use($catalog,$package,$installed,$manifest,$now):array{
+            $accepted=PosUpdateTrust::acceptCatalog($old['root'],$catalog,$old['state'],$now);
+            $result=PosUpdateTrust::authorizePackage($old['root'],$catalog,$package,$accepted['state'],$installed,'application',$now);
+            return ['state'=>$old['state'],'package'=>$result['package']]+PosRelease::boundApplicationSize($manifest,$result['package']);
+        });
+    }
+
     /**
      * Read-only archive validation and persist verified package high-water.
      * Stage 47 supports the existing application ZIP format only; other

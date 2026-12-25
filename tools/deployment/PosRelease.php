@@ -369,6 +369,14 @@ final class PosRelease
         return $manifest;
     }
 
+    /** Signed manifest-only size inventory. No payload download or activation. */
+    public static function boundApplicationSize(string $manifestPath, array $authorized): array
+    {
+        $manifest = self::boundManifest($manifestPath, $authorized);
+        foreach (array_keys($manifest['files']) as $path) self::auditApplicationPath($path);
+        return ['expanded_bytes' => array_sum(array_column($manifest['files'], 'bytes')), 'file_count' => count($manifest['files'])];
+    }
+
     public static function verifyBoundApplication(string $archive, string $manifestPath, array $authorized, bool $strict = false): array
     {
         $manifest = self::boundManifest($manifestPath, $authorized);
