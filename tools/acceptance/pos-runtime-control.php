@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+// Reuse only the fully verified synthetic package fixture, not native runtime.
+require __DIR__.'/pos-runtime-package.php';
+require dirname(__DIR__).'/deployment/PosRuntimeControl.php';
+
+$baseChecks=$n;
+$descriptor=$install.'/control/update-trust.json';$original=file_get_contents($descriptor);
+$gate=$install.'/config/apache/update-block.flag';
+$target=$rt;$target['php']='8.4.29';
+$financial=str_repeat('a',64);
+function advanceRuntime(string $id,string $phase,array $proof):array{
+    global $install;return PosRuntimeControl::advance($install,$id,$phase,['transaction'=>$id]+$proof);
+}
+function beginRuntime():array{global $install,$delivery,$schema,$rt,$now;return PosRuntimeControl::begin($install,$delivery,$schema,$rt,$now);}
+function openGate(string $id):void{global $gate;put($gate,json_encode(['transaction'=>$id,'since'=>gmdate('c')],JSON_THROW_ON_ERROR));}
+function probe(string $id):void{global $target,$p;advanceRuntime($id,'probe_verified',['manifest_sha256'=>$p['candidate']['manifest_sha256'],'runtime_versions'=>$target,'isolated'=>true,'http_ready'=>true]);}
+function backup(string $id):void{
+    global $financial;openGate($id);advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]);
+    advanceRuntime($id,'backup_verified',['verified'=>true,'backup_sha256'=>str_repeat('b',64),'financial_digest'=>$financial]);
+    advanceRuntime($id,'switching',['rollback_material_ready'=>true,'candidate_rechecked'=>true]);
+}
+function healthProof(string $digest):array{global $target,$schema;return ['runtime_versions'=>$target,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'service_identity_preserved'=>true,'financial_digest'=>$digest];}
+function finishedProof(string $id,array $versions):array{global $schema;return ['transaction'=>$id,'runtime_versions'=>$versions,'schema'=>$schema,'traffic_ready'=>true,'http_ready'=>true,'services_ready'=>true];}
+$p=beginRuntime();$id=$p['transaction'];
+check(PosRuntimeControl::status($install)['direction']==='precommit'&&file_get_contents($descriptor)===$original,'begin runtime journals inactive generation without touching descriptor');
+deny(fn()=>PosApplicationPlan::prepare($install,$delivery,$schema,$now),'application preparation refuses runtime pending');
+deny(fn()=>PosApplicationPlan::recheck($install,$delivery.'/catalog.json',$delivery.'/package.json',$schema,$now),'application recheck refuses runtime pending');
+deny(fn()=>beginRuntime(),'pending runtime transaction blocks another');
+deny(fn()=>PosRuntimeControl::commit($install,$id,$schema,$target,$now),'commit before isolated probe/health denied');
+deny(fn()=>advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]),'cannot skip isolated probe');
+deny(fn()=>advanceRuntime($id,'probe_verified',['manifest_sha256'=>$p['candidate']['manifest_sha256'],'runtime_versions'=>$target,'isolated'=>false,'http_ready'=>true]),'unisolated probe denied');
+probe($id);
+deny(fn()=>advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]),'missing actual gate denied');
+openGate(str_repeat('0',32));deny(fn()=>advanceRuntime($id,'maintenance_closed',['open_shifts'=>0,'web_stopped'=>true]),'another transaction gate denied');
+openGate($id);deny(fn()=>advanceRuntime($id,'maintenance_closed',['open_shifts'=>1,'web_stopped'=>true]),'open shift denied');
+backup($id);
+deny(fn()=>advanceRuntime($id,'switched_locked',healthProof(str_repeat('c',64))),'financial reconciliation mismatch denies runtime health');
+check(PosRuntimeControl::status($install)['state']==='switching','precommit interruption classified for rollback');
+advanceRuntime($id,'rollback_pending',['reason'=>'interrupted']);
+deny(fn()=>advanceRuntime($id,'rolled_back_locked',['runtime_versions'=>$target,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'financial_digest'=>$financial]),'wrong rollback runtime rejected');
+advanceRuntime($id,'rolled_back_locked',['runtime_versions'=>$rt,'schema'=>$schema,'http_ready'=>true,'services_ready'=>true,'financial_digest'=>$financial]);
+check(PosRuntimeControl::abort($install,$id)['state']==='aborted'&&file_get_contents($descriptor)===$original,'precommit rollback leaves original pointer intact');
+deny(fn()=>PosRuntimeControl::finish($install,$id,finishedProof($id,$rt)),'cannot release pending marker while gate closed');
+unlink($gate);
+check(PosRuntimeControl::finish($install,$id,finishedProof($id,$rt))['traffic_ready']&&!file_exists($install.'/control/runtime-pending.json'),'terminal rollback reopens only after explicit health proof');
+$p=beginRuntime();$id=$p['transaction'];probe($id);backup($id);
+advanceRuntime($id,'switched_locked',healthProof($financial));
+deny(fn()=>PosRuntimeControl::commit($install,$id,$schema,$rt,$now),'old measured version cannot commit candidate');
+$exe=$p['candidate']['path'].'/php/php.exe';$old=file_get_contents($exe);put($exe,'tampered');
+deny(fn()=>PosRuntimeControl::commit($install,$id,$schema,$target,$now),'candidate rechecked before atomic runtime pointer');
+put($exe,$old);
+$committed=PosRuntimeControl::commit($install,$id,$schema,$target,$now);
+$d=PosUpdateTrust::decodeCanonical(file_get_contents($descriptor));
+check($committed['active']&&$d['runtime_sequence']===2&&$d['runtime_versions']['php']==='8.4.29'&&$d['manager_version']==='2.0.0'&&$d['runtime_component_proofs']['php']['manifest_sha256']===$p['candidate']['manifest_sha256'],'atomic runtime pointer preserves manager and records exact proof');
+deny(fn()=>PosRuntimeControl::abort($install,$id),'committed runtime cannot roll back automatically');
+// Simulate power loss after pointer switch but before final commit event publication.
+$work=$install.'/control/runtime-work-'.$id;
+$events=glob($work.'/??????.json');sort($events,SORT_STRING);unlink(end($events));
+check(PosRuntimeControl::status($install)['direction']==='postcommit','interrupted committed pointer classified forward');
+check(PosRuntimeControl::commit($install,$id,$schema,$target,$now)['state']==='committed','postcommit recovery records forward completion');
+unlink($gate);
+deny(fn()=>PosRuntimeControl::finish($install,$id,finishedProof($id,$rt)),'incorrect final measured runtime denied');
+check(PosRuntimeControl::finish($install,$id,finishedProof($id,$target))['state']==='committed','only final healthy reopened traffic clears marker');
+check(file_get_contents($install.'/data/marker')==='business unchanged'&&file_get_contents($install.'/runtime/marker')==='runtime unchanged','journal itself never edits runtime binaries or business data');
+echo 'Runtime control acceptance: '.($n-$baseChecks).' additional checks passed.'.PHP_EOL;

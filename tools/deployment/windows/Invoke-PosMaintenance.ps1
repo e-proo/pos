@@ -18,7 +18,7 @@ Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($CenterLayoutProbe -and $Action -ne 'Center'){throw 'Layout probe is only valid for the maintenance center.'}
 $bootstrap=Split-Path -Parent $PSScriptRoot
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1','PosVcRuntime.psm1')){Import-Module (Join-Path $PSScriptRoot $module)}
-$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -in @('Recover','Status','Center','CenterStatus'))
+$i=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate:$($Action -in @('Recover','Status','Center','CenterStatus')) -AllowRuntimePending:$($Action -in @('Status','Center','CenterStatus'))
 if((Resolve-Path -LiteralPath $bootstrap).ProviderPath -cne (Join-Path $i.root 'bootstrap')){throw 'Run fixed launcher from the protected installation bootstrap.'}
 function Assert-Protected([string]$Path){
     $item=Get-Item -LiteralPath $Path -Force
@@ -105,12 +105,12 @@ try{
     function ManagerScript([string]$Name,[hashtable]$Arguments){$script=Join-Path $managerWindows $Name;& $script @Arguments}
     switch($Action){
         'Status'{
-            [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'));manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
+            [pscustomobject]@{manager=$current.version;manager_sequence=$current.sequence;application_sequence=$i.state.sequence;domain=$current.domain;gateway_configured=(Test-Path -LiteralPath (Join-Path $i.root 'control\gateway-identity.dpapi'));manager_pending=(Test-Path (Join-Path $i.root 'control\manager-pending.json'));runtime_pending=(Test-Path (Join-Path $i.root 'control\runtime-pending.json'));lan_continuation_pending=(Test-Path (Join-Path $i.root 'control\update-lan-continuation.json'))}|ConvertTo-Json
         }
         'CenterStatus'{
             $services=@(foreach($name in @($i.state.apache_service,$i.state.mariadb_service)){$svc=Get-Service -Name $name -ErrorAction SilentlyContinue;if($svc){[string]$svc.Status}else{'Missing'}})
             $pending=(Test-Path -LiteralPath $i.gate) -or (Test-Path -LiteralPath (Join-Path $i.root 'control\manager-pending.json')) -or (Test-Path -LiteralPath (Join-Path $i.root 'control\update-lan-continuation.json'))
-            if(Test-Path -LiteralPath (Join-Path $i.root 'control\lan-pending.json')){$pending=$true}
+            if((Test-Path -LiteralPath (Join-Path $i.root 'control\lan-pending.json')) -or (Test-Path -LiteralPath (Join-Path $i.root 'control\runtime-pending.json'))){$pending=$true}
             foreach($dir in Get-ChildItem -LiteralPath (Join-Path $i.root 'control') -Directory -Force){
                 if($dir.Name -match '^[a-f0-9]{32}$'){$events=@(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File|Sort-Object Name);if(-not $events.Count -or (Get-Content -LiteralPath $events[-1].FullName -Raw|ConvertFrom-Json).state -notin @('committed','aborted')){$pending=$true}}
             }

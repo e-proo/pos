@@ -22,3 +22,7 @@
 4. آلية الإدراج في catalog/نشر runtime والواجهة، اختبار حزمة فعلية من نسخة أقدم إلى أحدث، فشل مصطنع وتراجع، بقاء بيانات البيع والمخزون والذمم والموردين والصندوق والخدمة الأخرى، الاحتفاظ الآمن بالأجيال، دليل الفني. القبول الميداني POS-56 منفصل.
 
 لا ادعاء بأن staging هو ترقية runtime فعلية؛ لا تفعيل قبل اكتمال transaction + real Windows acceptance.
+
+### الدفعة الثانية: نواة معاملة runtime (قبول محلي، دون تشغيل خدمات)
+
+PosRuntimeControl يضيف سجلًا hash-linked ومؤشر pending محميًا، يربط original/next descriptor والمغلف والـcatalog وبصمة التطبيق، يرفض تزامن manager/app/runtime، ويحتفظ بأدلة كل انتقال. isolated probe → إغلاق الوردية/gate المملوك للمعاملة → backup verified وfinancial digest → switching مع مادة rollback → switched_locked وقياس الإصدارات الفعلية/HTTP/services/schema/تطابق المال → commit ذري لمؤشر update-trust.json، ثم إثبات فتح الخدمة وإزالة pending. اختلاف المؤشر أو الأدلة يرفض؛ precommit rollback لا يغير المؤشر، postcommit recovery يسير للأمام ولا يعيد قواعد بيانات قديمة. Shared VC activation يبقى مسارًا مستقلاً ولا يدخل معاملة تبديل runtime قبل معالجة restart. أُضيف حظر pending إلى launcher وGet-PosLanInstall ومسارات التطبيق والمدير، مع بقاء status read-only. ملفات bootstrap محدثة للbaseline ما قبل التجاري؛ لا تشغيل RuntimeApply بعد. **25 نقطة إضافية لـruntime control** تشمل رفض gate/وردية/backup/financial mismatch، رفض اختلاف القياس والحزمة، استرداد ما بعد تبديل المؤشر وقبل الحدث الختامي، رفض rollback بعد commit، وعدم تغيير ملفات البيانات. 

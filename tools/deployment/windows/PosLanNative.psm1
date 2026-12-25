@@ -12,10 +12,11 @@ function Get-PosLanInterface([string]$Ip){
     foreach($firewall in Get-NetFirewallProfile -PolicyStore ActiveStore){if([string]$firewall.Enabled -ne 'True' -or [string]$firewall.DefaultInboundAction -ne 'Block'){throw 'All Windows Firewall profiles must be enabled with default inbound Block. No setting was changed.'}}
     [pscustomobject]@{ip=$Ip;prefix=[int]$address.PrefixLength;alias=[string]$address.InterfaceAlias}
 }
-function Get-PosLanInstall([string]$Root,[switch]$AllowPendingUpdate){
+function Get-PosLanInstall([string]$Root,[switch]$AllowPendingUpdate,[switch]$AllowRuntimePending){
     $path=(Resolve-Path -LiteralPath $Root).ProviderPath
     if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe installation root.'}
     if(Test-Path -LiteralPath (Join-Path $path 'control\FAILED.json')){throw 'Installation failure marker exists; recover first.'}
+    if(-not $AllowRuntimePending -and (Test-Path -LiteralPath (Join-Path $path 'control\runtime-pending.json'))){throw 'Runtime maintenance pending; recover it before any other operation.'}
     $state=[IO.File]::ReadAllText((Join-Path $path 'control\installed.json'))|ConvertFrom-Json
     if($state.state -ne 'ready_local_only' -or [string]$state.apache_service -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,24}-Apache$'){throw 'Expected a completed local POS installation.'}
     $httpd=Join-Path $path 'runtime\apache\bin\httpd.exe';$service=Get-CimInstance Win32_Service -Filter "Name='$($state.apache_service)'"

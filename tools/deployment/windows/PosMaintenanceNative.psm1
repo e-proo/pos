@@ -2,8 +2,8 @@
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'PosNative.psm1')
 Import-Module (Join-Path $PSScriptRoot 'PosLanNative.psm1')
-function Get-PosMaintenanceInstall([string]$InstallRoot,[switch]$AllowPendingUpdate){
-    $i=Get-PosLanInstall $InstallRoot -AllowPendingUpdate:$AllowPendingUpdate
+function Get-PosMaintenanceInstall([string]$InstallRoot,[switch]$AllowPendingUpdate,[switch]$AllowRuntimePending){
+    $i=Get-PosLanInstall $InstallRoot -AllowPendingUpdate:$AllowPendingUpdate -AllowRuntimePending:$AllowRuntimePending
     # Gate is admin-writable, read-only to Apache. Never restart an interrupted update blindly.
     [pscustomobject]@{root=$i.root;state=$i.state;httpd=$i.httpd;php=$i.php;php_ini=$i.php_ini;apache_config=$i.apache_config;env_file=$i.env_file;gate=(Join-Path $i.root 'config\apache\update-block.flag');log=(Join-Path $i.root 'logs\installer\maintenance.log');client=(Join-Path $i.root 'runtime\mariadb\bin\mariadb.exe');dump=(Join-Path $i.root 'runtime\mariadb\bin\mariadb-dump.exe');root_client=(Join-Path $i.root 'config\admin\root-client.ini');key=(Join-Path $i.root 'config\admin\backup.key')}
 }

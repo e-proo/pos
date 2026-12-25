@@ -37,6 +37,21 @@ $after=@($hashPaths|ForEach-Object{(Get-FileHash -LiteralPath $_).Hash})
 $svcAfter=@(Get-CimInstance Win32_Service|Where-Object {$_.Name -in @("$prefix-Apache","$prefix-MariaDB")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress)
 if(($before -join ',') -cne ($after -join ',') -or ($svc -join ',') -cne ($svcAfter -join ',')){throw 'Manager update changed app, database config, runtime or running service identity.'}
 Write-Host 'PASS manager 1 to 2 independent update; application, database, runtime, service PIDs unchanged.'
+# Exercise pending-runtime barrier on the actual installed fixed launcher;
+# no service or financial change, marker is disposable test evidence only.
+$runtimeMarker=Join-Path $root 'control\runtime-pending.json'
+try{
+    [IO.File]::WriteAllText($runtimeMarker,'{}',[Text.UTF8Encoding]::new($false))
+    if(-not (Status).runtime_pending){throw 'Fixed status does not recognize runtime pending.'}
+    $pendingCenter=& $launcher -InstallRoot $root -Action CenterStatus|ConvertFrom-Json
+    if(-not $pendingCenter.pending){throw 'Maintenance center does not recognize runtime pending.'}
+    foreach($action in @('Check','Download','Import','Apply','Backup','ManagerUpdate','Recover','ResumeLan')){
+        $denied=$false
+        try{& $launcher -InstallRoot $root -Action $action|Out-Null}catch{$denied=$_.Exception.Message -like '*Runtime maintenance pending*'}
+        if(-not $denied){throw "Runtime pending did not deny other maintenance action: $action"}
+    }
+    Write-Host 'PASS actual runtime pending barrier blocks eight other maintenance actions; read-only status retained.'
+}finally{if(Test-Path -LiteralPath $runtimeMarker){Remove-Item -LiteralPath $runtimeMarker -Force}}
 $center= & $launcher -InstallRoot $root -Action CenterStatus|ConvertFrom-Json
 if($center.state -cne 'center_status' -or $center.manager -cne '2.0.0' -or $center.application_sequence -ne 1 -or -not $center.http_ready -or $center.pending -or $center.open_shifts -ne 0 -or -not $center.runtime.php){throw 'Maintenance center read-only status mismatch.'}
 $centerRecord=[IO.File]::ReadAllText((Join-Path $root 'control\center-shortcut.json'),[Text.Encoding]::UTF8)|ConvertFrom-Json

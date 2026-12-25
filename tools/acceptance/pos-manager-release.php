@@ -56,6 +56,9 @@ deny(fn()=>PosManagerControl::prepare($install,$d1,$schema,$now),'manager replay
 put($src.'/windows/Get-PosWindowsStatus.ps1','fixture version 2');
 $two=PosManagerRelease::build($src,'2.0.0',str_repeat('d',40),2,$out,$epoch);
 $d2=delivery($two,2,'1.0.0',2);
+put($install.'/control/runtime-pending.json','fixture');
+deny(fn()=>PosManagerControl::prepare($install,$d2,$schema,$now),'manager update refuses pending runtime transaction');
+unlink($install.'/control/runtime-pending.json');
 $raw=file_get_contents($d2.'/release.zip');put($d2.'/release.zip',str_repeat('x',strlen($raw)));
 deny(fn()=>PosManagerControl::prepare($install,$d2,$schema,$now),'corrupt manager rejected');put($d2.'/release.zip',$raw);
 $p=PosManagerControl::prepare($install,$d2,$schema,$now);

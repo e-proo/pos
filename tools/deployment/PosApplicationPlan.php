@@ -113,6 +113,7 @@ final class PosApplicationPlan
     /** Verify against current signed catalogs, stage/reuse exact inactive candidate and classify. */
     public static function prepare(string $installation,string $delivery,int $schema,int $now):array
     {
+        if(file_exists($installation.'/control/runtime-pending.json')||is_link($installation.'/control/runtime-pending.json'))self::fail('Runtime maintenance pending; recover it first.');
         $x=self::local($installation,$schema);$b=PosApplicationPackage::bundle($delivery);
         $verified=PosUpdateTrustStore::prepareApplication($x['trust'],$x['anchor'],$b['catalog'],$b['package'],$x['context'],$b['archive'],$b['manifest'],null,$now);
         $p=PosUpdateTrust::payload($b['package']);
@@ -130,6 +131,7 @@ final class PosApplicationPlan
     /** Immediately before switching: verify the same bytes under current trust, not a remembered green check. */
     public static function recheck(string $installation,string $catalogPath,string $packagePath,int $schema,int $now):array
     {
+        if(file_exists($installation.'/control/runtime-pending.json')||is_link($installation.'/control/runtime-pending.json'))self::fail('Runtime maintenance pending; recover it first.');
         $x=self::local($installation,$schema);
         $catalog=PosUpdateTrust::read($catalogPath);$package=PosUpdateTrust::read($packagePath);
         $v=PosUpdateTrustStore::recheckApplication($x['trust'],$x['anchor'],$catalog,$package,$x['context'],self::protectedPath($x['root'],'releases',true),$now);

@@ -11,10 +11,10 @@ final class PosManagerRelease
 {
     public const FILES=[
         'PosApplicationPackage.php','PosApplicationPlan.php','PosCandidateDatabase.php','PosDatabaseSnapshot.php',
-        'PosFullBackup.php','PosLanCertificate.php','PosRelease.php','PosRuntimePackage.php','PosRuntimePlan.php','PosUpdateJournal.php','PosUpdateTrust.php',
+        'PosFullBackup.php','PosLanCertificate.php','PosRelease.php','PosRuntimeControl.php','PosRuntimePackage.php','PosRuntimePlan.php','PosUpdateJournal.php','PosUpdateTrust.php',
         'PosUpdateTrustStore.php','PosWindowsConfig.php','PosWindowsLanConfig.php',
         'pos-application-package.php','pos-application-plan.php','pos-backup.php','pos-candidate.php','pos-full-backup.php',
-        'pos-lan-cert.php','pos-lan-config.php','pos-lan-probe.php','pos-release.php','pos-runtime-package.php','pos-update-journal.php','pos-windows-config.php',
+        'pos-lan-cert.php','pos-lan-config.php','pos-lan-probe.php','pos-release.php','pos-runtime-control.php','pos-runtime-package.php','pos-update-journal.php','pos-windows-config.php',
         'windows/Disable-PosLanHttps.ps1','windows/Enable-PosLanHttps.ps1','windows/Export-PosRecoveryKey.ps1',
         'windows/Get-PosWindowsStatus.ps1','windows/Invoke-PosFullBackup.ps1','windows/Invoke-PosRelease.ps1',
         'windows/PosLanNative.psm1','windows/PosLanUpdateNative.psm1','windows/PosMaintenanceNative.psm1','windows/PosNative.psm1','windows/PosVcRuntime.psm1',

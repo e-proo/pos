@@ -62,7 +62,7 @@ final class PosManagerControl
             $trust=$r.'/control/update-trust';
             if(!is_dir($trust))PosUpdateTrustStore::initialize($trust,$rootRaw,$anchor,$domain,$now);
             else PosUpdateTrustStore::status($trust,$anchor,$now);
-            foreach([$r.'/control/update-candidates',$r.'/managers'] as $path){if(is_link($path)||(!is_dir($path)&&!mkdir($path,0700)))self::fail('Cannot provision protected manager storage.');}
+            foreach([$r.'/control/update-candidates',$r.'/control/runtime-candidates',$r.'/managers'] as $path){if(is_link($path)||(!is_dir($path)&&!mkdir($path,0700)))self::fail('Cannot provision protected manager storage.');}
             return self::prepareLocked($r,$d,$delivery,$schema,$now,true);
         });
     }
@@ -72,7 +72,7 @@ final class PosManagerControl
         });
     }
     private static function prepareLocked(string $r,array $d,string $delivery,int $schema,int $now,bool $initial):array{
-        if(file_exists($r.'/control/manager-pending.json'))self::fail('Recover pending manager pointer transaction before another update.');
+        if(file_exists($r.'/control/manager-pending.json')||file_exists($r.'/control/runtime-pending.json'))self::fail('Recover pending manager/runtime pointer transaction before another update.');
         $b=PosApplicationPackage::bundle($delivery);
         $result=PosUpdateTrustStore::prepareManager($r.'/control/update-trust',$d['anchor_sha256'],$b['catalog'],$b['package'],self::installed($r,$d,$schema),$b['archive'],$b['manifest'],$r.'/managers',$now);
         $p=$result['candidate'];
