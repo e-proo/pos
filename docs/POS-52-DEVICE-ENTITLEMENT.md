@@ -1,6 +1,6 @@
 # POS-52 — تفعيل أجهزة المتاجر والصلاحيات والتحديث
 
-**قبول جارٍ؛ TEST فقط.** لا عميل حقيقي أو اسم متجر أو تسجيل خدمة إنتاجية. لا تغيير في تطبيق POS، قاعدة المحل، بيانات المبيعات، ولا توقيع إنتاجي. تعتمد البوابة على المخزن الخاص وعقد POS-51.
+**قبول هندسي ناجح؛ TEST فقط.** لا عميل حقيقي أو اسم متجر أو تسجيل خدمة إنتاجية. لا تغيير في تطبيق POS، قاعدة المحل، بيانات المبيعات، ولا توقيع إنتاجي. تعتمد البوابة على المخزن الخاص وعقد POS-51.
 
 ## التدفق
 
@@ -22,3 +22,13 @@
 ## الاختبارات
 
 محلي Node24: إعادة قبول gateway POS-51 + تسجيل/تضارب code/Replay/customer A-B/الدعم/credential rotation/expiry/replacement/suspend/revoke في SQLite وMiniflare D1/R2، streaming 204MB. PHPManager/Plan regression 18 +19، parser PowerShell 7 محلي (syntax فقط لا يدّعي Windows DPAPI). Windows native CI: تثبيت manager 1 ثم 2، root مستقل، actual TLS localhost gateway يحمل app-2 الموقعة نفسها، activation، تلاعب ciphertext DPAPI مرفوض، قطع stream عمدًا ثم Range حقيقي، SHA واستيراد حسب root، rotate/revoke، ثبات PIDs وinstalled.json وlogin، Apply صريح، backup مجدول ثم إزالة المختبر. لا قبول حتى CI Windows الفعلي.
+
+
+## القبول النهائي — 25 ديسمبر 2026
+
+**نجح القبول الهندسي في TEST، وليس إطلاقًا تجاريًا.** exact source `a51af11845be6c82dd613c3778f246ce811971d7`.
+
+- [مختبر Windows الفعلي](https://github.com/e-proo/pos/actions/runs/51715644784)، job 159869920193، جميع الخطوات PASS: تسجيل HTTPS عبر شهادة localhost اختبارية موثوقة مع تحقق TLS المعتاد، DPAPI ورفض العبث، كشف catalog موقع، قطع التنزيل واستئنافه عبر Range والتحقق الكامل، تدوير credential وإلغاؤه مع بقاء الخدمات وPOS المحلي سالمين، apply عبر fixed launcher، النسخ التلقائي بعد تحديث manager، عزل Apache السابق.
+- [Gateway TEST](https://github.com/e-proo/pos/actions/runs/51715644749): 13/13 مجموعات Node/PHP integration، zero vulnerabilities. [Foundation Linux/Windows](https://github.com/e-proo/pos/actions/runs/51715644869) ناجح. السبعة مسارات للـSHA المطابق ناجحة، بما فيها 16/16 مصفوفة PHP/DB. [CI evidence](acceptance/POS-53-CI-EVIDENCE.json).
+- [Artifact مختبر Windows](https://github.com/e-proo/pos/actions/runs/51715644784/artifacts/17822121865)، 204,471,202 bytes، SHA-256 `4faf125602a11f0a9a0ad688157ad71973185bced4db7932284924b9e71f4e31`؛ يتضمن pos52-evidence.json. هذا artifact مؤقت، test keys فقط؛ لم يُسجل متجر فعلي أو تُنشر حزمة تجارية.
+- التصحيحات المثبتة: schema timestamp من 14 رقمًا يمر بـInt64، اختبار الشهادة غير تفاعلي في runner المعزول فقط، وتزامن تأكيد النسخ الاحتياطي دون سباق. لا تعطيل لآليات الحماية الإنتاجية.

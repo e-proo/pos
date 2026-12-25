@@ -1,6 +1,6 @@
 # POS-53 — اعتماد الإصدار من محطة الناشر
 
-**الدفعة الأولى قيد التنفيذ، TEST/offline فقط.** لا مفتاح إنتاج، لا إصدار تجاري، لا تغيير default branch أو نشر تلقائي. POS-52 بانتظار اختبار Windows لأن GitHub علق Actions على fork بسبب كثافة الاستخدام. لا ندمج إلى master أو نتجاوز هذا القيد.
+**قبول هندسي ناجح في TEST؛ لا اعتماد نشر تجاري.** لا مفتاح إنتاج، لا إصدار تجاري، لا تغيير default branch أو نشر تلقائي. نتائج Windows والـCI المطابق مثبتة أدناه، ولا ندمج إلى master.
 
 ## 1. مرشح build صريح (لا ينشر)
 
@@ -42,3 +42,22 @@
 - Stable يتطلب Beta منشورة فعليًا على رأس القناة مع exact artifact/CI/manifest/archive/release/sequence وإثبات قبول موقع بعد نشرها. إعادة الفحص عند publish تمنع ترقية Beta مسحوبة أو مستبدلة بعد الاعتماد. بعد النشر المستقل يمكن سحب كل قناة على حدة. الكائنات content-addressed immutable؛ الأدلة الإدارية في مخزن خاص ولا تُرجع للعميل.
 - الاختبار: **13/13** مجموعات Node على SQLite وMiniflare D1/R2 الحقيقي المحلي، actual PHP pinned root + catalog/package + reviewer/owner، سباق نشر، pilot وتوسع بنفس envelope، stable promotion، منع fixture bypass ورفض token الجهاز، سحب grant، استعادة SQLite/R2 مستقلة، رفض نشر Stable بعد سحب Beta.
 - بعد إعادة تفعيل GitHub: marker **3.4.5-lab.pos53** فقط للـunsigned test candidate على SHA نفسه، ليس إصداراً تجارياً ولا يخصص sequence للواقع. لا إغلاق حتى نتائج exact CI وWindows actual. تشغيل إنتاجي وrotation chain والحماية التشغيلية خارج نطاق هذا الاختبار المعزول.
+
+
+## 6. القبول النهائي — 25 ديسمبر 2026
+
+**PASS هندسي على نفس SHA `a51af11845be6c82dd613c3778f246ce811971d7`**، وليس توقيعًا أو نشرًا تجاريًا.
+
+| مسار | النتيجة |
+|---|---|
+| [PHPUnit PHP/DB](https://github.com/e-proo/pos/actions/runs/51715644766) | 16/16 ناجحة (PHP 8.2–8.5، MariaDB 10.6/10.11 وMySQL 8.0/8.4) |
+| [Coding Standards](https://github.com/e-proo/pos/actions/runs/51715644852) | 4/4 |
+| [PHP Lint / Rector](https://github.com/e-proo/pos/actions/runs/51715644844) | 5/5 |
+| [Foundation](https://github.com/e-proo/pos/actions/runs/51715644869) | Ubuntu + Windows ناجحان |
+| [Native Windows](https://github.com/e-proo/pos/actions/runs/51715644784) | جميع الخطوات PASS incl POS52 actual HTTPS/DPAPI/resume/revoke/apply |
+| [Gateway TEST](https://github.com/e-proo/pos/actions/runs/51715644749) | 13/13 PASS، zero vulnerabilities |
+| [Build and Release](https://github.com/e-proo/pos/actions/runs/51715644722) | Build + Docker validation PASS؛ release/preview publication skipped عمدًا |
+
+تم تنزيل [unsigned candidate artifact 17820308960](https://github.com/e-proo/pos/actions/runs/51715644722/artifacts/17820308960) فعليًا، وطابقت 16,591,862 bytes وSHA-256 `f2987f6dc9da67f542fc768219a74f0fddd5454a6caa3dca89b6269d9395ccd5` GitHub. 4 members فقط: release.zip, manifest.json, build-evidence.json, sbom.cdx.json. PHP `PosRelease::inspectUnsignedApplication` أثبت الملف والـmanifest: `3.4.5-lab.pos53` sequence 2، 4653 ملفات، 168 offline fonts. Archive 17,284,925 bytes SHA `8a31e77cc3503120977ee274382a2b8f45b16d706e11f71ae31a4cdc4de57f72`؛ manifest `3d86638a579508229b1b69e400302c268a8a5d25858acb3412049aeecc600f1e`؛ SBOM `09bb7378da8f96b64c0f9d1ed872d0e379c9aa6cf3aa118e0825642cfb0d5f5c`؛ build evidence `fc8da36ac30960d109d701ee7273e16ff6df2a01ff22bf480bfbcb0eca1c311f`.
+
+تشغيل CLI الفعلي `node update-gateway/collect-ci-evidence.mjs EXACT_COMMIT DOWNLOADED_ZIP NEW_EVIDENCE_FILE` عبر GitHub API نجح: `Verified exact CI candidate evidence; separate owner approval required.` محفوظ [الدليل غير الموقع](acceptance/POS-53-CI-EVIDENCE.json)، SHA-256 `a97412d47c63d5038024e3747fe81bb1ef5172aaaa8d602ced229df8b6fe158d`؛ لا بديل عن توقيع reviewer/owner المستقل ولا يجيز وحده إصدارًا رسميًا. لم تُستعمل مفاتيح إنتاج أو مورد نشر فعلي، ولم يُمس جهاز/بيانات متجر. الاختبار المعزول لنشر Beta/Stable والتوسيع والسحب نجح؛ الموافقة التجارية والميدانية منفصلة.
