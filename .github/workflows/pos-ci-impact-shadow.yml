@@ -1,0 +1,32 @@
+name: POS CI impact planner (shadow only)
+on:
+  push:
+    branches: ['pos/development']
+  pull_request:
+    branches: ['pos/development']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Prove fail-closed rules and real diff cases
+        run: python3 tools/acceptance/pos-ci-impact-test.py
+      - name: Report proposed coverage (does not bypass any test)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 tools/acceptance/pos-ci-impact.py --base "$BASE" --head "$HEAD" > pos-ci-impact.json
+          python3 -c 'import json; d=json.load(open("pos-ci-impact.json")); assert d["mode"]=="shadow-advisory" and not d["release_authorized"] and not d["reuse_authorized"]; print(json.dumps(d, indent=2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pos-ci-impact-shadow
+          path: pos-ci-impact.json
+          if-no-files-found: error
+          retention-days: 7
