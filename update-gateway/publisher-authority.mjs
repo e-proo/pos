@@ -1,0 +1,121 @@
+// Isolated publisher workstation adapter: no HTTP handler, no deployment,
+// no access to private keys. SQL/R2 bindings and PHP verifier are trusted
+// local administrative configuration, never supplied by a retailer.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sha256,keyFor,random } from './core.mjs';
+const exec=promisify(execFile), verifier=fileURLToPath(new URL('../tools/deployment/pos-verify-publication.php',import.meta.url));
+const hex=/^[a-f0-9]{64}$/, id=/^[a-zA-Z0-9_-]{1,100}$/;
+const check=(v,m='publisher operation denied')=>{if(!v)throw Error(m);};
+const asBytes=v=>{check(v instanceof Uint8Array&&v.length>0&&v.length<=1073741824,'invalid publication bytes');return Buffer.from(v);};
+const changes=r=>Number(r.meta?.changes??r.changes);
+export class PublisherAuthority {
+  constructor({store,bucket,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000),mode}) {
+    check(mode==='isolated-test','publisher disabled outside isolated TEST');
+    this.store=store;this.bucket=bucket;this.php=php;this.now=now;
+    this.reviewPem=asBytes(reviewPem);this.ownerPem=asBytes(ownerPem);
+    this.roots={beta:asBytes(betaRoot),stable:asBytes(stableRoot)};
+  }
+  async account(token,role) {
+    check(typeof token==='string'&&hex.test(token));
+    const hash=await sha256(token),a=await this.store.one('SELECT id,credential_hash FROM publisher_accounts WHERE credential_hash=? AND role=? AND active=1 AND expires>?',hash,role,this.now());
+    check(a);return a;
+  }
+  async put(bytes) {
+    const sha=await sha256(bytes),key=keyFor(sha);
+    await this.bucket.put(key,bytes,{sha256:sha,onlyIf:{etagDoesNotMatch:'*'}});
+    const head=await this.bucket.head(key),actual=head?.checksums?.sha256;
+    check(head?.size===bytes.length&&actual&&Buffer.from(actual).toString('hex')===sha,'immutable object checksum mismatch');
+    await this.store.run('INSERT INTO blobs(sha,bytes) VALUES(?,?) ON CONFLICT DO NOTHING',sha,bytes.length);
+    check((await this.store.one('SELECT bytes FROM blobs WHERE sha=?',sha))?.bytes===bytes.length,'blob identity mismatch');
+    return {sha,bytes:bytes.length};
+  }
+  async verify(channel,bundle,t) {
+    const policy=await this.store.one('SELECT * FROM publisher_policy WHERE id=1');
+    check(policy&&['beta','stable'].includes(channel),'missing pinned authority');
+    const rootPin=policy[channel+'_root_pin'];
+    check(await sha256(this.roots[channel])===rootPin,'root differs from independent pin');
+    const files={ci:asBytes(bundle.ci),decision:asBytes(bundle.decision),artifact:asBytes(bundle.artifact),catalog:asBytes(bundle.catalog),package:asBytes(bundle.package),
+      'release.zip':asBytes(bundle.archive),'manifest.json':asBytes(bundle.manifest),'build-evidence.json':asBytes(bundle.buildEvidence),'sbom.cdx.json':asBytes(bundle.sbom)};
+    if(bundle.beta!==undefined&&bundle.beta!==null)files.beta=asBytes(bundle.beta);
+    if(bundle.extension!==undefined){files.extension=asBytes(bundle.extension);files.priorCatalog=asBytes(bundle.priorCatalog);}
+    const dir=await mkdtemp(join(tmpdir(),'pos-publisher-'));
+    try {
+      const build=join(dir,'build');await mkdir(build,{mode:0o700});
+      for(const [name,bytes] of Object.entries(files))await writeFile(join(name.includes('.')?build:dir,name),bytes,{flag:'wx',mode:0o600});
+      const write=async(name,bytes)=>{const p=join(dir,name);await writeFile(p,bytes,{flag:'wx',mode:0o600});return p;};
+      const [reviewPem,ownerPem,root]=await Promise.all([write('review.pem',this.reviewPem),write('owner.pem',this.ownerPem),write('root.json',this.roots[channel])]);
+      let result;
+      try { const r=await exec(this.php,[verifier,join(dir,'ci'),join(dir,'decision'),files.beta?join(dir,'beta'):'-',reviewPem,policy.review_pin,ownerPem,policy.owner_pin,join(dir,'artifact'),build,root,rootPin,join(dir,'catalog'),join(dir,'package'),String(t),...(files.extension?[join(dir,'extension'),join(dir,'priorCatalog')]:[])],{timeout:120000,maxBuffer:2*1024*1024});result=JSON.parse(r.stdout); }
+      catch {throw Error('pinned review, catalog or package verification rejected');}
+      const p=result.package;
+      check(p.domain===channel&&p.archive_sha256===await sha256(files['release.zip'])&&p.file_manifest_sha256===await sha256(files['manifest.json'])&&result.decision_sha256===await sha256(files.decision)&&result.ci_sha256===await sha256(files.ci)&&result.catalog_sha256===await sha256(files.catalog)&&result.envelope_sha256===await sha256(files.package),'verified bytes changed');
+      return {result,files};
+    } finally {await rm(dir,{recursive:true,force:true});}
+  }
+  async draft(token,channel,bundle) {
+    const actor=await this.account(token,'builder'), t=this.now(), {result:v,files}=await this.verify(channel,bundle,t),p=v.package;
+    const release=random(),storage={};
+    for(const [name,bytes] of Object.entries(files))storage[name]=await this.put(bytes);
+    let beta=null,parent=null;
+    if(channel==='stable'){
+      check(v.beta&&storage.beta&&v.beta_sha256===storage.beta.sha,'missing Beta acceptance');
+      // Match a genuinely published release of this exact build; acceptance
+      // alone cannot invent a Beta publication. Check is repeated by trigger.
+      const match=await this.store.one(`SELECT a.release_id FROM release_authority a JOIN releases r ON r.id=a.release_id JOIN channel_heads h ON h.release_id=r.id
+        WHERE r.channel='beta' AND r.state='published' AND a.package_release_id=? AND a.package_sequence=? AND a.archive_sha=? AND a.manifest_sha=? AND a.ci_sha=? AND a.artifact_sha=? AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=a.release_id AND l.kind='authority_publish' AND l.at<=?) ORDER BY r.version DESC LIMIT 1`,
+        p.release_id,p.sequence,storage['release.zip'].sha,storage['manifest.json'].sha,storage.ci.sha,storage.artifact.sha,v.beta.accepted_at);
+      check(match,'exact Beta build has not been published');beta=match.release_id;
+    }
+    if(files.extension){
+      check(v.scope_expansion_sha256===storage.extension.sha&&v.prior_catalog_sha256===storage.priorCatalog.sha,'expansion proof differs');
+      const prior=await this.store.one(`SELECT a.release_id FROM release_authority a JOIN releases r ON r.id=a.release_id JOIN channel_heads h ON h.release_id=r.id WHERE r.channel=? AND r.visibility=? AND r.state='published' AND a.scope='pilot' AND a.decision_sha=? AND r.catalog_sha=?`,channel,p.visibility,storage.decision.sha,storage.priorCatalog.sha);
+      check(prior,'scope expansion requires current exact pilot');parent=prior.release_id;
+    }
+    const scope=v.rollout, expires=Math.min(v.catalog.expires_at,p.expires_at), record={release,channel,visibility:p.visibility,version:v.catalog.version,expires,scope,storage,beta,parent};
+    const digest=await sha256(JSON.stringify(record)),s=this.store;
+    await s.db.batch([
+      s.q(`INSERT INTO releases(id,channel,visibility,version,state,created_by,record_digest,catalog_sha,expires,rollout)
+      SELECT ?,?,?,?,'draft',id,?,?,?,10000 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='builder' AND active=1 AND expires>?`,release,channel,p.visibility,v.catalog.version,digest,storage.catalog.sha,expires,actor.id,actor.credential_hash,this.now()),
+      s.q('INSERT INTO release_authority(release_id,package_release_id,package_sequence,archive_sha,manifest_sha,ci_sha,decision_sha,beta_acceptance_sha,artifact_sha,scope,beta_release,beta_accepted_at,parent_release) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',release,p.release_id,p.sequence,storage['release.zip'].sha,storage['manifest.json'].sha,storage.ci.sha,storage.extension?.sha??storage.decision.sha,storage.beta?.sha??null,storage.artifact.sha,scope.mode,beta,v.beta?.accepted_at??null,parent),
+      ...scope.customers.map(customer=>s.q('INSERT INTO release_pilot(release_id,customer_id) VALUES(?,?)',release,customer)),
+      ...[['catalog.json','catalog'],['p0.package.json','package'],['p0.manifest.json','manifest.json'],['p0.zip','release.zip']].map(([name,key])=>s.q('INSERT INTO release_files(release_id,name,sha) VALUES(?,?,?)',release,name,storage[key].sha)),
+      s.q('INSERT INTO release_seals VALUES(?,?)',release,digest),
+      s.q('INSERT INTO audit(at,kind,actor,release_id) VALUES(?,?,?,?)',t,'authority_draft',actor.id,release)
+    ]);
+    return {release,digest};
+  }
+  async approve(token,release,digest) {
+    check(id.test(release)&&hex.test(digest));const a=await this.account(token,'approver'),t=this.now(),s=this.store;
+    const [r]=await s.db.batch([s.q(`UPDATE releases SET state='approved',approved_by=?,approved_digest=? WHERE id=? AND state='draft' AND created_by<>? AND record_digest=? AND expires>?
+      AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=releases.id) AND EXISTS(SELECT 1 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='approver' AND active=1 AND expires>?)`,a.id,digest,release,a.id,digest,t,a.id,a.credential_hash,t),
+      s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_approve',a.id,release)]);
+    check(changes(r)===1,'approval denied');
+  }
+  async publish(token,release) {
+    check(id.test(release));const a=await this.account(token,'publisher'),t=this.now(),s=this.store;
+    const files=await s.files(release);
+    check(files.length===4,'incomplete sealed publication');
+    for(const f of files){const head=await this.bucket.head(keyFor(f.sha));check(head?.size===f.bytes&&head.checksums?.sha256&&Buffer.from(head.checksums.sha256).toString('hex')===f.sha,'published object unavailable');}
+    // Atomic transaction includes head, publication and audit; stale revisions
+    // or a withdrawn Beta abort before the new head is visible.
+    const [r]=await s.db.batch([
+      s.q(`UPDATE releases SET state='published' WHERE id=? AND state='approved' AND expires>? AND created_by<>? AND approved_by<>? AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=releases.id)
+      AND EXISTS(SELECT 1 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='publisher' AND active=1 AND expires>?)`,release,t,a.id,a.id,a.id,a.credential_hash,t),
+      s.q(`INSERT INTO channel_heads(channel,visibility,release_id,version) SELECT channel,visibility,id,version FROM releases WHERE id=? AND state='published' AND changes()=1
+        ON CONFLICT(channel,visibility) DO UPDATE SET release_id=excluded.release_id,version=excluded.version`,release),
+      s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_publish',a.id,release)]);
+    check(changes(r)===1,'publish denied');
+  }
+  async withdraw(token,release) {
+    check(id.test(release));const a=await this.account(token,'publisher'),t=this.now(),s=this.store;
+    const [r]=await s.db.batch([s.q(`UPDATE releases SET state='withdrawn' WHERE id=? AND state='published' AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=releases.id)
+      AND EXISTS(SELECT 1 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='publisher' AND active=1 AND expires>?)`,release,a.id,a.credential_hash,t),
+      s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_withdraw',a.id,release)]);
+    check(changes(r)===1,'withdraw denied');
+  }
+}

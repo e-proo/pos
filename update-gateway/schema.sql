@@ -108,3 +108,104 @@ CREATE TRIGGER register_credential AFTER INSERT ON devices
 BEGIN INSERT INTO credential_history(digest,device_id) VALUES(NEW.credential_hash,NEW.id); END;
 CREATE TRIGGER rotate_credential AFTER UPDATE OF credential_hash ON devices WHEN NEW.credential_hash<>OLD.credential_hash
 BEGIN INSERT INTO credential_history(digest,device_id) VALUES(NEW.credential_hash,NEW.id); END;
+
+-- POS-53 independent protected publisher identities. Never accepted at storefront endpoints.
+CREATE TABLE publisher_accounts (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 100),
+ role TEXT NOT NULL CHECK(role IN ('builder','approver','publisher')),
+ credential_hash TEXT NOT NULL UNIQUE CHECK(length(credential_hash)=64),
+ active INTEGER NOT NULL CHECK(active IN (0,1)), expires INTEGER NOT NULL
+);
+-- Independently pinned, provisioned offline once per isolated database; no HTTP mutation path.
+CREATE TABLE publisher_policy (
+ id INTEGER PRIMARY KEY CHECK(id=1), review_pin TEXT NOT NULL CHECK(length(review_pin)=64),
+ owner_pin TEXT NOT NULL CHECK(length(owner_pin)=64), beta_root_pin TEXT NOT NULL CHECK(length(beta_root_pin)=64),
+ stable_root_pin TEXT NOT NULL CHECK(length(stable_root_pin)=64),
+ CHECK(review_pin<>owner_pin AND beta_root_pin<>stable_root_pin)
+);
+CREATE TRIGGER publisher_policy_no_update BEFORE UPDATE ON publisher_policy BEGIN SELECT RAISE(ABORT,'immutable pins'); END;
+CREATE TRIGGER publisher_policy_no_delete BEFORE DELETE ON publisher_policy BEGIN SELECT RAISE(ABORT,'immutable pins'); END;
+CREATE TABLE release_authority (
+ release_id TEXT PRIMARY KEY REFERENCES releases(id),
+ package_release_id TEXT NOT NULL, package_sequence INTEGER NOT NULL CHECK(package_sequence>0),
+ archive_sha TEXT NOT NULL REFERENCES blobs(sha), manifest_sha TEXT NOT NULL REFERENCES blobs(sha),
+ ci_sha TEXT NOT NULL REFERENCES blobs(sha), decision_sha TEXT NOT NULL UNIQUE REFERENCES blobs(sha),
+ beta_acceptance_sha TEXT REFERENCES blobs(sha), artifact_sha TEXT NOT NULL REFERENCES blobs(sha),
+ scope TEXT NOT NULL CHECK(scope IN ('pilot','all')), beta_release TEXT REFERENCES releases(id), beta_accepted_at INTEGER, parent_release TEXT REFERENCES release_authority(release_id),
+ CHECK((beta_release IS NULL)=(beta_acceptance_sha IS NULL) AND (beta_release IS NULL)=(beta_accepted_at IS NULL))
+);
+CREATE TRIGGER authority_insert BEFORE INSERT ON release_authority WHEN
+ (SELECT state FROM releases WHERE id=NEW.release_id)<>'draft'
+ OR ((SELECT channel FROM releases WHERE id=NEW.release_id)='stable')<>(NEW.beta_release IS NOT NULL)
+ BEGIN SELECT RAISE(ABORT,'invalid authority'); END;
+CREATE TRIGGER authority_no_update BEFORE UPDATE ON release_authority BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
+CREATE TRIGGER authority_no_delete BEFORE DELETE ON release_authority BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
+CREATE TABLE release_pilot (
+ release_id TEXT NOT NULL REFERENCES release_authority(release_id),
+ customer_id TEXT NOT NULL REFERENCES customers(id), PRIMARY KEY(release_id,customer_id)
+);
+CREATE TRIGGER pilot_insert BEFORE INSERT ON release_pilot WHEN
+ (SELECT state FROM releases WHERE id=NEW.release_id)<>'draft'
+ OR (SELECT scope FROM release_authority WHERE release_id=NEW.release_id)<>'pilot'
+ BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
+CREATE TRIGGER pilot_no_update BEFORE UPDATE ON release_pilot BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
+CREATE TRIGGER pilot_no_delete BEFORE DELETE ON release_pilot BEGIN SELECT RAISE(ABORT,'pilot frozen'); END;
+-- Require published, nonwithdrawn Beta with the exact same reviewed build at promotion.
+CREATE TRIGGER authoritative_publish BEFORE UPDATE ON releases WHEN NEW.state='published' AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=NEW.id)
+BEGIN
+ SELECT RAISE(ABORT,'invalid pilot scope') WHERE NOT EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND
+ ((a.scope='all' AND NOT EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=a.release_id)) OR
+ (a.scope='pilot' AND NEW.visibility='private' AND EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=a.release_id))));
+ SELECT RAISE(ABORT,'beta not published for exact build') WHERE NEW.channel='stable' AND NOT EXISTS(
+ SELECT 1 FROM release_authority a JOIN release_authority b ON b.release_id=a.beta_release
+ JOIN releases r ON r.id=b.release_id JOIN channel_heads h ON h.release_id=r.id
+ WHERE a.release_id=NEW.id AND r.channel='beta' AND r.state='published' AND r.visibility='private'
+ AND a.package_release_id=b.package_release_id AND a.package_sequence=b.package_sequence
+ AND a.archive_sha=b.archive_sha AND a.manifest_sha=b.manifest_sha AND a.ci_sha=b.ci_sha AND a.artifact_sha=b.artifact_sha
+ AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=b.release_id AND l.kind='authority_publish' AND l.at<=a.beta_accepted_at));
+ -- Higher catalog versions may expand scope for identical package bytes;
+ -- never serve a different payload under a previously published package sequence.
+ SELECT RAISE(ABORT,'package sequence regression or changed envelope') WHERE EXISTS(SELECT 1 FROM release_authority a JOIN release_authority b ON a.release_id=NEW.id
+ JOIN releases r ON r.id=b.release_id WHERE r.channel=NEW.channel AND r.state IN ('published','withdrawn')
+ AND (a.package_sequence<b.package_sequence OR (a.package_sequence=b.package_sequence AND
+ (a.archive_sha<>b.archive_sha OR a.manifest_sha<>b.manifest_sha OR a.package_release_id<>b.package_release_id OR NOT EXISTS(SELECT 1 FROM release_files f JOIN release_files g ON f.sha=g.sha WHERE f.name='p0.package.json' AND g.name=f.name AND f.release_id=a.release_id AND g.release_id=b.release_id)))));
+ SELECT RAISE(ABORT,'scope expansion requires current exact pilot') WHERE EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=NEW.id AND a.parent_release IS NOT NULL)
+ AND NOT EXISTS(SELECT 1 FROM release_authority a JOIN release_authority p ON p.release_id=a.parent_release
+ JOIN releases r ON r.id=p.release_id JOIN channel_heads h ON h.release_id=r.id
+ WHERE a.release_id=NEW.id AND a.scope='all' AND p.scope='pilot' AND r.state='published' AND r.channel=NEW.channel AND r.visibility=NEW.visibility
+ AND a.package_sequence=p.package_sequence AND a.package_release_id=p.package_release_id AND a.archive_sha=p.archive_sha AND a.manifest_sha=p.manifest_sha
+ AND a.ci_sha=p.ci_sha AND a.artifact_sha=p.artifact_sha);
+END;
+CREATE TABLE release_seals (
+ release_id TEXT PRIMARY KEY REFERENCES release_authority(release_id), record_digest TEXT NOT NULL CHECK(length(record_digest)=64)
+);
+CREATE TRIGGER seal_no_update BEFORE UPDATE ON release_seals BEGIN SELECT RAISE(ABORT,'immutable release seal'); END;
+CREATE TRIGGER seal_no_delete BEFORE DELETE ON release_seals BEGIN SELECT RAISE(ABORT,'immutable release seal'); END;
+CREATE TRIGGER sealed_files_insert BEFORE INSERT ON release_files WHEN EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.release_id) BEGIN SELECT RAISE(ABORT,'sealed release files'); END;
+CREATE TRIGGER sealed_pilot_insert BEFORE INSERT ON release_pilot WHEN EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.release_id) BEGIN SELECT RAISE(ABORT,'sealed pilot scope'); END;
+CREATE TRIGGER sealed_approve BEFORE UPDATE ON releases WHEN NEW.state='approved'
+ AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=NEW.id)
+ AND NOT EXISTS(SELECT 1 FROM release_seals WHERE release_id=NEW.id AND record_digest=NEW.record_digest)
+ BEGIN SELECT RAISE(ABORT,'release not sealed'); END;
+CREATE TRIGGER publisher_distinct_insert BEFORE INSERT ON publisher_accounts WHEN
+ EXISTS(SELECT 1 FROM credential_history WHERE digest=NEW.credential_hash) OR EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=NEW.credential_hash)
+ OR EXISTS(SELECT 1 FROM activations WHERE code_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+CREATE TRIGGER publisher_distinct_update BEFORE UPDATE ON publisher_accounts WHEN
+ NEW.id<>OLD.id OR NEW.role<>OLD.role OR EXISTS(SELECT 1 FROM credential_history WHERE digest=NEW.credential_hash)
+ OR EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=NEW.credential_hash) OR EXISTS(SELECT 1 FROM activations WHERE code_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+CREATE TRIGGER support_distinct_publisher_insert BEFORE INSERT ON support_accounts WHEN EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+CREATE TRIGGER support_distinct_publisher_update BEFORE UPDATE ON support_accounts WHEN EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+CREATE TRIGGER device_distinct_publisher_insert BEFORE INSERT ON devices WHEN EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+CREATE TRIGGER device_distinct_publisher_update BEFORE UPDATE ON devices WHEN EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=NEW.credential_hash)
+ BEGIN SELECT RAISE(ABORT,'credential role collision'); END;
+
+CREATE TRIGGER policy_requires_empty_release_store BEFORE INSERT ON publisher_policy WHEN EXISTS(SELECT 1 FROM releases)
+ BEGIN SELECT RAISE(ABORT,'publisher pins require empty release store'); END;
+CREATE TRIGGER authoritative_only_publish BEFORE UPDATE ON releases WHEN NEW.state='published' AND EXISTS(SELECT 1 FROM publisher_policy)
+ AND NOT EXISTS(SELECT 1 FROM release_authority a JOIN release_seals s ON s.release_id=a.release_id WHERE a.release_id=NEW.id AND s.record_digest=NEW.record_digest)
+ BEGIN SELECT RAISE(ABORT,'authoritative release required'); END;

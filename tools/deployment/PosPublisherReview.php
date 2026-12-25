@@ -11,7 +11,7 @@ require_once __DIR__.'/PosApplicationPackage.php';
  */
 final class PosPublisherReview
 {
-    private const KINDS=['pos-ci-evidence','pos-owner-decision','pos-beta-acceptance'];
+    private const KINDS=['pos-ci-evidence','pos-owner-decision','pos-beta-acceptance','pos-scope-expansion'];
     private const MAX=1073741824;
     private const FILES=['build-evidence.json','manifest.json','release.zip','sbom.cdx.json'];
     private static function fail(string $message):never{throw new RuntimeException($message);}
@@ -131,4 +131,46 @@ final class PosPublisherReview
         $package['approval_sha256']=hash('sha256',$decisionRaw);
         return ['package'=>$package,'rollout'=>$rollout,'decision_sha256'=>$package['approval_sha256'],'ci_sha256'=>hash('sha256',$ciRaw)];
     }
+    /**
+     * Publication-side verification with an independently provisioned root.
+     * The minimum compatibility context is a signed-policy witness only, not
+     * a claim about any installed client. Clients still verify their own state.
+     */
+    public static function publication(array $review,string $rootRaw,string $rootPin,string $catalogRaw,string $packageRaw,string $build,int $now):array
+    {
+        $expected=$review['package'];$domain=$expected['domain'];
+        $state=PosUpdateTrust::bootstrap($rootRaw,$rootPin,$domain,$now);
+        $accepted=PosUpdateTrust::acceptCatalog($rootRaw,$catalogRaw,$state,$now);
+        if(count($accepted['catalog']['packages'])!==1)self::fail('One reviewed application per publication is required.');
+        $c=$expected['compatibility'];
+        $context=['domain'=>$domain,'platform'=>'windows','architecture'=>'x64','manager_version'=>$c['manager_min'],
+            'runtime_versions'=>$c['runtime_min'],'schema_version'=>$c['schema_from_min'],
+            'sequences'=>['application'=>$c['from_sequence_min'],'manager'=>0,'runtime'=>0,'installer'=>0]];
+        $verified=PosUpdateTrust::authorizePackage($rootRaw,$catalogRaw,$packageRaw,$accepted['state'],$context,'application',$now);
+        if(PosUpdateTrust::canonical($verified['package'])!==PosUpdateTrust::canonical($expected))self::fail('Signed application differs from exact owner-reviewed metadata.');
+        PosUpdateTrust::verifyPayloadFiles($verified['package'],$build.'/release.zip',$build.'/manifest.json');
+        return ['catalog'=>$accepted['catalog'],'package'=>$verified['package'],'rollout'=>$review['rollout'],
+            'decision_sha256'=>$review['decision_sha256'],'ci_sha256'=>$review['ci_sha256'],
+            'catalog_sha256'=>hash('sha256',$catalogRaw),'envelope_sha256'=>hash('sha256',$packageRaw)];
+    }
+
+    /** Scope-only expansion must not change a previously observed package envelope. */
+    public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $rootRaw,string $rootPin,string $priorCatalogRaw,string $catalogRaw,string $packageRaw,string $build,int $now):array
+    {
+        $v=self::verify($extensionRaw,$ownerPem,$ownerPin,'pos-scope-expansion');
+        $old=self::publication($review,$rootRaw,$rootPin,$priorCatalogRaw,$packageRaw,$build,$now);
+        $next=self::publication($review,$rootRaw,$rootPin,$catalogRaw,$packageRaw,$build,$now);
+        if(!self::keys($v,['format','kind','package_release_id','original_decision_sha256','prior_catalog_sha256','new_catalog_sha256','package_envelope_sha256','scope','issued_at','expires_at'])
+            ||$v['format']!==1||$review['rollout']['mode']!=='pilot'||$v['scope']!=='all'||$v['package_release_id']!==$old['package']['release_id']
+            ||$v['original_decision_sha256']!==$review['decision_sha256']||$v['prior_catalog_sha256']!==$old['catalog_sha256']
+            ||$v['new_catalog_sha256']!==$next['catalog_sha256']||$v['package_envelope_sha256']!==$old['envelope_sha256']
+            ||$next['catalog']['version']<=$old['catalog']['version']||!is_int($v['issued_at'])||!is_int($v['expires_at'])
+            ||$v['issued_at']>$now+60||$v['expires_at']<=$now||$v['expires_at']-$v['issued_at']>86400
+            ||$next['catalog']['expires_at']>$v['expires_at'])self::fail('Invalid exact scope expansion.');
+        $next['rollout']=['mode'=>'all','customers'=>[]];
+        $next['scope_expansion_sha256']=hash('sha256',$extensionRaw);
+        $next['prior_catalog_sha256']=$old['catalog_sha256'];
+        return $next;
+    }
+
 }

@@ -55,7 +55,7 @@ export class SqlStore {
       RETURNING count`,scope,Math.floor(now/60),max);
     if(!result) fail(429,'rate_limited');
   }
-  async device(hash,now=epoch()){return this.one(`SELECT d.id,d.channel,d.cohort,d.credential_hash,d.expires FROM devices d
+  async device(hash,now=epoch()){return this.one(`SELECT d.id,d.channel,d.customer_id,d.cohort,d.credential_hash,d.expires FROM devices d
     JOIN customers c ON c.id=d.customer_id WHERE d.credential_hash=? AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel`,hash,now);}
   async support(hash,now){return this.one('SELECT id,customer_id,credential_hash FROM support_accounts WHERE credential_hash=? AND active=1 AND expires>?',hash,now);}
   async issueActivation(actor,customer,previous,now) {
@@ -77,19 +77,21 @@ export class SqlStore {
       AND (s.customer_id IS NULL OR s.customer_id=c.id)
       AND NOT EXISTS(SELECT 1 FROM credential_history WHERE digest=?)
       AND NOT EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=?)
+      AND NOT EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=?)
       AND NOT EXISTS(SELECT 1 FROM activations WHERE code_hash=?)
       AND (a.previous_device IS NULL OR (EXISTS(SELECT 1 FROM devices d WHERE d.id=a.previous_device AND d.customer_id=c.id)
         AND NOT EXISTS(SELECT 1 FROM devices d WHERE d.replaces=a.previous_device)))
-      RETURNING id,channel,expires`,digest,now,now+CREDENTIAL_TTL,codeHash,now,now,digest,digest,digest);
+      RETURNING id,channel,expires`,digest,now,now+CREDENTIAL_TTL,codeHash,now,now,digest,digest,digest,digest);
     if(!r)fail(401,'activation_unavailable');return r;
   }
   async rotate(device,digest,now) {
     const [r]=await this.db.batch([this.q(`UPDATE devices SET credential_hash=?,expires=? WHERE id=? AND credential_hash=? AND active=1
       AND expires>? AND NOT EXISTS(SELECT 1 FROM credential_history WHERE digest=?)
       AND NOT EXISTS(SELECT 1 FROM support_accounts WHERE credential_hash=?)
+      AND NOT EXISTS(SELECT 1 FROM publisher_accounts WHERE credential_hash=?)
       AND NOT EXISTS(SELECT 1 FROM activations WHERE code_hash=?)
       AND EXISTS(SELECT 1 FROM customers c WHERE c.id=devices.customer_id AND c.active=1 AND c.channel=devices.channel)
-      `,digest,now+CREDENTIAL_TTL,device.id,device.credential_hash,now,digest,digest,digest),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'credential_rotated',device.id)]);
+      `,digest,now+CREDENTIAL_TTL,device.id,device.credential_hash,now,digest,digest,digest,digest),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'credential_rotated',device.id)]);
     if(!(Number(r.meta?.changes??r.changes)>=1))fail(409,'rotation_unavailable');
     return {id:device.id,channel:device.channel,expires:now+CREDENTIAL_TTL};
   }
@@ -99,9 +101,9 @@ export class SqlStore {
          AND (a.customer_id IS NULL OR a.customer_id=devices.customer_id))`,id,actor.id,actor.credential_hash,now),this.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,NULL WHERE changes()=1',now,'device_revoked',actor.id)]);
     if(Number(r.meta?.changes??r.changes)!==1)fail(404,'not_available');
   }
-  async current(channel,visibility,cohort,now){
+  async current(channel,visibility,cohort,now,customer=null){
     return this.one(`SELECT r.* FROM channel_heads h JOIN releases r ON r.id=h.release_id
-      WHERE h.channel=? AND h.visibility=? AND r.state='published' AND r.expires>? AND r.rollout>?`,channel,visibility,now,cohort);
+      WHERE h.channel=? AND h.visibility=? AND r.state='published' AND r.expires>? AND r.rollout>? AND (NOT EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=r.id AND a.scope='pilot') OR EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=r.id AND p.customer_id=?))`,channel,visibility,now,cohort,customer);
   }
   async files(id){return this.all('SELECT f.name,b.sha,b.bytes FROM release_files f JOIN blobs b ON b.sha=f.sha WHERE f.release_id=? ORDER BY name',id);}
   async newGrant(r,name,device,now){
@@ -111,7 +113,7 @@ export class SqlStore {
       JOIN release_files f ON f.release_id=r.id
       WHERE r.id=? AND f.name=? AND r.state='published' AND r.expires>? AND
       ((r.visibility='public' AND ? IS NULL AND r.rollout=10000) OR
-      (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d JOIN customers c ON c.id=d.customer_id WHERE d.id=? AND d.credential_hash=? AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout)))
+      (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d JOIN customers c ON c.id=d.customer_id WHERE d.id=? AND d.credential_hash=? AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout AND (NOT EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=r.id AND a.scope='pilot') OR EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=r.id AND p.customer_id=d.customer_id)))))
       RETURNING expires`,id,hash,device?.id??null,device?.credential_hash??null,now+GRANT_TTL,r.id,name,now,device?.id??null,device?.id??null,device?.credential_hash??null,now);
     if(!row)fail(404,'not_available');
     return {id,secret,expires:row.expires};
@@ -124,7 +126,7 @@ export class SqlStore {
       WHERE g.id=? AND g.secret_hash=? AND g.expires>? AND r.expires>? AND r.state='published' AND r.visibility=?
       AND ((r.visibility='public' AND g.device_id IS NULL AND r.rollout=10000)
       OR (r.visibility='private' AND EXISTS(SELECT 1 FROM devices d JOIN customers c ON c.id=d.customer_id WHERE d.id=g.device_id
-       AND d.credential_hash=g.credential_hash AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout)))`,id,hash,now,now,visibility,now);
+       AND d.credential_hash=g.credential_hash AND d.active=1 AND d.expires>? AND c.active=1 AND c.channel=d.channel AND d.channel=r.channel AND d.cohort<r.rollout AND (NOT EXISTS(SELECT 1 FROM release_authority a WHERE a.release_id=r.id AND a.scope='pilot') OR EXISTS(SELECT 1 FROM release_pilot p WHERE p.release_id=r.id AND p.customer_id=d.customer_id)))))`,id,hash,now,now,visibility,now);
   }
   async audit(at,kind,actor,release=null){await this.run('INSERT INTO audit(at,kind,actor,release_id) VALUES(?,?,?,?)',at,kind,actor,release);}
 }
@@ -211,7 +213,7 @@ export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
       }else if(!fields(v,visibility==='private'?['release','name']:['channel','release','name']) || typeof v.release!=='string'||typeof v.name!=='string'||!ID.test(v.release)||!FILE.test(v.name))fail(400,'invalid_body');
       channel=device?.channel??v.channel;
       if(!CHANNELS.has(channel)||(visibility==='public'&&channel!=='stable'))fail(400,'invalid_channel');
-      const r=await store.current(channel,visibility,device?.cohort??9999,t);
+      const r=await store.current(channel,visibility,device?.cohort??9999,t,device?.customer_id??null);
       if(route==='check') {
         if(!r)return reply({state:'no_eligible_release',...(device?{device:device.id,credential_expires:device.expires}:{})});
         const files=await store.files(r.id);
