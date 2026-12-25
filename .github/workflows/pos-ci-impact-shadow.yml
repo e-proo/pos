@@ -17,6 +17,8 @@ jobs:
           fetch-depth: 0
       - name: Prove fail-closed rules and real diff cases
         run: python3 tools/acceptance/pos-ci-impact-test.py
+      - name: Verify advisory content fingerprints and invalidation
+        run: python3 tools/acceptance/pos-ci-fingerprint-test.py
       - name: Report proposed coverage (does not bypass any test)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
