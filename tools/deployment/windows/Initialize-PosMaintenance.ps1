@@ -38,13 +38,24 @@ $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $fixed=Join-Path $dest 'Invoke-PosMaintenance.ps1'
 foreach($path in @($i.root,$ps,$fixed)){if($path -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$'){throw 'Unsafe maintenance shortcut target.'}}
 $launchArgs="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $fixed -InstallRoot $($i.root) -Action Center"
-$command="Start-Process -FilePath '$ps' -ArgumentList '$launchArgs' -Verb RunAs"
 $link=$null;$shell=$null;$tmp=Join-Path $desktop ('.POS-center-'+[guid]::NewGuid().ToString('N')+'.lnk')
 try{
     $shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($tmp)
-    $link.TargetPath=$ps;$link.Arguments='-NoProfile -WindowStyle Hidden -Command "'+$command+'"'
+    $link.TargetPath=$ps;$link.Arguments=$launchArgs
     $link.Description='إدارة وصيانة نظام نقاط البيع';$link.WorkingDirectory=$env:SystemRoot
     $link.Save()
+    # MS-SHLLINK ShellLinkHeader: LinkFlags at offset 20; SLDF_RUNAS_USER=0x2000.
+    # Use the native shell elevation flag instead of a long nested -Command argument.
+    # WScript shortcut arguments must round-trip exactly before publication.
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($link);$link=$null
+    $link=$shell.CreateShortcut($tmp)
+    if($link.TargetPath -ine $ps -or $link.Arguments -cne $launchArgs){throw 'Maintenance shortcut target/argument round-trip failed.'}
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($link);$link=$null
+    $bytes=[IO.File]::ReadAllBytes($tmp)
+    if($bytes.Length -lt 76 -or [BitConverter]::ToUInt32($bytes,0) -ne 76 -or [Guid]::new([byte[]]($bytes[4..19])) -ne [Guid]'00021401-0000-0000-c000-000000000046'){throw 'Invalid shell link header.'}
+    $flags=[BitConverter]::ToUInt32($bytes,20) -bor [uint32]0x2000
+    [Array]::Copy([BitConverter]::GetBytes([uint32]$flags),0,$bytes,20,4)
+    [IO.File]::WriteAllBytes($tmp,$bytes)
     [IO.File]::Move($tmp,$shortcut)
     Write-PosLanRecord (Join-Path $i.root 'control\center-shortcut.json') @{name=$shortcutName;sha256=(Get-FileHash -LiteralPath $shortcut -Algorithm SHA256).Hash.ToLowerInvariant()}
 }finally{if($link){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($link)};if($shell){[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)};if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}

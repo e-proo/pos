@@ -43,14 +43,20 @@ $centerRecord=[IO.File]::ReadAllText((Join-Path $root 'control\center-shortcut.j
 $centerLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) $centerRecord.name
 if((Get-FileHash -LiteralPath $centerLink -Algorithm SHA256).Hash -ine $centerRecord.sha256){throw 'Desktop maintenance shortcut missing or changed.'}
 $shortcutShell=New-Object -ComObject WScript.Shell;$shortcutObject=$shortcutShell.CreateShortcut($centerLink)
-try{if($shortcutObject.Arguments -notlike '*-Verb RunAs*' -or $shortcutObject.Arguments -notlike '*-Action Center*' -or $shortcutObject.Arguments -notlike "*$launcher*"){throw 'Shortcut does not request Windows administrator for fixed launcher.'}}finally{[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutObject);[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutShell)}
+$expectedTarget=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$expectedArguments="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $launcher -InstallRoot $root -Action Center"
+$header=[IO.File]::ReadAllBytes($centerLink)
+try{
+    if($shortcutObject.TargetPath -ine $expectedTarget -or $shortcutObject.Arguments -cne $expectedArguments){throw 'Shortcut fixed launcher target/arguments differ after saving.'}
+    if($header.Length -lt 76 -or [BitConverter]::ToUInt32($header,0) -ne 76 -or ([BitConverter]::ToUInt32($header,20) -band 0x2000) -eq 0){throw 'Shortcut lacks native Windows RunAsUser elevation flag.'}
+}finally{[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutObject);[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcutShell)}
 foreach($rule in (Get-Acl -LiteralPath $launcher).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
     if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Fixed launcher accessible outside Windows administrative boundary.'}
 }
 $layout=& $launcher -InstallRoot $root -Action Center -CenterLayoutProbe
-if(@($layout.layout).Count -ne 6 -or -not $layout.unverified_apply_denied -or -not $layout.open_shift_blocked -or -not $layout.busy_apply_blocked){throw 'Maintenance center layout coverage missing.'}
+if(@($layout.layout).Count -ne 6 -or -not $layout.unverified_apply_denied -or -not $layout.open_shift_blocked -or -not $layout.busy_apply_blocked -or -not $layout.background_status -or -not $layout.offline_check -or -not $layout.busy_close_blocked){throw 'Maintenance center layout coverage missing.'}
 Write-Host 'PASS maintenance shortcut UAC, read-only live status and six RTL simulated layouts.'
-[IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $Lab 'pos54-evidence.json'),(@{shortcut_uac=$true;protected_launcher_acl=$true;read_only_status=$true;layout=$layout.layout;unverified_apply_denied=$layout.unverified_apply_denied;open_shift_blocked=$layout.open_shift_blocked;busy_apply_blocked=$layout.busy_apply_blocked;background_status=$layout.background_status;offline_check=$layout.offline_check;busy_close_blocked=$layout.busy_close_blocked}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 
 Write-Host 'MANAGER: rejecting replay of old version.'
 $denied=$false;try{& $launcher -InstallRoot $root -Action ManagerUpdate -PackageDirectory (Join-Path $delivery 'manager-1')|Out-Null}catch{$denied=$true};if(-not $denied){throw 'Old manager replay accepted.'}

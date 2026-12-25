@@ -24,3 +24,8 @@ WinForms محلية RTL، نصوص عربية واضحة، أزرار لمس 44 
 - PHP pos-application-plan: 30 نقطة قبول، بينها ملاحظات عربية موقعة والحجم والتوافق، عدم تقدم package high-water/active generation بمجرد معاينة، رفض envelope غير المرتبط بالـcatalog واختلاف schema. Manager release 18، update trust 84، application package 27، publisher review 13 PASS؛ PowerShell parser لجميع PS1/PSM1 PASS محليًا.
 - Native test: اختبار فعلي للـshortcut وUAC boundary وCenterStatus من fixed launcher، قياسات controls في ستة تخطيطات RTL بعروض 1024/1366/1920 وتكبير محاكاة 1x/2x؛ رفض Apply قبل تحقق الحزمة، وجود وردية مفتوحة، وضغط أثناء التطبيق. اختبار preview + رفض تبديل اختيار التنزيل ثم HTTPS resume، تحديث/نسخ/إزالة اختصار المختبر. لا اختبار جهاز العميل الحقيقي أو شاشة فعلية عالية DPI إلى الآن.
 - متطلبات الإغلاق: المختبر Windows والفحوص المتأثرة ناجحة، إعادة مراجعة التعامل مع الانقطاع/الأخطاء والصلاحيات وواجهة حقيقية قبل الإطلاق. لا نشر تجاري.
+
+
+### إعادة اختبار الاختصار وواجهة Windows
+
+قراءة سجل ملكية الاختصار العربي صراحةً بترميز UTF-8 (Windows PowerShell 5.1). يستخدم الاختصار هدف PowerShell ثابتًا ووسائط مباشرة مع علم Shell Link `SLDF_RUNAS_USER` (`0x2000`)؛ يتم التحقق من round-trip للهدف والوسائط قبل نشره ومن علم الرفع بعد حفظه. لا اعتماد على وسيط `-Command` طويل قد يُقتطع عند إنشاء الاختصار. مرجع [Microsoft ShellLinkHeader](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-shllink/c3376b21-0931-45e4-b2fc-a48ac0e60d15) و[Shell link flags](https://learn.microsoft.com/en-us/windows/desktop/api/shlobj_core/ne-shlobj_core-shell_link_data_flags). اختبار القبول يتضمن أيضًا حلقة أحداث WinForms الفعلية (قراءة حالة حقيقية، فحص دون تسجيل، رفض إغلاق النافذة أثناء العمل) في المختبر المعزول. لا تُعد هذه الاختبارات ناجحة حتى اكتمال تشغيل Windows.

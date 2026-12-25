@@ -483,8 +483,28 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             RefreshControls;if($apply.Enabled -or $backupButton.Enabled){throw 'Open shifts did not disable destructive maintenance controls.'}
             $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
             $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
-            $u.busy=$false
-            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true}
+            # Exercise the actual WinForms event loop, not merely synthetic control state.
+            # This runs only before enrollment on the isolated native lab installation.
+            $u.busy=$false;$u.status=$null;$u.delivery=$null;$u.offer=$null;$u.last_result='';RefreshControls
+            $timer.Start();$form.Show()
+            [Windows.Forms.Application]::DoEvents()
+            if(-not $u.busy -or -not $u.async){throw 'Center did not start its real background status request.'}
+            $form.Close()
+            if($form.IsDisposed -or -not $form.Visible){throw 'Active maintenance window could be closed prematurely.'}
+            function WaitCenterProbe([string]$Expected){
+                $deadline=[DateTime]::UtcNow.AddSeconds(90)
+                while($u.busy -and [DateTime]::UtcNow -lt $deadline){
+                    [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50
+                }
+                if($u.busy -or $u.error -or $u.last_result -cne $Expected){throw "Center real background event failed: $Expected."}
+            }
+            WaitCenterProbe 'CenterStatus'
+            if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
+            $check.PerformClick();WaitCenterProbe 'Check'
+            if($u.offer -or $u.delivery -or $apply.Enabled -or $download.Enabled){throw 'Offline check enabled unverified package controls.'}
+            $form.Close()
+            Write-Host 'PASS real WinForms background status/offline check and close-during-work protection.'
+            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$true;busy_close_blocked=$true}
         }
         $timer.Start();[void]$form.ShowDialog()
     }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}
