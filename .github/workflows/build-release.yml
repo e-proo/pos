@@ -79,6 +79,9 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Test Excel item template and import conversion
+        run: node --test tools/acceptance/pos-item-import-workbook.mjs
+
       - name: Install gulp globally
         run: npm install -g gulp-cli
 

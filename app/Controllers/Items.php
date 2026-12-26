@@ -1334,7 +1334,11 @@ class Items extends Secure_Controller
      */
     public function getCsvImport(): string
     {
-        return view('items/form_csv_import');
+        helper('importfile');
+
+        return view('items/form_csv_import', [
+            'importHeaders' => itemImportArabicHeaders($this->stock_location->get_allowed_locations(), $this->attribute->getDefinitionNames()),
+        ]);
     }
 
     /**

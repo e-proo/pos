@@ -15,6 +15,7 @@ use App\Models\Employee;
 ?>
 
 <?= view('partial/header') ?>
+<script src="<?= esc(base_url('js/pos-item-import.js'), 'attr') ?>" defer></script>
 
 <script type="text/javascript">
     $(document).ready(function() {

@@ -2310,6 +2310,20 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertSame([$newId], array_map('intval', $captured[0]['context']['new_item_ids']));
     }
 
+    public function testArabicWorkbookHeadersMatchCanonicalSchema(): void
+    {
+        $locations  = ['مخزن رئيسي', 'مخزن "فرعي"'];
+        $attributes = [-1 => 'اختر', 1 => 'اللون'];
+        $labels     = itemImportArabicHeaders($locations, $attributes);
+        $headers    = str_getcsv(substr(generateImportItemsCsv($locations, $attributes), 3), ',', '"', '');
+        $this->assertSame($headers, array_keys($labels));
+        $this->assertSame('اسم الصنف', $labels['Item Name']);
+        $this->assertSame('الباركود', $labels['Barcode']);
+        $this->assertSame('الكمية في: مخزن "فرعي"', $labels['location_مخزن "فرعي"']);
+        $this->assertSame('خاصية: اللون', $labels['attribute_اللون']);
+        $this->assertCount(count($headers), array_unique($labels));
+    }
+
     public function testGetCsvImport_RendersContentOfTheCsvImportFormHook(): void
     {
         $this->loginAsItemsEmployee($this->createItemsEmployee());

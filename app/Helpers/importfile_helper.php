@@ -10,6 +10,44 @@ function generateImportItemsCsv(array $stockLocations, array $attributes): strin
     return $csvHeaders;
 }
 
+/**
+ * Arabic headings follow the canonical item import schema, including
+ * authorized stock locations and current attribute definitions.
+ */
+function itemImportArabicHeaders(array $locations, array $attributes): array
+{
+    $labels = [
+        'Id'                     => 'معرف الصنف',
+        'Barcode'                => 'الباركود',
+        'Item Name'              => 'اسم الصنف',
+        'Category'               => 'التصنيف',
+        'Supplier ID'            => 'معرف المورد',
+        'Cost Price'             => 'سعر التكلفة',
+        'Unit Price'             => 'سعر البيع',
+        'Tax 1 Name'             => 'اسم الضريبة الأولى',
+        'Tax 1 Percent'          => 'نسبة الضريبة الأولى',
+        'Tax 2 Name'             => 'اسم الضريبة الثانية',
+        'Tax 2 Percent'          => 'نسبة الضريبة الثانية',
+        'Reorder Level'          => 'حد إعادة الطلب',
+        'Description'            => 'الوصف',
+        'Allow Alt Description'  => 'السماح بوصف بديل',
+        'Item has Serial Number' => 'له رقم تسلسلي',
+        'Image'                  => 'اسم ملف الصورة',
+        'HSN'                    => 'رمز HSN',
+    ];
+
+    $headers = str_getcsv(substr(generateImportItemsCsv($locations, $attributes), 3), ',', '"', '');
+    $result  = [];
+
+    foreach ($headers as $header) {
+        $result[$header] = $labels[$header] ?? (str_starts_with($header, 'location_')
+            ? 'الكمية في: ' . substr($header, 9)
+            : 'خاصية: ' . substr($header, 10));
+    }
+
+    return $result;
+}
+
 function generateStockLocationHeaders(array $locations): string
 {
     $locationHeaders = '';
