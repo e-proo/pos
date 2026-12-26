@@ -92,3 +92,22 @@ and verifies bootstrap under the exact PHP trust verifier; wrong pin or
 Stable domain is rejected. No owner key is created, no portal deployed,
 no new native Windows runtime test required for this separate test-only
 public metadata preparation.
+
+### One-time guided owner ceremony
+
+The new `tools/acceptance/provider-staging/Start-POSBetaCustody.ps1` orchestrates
+the existing Windows ACL-verified encrypted key creator five times
+(root/catalog/package/reviewer/owner), prepares the public-only canonical
+root, requests the root passphrase locally, signs using the existing PHP
+trust implementation, verifies the exact payload hash and initializes an
+independent protected public trust verification. No token or network call;
+only public PEMs, root and receipt are written to the separate public
+output directory. Existing paths are rejected. The owner chooses unique
+passphrases and stores the encrypted custody folder separately from the
+application/repo/synced folders. A partial failure must not overwrite keys.
+
+The hosted Windows fixture uses only disposable keys under RUNNER_TEMP and
+removes them; never uploads any key. No claim of off-device custody until
+the owner independently copies and verifies encrypted recovery keys outside
+the workstation. Before the actual commercial root ceremony, review the
+independent owner/CI reviewer separation and recovery/rotation policy again.

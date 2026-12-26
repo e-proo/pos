@@ -33,3 +33,37 @@ jobs:
           node --test tools/acceptance/provider-staging/provider-staging-session.test.mjs
           node --test tools/acceptance/provider-staging/provider-recovery-rehearsal.test.mjs
           node --test tools/acceptance/provider-staging/owner-beta-root.test.mjs
+  owner-custody-windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium, zip
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test one-time Beta custody with disposable encrypted keys (no upload)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP ('pos-owner-custody-fixture-'+[guid]::NewGuid().ToString('N'))
+          [void](New-Item -ItemType Directory -Path $base)
+          try{
+            $php=(Get-Command php.exe -ErrorAction Stop).Source
+            $keyDir=Join-Path $base 'custody';$pubDir=Join-Path $base 'public'
+            $pass=ConvertTo-SecureString 'disposable-hosted-beta-fixture-only-000' -AsPlainText -Force
+            $result=(& ./tools/acceptance/provider-staging/Start-POSBetaCustody.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -ConfirmPrivateBetaTrial -FixturePassphrase $pass | Out-String)|ConvertFrom-Json
+            if($result.state -cne 'owner_beta_custody_ready' -or $result.commercial -or $result.encrypted_keypairs_verified -ne 5 -or -not $result.public_root_verified -or $result.offline_copy_verified){throw 'Owner custody fixture verification incomplete.'}
+            if((Get-FileHash -LiteralPath (Join-Path $pubDir 'root.json')).Hash -ine $result.root_sha256){throw 'Public root fingerprint mismatch.'}
+            if(@(Get-ChildItem -LiteralPath $pubDir -Recurse -File).Count -ne 9 -or @(Get-ChildItem -LiteralPath $pubDir -Recurse -File|Select-String -SimpleMatch 'PRIVATE KEY').Count){throw 'Unexpected public output or private material.'}
+            foreach($role in @('root','catalog','package','reviewer','owner')){
+              if(-not ([IO.File]::ReadAllText((Join-Path $keyDir "$role\private.pem")).StartsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----'))){throw 'Expected encrypted fixture key.'}
+            }
+            Write-Host 'PASS owner Beta custody workflow: five encrypted independent fixture keys, verified public Beta root, no key uploaded.'
+          }finally{
+            if(Test-Path -LiteralPath $base){Remove-Item -LiteralPath $base -Recurse -Force}
+          }
