@@ -28,7 +28,6 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
          data-rate-sar="<?= esc($fx['rates']['SAR'] ?? '', 'attr') ?>"
          data-rate-usd="<?= esc($fx['rates']['USD'] ?? '', 'attr') ?>"
          data-number-locale="<?= esc($numberLocale, 'attr') ?>"
-         data-pack="<?= esc((string) $item->qty_per_pack, 'attr') ?>"
          data-stock-type="<?= HAS_STOCK ?>" data-item-type="<?= ITEM ?>"
          data-equal="<?= esc(lang('FxRetail.item_card_yer_equal'), 'attr') ?>"
          data-different="<?= esc(lang('FxRetail.item_card_yer_different'), 'attr') ?>"
@@ -55,6 +54,13 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
                 <p id="fx_card_kept" class="help-block"><?= esc(lang('FxRetail.item_card_kept')) ?></p>
             <?php endif; ?>
             <output class="help-block" id="fx_card_result" for="fx_card_cost fx_card_currency cost_price qty_per_pack" role="status" aria-live="polite"></output>
+            <div id="fx_card_apply_wrap" hidden>
+                <button type="button" class="btn btn-link btn-sm" id="fx_card_apply" aria-controls="cost_price">
+                    <?= esc(lang('PurchaseFx.inline_apply')) ?>:
+                    <?= esc(lang('Items.cost_price')) ?> <bdi id="fx_card_apply_value"></bdi> <?= esc($config['currency_symbol']) ?>
+                </button>
+            </div>
+            <div id="fx_card_applied" class="text-success" role="status" hidden><?= esc(lang('PurchaseFx.inline_applied')) ?></div>
         </div>
     </div>
     <script>
@@ -66,6 +72,11 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
             const currency = group.querySelector('#fx_card_currency');
             const result = group.querySelector('#fx_card_result');
             const local = form.querySelector('#cost_price');
+            const applyWrap = group.querySelector('#fx_card_apply_wrap');
+            const applyButton = group.querySelector('#fx_card_apply');
+            const applyValue = group.querySelector('#fx_card_apply_value');
+            const applied = group.querySelector('#fx_card_applied');
+            let appliedTimer;
             let locale;
             try {
                 locale = new Intl.NumberFormat(group.dataset.numberLocale, {maximumFractionDigits: 4});
@@ -89,7 +100,18 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
             };
             const format = (fourPlaces) => locale.format(Number(fourPlaces) / 10000);
             const fourPlaces = (left, right) => (left * right + 500000000000n) / 1000000000000n;
+            // The foreign cost is for the selling pack; cost_price is per base
+            // unit and stored to two decimal places. Never copy the pack total
+            // directly when qty_per_pack is greater than one.
+            const baseCents = (amount, rate, units) => {
+                const denominator = units * 1000000n;
+                const cents = (amount * rate + denominator / 2n) / denominator;
+                return cents > 0n && cents <= 999999999999999n ? cents : null;
+            };
             const refresh = () => {
+                applyWrap.hidden = true;
+                applied.hidden = true;
+                clearTimeout(appliedTimer);
                 const type = form.querySelector('[name="item_type"]:checked');
                 const stock = form.querySelector('[name="stock_type"]:checked');
                 group.hidden = Boolean((type && type.value !== group.dataset.itemType)
@@ -110,16 +132,34 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
                 const proposed = fourPlaces(amount, rate);
                 const current = localScaled(local.value);
                 const pack = form.querySelector('#qty_per_pack');
-                const units = pack ? localScaled(pack.value) : scaled(group.dataset.pack);
+                const units = pack && !pack.disabled ? localScaled(pack.value) : factor;
                 if (current === null || !units) {
                     result.textContent = group.dataset.preview.replace('{cost}', format(proposed));
-                    return;
+                } else {
+                    const comparison = fourPlaces(current, units);
+                    result.textContent = (comparison === proposed ? group.dataset.equal : group.dataset.different)
+                        .replace('{cost}', format(proposed))
+                        .replace('{current}', format(comparison));
                 }
-                const comparison = fourPlaces(current, units);
-                result.textContent = (comparison === proposed ? group.dataset.equal : group.dataset.different)
-                    .replace('{cost}', format(proposed))
-                    .replace('{current}', format(comparison));
+
+                if (!units || local.disabled) return null;
+                const cents = baseCents(amount, rate, units);
+                if (cents === null || current === cents * 1000000n) return null;
+                applyValue.textContent = format(cents * 100n);
+                applyWrap.hidden = false;
+                return cents;
             };
+            applyButton.addEventListener('click', () => {
+                const cents = refresh();
+                if (cents === null || cents === undefined) return;
+                const whole = cents / 100n;
+                const fraction = (cents % 100n).toString().padStart(2, '0').replace(/0+$/, '');
+                local.value = String(whole) + (fraction ? decimal + fraction : '');
+                local.dispatchEvent(new Event('input', {bubbles: true}));
+                local.dispatchEvent(new Event('change', {bubbles: true}));
+                applied.hidden = false;
+                appliedTimer = setTimeout(() => { applied.hidden = true; }, 3000);
+            });
             form.addEventListener('input', refresh);
             form.addEventListener('change', refresh);
             refresh();

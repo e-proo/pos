@@ -24,6 +24,14 @@
  * @var array $config
  * @var array|null $item_card_fx
  */
+$costPriceDisplay = to_currency_no_money($item_info->cost_price);
+if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config['currency_decimals'] < 2) {
+    $costFormat = new NumberFormatter($config['number_locale'], NumberFormatter::DECIMAL);
+    $costFormat->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, (int) $config['currency_decimals']);
+    $costFormat->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, 2);
+    $costFormat->setAttribute(NumberFormatter::GROUPING_USED, empty($config['thousands_separator']) ? 0 : 1);
+    $costPriceDisplay = $costFormat->format((float) $item_info->cost_price);
+}
 ?>
 
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
@@ -183,12 +191,12 @@
                         <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
                     <?php endif; ?>
                     <?= form_input([
-                        'name'    => 'cost_price',
-                        'id'      => 'cost_price',
-                        'class'   => 'form-control input-sm',
-                        'onClick' => 'this.select();',
-                        'value'   => to_currency_no_money($item_info->cost_price)
-                    ]) ?>
+    'name'    => 'cost_price',
+    'id'      => 'cost_price',
+    'class'   => 'form-control input-sm',
+    'onClick' => 'this.select();',
+    'value'   => $costPriceDisplay,
+]) ?>
                     <?php if (is_right_side_currency_symbol()): ?>
                         <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
                     <?php endif; ?>
@@ -435,7 +443,7 @@
                             'class' => 'form-control input-sm',
                             'value' => $selected_low_sell_item
                         ]) ?>
-                        <?= form_hidden('low_sell_item_id', $selected_low_sell_item_id) ?>
+                        <?= form_hidden('low_sell_item_id', (string) $selected_low_sell_item_id) ?>
                     </div>
                 </div>
             </div>

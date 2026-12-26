@@ -67,6 +67,8 @@ with sync_playwright() as playwright:
         currency.select_option(curr)
         ref = "INLINE-" + curr + "-" + uuid4().hex[:8]
         page.locator('[name="purchase_invoice_reference"]').fill(ref)
+        if not page.locator("#comment").is_visible():
+            page.locator("#recv-notes summary").click()
         page.locator("#comment").fill("احتفظ بمسودة الاستلام")
         expect(page.locator("#purchase-invoice-fields [name^='purchase_unit_price']")).to_have_count(0)
         expect(base_cost).to_be_visible()
@@ -160,8 +162,12 @@ with sync_playwright() as playwright:
             output = editor.locator("#fx_card_result")
             expect(output).to_contain_text("315")
             expect(output).to_contain_text("150")
-            editor.locator("#cost_price").fill("315")
+            expect(editor.locator("#cost_price")).to_have_value("150")
+            editor.locator("#fx_card_apply").click()
+            expect(editor.locator("#cost_price")).to_have_value("315")
+            expect(editor.locator("#fx_card_applied")).to_be_visible()
             expect(output).to_contain_text("تطابق")
+            expect(editor.locator("#fx_card_apply")).to_be_hidden()
             editor.locator("#fx_card_currency").select_option("USD")
             expect(output).to_contain_text("1,015")
             print("PASS 390px item card: RTL comparison reacts to catalog cost and currency", flush=True)
