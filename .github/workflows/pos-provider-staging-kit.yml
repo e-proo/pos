@@ -32,3 +32,4 @@ jobs:
           POS_BOOTSTRAP_TEST_KIT="$RUNNER_TEMP/provider-bootstrap-kit" node --test tools/acceptance/provider-staging/provider-bootstrap-test.mjs
           node --test tools/acceptance/provider-staging/provider-staging-session.test.mjs
           node --test tools/acceptance/provider-staging/provider-recovery-rehearsal.test.mjs
+          node --test tools/acceptance/provider-staging/owner-beta-root.test.mjs
