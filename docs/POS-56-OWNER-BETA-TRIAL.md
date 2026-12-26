@@ -111,3 +111,46 @@ removes them; never uploads any key. No claim of off-device custody until
 the owner independently copies and verifies encrypted recovery keys outside
 the workstation. Before the actual commercial root ceremony, review the
 independent owner/CI reviewer separation and recovery/rotation policy again.
+
+### Initial local bootstrap under owner-held trust
+
+After the owner proves the separately generated root, the dedicated
+`Start-POSBetaBootstrap.ps1` signs **only manager sequence 1**, from the
+previously verified field test artifact 17931998096 under source
+7211bdf108cf3510237f00b70efc01dae921e9d3, exact manifest SHA
+1ddc35ed5bd25956d2153a5d0bdbef69004f271d54423b153ed561896d8c6934 and archive
+SHA ea70675d3003548b57fc528c0db07d3162169f4c4413fa233c768256d89de5a1.
+It asks for an explicit `BOOTSTRAP` decision and the separate local owner,
+catalog and package passphrases via stdin; the root private key is not
+needed again. It refuses wrong root/owner pin, IDs, bytes and existing
+output. A distinct signed **local-only owner decision** is bound to the
+package. It is intentionally not a publisher-review authorization and
+cannot substitute for independent manager CI review or a portal approval.
+The exact PHP trust verifier checks the signed package and catalog and
+all archive members before output. The four-file delivery is usable only
+with the new private Beta root for fresh local pilot initialization. No
+change to the previous installed trust or runtime is attempted. A hosted
+Windows fixture exercises the exact prior archive under disposable keys;
+none of its private keys or signed fixture outputs are uploaded.
+
+### Observed root creation recovery
+
+If the last root signing step fails after the encrypted pairs and public
+payload exist, do not delete or regenerate the role keys. Inspect the
+public file inventory, verify the existing encrypted root key using
+`New-PosPublisherKey.ps1 -VerifyExisting` (masked prompts), then retry only
+the root-signing operation with the verified root passphrase. Verify the
+signed root against its independently recorded SHA and Beta domain in a
+new protected verification directory before writing the public receipt.
+The owner did this on 27 December successfully. Other role keys and
+custody directory remained untouched. The external/off-device recovery
+copy still requires separate acceptance before commercial deployment.
+
+The exact prior-artifact Windows candidate test is deliberately in
+`pos-owner-beta-initial.yml`, separate from evergreen provider fixture CI.
+It requires the pinned old lab artifact and fails closed if it is missing
+or expired; future initial pilot baseline changes require a new reviewed
+identity, not silent reuse. The normal provider test builds a disposable
+synthetic manager to verify the signer and negative cases without depending
+on the temporary GitHub artifact. Local exact prior archive signing and
+verification also passed using disposable keys and the real PHP verifier.

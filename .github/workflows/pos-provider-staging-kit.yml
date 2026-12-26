@@ -33,6 +33,7 @@ jobs:
           node --test tools/acceptance/provider-staging/provider-staging-session.test.mjs
           node --test tools/acceptance/provider-staging/provider-recovery-rehearsal.test.mjs
           node --test tools/acceptance/provider-staging/owner-beta-root.test.mjs
+          node --test tools/acceptance/provider-staging/owner-beta-bootstrap.test.mjs
   owner-custody-windows:
     runs-on: windows-latest
     timeout-minutes: 8
