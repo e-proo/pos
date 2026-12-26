@@ -90,6 +90,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Fast native WinForms layout and background event smoke (synthetic status, not integration)
+        env:
+          POS_CENTER_LAYOUT_SCREENSHOT: 'true'
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -118,6 +120,13 @@ jobs:
           } finally {
             if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
           }
+      - name: Upload synthetic Arabic maintenance center preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-center-ui-preview
+          path: ${{ runner.temp }}/pos-center-ui-preview.png
+          if-no-files-found: error
+          retention-days: 3
   native-install:
     needs: center-primitives
     runs-on: windows-latest

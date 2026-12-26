@@ -490,29 +490,57 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $layout.BackColor=$form.BackColor;$form.Controls.Add($layout)
         function Label([string]$Text,[int]$Size,[Drawing.Color]$Color){
             $label=New-Object Windows.Forms.Label;$label.Text=$Text;$label.Font=[Drawing.Font]::new('Segoe UI',$Size);$label.ForeColor=$Color
-            $label.AutoSize=$true;$label.Dock='Top';$label.Padding=[Windows.Forms.Padding]::new(4,8,4,8);$label.TextAlign='MiddleRight';$label
+            $label.AutoSize=$true;$label.Dock='Top';$label.Padding=[Windows.Forms.Padding]::new(4,6,4,6);$label.RightToLeft='Yes';$label.TextAlign='MiddleLeft';$label
         }
-        $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91)
+        $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91);$warning=[Drawing.Color]::FromArgb(133,75,20);$disabled=[Drawing.Color]::FromArgb(230,235,232)
         [void]$layout.Controls.Add((Label 'مركز الصيانة والتحديث' 20 $green))
         [void]$layout.Controls.Add((Label 'نظامك المحلي يعمل دون إنترنت. لا يبدأ التثبيت إلا بعد التحقق وموافقة المسؤول.' 11 $muted))
-        $status=Label 'جارٍ قراءة حالة النظام…' 11 $dark;[void]$layout.Controls.Add($status)
-        $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 12 $green;[void]$layout.Controls.Add($banner)
+        [void]$layout.Controls.Add((Label 'حالة النظام' 13 $green))
+        $status=Label 'جارٍ قراءة حالة النظام…' 11 $dark;$status.BackColor=[Drawing.Color]::White;$status.Padding=[Windows.Forms.Padding]::new(12);[void]$layout.Controls.Add($status)
+        [void]$layout.Controls.Add((Label 'التحديثات' 13 $green))
+        $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 11 $green;[void]$layout.Controls.Add($banner)
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
         [void]$layout.Controls.Add($selector)
-        $detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=142
+        $detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=110;$detail.RightToLeft='Yes'
         $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
         [void]$layout.Controls.Add($detail)
         $progress=New-Object Windows.Forms.ProgressBar;$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=0;$progress.Dock='Top';$progress.Height=10;[void]$layout.Controls.Add($progress)
-        $row=New-Object Windows.Forms.FlowLayoutPanel;$row.Dock='Top';$row.AutoSize=$true;$row.AutoSizeMode='GrowAndShrink';$row.WrapContents=$true;$row.FlowDirection='RightToLeft'
-        [void]$layout.Controls.Add($row)
-        function Button([string]$Text,[bool]$Primary){
-            $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(120,44)
-            $b.Padding=[Windows.Forms.Padding]::new(10,4,10,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat'
-            $b.BackColor=if($Primary){$green}else{[Drawing.Color]::White};$b.ForeColor=if($Primary){[Drawing.Color]::White}else{$dark}
-            [void]$row.Controls.Add($b);$b
+        function ActionRow{
+            $panel=New-Object Windows.Forms.FlowLayoutPanel;$panel.Dock='Top';$panel.AutoSize=$true;$panel.AutoSizeMode='GrowAndShrink';$panel.WrapContents=$true
+            # The RTL container already mirrors the flow. Avoid reversing it twice.
+            $panel.RightToLeft='Yes';$panel.FlowDirection='LeftToRight'
+            [void]$layout.Controls.Add($panel);$panel
         }
-        $check=Button 'فحص التحديثات' $true;$download=Button 'تنزيل / استئناف' $false;$import=Button 'استيراد حزمة USB' $false
-        $apply=Button 'تثبيت التحديث' $true;$refresh=Button 'تحديث الحالة' $false;$enroll=Button 'تسجيل / تجديد' $false;$backupButton=Button 'نسخ احتياطي' $false;$support=Button 'تقرير الدعم' $false;$cancel=Button 'إيقاف التنزيل' $false
+        $row=ActionRow
+        function Button([Windows.Forms.FlowLayoutPanel]$Panel,[string]$Text,[bool]$Primary){
+            $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(120,44)
+            $b.Padding=[Windows.Forms.Padding]::new(10,4,10,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.RightToLeft='Yes'
+            $b.Tag=$Primary
+            $b.BackColor=if($Primary){$green}else{[Drawing.Color]::White};$b.ForeColor=if($Primary){[Drawing.Color]::White}else{$dark}
+            [void]$Panel.Controls.Add($b);$b
+        }
+        $check=Button $row 'فحص التحديثات' $true;$import=Button $row 'استيراد حزمة محلية (USB)' $false;$download=Button $row 'تنزيل / استئناف' $false
+        $apply=Button $row 'تثبيت التحديث' $true;$cancel=Button $row 'إيقاف التنزيل' $false
+        [void]$layout.Controls.Add((Label 'أدوات الصيانة والدعم' 13 $green))
+        $toolsRow=ActionRow
+        $refresh=Button $toolsRow 'تحديث حالة النظام' $false;$backupButton=Button $toolsRow 'نسخ احتياطي' $false;$enroll=Button $toolsRow 'تسجيل / تجديد الجهاز' $false;$support=Button $toolsRow 'تقرير الدعم' $false
+        $rows=@($row,$toolsRow)
+        function Ltr([string]$Text){
+            # Keep versions, dates and the English product names in readable
+            # order without forcing the Arabic status paragraph into LTR.
+            return ([string][char]0x2066)+$Text+([string][char]0x2069)
+        }
+        function RenderStatus{
+            $r=$u.status;if(-not $r){return}
+            $app=([string]$r.application) -replace '-[a-f0-9]{40}$',''
+            $services=if(-not $r.http_ready -or @($r.services|Where-Object{$_ -ne 'Running'}).Count){'تحتاج مراجعة'}else{'تعمل'}
+            $backup=if($r.last_backup_utc){Ltr (([DateTimeOffset]::Parse($r.last_backup_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'لا توجد نسخة موثقة'}
+            $last=if($r.last_check_utc){Ltr (([DateTimeOffset]::Parse($r.last_check_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'لم يتم الفحص'}
+            $channel=switch -CaseSensitive ([string]$r.domain){'beta'{'تجريبية (Beta)'} 'stable'{'مستقرة (Stable)'} default{'غير معروفة'}}
+            $rt=if($r.runtime){Ltr "PHP $($r.runtime.php)  •  Apache $($r.runtime.apache)  •  MariaDB $($r.runtime.mariadb)  •  VC++ $($r.runtime.vc)"}else{'غير متاحة'}
+            $shift=if($null -eq $r.open_shifts){'غير متاح'}else{Ltr ([string]$r.open_shifts)}
+            $status.Text="الخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
+        }
         function RuntimeRecoveryAvailable{
             $u.status -and $u.status.PSObject.Properties['runtime_pending'] -and [bool]$u.status.runtime_pending
         }
@@ -558,6 +586,12 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
             $progress.Style='Marquee';$progress.MarqueeAnimationSpeed=if($u.busy){30}else{0}
             $form.UseWaitCursor=$u.busy
+            foreach($panel in $rows){foreach($b in @($panel.Controls|Where-Object{$_ -is [Windows.Forms.Button]})){
+                $b.BackColor=if(-not $b.Enabled){$disabled}elseif([bool]$b.Tag){$green}else{[Drawing.Color]::White}
+                $b.ForeColor=if(-not $b.Enabled){$muted}elseif([bool]$b.Tag){[Drawing.Color]::White}else{$dark}
+                $b.FlatAppearance.BorderColor=if($b.Enabled){$green}else{$disabled}
+            }}
+            $banner.ForeColor=if($u.error -or ($u.status -and $u.status.pending)){$warning}else{$green}
         }
         function ErrorText([string]$Message){
             switch -Regex ($Message){
@@ -612,13 +646,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             switch($action){
                 'CenterStatus'{
                     $u.status=$result
-                    $app=([string]$result.application) -replace '-[a-f0-9]{40}$',''
-                    $services=if(-not $result.http_ready -or @($result.services|Where-Object{$_ -ne 'Running'}).Count){'تحتاج مراجعة'}else{'تعمل'}
-                    $backup=if($result.last_backup_utc){([DateTimeOffset]::Parse($result.last_backup_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm')}else{'لا توجد نسخة موثقة'}
-                    $last=if($result.last_check_utc){([DateTimeOffset]::Parse($result.last_check_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm')}else{'لم يتم الفحص'}
-                    $rt=if($result.runtime){"PHP $($result.runtime.php)  |  Apache $($result.runtime.apache)  |  MariaDB $($result.runtime.mariadb)  |  VC++ $($result.runtime.vc)"}else{'غير متاحة'}
-                    $shift=if($null -eq $result.open_shifts){'غير متاح'}else{[string]$result.open_shifts}
-                    $status.Text="التطبيق: $app    |    مدير الصيانة: $($result.manager)    |    القناة: $($result.domain)`r`nبيئة التشغيل: $rt`r`nالخدمات: $services    |    الورديات المفتوحة: $shift`r`nآخر نسخة احتياطية: $backup    |    آخر فحص: $last"
+                    RenderStatus
                     $banner.Text=if($result.pending){'هناك صيانة غير مكتملة؛ راجع المسؤول قبل تثبيت تحديث.'}elseif($result.open_shifts -gt 0){'يمكن الفحص والتنزيل الآن. أغلق الورديات قبل التثبيت.'}else{'حالة النظام محدّثة.'}
                 }
                 'Check'{
@@ -637,7 +665,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                         elseif(@($result.offers).Count){$banner.Text='يوجد تحديث غير متوافق مع هذا الجهاز.';$detail.Text='تواصل مع الدعم لمراجعة متطلبات مدير الصيانة أو بيئة التشغيل.'}
                         else{$banner.Text='لا يوجد تحديث متوافق أحدث متاح.';$detail.Text='الإصدار المثبت هو المتاح لجهازك.'}
                     }else{$banner.Text='لا يوجد إصدار متاح لجهازك.';$detail.Text='يمكنك التحقق لاحقًا دون التأثير على المبيعات.'}
-                    if($u.status){$u.status.last_check_utc=[DateTime]::UtcNow.ToString('o');$status.Text=$status.Text -replace '(?m)آخر فحص: .*$',('آخر فحص: '+[DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))}
+                    if($u.status){$u.status.last_check_utc=[DateTime]::UtcNow.ToString('o');RenderStatus}
                 }
                 {$_ -in @('Download','Import')}{
                     if($result.state -notin @('verified_download','verified_import') -or $result.active){$banner.Text='لم يتم التحقق من الحزمة.';break}
@@ -721,13 +749,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $layout.MinimumSize=[Drawing.Size]::new($viewport,0)
             $layout.Width=$viewport
             $contentWidth=[Math]::Max(200,$viewport-$layout.Padding.Horizontal-$row.Margin.Horizontal)
-            $row.MaximumSize=[Drawing.Size]::new($contentWidth,0)
-            $row.MinimumSize=[Drawing.Size]::new($contentWidth,0)
-            $row.Width=$contentWidth
+            foreach($panel in $rows){$panel.MaximumSize=[Drawing.Size]::new($contentWidth,0);$panel.MinimumSize=[Drawing.Size]::new($contentWidth,0);$panel.Width=$contentWidth}
             foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){
                 $l.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$contentWidth-$l.Margin.Horizontal),0)
             }
-            $layout.PerformLayout();$row.PerformLayout()
+            $layout.PerformLayout();foreach($panel in $rows){$panel.PerformLayout()}
         }
         $form.Add_Resize({SizeCenterLayout})
         SizeCenterLayout
@@ -741,13 +767,15 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             foreach($factor in @(1,2)){
                 if($factor -eq 2){$form.Scale([Drawing.SizeF]::new(2,2))}
                 foreach($width in @(1024,1366,1920)){
-                    $form.ClientSize=[Drawing.Size]::new($width-48,680);SizeCenterLayout;$form.PerformLayout();$layout.PerformLayout();$row.PerformLayout()
-                    $buttons=@($row.Controls|Where-Object{$_ -is [Windows.Forms.Button]})
-                    $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($row.ClientSize.Width+2) -or $_.Top -lt 0 -or $_.Bottom -gt ($row.ClientSize.Height+2)}).Count
+                    $form.ClientSize=[Drawing.Size]::new($width-48,680);SizeCenterLayout;$form.PerformLayout();$layout.PerformLayout();foreach($panel in $rows){$panel.PerformLayout()}
+                    $buttons=@($rows|ForEach-Object{$_.Controls|Where-Object{$_ -is [Windows.Forms.Button]}})
+                    $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($_.Parent.ClientSize.Width+2) -or $_.Top -lt 0 -or $_.Bottom -gt ($_.Parent.ClientSize.Height+2)}).Count
                     $minHeight=($buttons|Measure-Object Height -Minimum).Minimum
                     Write-Host "CENTER: width=$width scale=$factor panel=$($row.ClientSize.Width)x$($row.ClientSize.Height) buttons=$($buttons.Count) minHeight=$minHeight overflow=$overflow"
                     if(-not $form.RightToLeftLayout -or $buttons.Count -ne 9 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
                     if($apply.Enabled -or $download.Enabled){throw 'Unverified update controls must be disabled.'}
+                    if($apply.BackColor -ne $disabled -or $download.BackColor -ne $disabled){throw 'Disabled action styling is misleading.'}
+                    if($row.Controls.Count -ne 5 -or $toolsRow.Controls.Count -ne 4 -or $check.Parent -ne $row -or $backupButton.Parent -ne $toolsRow -or $status.TextAlign -ne 'MiddleLeft'){throw 'Arabic action groups or mirrored text alignment missing.'}
                     $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false}
                 }
             }
@@ -780,6 +808,17 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
             WaitCenterProbe 'CenterStatus'
             if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
+            if($status.Text -notmatch 'قناة التحديث: تجريبية' -or $status.Text -notmatch 'مدير الصيانة:' -or $status.Text -notmatch [regex]::Escape([string][char]0x2066)){throw 'Arabic status or isolated version presentation missing.'}
+            if($env:POS_CENTER_LAYOUT_SCREENSHOT -ceq 'true' -and $env:GITHUB_ACTIONS -ceq 'true' -and $u.status.application -ceq 'fixture' -and -not $u.status.gateway_configured){
+                # The focused CI fixture contains only synthetic status. Capture
+                # the real native controls after background status; never a
+                # customer window or data. A screenshot is not a security test.
+                $form.Scale([Drawing.SizeF]::new(0.5,0.5))
+                $form.ClientSize=[Drawing.Size]::new(960,760);SizeCenterLayout
+                $form.PerformLayout();[Windows.Forms.Application]::DoEvents()
+                $preview=[Drawing.Bitmap]::new($form.Width,$form.Height)
+                try{$form.DrawToBitmap($preview,[Drawing.Rectangle]::new(0,0,$preview.Width,$preview.Height));$preview.Save((Join-Path $env:RUNNER_TEMP 'pos-center-ui-preview.png'),[Drawing.Imaging.ImageFormat]::Png)}finally{$preview.Dispose()}
+            }
             $check.PerformClick();WaitCenterProbe 'Check'
             $offline=$false;$online=$false;$managerFirstPreview=$false;$partialBytes=0;$verified=$null
             if(-not $u.status.gateway_configured){
