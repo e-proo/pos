@@ -502,7 +502,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
         [void]$layout.Controls.Add($selector)
         $detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=110;$detail.RightToLeft='Yes'
-        $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
+        $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.TabStop=$false;$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
         [void]$layout.Controls.Add($detail)
         $progress=New-Object Windows.Forms.ProgressBar;$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=0;$progress.Dock='Top';$progress.Height=10;[void]$layout.Controls.Add($progress)
         function ActionRow{
@@ -526,9 +526,9 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $refresh=Button $toolsRow 'تحديث حالة النظام' $false;$backupButton=Button $toolsRow 'نسخ احتياطي' $false;$enroll=Button $toolsRow 'تسجيل / تجديد الجهاز' $false;$support=Button $toolsRow 'تقرير الدعم' $false
         $rows=@($row,$toolsRow)
         function Ltr([string]$Text){
-            # Keep versions, dates and the English product names in readable
-            # order without forcing the Arabic status paragraph into LTR.
-            return ([string][char]0x2066)+$Text+([string][char]0x2069)
+            # Legacy native WinForms/GDI renders LRI/PDI as visible glyphs on
+            # some Windows versions. Use the older invisible LTR mark.
+            return ([string][char]0x200e)+$Text+([string][char]0x200e)
         }
         function RenderStatus{
             $r=$u.status;if(-not $r){return}
@@ -584,7 +584,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $verifiedManager=$u.verify -and $u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -ceq 'manager' -and $u.verify.PSObject.Properties['payload_verified'] -and $u.verify.payload_verified
             $apply.Enabled=$ready -and ((RuntimeRecoveryAvailable) -or ($null -ne $u.delivery -and $u.status -and -not $u.status.pending -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (-not $u.verify -or (CapacityReady $u.verify))))
             $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
-            $progress.Style='Marquee';$progress.MarqueeAnimationSpeed=if($u.busy){30}else{0}
+            if($u.busy){$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=30}else{$progress.MarqueeAnimationSpeed=0;$progress.Style='Continuous';$progress.Value=0}
             $form.UseWaitCursor=$u.busy
             foreach($panel in $rows){foreach($b in @($panel.Controls|Where-Object{$_ -is [Windows.Forms.Button]})){
                 $b.BackColor=if(-not $b.Enabled){$disabled}elseif([bool]$b.Tag){$green}else{[Drawing.Color]::White}
@@ -758,7 +758,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $form.Add_Resize({SizeCenterLayout})
         SizeCenterLayout
         $form.Add_FormClosing({param($sender,$e);if($u.busy){$e.Cancel=$true;$banner.Text='انتظر انتهاء العملية الحالية قبل إغلاق المركز.'}})
-        $form.Add_Shown({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
+        $form.Add_Shown({$form.ActiveControl=$check;StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
         RefreshControls
         if($LayoutProbe){
             # Construct the real controls and exercise their layout at six simulated screen/DPI combinations.
@@ -808,7 +808,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
             WaitCenterProbe 'CenterStatus'
             if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
-            if($status.Text -notmatch 'قناة التحديث: تجريبية' -or $status.Text -notmatch 'مدير الصيانة:' -or $status.Text -notmatch [regex]::Escape([string][char]0x2066)){throw 'Arabic status or isolated version presentation missing.'}
+            if($status.Text -notmatch 'قناة التحديث: تجريبية' -or $status.Text -notmatch 'مدير الصيانة:' -or $status.Text -notmatch [regex]::Escape([string][char]0x200e) -or $status.Text -match ('['+[char]0x2066+'-'+[char]0x2069+']')){throw 'Arabic status or isolated version presentation missing.'}
             if($env:POS_CENTER_LAYOUT_SCREENSHOT -ceq 'true' -and $env:GITHUB_ACTIONS -ceq 'true' -and $u.status.application -ceq 'fixture' -and -not $u.status.gateway_configured){
                 # The focused CI fixture contains only synthetic status. Capture
                 # the real native controls after background status; never a
