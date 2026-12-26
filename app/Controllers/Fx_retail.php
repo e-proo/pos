@@ -33,8 +33,12 @@ final class Fx_retail extends Secure_Controller
             }
             if($tab==='attention'){
                 $rows=$model->attentionExport(array_keys(model(Stock_location::class)->get_allowed_locations('receivings')),GridDocument::LIMIT+1);
-                return GridDocument::respond($this->response,$t('tracking_review'),[lang('Items.name'),$t('reference'),$t('reason')],
-                    array_map(static fn($row)=>[$row['name'],$row['invoice_reference'].' · '.$row['currency_code'],$t($row['reason'])],$rows));
+                return GridDocument::respond(
+                    $this->response,
+                    $t('tracking_review'),
+                    [lang('Items.name'), $t('reference'), $t('attention_reason')],
+                    array_map(static fn ($row) => [$row['name'], $row['invoice_reference'] . ' · ' . $row['currency_code'], $t($row['reason'])], $rows),
+                );
             }
             if($tab==='history'){
                 return GridDocument::respond($this->response,$t('history'),[$t('batch'),lang('Common.date')],
@@ -68,16 +72,27 @@ final class Fx_retail extends Secure_Controller
     public function postSource(): string|ResponseInterface
     {
         return $this->write(function (FxRetail $model): string|ResponseInterface {
-            $invoiceLine = $this->request->getPost('invoice_line_id');
-            $lineId = $invoiceLine === null || $invoiceLine === '' ? null : $this->positive($invoiceLine);
-            $itemId = $this->positive($this->field('item_id'));
-            $kind = $this->field('kind');
-            $preview = $this->request->getPost('preview_after_source') === '1';
+            $invoiceLine   = $this->request->getPost('invoice_line_id');
+            $lineId        = $invoiceLine === null || $invoiceLine === '' ? null : $this->positive($invoiceLine);
+            $itemId        = $this->positive($this->field('item_id'));
+            $kind          = $this->field('kind');
+            $preview       = $this->request->getPost('preview_after_source') === '1';
+            $pendingReview = $this->request->getPost('attention_review') === '1';
             if ($preview && ($lineId === null || $kind === 'manual')) {
                 throw new InvalidArgumentException('invalid');
             }
-            $model->source($itemId, $this->field('currency'), $this->field('cost'),
-                $this->field('reference'), $kind, $this->field('margin'), $this->actor(), $lineId);
+            $model->source(
+                $itemId,
+                $this->field('currency'),
+                $this->field('cost'),
+                $this->field('reference'),
+                $kind,
+                $this->field('margin'),
+                $this->actor(),
+                $lineId,
+                $pendingReview,
+            );
+
             return $preview ? $this->review($model, [$itemId]) : $this->success(tab: $this->tab());
         }, sourceForm: true);
     }
@@ -168,14 +183,25 @@ final class Fx_retail extends Secure_Controller
         $items = $lookup === '' ? [] : db_connect()->table('items')
             ->select('item_id,name,item_number,pack_name,qty_per_pack')->where('deleted', 0)->groupStart()->like('name', $lookup)
             ->orLike('item_number', $lookup)->groupEnd()->orderBy('name')->get(20)->getResultArray();
-        $item = filter_var($sourceForm ? $this->request->getPost('source_item') : $this->request->getGet('item'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $line = filter_var($sourceForm ? $this->request->getPost('source_line') : $this->request->getGet('line'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $item            = filter_var($sourceForm ? $this->request->getPost('source_item') : $this->request->getGet('item'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $line            = filter_var($sourceForm ? $this->request->getPost('source_line') : $this->request->getGet('line'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $attentionReview = null;
+        if ($tab === 'attention' && ($item || $line)) {
+            $attentionReview = $item && $line ? $model->attentionReview($item, $line) : null;
+            if ($attentionReview === null) {
+                $error ??= 'review_unavailable';
+                $item       = $line = false;
+                $sourceForm = false;
+                $lookup     = '';
+                $items      = [];
+            }
+        }
         if ($item && $line) {
             $items = db_connect()->table('items')->select('item_id,name,item_number,pack_name,qty_per_pack')
                 ->where('deleted', 0)->where('item_id', $item)->get()->getResultArray();
         }
         $invoiceChoices = $items === [] ? [] : $model->invoiceChoices($items, $item && $line ? $line : null);
-        $linked = $item && $line && $invoiceChoices !== [];
+        $linked         = $attentionReview !== null || ($item && $line && $invoiceChoices !== []);
         $policy = $linked ? db_connect()->table('fx_retail_sources')->select('margin_kind,margin_target')
             ->where('item_id', $item)->get()->getRowArray() : null;
         $sources = $tab === 'sources' ? $model->sources($after) : [];
@@ -211,7 +237,8 @@ final class Fx_retail extends Secure_Controller
             'linkedMargin' => $linked && ($policy['margin_kind'] ?? 'manual') !== 'manual' ? $policy['margin_target'] : '',
             'recent' => $tab === 'history' && $batch === null ? $model->recent() : [], 'preview' => $preview, 'batch' => $batch,
             'showQueue' => $showQueue, 'queueCurrency' => $currency, 'queueNext' => $queueNext,
-            'attention' => $attention, 'attentionNext' => $attentionNext,
+            'attention'        => $attention, 'attentionNext' => $attentionNext, 'attentionAfter' => $attentionAfter,
+            'attentionReview'  => $attentionReview,
             'batch_key' => bin2hex(random_bytes(24)), 'saved' => $this->session->getFlashdata('retail_saved'), 'error' => $error,
         ]);
     }

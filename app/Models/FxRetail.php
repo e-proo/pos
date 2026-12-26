@@ -44,15 +44,19 @@ final class FxRetail extends Model
         });
     }
 
-    public function source(int $id, string $currency, string $cost, string $reference, string $kind, string $margin, int $actor, ?int $lineId = null): void
+    public function source(int $id, string $currency, string $cost, string $reference, string $kind, string $margin, int $actor, ?int $lineId = null, bool $pendingReview = false): void
     {
         if (!in_array($kind, ['manual', 'fixed', 'percentage'], true) || ($kind === 'manual' && $lineId !== null)) {
             throw new InvalidArgumentException('invalid');
         }
         $margin = $kind === 'manual' ? '0.00000000' : FxRetailMath::decimal($margin);
 
-        $this->atomic(function () use ($id, $currency, $cost, $reference, $kind, $margin, $actor, $lineId): void {
+        $this->atomic(function () use ($id, $currency, $cost, $reference, $kind, $margin, $actor, $lineId, $pendingReview): void {
             $this->settings(true);
+            if ($pendingReview && ($lineId === null || !$this->db->table('fx_retail_attention')
+                ->where(['item_id' => $id, 'line_id' => $lineId])->countAllResults())) {
+                throw new DomainException('review_unavailable');
+            }
             $document = $lineId === null ? null : $this->documentLine($lineId, $id, true);
             if ($lineId !== null && $document === null) {
                 throw new DomainException('invoice_unavailable');
@@ -274,6 +278,43 @@ final class FxRetail extends Model
         return [array_values(array_filter(array_slice($rows, 0, 50), static fn (array $row): bool =>
             model(Stock_location::class)->is_allowed_location((int) $row['location_id'], 'receivings'))),
             isset($rows[50]) ? (int) $rows[49]['item_id'] : null];
+    }
+
+    /**
+     * Read the exact still-pending review, using the same invoice-line restrictions
+     * and aggregate cost as saving a source. This does not select or publish a price.
+     */
+    public function attentionReview(int $itemId, int $lineId): ?array
+    {
+        $attention = $this->db->table('fx_retail_attention')
+            ->getWhere(['item_id' => $itemId, 'line_id' => $lineId])->getRowArray();
+        if ($attention === null) {
+            return null;
+        }
+        $item = $this->item($itemId, false);
+        if (!$this->eligible($item) || bccomp($item['qty_per_pack'], '0', 3) <= 0) {
+            return null;
+        }
+        $document = $this->documentLine($lineId, $itemId, false);
+        if ($document === null) {
+            return null;
+        }
+        $cost = self::sellingCost($document['original_line_total'], $document['base_quantity'], $item['qty_per_pack']);
+
+        try {
+            $usable = bccomp(FxRetailMath::decimal($cost), '0', 8) > 0;
+        } catch (InvalidArgumentException) {
+            $usable = false;
+        }
+
+        return [
+            'item'     => $item,
+            'document' => $document,
+            'cost'     => $cost,
+            'usable'   => $usable,
+            'reason'   => $attention['reason'],
+            'source'   => $this->db->table('fx_retail_sources')->getWhere(['item_id' => $itemId])->getRowArray(),
+        ];
     }
 
     public function attentionExport(array $locations,int $limit): array

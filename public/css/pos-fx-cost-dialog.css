@@ -44,6 +44,28 @@ body:has(.recv-cost-dialog[open]) {
     grid-area: 1 / 2;
 }
 
+.recv-fx-review-summary {
+    padding: .8rem;
+    border: 1px solid var(--recv-border, #cfddd7);
+    border-radius: .75rem;
+    background: var(--recv-soft, #f3f8f5);
+    overflow-wrap: anywhere;
+}
+.recv-fx-review-summary > small { display: block; }
+.recv-fx-review-summary dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+    gap: .75rem;
+    margin: .8rem 0;
+}
+.recv-fx-review-summary dt { color: var(--recv-subtle, #39574b); font-size: .9em; }
+.recv-fx-review-summary dd { font-weight: 600; margin: .15rem 0 0; }
+.recv-fx-review-summary .recv-fx-review-reason {
+    border-block-start: 1px solid var(--recv-border, #cfddd7);
+    padding-block-start: .65rem;
+    margin: .5rem 0 0;
+}
+
 @media print {
     .recv-cost-dialog {
         display: none !important;

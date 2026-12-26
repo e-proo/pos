@@ -5,12 +5,16 @@
 
     function open() {
         if (!dialog.open) dialog.showModal();
-        const target = dialog.querySelector('[role="alert"]') ? '#fx-item'
+        const target = dialog.dataset.reviewFocus ? '#fx-margin'
+            : dialog.querySelector('[role="alert"]') ? '#fx-item'
             : dialog.querySelector('#fx-invoice-line option:checked')?.value ? '#fx-invoice-line' : '#fx-q';
-        dialog.querySelector(target)?.focus();
+        (dialog.querySelector(target) || dialog.querySelector('.recv-cost-close button'))?.focus();
     }
 
-    openButton.addEventListener('click', open);
-    dialog.addEventListener('close', () => openButton.focus());
-    if (dialog.dataset.reopen === 'true' || location.hash === '#fx-cost-source') open();
+    openButton.addEventListener('click', () => {
+        if (dialog.dataset.addUrl) location.assign(dialog.dataset.addUrl);
+        else open();
+    });
+    dialog.addEventListener('close', () => (document.getElementById(dialog.dataset.reviewFocus) || openButton).focus());
+    if (dialog.dataset.reopen === 'true' || (dialog.dataset.reopen !== 'blocked' && location.hash === '#fx-cost-source')) open();
 })();

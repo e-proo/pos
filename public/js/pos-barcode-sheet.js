@@ -63,38 +63,108 @@
 
     function mount(panel) {
         const status = panel.querySelector('[data-status]');
-        const actions = [...panel.querySelectorAll('a')];
+        const preview = panel.querySelector('[data-preview]');
+        const actions = [...panel.querySelectorAll('[data-open], [data-download]')];
         let url = null;
+        let generation = 0;
         const clear = () => {
+            generation++;
             if (url) URL.revokeObjectURL(url);
             url = null;
+            if (preview) preview.hidden = true;
             for (const action of actions) {
                 action.removeAttribute('href');
                 action.setAttribute('aria-disabled','true');
+                action.tabIndex = -1;
             }
         };
         async function prepare() {
             clear();
+            const current = generation;
             try {
                 const data = JSON.parse(panel.querySelector('#barcode-model').textContent);
                 const fonts = await root.posGetPrintFont(data.printFont);
+                if (current !== generation) return;
                 const doc = root.posPrintCore.create(root.jspdf.jsPDF,data,fonts,root.bidi_js,render);
                 url = URL.createObjectURL(doc.output('blob'));
                 for (const action of actions) {
                     action.href = url;
                     action.removeAttribute('aria-disabled');
+                    action.removeAttribute('tabindex');
                 }
+                status.classList.remove('is-error');
                 status.textContent = panel.dataset.ready;
-            } catch (_) { status.textContent = panel.dataset.error; }
+                if (preview) preview.hidden = false;
+            } catch (_) {
+                if (current !== generation) return;
+                status.classList.add('is-error');
+                status.textContent = panel.dataset.error;
+            }
         }
         for (const action of actions) action.addEventListener('click', event=>{ if (!url) event.preventDefault(); });
-        root.addEventListener('pagehide',clear);
-        root.addEventListener('pageshow', e=>{ if(e.persisted) prepare(); });
         prepare();
+        return {clear, prepare};
     }
+
+    function bindModal(modal) {
+        const trigger = document.getElementById('generate_barcodes');
+        const body = modal.querySelector('[data-barcode-body]');
+        if (!trigger || !body || !root.jQuery) return;
+        let request = null;
+        let mounted = null;
+        function clear() {
+            request?.abort();
+            request = null;
+            mounted?.clear();
+            mounted = null;
+            body.replaceChildren();
+        }
+        function message(text, error = false) {
+            const status = document.createElement('p');
+            status.setAttribute('role', 'status');
+            if (error) status.className = 'alert alert-warning';
+            status.textContent = text;
+            body.replaceChildren(status);
+        }
+        root.jQuery(modal).on('hidden.bs.modal', () => {
+            clear();
+            trigger.focus();
+        });
+        trigger.addEventListener('click', async () => {
+            const ids = root.table_support.selected_ids();
+            if (!ids?.length || request || mounted) return;
+            message(modal.dataset.loading);
+            const controller = new AbortController();
+            request = controller;
+            root.jQuery(modal).modal('show');
+            try {
+                const url = trigger.dataset.href + '/' + ids.map(id => encodeURIComponent(id)).join(':');
+                const response = await fetch(url, {credentials:'same-origin', cache:'no-store', signal:controller.signal});
+                if (!response.ok || response.redirected) throw new Error('Unable to load labels');
+                const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const panel = html.querySelector('#barcode-sheet');
+                if (!panel || !panel.querySelector('#barcode-model')) throw new Error('Invalid labels response');
+                if (request !== controller) return;
+                const imported = document.importNode(panel, true);
+                body.replaceChildren(imported);
+                mounted = mount(imported);
+            } catch (_) {
+                if (request === controller) message(modal.dataset.loadError, true);
+            } finally {
+                if (request === controller) request = null;
+            }
+        });
+    }
+
     if (typeof module === 'object' && module.exports) module.exports = render;
     else {
         const panel = document.getElementById('barcode-sheet');
-        if(panel) mount(panel);
+        if (panel) {
+            const mounted = mount(panel);
+            root.addEventListener('pagehide', mounted.clear);
+            root.addEventListener('pageshow', event => { if(event.persisted) mounted.prepare(); });
+        }
+        const dialog = document.getElementById('pos-barcode-modal');
+        if (dialog) bindModal(dialog);
     }
 })(typeof window === 'undefined' ? globalThis : window);

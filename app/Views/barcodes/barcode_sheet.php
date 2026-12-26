@@ -26,28 +26,52 @@ $model = ['version' => 1, 'sections' => [], 'title' => $title, 'storeName' => $s
     endforeach ?>
     <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
     <script src="<?= esc(base_url('js/pos-barcode-sheet.js'), 'attr') ?>" defer></script>
-    <style>
-        body { margin: 0; background: #eff5f2; color: #103d31; font: 16px/1.6 sans-serif; }
-        main { max-width: 40rem; padding: 24px; margin: 32px auto; background: white; border-radius: 12px; }
-        .barcode-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-        .barcode-actions a { padding: 9px 14px; min-height: 26px; background: #12664c; color: white; border-radius: 8px; text-decoration: none; }
-        .barcode-actions a[aria-disabled=true] { opacity: .55; }
-        @media (max-width: 600px) { main { margin: 12px; padding: 16px; } }
-    </style>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-barcode-sheet.css'), 'attr') ?>">
 </head>
-<body>
+<body class="pos-barcode-standalone">
 <main id="barcode-sheet" data-ready="<?= esc($ar ? 'ملف الملصقات جاهز. اطبع بالحجم الفعلي 100٪ دون ملاءمة الصفحة.' : 'Labels ready. Print at Actual Size (100%), not Fit to Page.', 'attr') ?>"
       data-error="<?= esc($ar ? 'تعذر تجهيز الملصقات. تحقق من أكواد الأصناف وإعدادات أبعاد الباركود وعدد الملصقات في الصف.' : 'Unable to prepare labels. Check item codes, barcode dimensions and labels per row.', 'attr') ?>">
-    <h1><?= esc($title) ?></h1>
-    <p><?= esc($ar ? 'ملصقات الباركود بحجمها المحدد في إعدادات المكتب (A4).' : 'A4 barcode labels at the physical size configured in Office.') ?></p>
+    <h1 class="barcode-heading"><?= esc($title) ?></h1>
+    <p class="barcode-description"><?= esc($ar ? 'ملصقات الباركود تُطبع بالمقاس المحدد في إعدادات المكتب على ورق A4.' : 'A4 barcode labels use the physical size configured in Office.') ?></p>
+    <div class="barcode-summary">
+        <div><span><?= esc($ar ? 'عدد الملصقات' : 'Labels') ?></span><strong><?= count($sheet['labels']) ?></strong></div>
+        <div><span><?= esc($ar ? 'حجم الورق' : 'Paper size') ?></span><strong>A4</strong></div>
+        <div><span><?= esc($ar ? 'ملصقات في الصف' : 'Labels per row') ?></span><strong><?= (int) $sheet['columns'] ?></strong></div>
+    </div>
     <script type="application/json" id="barcode-model"><?= json_encode($model, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
     <div class="barcode-actions">
-        <a data-open target="_blank" rel="noopener noreferrer" aria-disabled="true"><?= esc($ar ? 'عرض وطباعة PDF' : 'View and print PDF') ?></a>
-        <a data-download download="barcode-labels.pdf" aria-disabled="true"><?= esc($ar ? 'تنزيل PDF' : 'Download PDF') ?></a>
+        <a data-open target="_blank" rel="noopener noreferrer" aria-disabled="true" tabindex="-1"><?= esc($ar ? 'عرض وطباعة PDF' : 'View and print PDF') ?></a>
+        <a data-download download="barcode-labels.pdf" aria-disabled="true" tabindex="-1"><?= esc($ar ? 'تنزيل PDF' : 'Download PDF') ?></a>
     </div>
-    <p role="status" aria-live="polite" data-status><?= esc($ar ? 'جارٍ تجهيز الملصقات…' : 'Preparing labels…') ?></p>
+    <p class="barcode-status" role="status" aria-live="polite" data-status><?= esc($ar ? 'جارٍ تجهيز الملصقات…' : 'Preparing labels…') ?></p>
     <?php if ($sheet['errors']): ?>
-        <ul><?php foreach ($sheet['errors'] as $error): ?><li><?= esc($error) ?></li><?php endforeach ?></ul>
+        <div class="barcode-error">
+            <strong><?= esc($ar ? 'أصناف تحتاج إلى تصحيح الباركود' : 'Items requiring barcode correction') ?></strong>
+            <ul><?php foreach ($sheet['errors'] as $error): ?><li><?= esc($error) ?></li><?php endforeach ?></ul>
+        </div>
+    <?php endif ?>
+    <?php if (!empty($sheet['labels']) && empty($sheet['errors']) && empty($incomplete_selection)): ?>
+        <section class="barcode-preview" data-preview hidden>
+            <h2><?= esc($ar ? 'معاينة الملصقات' : 'Label preview') ?></h2>
+            <p><?= esc($ar ? 'عينة من الملصقات؛ المقاس الفعلي محفوظ في ملف PDF.' : 'A sample of the labels; the PDF preserves the actual dimensions.') ?></p>
+            <div class="barcode-preview-grid">
+                <?php foreach (array_slice($sheet['labels'], 0, 6) as $label): ?>
+                    <div class="barcode-preview-label">
+                        <div><?= esc($label['rows'][0]) ?></div>
+                        <svg aria-hidden="true" viewBox="<?= -10 ?> 0 <?= (int) $label['modules'] + 20 ?> <?= (int) $label['height'] ?>" preserveAspectRatio="none">
+                            <?php foreach ($label['bars'] as [$x, $y, $w, $h]): ?>
+                                <rect x="<?= (int) $x ?>" y="<?= (int) $y ?>" width="<?= (int) $w ?>" height="<?= (int) $h ?>"/>
+                            <?php endforeach ?>
+                        </svg>
+                        <div><?= esc($label['rows'][1]) ?></div>
+                        <div><?= esc($label['rows'][2]) ?></div>
+                    </div>
+                <?php endforeach ?>
+            </div>
+            <?php if (count($sheet['labels']) > 6): ?>
+                <p><?= esc($ar ? 'يحتوي ملف PDF على جميع الملصقات المختارة، وليس العينة فقط.' : 'The PDF contains all selected labels, not just this sample.') ?></p>
+            <?php endif ?>
+        </section>
     <?php endif ?>
 </main>
 </body>

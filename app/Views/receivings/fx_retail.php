@@ -334,16 +334,19 @@ echo view('partial/pos_data_table', [
     <p><?= $t('tracking_review_help') ?></p>
     <?php if (!$attention): ?><p class="recv-empty"><?= $t('no_attention') ?></p><?php else: ?>
     <?= view('partial/pos_data_table', [
-        'id' => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl'=>site_url('fx-retail').'?tab=attention&format=pdf-data',
-        'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('reason'), 'actions' => $actionsLabel],
-        'rows' => array_map(static fn (array $row): array => [
-            'item' => esc($row['name']),
-            'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
-            'reason' => $t($row['reason']),
-            'actions' => anchor('fx-retail?tab=attention&item=' . (int) $row['item_id'] . '&line=' . (int) $row['line_id'] . '#fx-cost-source',
-                $t('review_source'), ['class' => 'btn btn-default pw-btn pw-secondary']),
-        ], $attention),
-    ], ['saveData' => false]) ?>
+            'id'      => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl' => site_url('fx-retail') . '?tab=attention&format=pdf-data',
+            'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('attention_reason'), 'actions' => $actionsLabel],
+            'rows'    => array_map(static fn (array $row): array => [
+                'item'      => esc($row['name']),
+                'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
+                'reason'    => $t($row['reason']),
+                'actions'   => '<a class="btn btn-default pw-btn pw-secondary" id="fx-attention-review-' . (int) $row['item_id']
+                    . '" href="' . esc(site_url('fx-retail') . '?' . http_build_query([
+                        'tab'             => 'attention', 'item' => (int) $row['item_id'], 'line' => (int) $row['line_id'],
+                        'attention_after' => $attentionAfter,
+                    ]), 'attr') . '" aria-haspopup="dialog">' . $t('review_source') . '</a>',
+            ], $attention),
+        ], ['saveData' => false]) ?>
     <?php endif ?>
     <?php if ($attentionNext): ?>
         <?= anchor('fx-retail?tab=attention&attention_after=' . (int) $attentionNext . '#fx-attention', $t('next'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
@@ -409,7 +412,7 @@ echo view('partial/pos_data_table', [
 <?php endif ?>
 <?= view('receivings/fx_cost_dialog', compact('t', 'label', 'itemLabel', 'openSource', 'error', 'tab',
     'lookup', 'items', 'invoiceChoices', 'linkedItem', 'linkedInvoiceLine', 'linkedMarginKind', 'linkedMargin',
-    'sourceInput'), ['saveData' => false]) ?>
+    'sourceInput', 'attentionReview', 'attentionAfter'), ['saveData' => false]) ?>
 </div>
 </section>
 <?= view('partial/footer') ?>

@@ -16,16 +16,11 @@ use App\Models\Employee;
 
 <?= view('partial/header') ?>
 <script src="<?= esc(base_url('js/pos-item-import.js'), 'attr') ?>" defer></script>
+<link rel="stylesheet" href="<?= esc(base_url('css/pos-barcode-sheet.css'), 'attr') ?>">
+<script src="<?= esc(base_url('js/pos-barcode-sheet.js'), 'attr') ?>" defer></script>
 
 <script type="text/javascript">
     $(document).ready(function() {
-        $('#generate_barcodes').click(function() {
-            window.open(
-                'index.php/items/generateBarcodes/' + table_support.selected_ids().join(':'),
-                '_blank'
-            );
-        });
-
         $('#filters').on('hidden.bs.select', function(e) {
             table_support.refresh();
         });
@@ -115,7 +110,7 @@ use App\Models\Employee;
         <button id="bulk_edit" class="btn btn-default btn-sm modal-dlg print_hide" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/bulkEdit" ?>" title="<?= lang('Items.edit_multiple_items') ?>">
             <span class="glyphicon glyphicon-edit">&nbsp;</span><?= lang('Items.bulk_edit') ?>
         </button>
-        <button id="generate_barcodes" class="btn btn-default btn-sm print_hide" data-href="<?= "$controller_name/generateBarcodes" ?>" title="<?= lang('Items.generate_barcodes') ?>">
+        <button id="generate_barcodes" class="btn btn-default btn-sm print_hide" data-href="<?= esc(site_url('items/generateBarcodes'), 'attr') ?>" aria-haspopup="dialog" aria-controls="pos-barcode-modal" title="<?= esc(lang('Items.generate_barcodes'), 'attr') ?>">
             <span class="glyphicon glyphicon-barcode">&nbsp;</span><?= lang('Items.generate_barcodes') ?>
         </button>
         <?= form_input(['name' => 'daterangepicker', 'class' => 'form-control input-sm', 'id' => 'daterangepicker', 'aria-label' => lang('Reports.date_range')]) ?>
@@ -150,4 +145,22 @@ use App\Models\Employee;
 </div>
 
 </section>
+
+<?php $barcodeArabic = str_starts_with(current_language_code(), 'ar'); ?>
+<div id="pos-barcode-modal" class="modal fade pos-barcode-modal" tabindex="-1" role="dialog" aria-labelledby="pos-barcode-modal-title"
+     data-loading="<?= esc($barcodeArabic ? 'جارٍ تحميل الملصقات…' : 'Loading labels…', 'attr') ?>"
+     data-load-error="<?= esc($barcodeArabic ? 'تعذر تحميل الملصقات. أغلِق النافذة وحاول مرة أخرى.' : 'Unable to load the labels. Close this dialog and try again.', 'attr') ?>">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="<?= esc(lang('Common.close'), 'attr') ?>"><span aria-hidden="true">&times;</span></button>
+                <h2 id="pos-barcode-modal-title" class="modal-title"><?= esc(lang('Items.generate_barcodes')) ?></h2>
+            </div>
+            <div class="modal-body" data-barcode-body></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal"><?= esc(lang('Common.close')) ?></button>
+            </div>
+        </div>
+    </div>
+</div>
 <?= view('partial/footer') ?>

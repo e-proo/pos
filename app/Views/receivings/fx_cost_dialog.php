@@ -1,11 +1,43 @@
-<dialog class="recv-cost-dialog print_hide" id="fx-cost-source" aria-labelledby="fx-source-title" data-reopen="<?= $openSource ? 'true' : 'false' ?>">
+<?php
+
+use App\Libraries\FxRetailMath;
+
+$reviewing = $attentionReview !== null;
+$visible   = static fn (string $value): string => esc(FxRetailMath::visible($value));
+?>
+<dialog class="recv-cost-dialog print_hide" id="fx-cost-source" aria-labelledby="fx-source-title" data-reopen="<?= $openSource ? 'true' : ($error === 'review_unavailable' ? 'blocked' : 'false') ?>"
+        <?php if ($reviewing): ?>data-review-focus="fx-attention-review-<?= (int) $linkedItem ?>"
+        data-add-url="<?= esc(site_url('fx-retail') . '?tab=attention&attention_after=' . (int) $attentionAfter . '#fx-cost-source', 'attr') ?>"<?php endif ?>>
 <div class="recv-cost-dialog-body recv-fx-config pw-fields">
     <header class="recv-fx-intro">
         <form method="dialog" class="recv-cost-close"><button class="btn btn-default pw-btn pw-secondary" type="submit"><?= $t('close') ?></button></form>
-        <h2 id="fx-source-title"><?= $t('source') ?></h2>
-        <p><?= $t('guide') ?></p>
+        <h2 id="fx-source-title"><?= $t($reviewing ? 'review_source' : 'source') ?></h2>
+        <p><?= $t($reviewing ? 'tracking_review_help' : 'guide') ?></p>
         <?php if ($openSource && $error): ?><p class="alert alert-danger" role="alert"><?= $t($error) ?></p><?php endif ?>
     </header>
+    <?php if ($reviewing): ?>
+    <section class="recv-fx-step" aria-labelledby="fx-invoice-summary">
+        <h3 id="fx-invoice-summary"><span aria-hidden="true">1</span><?= $t('review_source') ?></h3>
+        <div class="recv-fx-review-summary">
+            <strong><?= esc($attentionReview['item']['name']) ?></strong>
+            <small><?= esc($attentionReview['item']['pack_name'] ?? '') ?></small>
+            <dl>
+                <div><dt><?= $t('reference') ?></dt><dd><bdi><?= esc($attentionReview['document']['invoice_reference']) ?></bdi></dd></div>
+                <div><dt><?= esc(lang('Common.date')) ?></dt><dd><bdi><?= esc($attentionReview['document']['invoice_date']) ?></bdi></dd></div>
+                <div><dt><?= $t('cost') ?></dt><dd><bdi><?= $visible($attentionReview['cost']) ?> <?= esc($attentionReview['document']['currency_code']) ?></bdi></dd></div>
+                <div><dt><?= $t('price') ?></dt><dd><bdi><?= $visible($attentionReview['item']['unit_price']) ?> YER</bdi></dd></div>
+                <div><dt><?= $t('source') ?></dt><dd>
+                    <?php if ($attentionReview['source'] === null): ?><?= $t('missing_source') ?>
+                    <?php elseif ($attentionReview['source']['margin_kind'] === 'manual'): ?><?= $t('manual') ?>
+                    <?php else: ?><bdi><?= $visible($attentionReview['source']['source_cost']) ?> <?= esc($attentionReview['source']['currency_code']) ?></bdi>
+                    <?php endif ?>
+                </dd></div>
+            </dl>
+            <p class="recv-fx-review-reason"><strong><?= $t('attention_reason') ?></strong><br><?= $t($attentionReview['reason']) ?></p>
+            <?php if (!$attentionReview['usable']): ?><p class="alert alert-warning" role="status"><?= $t('tracking_cost') ?></p><?php endif ?>
+        </div>
+    </section>
+    <?php else: ?>
     <div class="recv-fx-step" aria-labelledby="fx-find-title">
         <h3 id="fx-find-title"><span aria-hidden="true">1</span><?= $t('find_product') ?></h3>
         <form action="<?= esc(site_url('fx-retail'), 'attr') ?>" method="get" class="recv-fx-search">
@@ -30,9 +62,15 @@
             ], ['saveData' => false]) ?>
         <?php elseif ($lookup !== ''): ?><p class="recv-empty" role="status"><?= $t('no_items_found') ?></p><?php endif ?>
     </div>
+    <?php endif ?>
 
+    <?php if (!$reviewing || $attentionReview['usable']): ?>
     <?= form_open('fx-retail/source', ['class' => 'recv-fx-source-form', 'id' => 'fx-source-form']) ?>
-        <?= form_hidden(['tab' => $tab, 'source_q' => $lookup, 'source_item' => $linkedItem ?? '', 'source_line' => $linkedInvoiceLine ?? '']) ?>
+        <?= form_hidden(['tab' => $tab, 'source_q' => $lookup, 'source_item' => (string) ($linkedItem ?? ''), 'source_line' => (string) ($linkedInvoiceLine ?? '')]) ?>
+        <?php if ($reviewing): ?>
+            <?= form_hidden(['attention_review' => '1', 'item_id' => (string) $linkedItem, 'invoice_line_id' => (string) $linkedInvoiceLine,
+                'currency'                      => $attentionReview['document']['currency_code'], 'cost' => '', 'reference' => '']) ?>
+        <?php else: ?>
         <div class="recv-fx-step" role="group" aria-labelledby="fx-source-step">
             <h3 id="fx-source-step"><span aria-hidden="true">2</span><?= $t('record_cost') ?></h3>
             <div class="recv-fx-identity-fields">
@@ -73,18 +111,19 @@
                 </div>
             </div>
         </div>
+        <?php endif ?>
         <div class="recv-fx-step" role="group" aria-labelledby="fx-policy-title">
-            <h3 id="fx-policy-title"><span aria-hidden="true">3</span><?= $t('kind') ?></h3>
+            <h3 id="fx-policy-title"><span aria-hidden="true"><?= $reviewing ? '2' : '3' ?></span><?= $t('kind') ?></h3>
             <div class="recv-fx-policy-fields">
                 <div class="recv-fx-field">
                     <label class="sr-only" for="fx-kind"><?= $t('kind') ?></label>
                     <select class="form-control" name="kind" id="fx-kind">
-                        <?php foreach (['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"<?= ($sourceInput['kind'] ?? $linkedMarginKind) === $kind ? ' selected' : '' ?>><?= $t($kind) ?></option><?php endforeach ?>
+                        <?php foreach ($reviewing ? ['fixed', 'percentage'] : ['manual', 'fixed', 'percentage'] as $kind): ?><option value="<?= $kind ?>"<?= ($sourceInput['kind'] ?? $linkedMarginKind) === $kind ? ' selected' : '' ?>><?= $t($kind) ?></option><?php endforeach ?>
                     </select>
                 </div>
                 <div class="recv-fx-field">
                     <label for="fx-margin"><?= $t('margin') ?></label>
-                    <input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21" value="<?= esc($sourceInput['margin'] ?? $linkedMargin, 'attr') ?>">
+                    <input class="form-control" name="margin" id="fx-margin" dir="ltr" inputmode="decimal" maxlength="21"<?= $reviewing ? ' required' : '' ?> value="<?= esc($sourceInput['margin'] ?? $linkedMargin, 'attr') ?>">
                 </div>
             </div>
         </div>
@@ -97,6 +136,7 @@
             <?php endif ?>
         </div>
     <?= form_close() ?>
+    <?php endif ?>
 </div>
 </dialog>
 <script src="<?= esc(base_url('js/pos-fx-cost-dialog.js'), 'attr') ?>" defer></script>

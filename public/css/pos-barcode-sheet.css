@@ -1,0 +1,34 @@
+/* Screen-only label workspace; physical label rendering is handled by the PDF core. */
+.pos-barcode-standalone { margin: 0; background: #f2f6f4; color: #142f27; font: 16px/1.6 system-ui, Tahoma, Arial, sans-serif; }
+.pos-barcode-standalone #barcode-sheet { max-width: 44rem; margin: 24px auto; padding: 24px; border-radius: 16px; background: #fff; }
+#barcode-sheet { color: #142f27; min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+#barcode-sheet .barcode-heading { margin: 0 0 12px; font-size: 1.45em; font-weight: 700; }
+#barcode-sheet .barcode-description { color: #456056; margin: 0 0 14px; }
+#barcode-sheet .barcode-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+#barcode-sheet .barcode-summary > div { display: grid; gap: 4px; background: #f2f6f4; border: 1px solid #d5e1db; border-radius: 10px; padding: 10px; text-align: center; }
+#barcode-sheet .barcode-summary span { color: #456056; font-size: .9em; }
+#barcode-sheet .barcode-summary strong { color: #103d31; font-size: 1.25em; }
+#barcode-sheet .barcode-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+#barcode-sheet .barcode-actions a { display: flex; align-items: center; justify-content: center; flex: 1 1 12em; min-height: 44px; border: 1px solid #12664c; border-radius: 9px; background: #12664c; color: #fff; padding: 7px 12px; text-align: center; text-decoration: none; font-weight: 600; }
+#barcode-sheet .barcode-actions [data-download] { background: #fff; color: #12664c; }
+#barcode-sheet .barcode-actions a[aria-disabled=true] { opacity: .45; cursor: not-allowed; }
+#barcode-sheet .barcode-actions a:focus-visible { outline: 3px solid #2370c9; outline-offset: 2px; }
+#barcode-sheet .barcode-status { margin: 12px 0; padding: 10px 12px; background: #e3f2ea; border-radius: 9px; color: #103d31; }
+#barcode-sheet .barcode-status.is-error, #barcode-sheet .barcode-error { background: #fff4ec; color: #7b341e; padding: 10px 12px; border-radius: 9px; }
+#barcode-sheet .barcode-preview { margin-top: 16px; }
+#barcode-sheet .barcode-preview[hidden] { display: none; }
+#barcode-sheet .barcode-preview h2 { font-size: 1.1em; margin: 0 0 6px; font-weight: 700; }
+#barcode-sheet .barcode-preview p { font-size: .9em; color: #456056; margin: 8px 0; }
+#barcode-sheet .barcode-preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; }
+#barcode-sheet .barcode-preview-label { border: 1px dashed #b9c9c1; border-radius: 6px; padding: 10px; color: #111; background: #fff; text-align: center; font-size: .9em; }
+#barcode-sheet .barcode-preview-label svg { display: block; width: 100%; height: 44px; margin: 5px 0; fill: #000; direction: ltr; }
+.pos-barcode-modal .modal-title { font-size: 1.2em; }
+.pos-barcode-modal #barcode-sheet .barcode-heading { display: none; }
+.pos-barcode-modal .modal-body { max-height: calc(100vh - 155px); max-height: calc(100dvh - 155px); overflow: auto; }
+.pos-barcode-modal .modal-footer button, .pos-barcode-modal .modal-header .close { min-height: 44px; }
+.pos-barcode-modal .modal-header .close { min-width: 44px; margin: -8px -8px 0; }
+@media (max-width: 600px) {
+    .pos-barcode-standalone #barcode-sheet { margin: 10px; padding: 14px; }
+    .pos-barcode-modal .modal-dialog { margin: 8px; }
+    .pos-barcode-modal .modal-body { padding: 12px; max-height: calc(100vh - 135px); max-height: calc(100dvh - 135px); }
+}
