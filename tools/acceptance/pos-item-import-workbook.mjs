@@ -46,3 +46,55 @@ test('rejects wrong or duplicate header, formula, numeric barcode and oversized 
     assert.throws(()=>posItemImport.workbookCsv(XLSX,bytes(b),labels),/size/);
     assert.throws(()=>posItemImport.workbookCsv(XLSX,new Uint8Array([1,2,3,4]).buffer,labels),/format/);
 });
+
+const allLabels = {
+    ...labels,
+    'Cost Price': 'سعر التكلفة',
+    'Supplier ID': 'معرف المورد',
+    'Tax 1 Name': 'اسم الضريبة الأولى',
+    'Tax 1 Percent': 'نسبة الضريبة الأولى',
+    'HSN': 'رمز HSN',
+    'location_فرع': 'الكمية في: فرع'
+};
+const shortColumns = ['Item Name','Category','Cost Price','Unit Price','location_مخزن','location_فرع','Barcode'];
+const short = () => posItemImport.template(XLSX, allLabels, 'short');
+const shortRow = (book, row = 1, barcode = '') => {
+    const sheet = book.Sheets[book.SheetNames[0]];
+    const values = ['حليب','ألبان','٢٠٠٫٥٠',300,5,'',barcode];
+    values.forEach((v,c) => {
+        sheet[XLSX.utils.encode_cell({r:row,c})] = {t:typeof v==='number'?'n':'s',v};
+    });
+    return sheet;
+};
+const csvCells = csv => XLSX.utils.sheet_to_json(XLSX.read(csv.replace(/^\uFEFF/,''),{type:'string',raw:true}).Sheets.Sheet1, {header:1,raw:true,defval:''});
+
+test('short workbook only contains approved columns and expands to canonical new-item schema', () => {
+    const book = short();
+    const loaded = XLSX.read(bytes(book), {type:'array',cellNF:true,cellStyles:true});
+    const sheet = loaded.Sheets[loaded.SheetNames[0]];
+    assert.deepEqual(XLSX.utils.sheet_to_json(sheet,{header:1})[0],shortColumns.map(k=>allLabels[k]));
+    assert.equal(sheet.G2.z,'@');
+    assert.equal(loaded.Workbook.Views[0].RTL,true);
+    shortRow(book,1);
+    shortRow(book,2,'000123');
+    const [headers,...rows] = csvCells(posItemImport.workbookCsv(XLSX,bytes(book),allLabels));
+    assert.deepEqual(headers,Object.keys(allLabels));
+    const first=Object.fromEntries(headers.map((h,i)=>[h,rows[0][i]]));
+    assert.deepEqual({Id:first.Id,Barcode:first.Barcode,Cost:first['Cost Price'],Qty:first['location_مخزن'],Other:first['location_فرع'],
+        Supplier:first['Supplier ID'],Tax:first['Tax 1 Name'],Attribute:first['attribute_اللون'],HSN:first.HSN},
+        {Id:'',Barcode:'',Cost:'200.50',Qty:'5',Other:'',Supplier:'',Tax:'',Attribute:'',HSN:''});
+    assert.equal(rows[1][headers.indexOf('Barcode')],'000123');
+});
+test('short workbook rejects accidental ID column, malformed quantities, missing cost and repeated barcode with row number', () => {
+    let b=short(),s=shortRow(b);
+    s.H1={t:'s',v:allLabels.Id};s['!ref']='A1:H501';
+    assert.throws(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels),/headers/);
+    b=short();s=shortRow(b);s.C2={t:'s',v:''};
+    assert.throws(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels),e=>e.message==='required'&&e.row===2);
+    b=short();s=shortRow(b);s.E2={t:'s',v:'-1'};
+    assert.throws(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels),e=>e.message==='number'&&e.row===2);
+    b=short();shortRow(b,1,'000123');shortRow(b,3,'000123');
+    assert.throws(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels),e=>e.message==='duplicate'&&e.row===4);
+    b=short();shortRow(b,1,'');shortRow(b,2,'');
+    assert.doesNotThrow(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels));
+});

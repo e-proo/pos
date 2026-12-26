@@ -95,7 +95,7 @@ use App\Models\Employee;
 <section class="pos-stock-page pos-stock-catalog">
 <div id="title_bar" class="btn-toolbar print_hide pos-stock-actions">
     <h1><?= esc(lang('Items.inventory')) ?></h1>
-    <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/csvImport" ?>" title="<?= lang('Items.import_items_csv') ?>">
+    <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= esc(lang('ItemImport.import_action'), 'attr') ?>" data-href="<?= "{$controller_name}/csvImport" ?>" title="<?= lang('Items.import_items_csv') ?>">
         <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
     </button>
 

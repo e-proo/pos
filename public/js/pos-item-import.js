@@ -6,15 +6,23 @@
     const MAX_ROWS = 20000;
     const MAX_COLUMNS = 256;
 
-    function template(xlsx, labels) {
-        const headers = Object.values(labels);
-        if (!headers.length || headers.length > MAX_COLUMNS) {
+    function shortKeys(labels) {
+        return ['Item Name', 'Category', 'Cost Price', 'Unit Price',
+            ...Object.keys(labels).filter((key) => key.startsWith('location_')), 'Barcode'];
+    }
+
+    function template(xlsx, labels, mode = 'full') {
+        const columns = mode === 'short' ? shortKeys(labels) : Object.keys(labels);
+        const headers = columns.map((key) => labels[key]);
+        if (!headers.length || headers.length > MAX_COLUMNS || headers.some((label) => typeof label !== 'string')) {
             throw new Error('headers');
         }
         const sheet = xlsx.utils.aoa_to_sheet([headers]);
-        sheet['!cols'] = headers.map((label) => ({wch: Math.min(42, Math.max(18, label.length + 5))}));
+        sheet['!cols'] = headers.map((label, index) => ({
+            wch: columns[index] === 'Item Name' ? 36 : columns[index] === 'Barcode' ? 26 : Math.min(42, Math.max(18, label.length + 5))
+        }));
         // Preformat barcode as text so Excel retains leading zeros and long identifiers.
-        const barcode = Object.keys(labels).indexOf('Barcode');
+        const barcode = columns.indexOf('Barcode');
         if (barcode >= 0) {
             for (let row = 1; row <= 500; row++) {
                 sheet[xlsx.utils.encode_cell({r: row, c: barcode})] = {t: 's', v: '', z: '@'};
@@ -45,7 +53,7 @@
             throw new Error('size');
         }
         const aliases = new Map(Object.entries(labels).map(([key, label]) => [label, key]));
-        const keys = new Set(Object.keys(labels));
+        const canonical = Object.keys(labels);
         const headers = [];
         const cellAt = (r, c) => sheet[xlsx.utils.encode_cell({r, c})];
         for (let c = 0; c <= range.e.c; c++) {
@@ -55,26 +63,69 @@
             }
             headers.push(aliases.get(cell.v) || cell.v);
         }
-        if (headers.length !== keys.size || new Set(headers).size !== keys.size || headers.some((header) => !keys.has(header))) {
-            throw new Error('headers');
-        }
+        const matches = (keys) => headers.length === keys.length
+            && new Set(headers).size === keys.length
+            && headers.every((header) => keys.includes(header));
+        const full = matches(canonical);
+        const short = !full && matches(shortKeys(labels));
+        if (!full && !short) throw new Error('headers');
+
+        // Expand only the exact short schema to the existing CSV contract.
+        // In particular the canonical ID is always blank in short imports.
+        // The server remains responsible for grants, duplicates and atomic saves.
         const csvValue = (value) => '"' + value.replace(/"/g, '""') + '"';
-        const rows = [headers.map(csvValue).join(',')];
+        const rows = [canonical.map(csvValue).join(',')];
+        const barcodes = new Set();
+        const rowError = (key, row) => Object.assign(new Error(key), {row});
+        const required = ['Item Name', 'Category', 'Cost Price', 'Unit Price'];
+        const normalizeNumber = (value) => value.trim().replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
         let last = 0;
         for (let r = 1; r <= range.e.r; r++) {
             const values = headers.map((header, c) => {
                 const cell = cellAt(r, c);
                 if (!cell) return '';
                 if (cell.f || cell.F || !['s', 'n', 'z'].includes(cell.t)) {
-                    throw new Error('cells');
+                    throw rowError('cells', r + 1);
                 }
                 if (cell.v === undefined || cell.v === null || cell.v === '') return '';
-                if (header === 'Barcode' && cell.t !== 's') throw new Error('barcode');
+                if (header === 'Barcode' && cell.t !== 's') throw rowError('barcode', r + 1);
                 return String(cell.v);
             });
-            const populated = values.some((value) => value !== '');
-            rows.push(populated ? values.map(csvValue).join(',') : '');
-            if (populated) last = r;
+            const populated = values.some((value) => short ? value.trim() !== '' : value !== '');
+            if (!populated) {
+                rows.push('');
+                continue;
+            }
+
+            const row = new Map(headers.map((header, index) => [header, values[index]]));
+            if (short) {
+                for (const key of required) {
+                    const value = row.get(key).trim();
+                    if (value === '') throw rowError('required', r + 1);
+                    row.set(key, value);
+                }
+                const numbers = ['Cost Price', 'Unit Price', ...headers.filter((key) => key.startsWith('location_'))];
+                for (const key of numbers) {
+                    const value = normalizeNumber(row.get(key));
+                    const quantity = key.startsWith('location_');
+                    const pattern = quantity ? /^\d{1,12}(?:\.\d{1,3})?$/ : /^\d{1,13}(?:\.\d{1,2})?$/;
+                    if (value === '' && quantity) {
+                        row.set(key, '');
+                        continue; // existing importer uses zero for new items
+                    }
+                    if (!pattern.test(value)) throw rowError('number', r + 1);
+                    row.set(key, value);
+                }
+                const barcode = row.get('Barcode').trim();
+                if (barcode) {
+                    const normalized = barcode.toLowerCase();
+                    if (barcodes.has(normalized)) throw rowError('duplicate', r + 1);
+                    barcodes.add(normalized);
+                }
+                row.set('Barcode', barcode);
+            }
+            rows.push(canonical.map((header) => csvValue(row.get(header) ?? '')).join(','));
+            last = r;
         }
         if (!last) throw new Error('format');
         const csv = '\uFEFF' + rows.slice(0, last + 1).join('\r\n') + '\r\n';
