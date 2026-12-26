@@ -273,6 +273,7 @@
                             <span class="glyphicon glyphicon-info-sign" data-toggle="tooltip" data-placement="right" title="<?= lang('Config.gcaptcha_tooltip') ?>"></span>
                         </a>
                     </label>
+                    <p class="help-block"><?= esc(lang('Config.gcaptcha_tooltip')) ?></p>
                 </div>
             </div>
 

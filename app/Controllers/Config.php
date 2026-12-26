@@ -448,6 +448,20 @@ class Config extends Secure_Controller
             return $this->response->setJSON(['success' => false, 'message' => reset($errors)]);
         }
 
+        $captchaEnablePost = $this->request->getPost('gcaptcha_enable');
+        $captchaSite       = $this->request->getPost('gcaptcha_site_key') ?? ($this->config['gcaptcha_site_key'] ?? '');
+        $captchaSecretPost = $this->request->getPost('gcaptcha_secret_key');
+        $captchaEnabled    = $captchaEnablePost !== null && $captchaEnablePost !== '';
+        $captchaSecret     = $captchaSecretPost === null || $captchaSecretPost === '' ? ($this->config['gcaptcha_secret_key'] ?? '') : $captchaSecretPost;
+        // A misconfigured online CAPTCHA can lock every cashier out of a local store.
+        // Validate on the server before performing any settings mutation.
+        if (!is_string($captchaSite) || strlen($captchaSite) > 500 || ($captchaEnabled && trim($captchaSite) === '')) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Config.gcaptcha_site_key_required')]);
+        }
+        if (!is_string($captchaSecret) || strlen($captchaSecret) > 500 || ($captchaEnabled && trim($captchaSecret) === '')) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Config.gcaptcha_secret_key_required')]);
+        }
+
         $batchSaveData = [
             'theme'                             => $this->request->getPost('theme'),
             'login_form'                        => $this->request->getPost('login_form'),
@@ -464,9 +478,9 @@ class Config extends Secure_Controller
             'image_max_height'                  => $this->request->getPost('image_max_height', FILTER_SANITIZE_NUMBER_INT),
             'image_max_size'                    => $this->request->getPost('image_max_size', FILTER_SANITIZE_NUMBER_INT),
             'image_allowed_types'               => implode(',', SafeMedia::allowedExtensions(implode(',', (array)$this->request->getPost('image_allowed_types')))),
-            'gcaptcha_enable'                   => $this->request->getPost('gcaptcha_enable') != null,
-            'gcaptcha_secret_key'               => $this->request->getPost('gcaptcha_secret_key') ?: ($this->config['gcaptcha_secret_key'] ?? ''),
-            'gcaptcha_site_key'                 => $this->request->getPost('gcaptcha_site_key'),
+            'gcaptcha_enable'                   => $captchaEnabled,
+            'gcaptcha_secret_key'               => $captchaSecret,
+            'gcaptcha_site_key'                 => $captchaSite,
             'suggestions_first_column'          => $this->validateSuggestionsColumn($this->request->getPost('suggestions_first_column'), 'first'),
             'suggestions_second_column'         => $this->validateSuggestionsColumn($this->request->getPost('suggestions_second_column'), 'other'),
             'suggestions_third_column'          => $this->validateSuggestionsColumn($this->request->getPost('suggestions_third_column'), 'other'),

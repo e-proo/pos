@@ -10,6 +10,7 @@ use CodeIgniter\Config\Factories;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Services;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Tests\Support\OsposConfigFixtureTrait;
 
@@ -104,6 +105,78 @@ class OSPOSRulesTest extends CIUnitTestCase
         $this->assertNull($error);
     }
 
+    #[DataProvider('captchaProviderResponseCases')]
+    public function testCaptchaProviderResponseMustBeBooleanSuccess(?string $body, bool $expected): void
+    {
+        $this->injectSettings(['gcaptcha_enable' => '1', 'gcaptcha_secret_key' => 'test-key']);
+        $this->injectRequest();
+        $employee = $this->injectEmployeeMock();
+        $employee->expects($expected ? $this->once() : $this->never())
+            ->method('login')->willReturn(true);
+
+        $rules = new class ($body) extends OSPOSRules {
+            public function __construct(private ?string $body)
+            {
+            }
+
+            protected function requestCaptchaVerification(string $fields): ?string
+            {
+                parse_str($fields, $post);
+                if ($post !== ['secret' => 'test-key', 'response' => 'dummy-captcha-response', 'remoteip' => '127.0.0.1']) {
+                    throw new \RuntimeException('Unexpected verification request');
+                }
+
+                return $this->body;
+            }
+        };
+        $error = null;
+        $this->assertSame($expected, $rules->login_check('admin', 'username,password', ['password' => 'secret'], $error));
+        $this->assertSame($expected ? null : lang('Login.invalid_gcaptcha'), $error);
+    }
+
+    public static function captchaProviderResponseCases(): array
+    {
+        return [
+            'provider success' => ['{"success":true}', true],
+            'timeout or transport failure' => [null, false],
+            'provider rejection' => ['{"success":false}', false],
+            'string false' => ['{"success":"false"}', false],
+            'numeric one' => ['{"success":1}', false],
+            'malformed JSON' => ['not JSON', false],
+            'missing success' => ['{}', false],
+        ];
+    }
+
+    #[DataProvider('invalidCaptchaInputCases')]
+    public function testInvalidCaptchaInputsNeverContactProvider(mixed $response, mixed $secret): void
+    {
+        $this->injectSettings(['gcaptcha_enable' => '1', 'gcaptcha_secret_key' => $secret]);
+        $this->injectRequest($response);
+        $employee = $this->injectEmployeeMock();
+        $employee->expects($this->never())->method('login');
+
+        $rules = new class extends OSPOSRules {
+            protected function requestCaptchaVerification(string $fields): ?string
+            {
+                throw new \RuntimeException('Invalid CAPTCHA must not contact provider');
+            }
+        };
+        $error = null;
+        $this->assertFalse($rules->login_check('admin', 'username,password', ['password' => 'secret'], $error));
+        $this->assertSame(lang('Login.invalid_gcaptcha'), $error);
+    }
+
+    public static function invalidCaptchaInputCases(): array
+    {
+        return [
+            'missing response' => [null, 'test-key'],
+            'array response' => [['invalid'], 'test-key'],
+            'too long response' => [str_repeat('x', 4097), 'test-key'],
+            'missing secret' => ['token', ''],
+            'array secret' => ['token', ['invalid']],
+        ];
+    }
+
     /**
      * @dataProvider validPathStrictProvider
      */
@@ -151,13 +224,13 @@ class OSPOSRulesTest extends CIUnitTestCase
         $this->injectOsposSettings($settings);
     }
 
-    private function injectRequest(): void
+    private function injectRequest(mixed $response = 'dummy-captcha-response'): void
     {
         $request = $this->getMockBuilder(IncomingRequest::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['getPost', 'getIPAddress', 'getLocale'])
             ->getMock();
-        $request->method('getPost')->willReturn('dummy-captcha-response');
+        $request->method('getPost')->willReturn($response);
         $request->method('getLocale')->willReturn('en');
         $request->method('getIPAddress')->willReturn('127.0.0.1');
         Services::injectMock('request', $request);

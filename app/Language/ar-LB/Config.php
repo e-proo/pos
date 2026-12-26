@@ -153,7 +153,7 @@ return [
     'gcaptcha_secret_key_required'              => 'مفتاح السرية ريكابتشا هو حقل مطلوب',
     'gcaptcha_site_key'                         => 'ريكابتشا مفتاح الموقع',
     'gcaptcha_site_key_required'                => 'ريكابتشا مفتاح الموقع هو حقل مطلوب',
-    'gcaptcha_tooltip'                          => 'احرص على حماية صفحة تسجيل الدخول باستخدام ريكابتشا من غوغل.',
+    'gcaptcha_tooltip'                          => 'تتطلب خدمة Google reCAPTCHA اتصالاً بالإنترنت لتسجيل الدخول. اتركها معطلة للمحل الذي يعمل محليًا أو دون إنترنت، ولا تفعّلها إلا بمفاتيح صالحة واتصال موثوق.',
     'general'                                   => 'عام',
     'general_configuration'                     => 'إعدادات عامة',
     'giftcard_number'                           => 'رقم كارت الهدية',

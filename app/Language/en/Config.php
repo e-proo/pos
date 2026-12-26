@@ -153,7 +153,7 @@ return [
     'gcaptcha_secret_key_required'              => 'reCAPTCHA Secret Key is a required field',
     'gcaptcha_site_key'                         => 'reCAPTCHA Site Key',
     'gcaptcha_site_key_required'                => 'reCAPTCHA Site Key is a required field',
-    'gcaptcha_tooltip'                          => 'Protect the Login page with Google reCAPTCHA, click the icon for an API key pair.',
+    'gcaptcha_tooltip'                          => 'Google reCAPTCHA requires an internet connection to sign in. Leave it disabled for a local/offline store; enable only with working keys and reliable internet.',
     'general'                                   => 'General',
     'general_configuration'                     => 'General Configuration',
     'giftcard_number'                           => 'Gift Card Number',

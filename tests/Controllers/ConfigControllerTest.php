@@ -364,6 +364,70 @@ class ConfigControllerTest extends CIUnitTestCase
         ], $overrides);
     }
 
+    public function testSaveGeneral_RejectsCaptchaWithoutSiteKeyBeforeSavingAnySetting(): void
+    {
+        $this->resetSession();
+        $appconfig = model(\App\Models\Appconfig::class);
+        $theme = $appconfig->get_value('theme');
+        $enabled = $appconfig->get_value('gcaptcha_enable');
+        $response = $this->post('/config/saveGeneral', $this->baseGeneralPayload([
+            'theme' => 'darkly',
+            'gcaptcha_enable' => 'gcaptcha_enable',
+            'gcaptcha_secret_key' => 'test-secret',
+        ]));
+
+        $response->assertStatus(200);
+        $result = json_decode($response->getJSON(), true);
+        $this->assertFalse($result['success']);
+        $this->assertSame($theme, $appconfig->get_value('theme'));
+        $this->assertSame($enabled, $appconfig->get_value('gcaptcha_enable'));
+    }
+
+    public function testSaveGeneral_RejectsOversizedCaptchaKeyBeforeSaving(): void
+    {
+        $this->resetSession();
+        $appconfig = model(\App\Models\Appconfig::class);
+        $enabled = $appconfig->get_value('gcaptcha_enable');
+        $response = $this->post('/config/saveGeneral', $this->baseGeneralPayload([
+            'gcaptcha_enable' => 'gcaptcha_enable',
+            'gcaptcha_site_key' => 'test-site',
+            'gcaptcha_secret_key' => str_repeat('x', 501),
+        ]));
+        $response->assertStatus(200);
+        $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($enabled, $appconfig->get_value('gcaptcha_enable'));
+    }
+
+    public function testSaveGeneral_RejectsCaptchaWithoutSecretKeyAndPreservesSavedSecret(): void
+    {
+        $this->resetSession();
+        $appconfig = model(\App\Models\Appconfig::class);
+        $original = [];
+        foreach (['gcaptcha_enable', 'gcaptcha_site_key', 'gcaptcha_secret_key'] as $key) {
+            $original[$key] = $appconfig->get_value($key);
+        }
+        try {
+            $this->assertTrue($appconfig->batch_save(['gcaptcha_enable' => '0', 'gcaptcha_secret_key' => '']));
+            $payload = $this->baseGeneralPayload([
+                'gcaptcha_enable' => 'gcaptcha_enable',
+                'gcaptcha_site_key' => 'test-site',
+            ]);
+            $response = $this->post('/config/saveGeneral', $payload);
+            $response->assertStatus(200);
+            $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+            $this->assertSame('0', $appconfig->get_value('gcaptcha_enable'));
+
+            $this->assertTrue($appconfig->batch_save(['gcaptcha_secret_key' => 'existing-test-secret']));
+            $response = $this->post('/config/saveGeneral', $payload);
+            $response->assertStatus(200);
+            $this->assertTrue(json_decode($response->getJSON(), true)['success']);
+            $this->assertSame('existing-test-secret', $appconfig->get_value('gcaptcha_secret_key'));
+            $this->assertSame('1', $appconfig->get_value('gcaptcha_enable'));
+        } finally {
+            $this->assertTrue($appconfig->batch_save($original));
+        }
+    }
+
     public function testSaveGeneral_AcceptsValidTheme(): void
     {
         $this->resetSession();

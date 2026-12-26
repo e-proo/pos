@@ -15,3 +15,21 @@ The first personal Windows lab installation succeeded, including the Visual C++ 
 - Full frontend build completed, including Bootstrap security and offline theme verification: 47 CSS files, 1,120 local font references, 168 unique WOFF2 files, 7 font licenses (~2.5 MiB of font assets).
 - Chromium loaded all 38 font-bearing Bootstrap theme variants with external requests blocked. All seven font families loaded successfully, zero external attempts, zero HTTP errors; maximum font-ready wait 38 ms in this isolated test. This is not a timing claim for the user's Windows device.
 - Native Windows build and field re-test must pass before commercial delivery. The existing installed lab release is signed with its original test publisher: do not edit it manually or replace its trusted key. A new disposable lab build can be installed side-by-side with distinct root and ports.
+
+
+## Explicitly optional online CAPTCHA
+
+The fresh POS schema defaults Google reCAPTCHA to disabled. It is not an
+offline login mechanism: enabling it makes future sign-ins depend on Google.
+Office settings now state this directly, including Arabic locales. The server
+rejects enabling it with missing or invalid-size keys (500-byte maximum, matching the settings store) before changing settings;
+a blank secret field retains an existing secret. Existing enabled CAPTCHA
+checks remain mandatory and fail closed, with a 2-second connection limit,
+5-second total limit, bounded 16 KiB response, verified TLS, no redirect,
+HTTP 200 and an exact JSON boolean success requirement. No automatic CAPTCHA
+bypass on outages. This is an availability safeguard, not a change to
+password, CSRF, throttling or session security.
+
+Local regression: PHP 8.4.29 validation suite and the general-settings
+controller tests against fresh isolated MariaDB 11.8.9. Provider response
+semantics are simulated; no Google request or physical device test was made.

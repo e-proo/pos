@@ -76,32 +76,67 @@ class OSPOSRules
      *
      * @return bool true on successful GCaptcha verification or false if GCaptcha failed.
      */
-    protected function gcaptcha_check($response): bool
+    protected function gcaptcha_check(mixed $response): bool
     {
-        if (!empty($response)) {
-            $check = [
-                'secret'   => $this->config['gcaptcha_secret_key'],
-                'response' => $response,
-                'remoteip' => $this->request->getIPAddress()
-            ];
-
-            $ch = curl_init();
-
-            curl_setopt($ch, CURLOPT_URL, "https://www.google.com/recaptcha/api/siteverify");
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($check));
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-
-            $result = curl_exec($ch);
-
-            $status = json_decode($result, true);
-
-            if (!empty($status['success'])) {
-                return true;
-            }
+        $secret = $this->config['gcaptcha_secret_key'] ?? null;
+        if (!is_string($response) || trim($response) === '' || strlen($response) > 4096) {
+            return false;
+        }
+        if (!is_string($secret) || trim($secret) === '' || strlen($secret) > 500) {
+            return false;
         }
 
-        return false;
+        $result = $this->requestCaptchaVerification(http_build_query([
+            'secret'   => $secret,
+            'response' => $response,
+            'remoteip' => $this->request->getIPAddress(),
+        ]));
+
+        if ($result === null) {
+            return false;
+        }
+
+        $status = json_decode($result, true);
+
+        // A provider outage, malformed response or non-boolean success never authenticates.
+        return is_array($status) && ($status['success'] ?? null) === true;
+    }
+
+    /**
+     * Keep an explicitly enabled online CAPTCHA fail-closed, but bound the delay and response.
+     */
+    protected function requestCaptchaVerification(string $fields): ?string
+    {
+        $ch = curl_init('https://www.google.com/recaptcha/api/siteverify');
+        if ($ch === false) {
+            return null;
+        }
+
+        $body       = '';
+        $configured = curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $fields,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT        => 5,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_WRITEFUNCTION  => static function ($handle, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 16384) {
+                    return 0;
+                }
+
+                $body .= $chunk;
+
+                return strlen($chunk);
+            },
+        ]);
+
+        if (!$configured || curl_exec($ch) !== true || curl_getinfo($ch, CURLINFO_RESPONSE_CODE) !== 200) {
+            return null;
+        }
+
+        return $body;
     }
 
     /**
