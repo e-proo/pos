@@ -33,6 +33,7 @@ on:
       - 'tools/acceptance/pos-native-gateway.ps1'
       - 'update-gateway/**'
       - 'tools/acceptance/pos-native-manager-publisher.php'
+      - 'tools/acceptance/pos-native-field-publisher.php'
       - 'tools/acceptance/pos-native-postcommit-sale.py'
       - 'tools/acceptance/pos-native-app-package.ps1'
       - 'tools/acceptance/pos-app-build-audit.mjs'
@@ -355,6 +356,24 @@ jobs:
               ($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
             }
           }
+      - name: Build current-runtime private field manager and app fixtures
+        if: success()
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $epoch=(git show -s --format=%ct $env:GITHUB_SHA).Trim()
+          php ./tools/acceptance/pos-native-field-publisher.php (Get-Location).Path $lab $env:GITHUB_SHA $epoch
+          if($LASTEXITCODE -ne 0){throw 'Field-only fixture build failed.'}
+      - name: Upload public-only field lab manager and app kit
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-field-wizard-kit-not-commercial
+          path: |
+            ${{ runner.temp }}/pos-native-lab/field-public-kit
+          if-no-files-found: error
+          retention-days: 3
       - name: Publish lab evidence (no private keys or DB credentials)
         if: success()
         uses: actions/upload-artifact@v4

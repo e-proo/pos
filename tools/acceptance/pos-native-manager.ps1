@@ -33,7 +33,11 @@ $priorDist=Join-Path $Lab 'distribution-prior-php'
 & ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle $oldRuntime -RuntimeManifestSha256 $oldPin -PackageDirectory $applicationPackage -PublisherPublicKey $publisher -PublisherKeySha256 (Get-FileHash -LiteralPath $publisher).Hash -OutputDirectory $priorDist -LabOnly|Out-Null
 
 $pass=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
-& (Join-Path $priorDist 'Install-POS.ps1') -ExpectedRuntimeManifestSha256 $oldPin -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $Lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $pass -ConfirmFreshInstall -ConfirmLabUse -TrustRootFile (Join-Path $delivery 'root.json') -ExpectedRootSha256 $metadata.root_sha256 -TrustDomain beta -ManagerPackageDirectory (Join-Path $delivery 'manager-1') -ConfirmInitializeManager |Out-Null
+Import-Module (Join-Path $priorDist 'PosInstallerWizard.psm1') -Force
+$wizardArgs=@{ExpectedRuntimeManifestSha256=$oldPin;ExpectedPublisherKeySha256=(Get-FileHash (Join-Path $Lab 'lab-public.pem')).Hash;InstallRoot=$root;ServicePrefix=$prefix;HttpPort=18091;DatabasePort=13307;AdminPassword=$pass;ConfirmFreshInstall=$true;ConfirmLabUse=$true;TrustRootFile=(Join-Path $delivery 'root.json');ExpectedRootSha256=$metadata.root_sha256;TrustDomain='beta';ManagerPackageDirectory=(Join-Path $delivery 'manager-1');ConfirmInitializeManager=$true}
+$wizardResult=Invoke-PosWizardInstall $priorDist $wizardArgs
+if($wizardResult.state -cne 'ready_verified' -or -not $wizardResult.center -or $wizardResult.manager -cne '1.0.0'){throw 'Graphical setup backend did not verify the native manager and service readiness.'}
+Write-Host 'PASS same graphical setup worker uses reviewed native engine and independently verifies live center readiness.'
 $launcher=Join-Path $root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
 function Status{& $launcher -InstallRoot $root -Action Status|ConvertFrom-Json}
 $state=Status

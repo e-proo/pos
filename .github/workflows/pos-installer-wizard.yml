@@ -1,0 +1,26 @@
+name: POS graphical installer focused tests
+on:
+  push:
+    paths:
+      - 'tools/deployment/windows/distribution/**'
+      - 'tools/acceptance/windows/Test-PosInstallerWizard.ps1'
+      - '.github/workflows/pos-installer-wizard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wizard-preflight:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Windows preflight and explicit rejection cases
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/acceptance/windows/Test-PosInstallerWizard.ps1
+      - name: Real WinForms layout, navigation primitives and masked password fields (no installation)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/deployment/windows/distribution/Install-POS-GUI.ps1 -LayoutProbe
