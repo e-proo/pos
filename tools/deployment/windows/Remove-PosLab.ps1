@@ -40,20 +40,23 @@ $db = "$ExpectedServicePrefix-MariaDB"
 if ($state.format -ne 1 -or $state.state -ne 'ready_local_only' -or $state.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9.-]+-[a-f0-9]{40}$' -or $state.release -cnotmatch '(?:^|-)lab(?:-|$)' -or $state.apache_service -cne $web -or $state.mariadb_service -cne $db -or $state.url -notmatch '^http://127\.0\.0\.1:[0-9]+/$') {
     throw 'Installation is not a verified disposable local POS lab.'
 }
-foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','control\update-lan-continuation.json','control\manager-pending.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
-    if (Test-Path -LiteralPath (Join-Path $root $flag)) {
-        throw 'Finish or recover pending maintenance and disable LAN with the supported tools before removal.'
+function Assert-PosLabRemovalState {
+    foreach ($flag in @('control\FAILED.json','control\lan-state.json','control\lan-pending.json','control\update-lan-continuation.json','control\manager-pending.json','control\runtime-pending.json','config\apache\lan-enabled.flag','config\apache\update-block.flag','control\backup-pending.json')) {
+        if (Test-Path -LiteralPath (Join-Path $root $flag)) {
+            throw 'Finish or recover pending maintenance and disable LAN with the supported tools before removal.'
+        }
+    }
+    foreach ($dir in Get-ChildItem -LiteralPath $control -Directory -Force) {
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe control subdirectory.' }
+        if ($dir.Name -cmatch '^[a-f0-9]{32}$') {
+            $events = @(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File | Sort-Object Name)
+            if (-not $events.Count -or $events[-1].Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Incomplete update journal.' }
+            $last = [IO.File]::ReadAllText($events[-1].FullName) | ConvertFrom-Json
+            if ($last.state -notin @('committed','aborted')) { throw 'Recover unfinished update first.' }
+        }
     }
 }
-foreach ($dir in Get-ChildItem -LiteralPath $control -Directory -Force) {
-    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe control subdirectory.' }
-    if ($dir.Name -cmatch '^[a-f0-9]{32}$') {
-        $events = @(Get-ChildItem -LiteralPath $dir.FullName -Filter '??????.json' -File | Sort-Object Name)
-        if (-not $events.Count -or $events[-1].Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Incomplete update journal.' }
-        $last = [IO.File]::ReadAllText($events[-1].FullName) | ConvertFrom-Json
-        if ($last.state -notin @('committed','aborted')) { throw 'Recover unfinished update first.' }
-    }
-}
+Assert-PosLabRemovalState
 $marker = Join-Path $control 'lab-removal.json'
 $resuming = Test-Path -LiteralPath $marker
 if ($resuming) {
@@ -174,6 +177,10 @@ $lock = [IO.File]::Open((Join-Path $control '.update-operation.lock'),[IO.FileMo
 $centerLease=$null
 try {
     $centerLease=[IO.File]::Open((Join-Path $control '.center-window.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    # Re-read the selected release and all pending markers under both leases.
+    $currentState=[IO.File]::ReadAllText($statePath)|ConvertFrom-Json
+    if($currentState.release -cne $state.release -or $currentState.sequence -ne $state.sequence -or $currentState.url -cne $state.url -or $currentState.apache_service -cne $web -or $currentState.mariadb_service -cne $db -or $currentState.state -cne 'ready_local_only'){throw 'Installation changed after preview; no removal attempted.'}
+    Assert-PosLabRemovalState
     $services = @(Get-OwnedServices); $tasks = @(Get-OwnedBackupTask); $hasShortcut = Test-OwnedShortcut; $hasCenter=Test-OwnedCenterShortcut; $tree = Get-SafeTreePlan
     if (-not $resuming) {
         $record = @{root=$root;prefix=$ExpectedServicePrefix;release=$state.release;discard=$true;utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json

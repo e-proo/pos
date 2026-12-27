@@ -82,8 +82,154 @@ function Invoke-PosWizardInstall([string]$Bundle,[hashtable]$Parameters){
        -not $center.http_ready -or $center.pending -or @($center.services|Where-Object{$_ -ne 'Running'}).Count -or -not(Test-Path -LiteralPath $shortcut -PathType Leaf)){throw 'center_not_ready'}
     [pscustomobject]@{state='ready_verified';url="http://127.0.0.1:$($p.http)/";manager=[string]$center.manager;center=$true}
 }
+
+# Existing-install workflow is independent of fresh-install trust pins. The
+# user must have independently verified this installer bundle before opening it.
+# Never execute an arbitrary path or an existing desktop shortcut.
+function Assert-PosWizardOwned([string]$Path,[switch]$Directory,[switch]$AllowReadOnlyServices){
+    $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer -ne [bool]$Directory){throw 'existing_untrusted'}
+    $acl=Get-Acl -LiteralPath $item.FullName
+    $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if($owner -notin @('S-1-5-18','S-1-5-32-544',$me)){throw 'existing_untrusted'}
+    $danger=[int64]([Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership)
+    foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+        if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){
+            if(-not $AllowReadOnlyServices -or ([int64]$rule.FileSystemRights -band $danger)){throw 'existing_untrusted'}
+        }
+    }
+}
+function ConvertTo-PosWizardExistingIdentity([string]$Root,[object]$State){
+    try{
+        if($State.format -ne 1 -or $State.state -cne 'ready_local_only' -or ($State.sequence -isnot [int] -and $State.sequence -isnot [long]) -or $State.sequence -lt 1 -or $State.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}$'){throw 'existing_invalid'}
+        if([string]$State.apache_service -cnotmatch '^([A-Za-z][A-Za-z0-9_-]{0,24})-Apache$'){throw 'existing_invalid'}
+        $prefix=$Matches[1]
+        if($State.mariadb_service -cne "$prefix-MariaDB" -or [string]$State.url -cnotmatch '^http://127\.0\.0\.1:([0-9]{1,5})/$'){throw 'existing_invalid'}
+        $port=[int]$Matches[1];if($port -lt 1024 -or $port -gt 65535){throw 'existing_invalid'}
+        [pscustomobject]@{root=$Root;prefix=$prefix;release=[string]$State.release;sequence=[long]$State.sequence;http=$port;url=[string]$State.url;lab_eligible=($Root -cmatch '^[A-Za-z]:\\POSLab[A-Za-z0-9_-]{1,19}$' -and (Split-Path -Leaf $Root) -ceq $prefix -and $State.release -cmatch '(?:^|-)lab(?:-|$)')}
+    }catch{throw 'existing_invalid'}
+}
+function Get-PosWizardExistingIdentity([string]$Root){
+    if($Root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_-]+(?:\\[A-Za-z0-9_-]+)*\\?$'){throw 'existing_invalid'}
+    $path=[IO.Path]::GetFullPath($Root).TrimEnd([char]'\')
+    if($path.Length -gt 90 -or [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).DriveType -ne [IO.DriveType]::Fixed){throw 'existing_invalid'}
+    try{
+        # Assert-PosWizardFile also rejects links anywhere in the ancestor chain.
+        $file=Assert-PosWizardFile (Join-Path $path 'control\installed.json') 65536
+        Assert-PosWizardOwned $path -Directory -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $path 'control') -Directory
+        Assert-PosWizardOwned $file.FullName
+        $state=[IO.File]::ReadAllText($file.FullName)|ConvertFrom-Json
+    }catch{throw 'existing_untrusted'}
+    ConvertTo-PosWizardExistingIdentity $path $state
+}
+function Get-PosWizardExistingServices([object]$I){
+    $result=@()
+    foreach($pair in @(@("$($I.prefix)-Apache",'runtime\apache\bin\httpd.exe'),@("$($I.prefix)-MariaDB",'runtime\mariadb\bin\mariadbd.exe'))){
+        $name=$pair[0];$expected=Join-Path $I.root $pair[1]
+        $svc=Get-CimInstance Win32_Service -Filter "Name='$name'"
+        if(-not $svc){$result+=,[pscustomobject]@{name=$name;state='Missing';owned=$false};continue}
+        $image=([string]$svc.PathName).Trim()
+        $matchesImage=$image.StartsWith('"'+$expected+'"',[StringComparison]::OrdinalIgnoreCase) -or $image.Equals($expected,[StringComparison]::OrdinalIgnoreCase) -or $image.StartsWith($expected+' ',[StringComparison]::OrdinalIgnoreCase)
+        $owned=$matchesImage -and $svc.StartName -ieq "NT SERVICE\$name" -and ($name -notlike '*-MariaDB' -or $image -like "*$($I.root)\config\db\my.ini*")
+        $state=if($owned -and $svc.State -cin @('Running','Stopped','Start Pending','Stop Pending','Paused')){[string]$svc.State}else{'Unverified'}
+        $result+=,[pscustomobject]@{name=$name;state=$state;owned=[bool]$owned}
+    }
+    $result
+}
+function Test-PosWizardFixedCenter([object]$I){
+    try{
+        $bootstrap=Join-Path $I.root 'bootstrap';$windows=Join-Path $bootstrap 'windows'
+        Assert-PosWizardOwned $bootstrap -Directory;Assert-PosWizardOwned $windows -Directory
+        foreach($folder in @($bootstrap,$windows)){
+            foreach($item in @(Get-ChildItem -LiteralPath $folder -Force)){
+                if($item.PSIsContainer){if($item.FullName -cne $windows){throw 'existing_untrusted'};continue}
+                Assert-PosWizardOwned $item.FullName
+            }
+        }
+        [void](Assert-PosWizardFile (Join-Path $windows 'Invoke-PosMaintenance.ps1') 1MB)
+        Assert-PosWizardOwned (Join-Path $I.root 'runtime') -Directory -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $I.root 'runtime\php') -Directory -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $I.root 'runtime\php\php.exe') -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $I.root 'config') -Directory -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $I.root 'config\php') -Directory -AllowReadOnlyServices
+        [void](Assert-PosWizardFile (Join-Path $I.root 'config\php\php.ini') 1MB)
+        Assert-PosWizardOwned (Join-Path $I.root 'config\php\php.ini') -AllowReadOnlyServices
+        Assert-PosWizardOwned (Join-Path $I.root 'control\update-trust.json')
+        return $true
+    }catch{return $false}
+}
+function Get-PosWizardExistingInspection([string]$Root){
+    $i=Get-PosWizardExistingIdentity $Root
+    $services=@(Get-PosWizardExistingServices $i)
+    $allOwned=$services.Count -eq 2 -and @($services|Where-Object{-not $_.owned}).Count -eq 0
+    $center=$allOwned -and -not(Test-Path -LiteralPath (Join-Path $i.root 'control\lab-removal.json')) -and (Test-PosWizardFixedCenter $i)
+    $pending=$false
+    foreach($flag in @('control\FAILED.json','control\runtime-pending.json','control\manager-pending.json','control\lan-pending.json','control\update-lan-continuation.json','control\backup-pending.json','control\lab-removal.json','config\apache\update-block.flag')){
+        if(Test-Path -LiteralPath (Join-Path $i.root $flag)){$pending=$true}
+    }
+    $lan=(Test-Path -LiteralPath (Join-Path $i.root 'control\lan-state.json')) -or (Test-Path -LiteralPath (Join-Path $i.root 'config\apache\lan-enabled.flag'))
+    # The removal engine separately verifies every journal, service, task,
+    # shortcut and junction. A partial result here cannot authorize removal.
+    [pscustomobject]@{state='inspected';root=$i.root;prefix=$i.prefix;release=$i.release;sequence=$i.sequence;http=$i.http;services=$services;center_available=[bool]$center;pending=[bool]$pending;lab_preview=($i.lab_eligible -and $allOwned -and -not $pending -and -not $lan);changes_made=$false}
+}
+function Start-PosWizardExistingCenter([string]$Root,[string]$ExpectedRelease,[long]$ExpectedSequence){
+    $i=Get-PosWizardExistingInspection $Root
+    if(-not $i.center_available -or $i.release -cne $ExpectedRelease -or $i.sequence -ne $ExpectedSequence){throw 'existing_changed'}
+    $fixed=Join-Path $i.root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
+    $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    Start-Process -FilePath $ps -ArgumentList @('-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','RemoteSigned','-File',('"'+$fixed+'"'),'-InstallRoot',('"'+$i.root+'"'),'-Action','Center') -WorkingDirectory $env:SystemRoot
+    [pscustomobject]@{state='center_started'}
+}
+function Get-PosWizardLabRemovalPreview([string]$Bundle,[string]$Root){
+    $i=Get-PosWizardExistingInspection $Root
+    if(-not $i.lab_preview){throw 'lab_removal_denied'}
+    $tool=Assert-PosWizardFile (Join-Path $Bundle 'deployment\windows\Remove-PosLab.ps1') 1MB
+    $plan=(& $tool.FullName -InstallRoot $i.root -ExpectedServicePrefix $i.prefix | Out-String)|ConvertFrom-Json
+    if($plan.state -cne 'plan_only' -or $plan.root -cne $i.root -or $plan.data_will_be_deleted -ne $false -or $plan.shared_vc_runtime_retained -ne $true -or @($plan.services).Count -ne 2){throw 'lab_removal_denied'}
+    [pscustomobject]@{state='lab_plan';root=$i.root;prefix=$i.prefix;release=$i.release;sequence=$i.sequence;services=@($plan.services);scheduled_tasks=@($plan.scheduled_tasks);estimated_bytes=[long]$plan.estimated_bytes;shared_vc_runtime_retained=$true;changes_made=$false}
+}
+function Assert-PosWizardExternalBackup([object]$I,[string]$BackupFile,[string]$KeyFile){
+    try{
+        $record=Assert-PosWizardFile (Join-Path $I.root 'control\last-backup.json') 65536
+        Assert-PosWizardOwned $record.FullName
+        $last=[IO.File]::ReadAllText($record.FullName)|ConvertFrom-Json
+        if($last.integrity_verified -isnot [bool] -or -not $last.integrity_verified -or [string]$last.sha256 -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'backup_unverified'}
+        $archive=Assert-PosWizardFile $BackupFile ([long]1TB)
+        $key=Assert-PosWizardFile $KeyFile 32
+        $drive=[IO.Path]::GetPathRoot($I.root);$ad=[IO.Path]::GetPathRoot($archive.FullName);$kd=[IO.Path]::GetPathRoot($key.FullName)
+        if($ad -ieq $drive -or $kd -ieq $drive -or $ad -ieq $kd -or $ad -notmatch '^[A-Za-z]:\\$' -or $kd -notmatch '^[A-Za-z]:\\$'){throw 'backup_separate_media'}
+        foreach($d in @($ad,$kd)){if([IO.DriveInfo]::new($d).DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'backup_separate_media'}}
+        $original=Assert-PosWizardFile (Join-Path $I.root 'config\admin\backup.key') 32
+        Assert-PosWizardOwned $original.FullName
+        if($original.Length -ne 32 -or $key.Length -ne 32 -or (Get-FileHash -LiteralPath $key.FullName -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $original.FullName -Algorithm SHA256).Hash -or (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash -ine $last.sha256){throw 'backup_unverified'}
+        [pscustomobject]@{verified=$true;created_utc=[DateTimeOffset]::Parse([string]$last.created_utc).UtcDateTime.ToString('o')}
+    }catch{if($_.Exception.Message -ceq 'backup_separate_media'){throw};throw 'backup_unverified'}
+}
+function Invoke-PosWizardLabRemoval([string]$Bundle,[string]$Root,[string]$ExpectedRelease,[long]$ExpectedSequence,[string]$TypedPrefix,[string]$BackupFile,[string]$KeyFile,[switch]$ConfirmDiscardTrialData){
+    # Not a commercial uninstall. Fresh preview and exact typed identity are
+    # mandatory, then the reviewed lab engine repeats its protected checks.
+    if(-not $ConfirmDiscardTrialData){throw 'lab_confirmation_required'}
+    $plan=Get-PosWizardLabRemovalPreview $Bundle $Root
+    if($plan.prefix -cne $TypedPrefix -or $plan.release -cne $ExpectedRelease -or $plan.sequence -ne $ExpectedSequence){throw 'existing_changed'}
+    [void](Assert-PosWizardExternalBackup $plan $BackupFile $KeyFile)
+    $current=Get-PosWizardExistingInspection $Root
+    if(-not $current.lab_preview -or $current.release -cne $ExpectedRelease -or $current.sequence -ne $ExpectedSequence -or $current.prefix -cne $TypedPrefix){throw 'existing_changed'}
+    $tool=Assert-PosWizardFile (Join-Path $Bundle 'deployment\windows\Remove-PosLab.ps1') 1MB
+    $answer=(& $tool.FullName -InstallRoot $plan.root -ExpectedServicePrefix $plan.prefix -ConfirmRemoveLab -DiscardTrialData | Out-String)|ConvertFrom-Json
+    if($answer.state -cne 'lab_removed' -or $answer.root -cne $plan.root -or $answer.shared_vc_runtime_retained -ne $true -or $answer.data_discarded -ne $true -or (Test-Path -LiteralPath $plan.root)){throw 'lab_removal_unconfirmed'}
+    [pscustomobject]@{state='lab_removed';root=$plan.root;shared_vc_runtime_retained=$true;external_backup_verified=$true}
+}
 function Get-PosWizardError([string]$Code){
     switch -Regex ($Code){
+        '^existing_invalid$|^existing_untrusted$'{'تعذر التحقق من التركيب الموجود أو صلاحياته. لا تفتح ملفاته ولا تعِد التثبيت فوقه؛ راجع الدعم.';break}
+        '^existing_changed$'{'تغيرت هوية التركيب منذ الفحص. أعد الفحص قبل أي إجراء.';break}
+        '^lab_removal_denied$'{'الإزالة متاحة فقط لنسخة مختبر POSLab مكتملة ومعزولة؛ لا توجد إزالة تلقائية لنسخة عميل.';break}
+        '^lab_confirmation_required$'{'يلزم تأكيد صريح لحذف بيانات التجربة وكتابة اسم النسخة.';break}
+        '^backup_separate_media$'{'اختر النسخة المشفرة ومفتاحها من وسيطين منفصلين خارج قرص التثبيت.';break}
+        '^backup_unverified$'{'تعذر مطابقة النسخة المشفرة ومفتاح الاسترداد مع آخر نسخة موثقة. لم تبدأ الإزالة.';break}
+        '^lab_removal_unconfirmed$'{'لم يتم تأكيد الإزالة. احفظ ملفاتك الخارجية وراجع الدعم؛ لا تكرر الحذف يدويًا.';break}
         '^pin_required$|^pin_mismatch$'{'البصمة غير صحيحة أو غير متطابقة. استخدم البصمة المعتمدة من المطور، وليس من الحزمة نفسها.';break}
         '^file_missing$|^file_invalid$|^delivery_invalid$|^manager_missing$|^manager_invalid$'{'ملفات التثبيت أو حزمة مركز الصيانة ناقصة أو غير صالحة.';break}
         '^destination_new$|^destination_parent$|^path_link$'{'اختر مسارًا محليًا قصيرًا وجديدًا داخل مجلد أب موجود، دون روابط أو مجلد سابق.';break}
@@ -97,4 +243,4 @@ function Get-PosWizardError([string]$Code){
         default{'تعذرت العملية بأمان. لا تحذف الملفات أو تعِد التثبيت فوق أي مسار موجود؛ راجع الدعم وسجل التثبيت الخاص.'}
     }
 }
-Export-ModuleMember -Function Get-PosWizardDelivery,Test-PosWizardTrust,Test-PosWizardDestination,New-PosWizardSecurePassword,Invoke-PosWizardInstall,Get-PosWizardError
+Export-ModuleMember -Function Get-PosWizardDelivery,Test-PosWizardTrust,Test-PosWizardDestination,New-PosWizardSecurePassword,Invoke-PosWizardInstall,Get-PosWizardError,Get-PosWizardExistingInspection,Start-PosWizardExistingCenter,Get-PosWizardLabRemovalPreview,Invoke-PosWizardLabRemoval

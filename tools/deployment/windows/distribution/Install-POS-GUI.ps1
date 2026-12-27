@@ -70,8 +70,164 @@ function AddPicker([object]$Page,[string]$Caption,[bool]$Folder,[string]$Value='
     }.GetNewClosure())
     $t
 }
+
+# Separate workspace: inspection/repair and disposable-lab removal are distinct
+# tabs, never mixed with fresh install parameters.
+function ShowExistingDialog([switch]$Probe){
+    $d=New-Object Windows.Forms.Form
+    $d.Text='إدارة تركيب موجود';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Font=$form.Font;$d.BackColor=$paper
+    $d.Size=[Drawing.Size]::new([Math]::Min(760,$screen.Width-30),[Math]::Min(680,$screen.Height-35))
+    $d.MinimumSize=[Drawing.Size]::new([Math]::Min(500,$screen.Width-20),[Math]::Min(420,$screen.Height-20))
+    $m=@{info=$null;plan=$null;busy=$false;worker=$null;async=$null;mode='';removed=$false}
+    $outerExisting=New-Object Windows.Forms.TableLayoutPanel;$outerExisting.Dock='Fill';$outerExisting.ColumnCount=1;$outerExisting.RowCount=2;$outerExisting.Padding=[Windows.Forms.Padding]::new(10)
+    [void]$outerExisting.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100));[void]$outerExisting.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$outerExisting.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'));$d.Controls.Add($outerExisting)
+    $tabs=New-Object Windows.Forms.TabControl;$tabs.Dock='Fill';$tabs.RightToLeft='Yes';$tabs.RightToLeftLayout=$true
+    $overview=New-Object Windows.Forms.TabPage;$overview.Text='الفحص والصيانة';$overview.AutoScroll=$true
+    $removal=New-Object Windows.Forms.TabPage;$removal.Text='إزالة نسخة مختبر';$removal.AutoScroll=$true
+    [void]$tabs.TabPages.Add($overview);[void]$tabs.TabPages.Add($removal);$outerExisting.Controls.Add($tabs,0,0)
+    $infoPage=NewPage;$overview.Controls.Add($infoPage)
+    [void]$infoPage.Controls.Add((Label 'التركيب الموجود' 16 $green))
+    [void]$infoPage.Controls.Add((Label 'حدد مجلد POS الذي تريد فحصه. لا يحدث تثبيت أو تغيير للبيانات أو الخدمات أثناء الفحص.' 10 $muted))
+    $existingRoot=AddField $infoPage 'مسار التركيب المحلي'
+    $chooseRoot=Button 'اختيار المجلد…' $false;$chooseRoot.Dock='Top';[void]$infoPage.Controls.Add($chooseRoot)
+    $inspect=Button 'فحص التركيب' $true;$inspect.Dock='Top';[void]$infoPage.Controls.Add($inspect)
+    $infoLabel=Label 'لم يتم اختيار تركيب.' 11 $dark;[void]$infoPage.Controls.Add($infoLabel)
+    $existingCenter=Button 'فتح مركز الصيانة الموثوق' $false;$existingCenter.Dock='Top';[void]$infoPage.Controls.Add($existingCenter)
+    $removePage=NewPage;$removal.Controls.Add($removePage)
+    [void]$removePage.Controls.Add((Label 'إزالة نسخة تجريبية فقط' 16 $green))
+    [void]$removePage.Controls.Add((Label 'لا تُستخدم هذه العملية لنسخة عميل أو بيانات محاسبية حقيقية. احفظ نسخة مشفرة ومفتاحها منفصلين قبل الإزالة.' 10 $muted))
+    $preview=Button 'معاينة الإزالة دون حذف' $false;$preview.Dock='Top';[void]$removePage.Controls.Add($preview)
+    $planLabel=Label 'ابدأ بالفحص في التبويب الأول.' 11 $dark;[void]$removePage.Controls.Add($planLabel)
+    $backupFile=AddField $removePage 'النسخة المشفرة الخارجية (آخر نسخة موثقة)'
+    $pickBackup=Button 'اختيار النسخة…' $false;$pickBackup.Dock='Top';[void]$removePage.Controls.Add($pickBackup)
+    $keyFile=AddField $removePage 'مفتاح الاسترداد على وسيط منفصل'
+    $pickKey=Button 'اختيار المفتاح…' $false;$pickKey.Dock='Top';[void]$removePage.Controls.Add($pickKey)
+    $typed=AddField $removePage 'اكتب اسم نسخة المختبر حرفيًا لتأكيدها'
+    $discard=New-Object Windows.Forms.CheckBox;$discard.Text='أؤكد أنها بيانات تجريبية قابلة للحذف، بما فيها ما بعد آخر نسخة احتياطية.';$discard.AutoSize=$true;$discard.Dock='Top';$discard.Padding=[Windows.Forms.Padding]::new(6);[void]$removePage.Controls.Add($discard)
+    $remove=Button 'إزالة المختبر نهائيًا' $false;$remove.Dock='Top';[void]$removePage.Controls.Add($remove)
+    $statusExisting=Label 'الفحص للقراءة فقط.' 10 $muted;$outerExisting.Controls.Add($statusExisting,0,1)
+    function ResizeExisting{
+        foreach($pair in @(@($infoPage,$overview),@($removePage,$removal))){
+            $width=[Math]::Max(230,$pair[1].ClientSize.Width-28);$pair[0].MaximumSize=[Drawing.Size]::new($width,0)
+            foreach($control in $pair[0].Controls){if($control -is [Windows.Forms.Label] -or $control -is [Windows.Forms.CheckBox]){$control.MaximumSize=[Drawing.Size]::new([Math]::Max(200,$width-30),0)}}
+        }
+        $statusExisting.MaximumSize=[Drawing.Size]::new([Math]::Max(220,$d.ClientSize.Width-30),0)
+    }
+    function RefreshExisting{
+        $idle=-not $m.busy -and -not $m.removed
+        $existingRoot.Enabled=$idle;$chooseRoot.Enabled=$idle;$inspect.Enabled=$idle -and $existingRoot.Text.Trim().Length -gt 0
+        $existingCenter.Enabled=$idle -and $null -ne $m.info -and $m.info.center_available
+        $preview.Enabled=$idle -and $null -ne $m.info -and $m.info.lab_preview
+        $hasPlan=$idle -and $null -ne $m.plan
+        foreach($c in @($backupFile,$keyFile,$pickBackup,$pickKey,$typed,$discard)){$c.Enabled=$hasPlan}
+        $remove.Enabled=$hasPlan -and $discard.Checked -and $typed.Text -ceq $m.plan.prefix -and $backupFile.Text.Trim().Length -gt 0 -and $keyFile.Text.Trim().Length -gt 0
+        $d.UseWaitCursor=$m.busy
+    }
+    function StartExisting([string]$Mode,[hashtable]$Params,[string]$Message){
+        if($m.busy -or $m.removed -or $Probe){return}
+        $m.busy=$true;$m.mode=$Mode;$statusExisting.Text=$Message;RefreshExisting
+        $m.worker=[PowerShell]::Create()
+        [void]$m.worker.AddScript({
+            param($ModulePath,$Mode,$Params)
+            $ErrorActionPreference='Stop';$WarningPreference='SilentlyContinue'
+            Import-Module $ModulePath -Force
+            switch($Mode){
+                'inspect'{Get-PosWizardExistingInspection @Params}
+                'center'{Start-PosWizardExistingCenter @Params}
+                'preview'{Get-PosWizardLabRemovalPreview @Params}
+                'remove'{Invoke-PosWizardLabRemoval @Params}
+                default{throw 'existing_invalid'}
+            }
+        }.ToString()).AddArgument((Join-Path $PSScriptRoot 'PosInstallerWizard.psm1')).AddArgument($Mode).AddArgument($Params)
+        try{$m.async=$m.worker.BeginInvoke()}catch{$m.worker.Dispose();$m.worker=$null;$m.busy=$false;$statusExisting.Text='تعذر بدء العملية.';RefreshExisting}
+    }
+    function ResetExistingPlan{
+        $m.plan=$null;$typed.Clear();$backupFile.Clear();$keyFile.Clear();$discard.Checked=$false;$planLabel.Text='لم تُنفذ معاينة إزالة معتمدة.'
+    }
+    $existingRoot.Add_TextChanged({$m.info=$null;ResetExistingPlan;$infoLabel.Text='يتطلب المسار الجديد فحصًا مستقلًا.';RefreshExisting})
+    $chooseRoot.Add_Click({
+        $pick=New-Object Windows.Forms.FolderBrowserDialog;$pick.ShowNewFolderButton=$false
+        try{if($pick.ShowDialog($d) -eq 'OK'){$existingRoot.Text=$pick.SelectedPath}}finally{$pick.Dispose()}
+    })
+    $inspect.Add_Click({$m.info=$null;ResetExistingPlan;StartExisting 'inspect' @{Root=$existingRoot.Text.Trim()} 'جارٍ فحص هوية التركيب وخدماته دون تغيير…'})
+    $existingCenter.Add_Click({
+        if(-not $existingCenter.Enabled){return}
+        StartExisting 'center' @{Root=$m.info.root;ExpectedRelease=$m.info.release;ExpectedSequence=$m.info.sequence} 'جارٍ التحقق ثم فتح مركز الصيانة المثبت…'
+    })
+    $preview.Add_Click({
+        if(-not $preview.Enabled){return}
+        ResetExistingPlan;StartExisting 'preview' @{Bundle=$PSScriptRoot;Root=$m.info.root} 'جارٍ إعداد خطة قراءة فقط دون حذف أي ملف…'
+    })
+    $pickBackup.Add_Click({
+        $pick=New-Object Windows.Forms.OpenFileDialog;$pick.CheckFileExists=$true;$pick.Filter='Encrypted backup (*.*)|*.*'
+        try{if($pick.ShowDialog($d) -eq 'OK'){$backupFile.Text=$pick.FileName}}finally{$pick.Dispose()}
+    })
+    $pickKey.Add_Click({
+        $pick=New-Object Windows.Forms.OpenFileDialog;$pick.CheckFileExists=$true;$pick.Filter='Recovery key (*.bin)|*.bin'
+        try{if($pick.ShowDialog($d) -eq 'OK'){$keyFile.Text=$pick.FileName}}finally{$pick.Dispose()}
+    })
+    foreach($c in @($backupFile,$keyFile,$typed)){$c.Add_TextChanged({RefreshExisting})}
+    $discard.Add_CheckedChanged({RefreshExisting})
+    $remove.Add_Click({
+        if(-not $remove.Enabled){return}
+        $warning='ستُحذف بيانات نسخة المختبر '+$m.plan.prefix+' وخدماتها ومجلدها فقط بعد مطابقة النسخة الاحتياطية ومفتاحها. هذه العملية غير قابلة للتراجع من الواجهة. هل تعتمد حذف بيانات التجربة؟'
+        if([Windows.Forms.MessageBox]::Show($d,$warning,'تأكيد إزالة المختبر','YesNo','Warning','Button2','RightAlign,RtlReading') -ne 'Yes'){return}
+        StartExisting 'remove' @{Bundle=$PSScriptRoot;Root=$m.plan.root;ExpectedRelease=$m.plan.release;ExpectedSequence=$m.plan.sequence;TypedPrefix=$typed.Text;BackupFile=$backupFile.Text.Trim();KeyFile=$keyFile.Text.Trim();ConfirmDiscardTrialData=$true} 'جارٍ التحقق من النسخ الخارجية ثم إزالة المختبر؛ لا تغلق النافذة.'
+    })
+    $timerExisting=New-Object Windows.Forms.Timer;$timerExisting.Interval=250
+    $timerExisting.Add_Tick({
+        if(-not $m.async -or -not $m.async.IsCompleted){return}
+        $mode=$m.mode
+        try{
+            $out=@($m.worker.EndInvoke($m.async));if($m.worker.HadErrors){throw $m.worker.Streams.Error[0]}
+            if($out.Count -ne 1){throw 'existing_invalid'};$r=$out[0]
+            switch($mode){
+                'inspect'{
+                    if($r.state -cne 'inspected' -or $r.changes_made -ne $false){throw 'existing_invalid'}
+                    $m.info=$r;$lines=@(('النسخة: '+$r.prefix),('الإصدار: '+($r.release -replace '-[a-f0-9]{40}$','')),('المنفذ: '+$r.http))
+                    # Keep the technical labels separate from Arabic state text.
+                    foreach($svc in $r.services){$st=switch($svc.state){'Running'{'تعمل'} 'Stopped'{'متوقفة'} 'Missing'{'غير موجودة'} default{'تحتاج مراجعة'}};$lines+=($svc.name+': '+$st)}
+                    $lines+=if($r.pending){'صيانة غير مكتملة؛ استخدم مركز الصيانة أو الدعم.'}else{'لا توجد علامة صيانة معلقة معروفة.'}
+                    $infoLabel.Text=$lines -join [Environment]::NewLine
+                    $planLabel.Text=if($r.lab_preview){'يمكن معاينة إزالة هذه النسخة المختبرية، دون حذف.'}else{'هذه النسخة غير مؤهلة للإزالة من هذا المعالج.'}
+                    $statusExisting.Text='تم الفحص دون تغيير الخدمات أو البيانات.'
+                }
+                'center'{if($r.state -cne 'center_started'){throw 'existing_invalid'};$statusExisting.Text='تم طلب فتح مركز الصيانة الموثوق.'}
+                'preview'{
+                    if($r.state -cne 'lab_plan' -or $r.changes_made -ne $false){throw 'lab_removal_denied'};$m.plan=$r
+                    $planLabel.Text=@(('النسخة المحددة: '+$r.prefix),('الخدمات: '+($r.services -join ' / ')),('المساحة المقدرة: '+[Math]::Round($r.estimated_bytes/1MB,1)+' MB'),'ستبقى Visual C++ والخدمات الأخرى.') -join [Environment]::NewLine
+                    $statusExisting.Text='المعاينة جاهزة. لم يتم حذف أي ملف.'
+                }
+                'remove'{
+                    if($r.state -cne 'lab_removed' -or $r.external_backup_verified -ne $true){throw 'lab_removal_unconfirmed'}
+                    $m.removed=$true;$m.info=$null;ResetExistingPlan
+                    $planLabel.Text='تمت إزالة نسخة المختبر المؤهلة، وبقيت النسخة الخارجية والمفتاح خارج قرص التثبيت.'
+                    $statusExisting.Text='اكتملت الإزالة المؤكدة لهذه النسخة فقط.'
+                }
+            }
+        }catch{
+            $statusExisting.Text=Get-PosWizardError $_.Exception.Message
+            if($mode -in @('preview','remove','inspect')){$m.info=$null;ResetExistingPlan}
+        }finally{$m.worker.Dispose();$m.worker=$null;$m.async=$null;$m.busy=$false;RefreshExisting;ResizeExisting}
+    })
+    $d.Add_FormClosing({param($sender,$e) if($m.busy){$e.Cancel=$true;$statusExisting.Text='انتظر اكتمال العملية الجارية.'}})
+    $d.Add_Shown({ResizeExisting});$d.Add_Resize({ResizeExisting});$tabs.Add_SelectedIndexChanged({ResizeExisting})
+    try{
+        RefreshExisting
+        if($Probe){
+            $d.Show();[Windows.Forms.Application]::DoEvents();ResizeExisting
+            if($tabs.TabPages.Count -ne 2 -or $remove.Enabled -or $existingCenter.Enabled -or $preview.Enabled -or $m.busy){throw 'existing_dialog_safety'}
+            foreach($i in 0..1){$tabs.SelectedIndex=$i;ResizeExisting;$d.PerformLayout();[Windows.Forms.Application]::DoEvents()}
+            if($overview.HorizontalScroll.Visible -or $removal.HorizontalScroll.Visible){throw 'existing_dialog_layout'}
+            return
+        }
+        $timerExisting.Start();[void]$d.ShowDialog($form)
+    }finally{$timerExisting.Stop();$timerExisting.Dispose();$d.Dispose()}
+}
 $p1=NewPage;$pages+=,$p1
 [void]$p1.Controls.Add((Label 'التحقق من مصدر الحزمة' 15 $green))
+$existing=Button 'إدارة تركيب موجود' $false;$existing.Dock='Top';[void]$p1.Controls.Add($existing)
+$existing.Add_Click({if(-not $u.busy -and -not $LayoutProbe){ShowExistingDialog}})
 [void]$p1.Controls.Add((Label 'أدخل البصمات التي وصلتك عبر قناة التوزيع الموثوقة. لا تعتمد البصمات من ملف الحزمة نفسها.' 10 $muted))
 $runtime=AddField $p1 'بصمة SHA-256 لبيان مكونات التشغيل'
 $publisher=AddField $p1 'بصمة SHA-256 لمفتاح الناشر العام'
@@ -185,7 +341,8 @@ try{
             }
         }
         if(-not $pass.UseSystemPasswordChar -or -not $again.UseSystemPasswordChar -or $u.busy -or $u.complete){throw 'wizard_safety'}
-        'PASS graphical wizard: four views, masked passwords, no engine invocation.'
+        ShowExistingDialog -Probe
+        'PASS graphical wizard: four views, separate two-tab existing-install workspace, masked passwords, no engine invocation.'
         return
     }
     $timer.Start();[void]$form.ShowDialog()

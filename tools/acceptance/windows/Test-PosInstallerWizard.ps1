@@ -58,6 +58,44 @@ try{
         $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start()
         try{$port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;Deny {Test-PosWizardDestination $root $prefix $port $(if($port -ne 19093){19093}else{19094})} 'port_in_use'}finally{$listener.Stop()}
         Check (-not (Test-Path -LiteralPath $root)) 'preflight never creates installation root'
+
+        # Disposable metadata fixture, no services or customer data. The
+        # protected-root inspection and removal refusal never call an engine.
+        $labPrefix='POSLabWizard'+[guid]::NewGuid().ToString('N').Substring(0,8)
+        $labRoot='C:\'+$labPrefix
+        [void](New-Item -ItemType Directory -Path $labRoot)
+        try{
+            & icacls.exe $labRoot /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'|Out-Null
+            if($LASTEXITCODE -ne 0){throw 'Protected fixture ACL failed.'}
+            $control=Join-Path $labRoot 'control';[void](New-Item -ItemType Directory -Path $control)
+            $installed=Join-Path $control 'installed.json'
+            $descriptor=@{format=1;state='ready_local_only';sequence=1;release=('3.4.5-native-lab-'+('a'*40));url='http://127.0.0.1:19092/';apache_service=($labPrefix+'-Apache');mariadb_service=($labPrefix+'-MariaDB')}
+            Put $installed ($descriptor|ConvertTo-Json)
+            $before=(Get-FileHash -LiteralPath $installed).Hash
+            $info=Get-PosWizardExistingInspection $labRoot
+            Check ($info.state -ceq 'inspected' -and $info.prefix -ceq $labPrefix -and -not $info.center_available -and -not $info.lab_preview -and $info.changes_made -eq $false) 'missing services refuse center launch and removal'
+            Check ((Get-FileHash -LiteralPath $installed).Hash -ceq $before) 'inspection does not modify descriptor'
+            Deny {Start-PosWizardExistingCenter $labRoot $descriptor.release 1} 'existing_changed'
+            Deny {Get-PosWizardLabRemovalPreview $base $labRoot} 'lab_removal_denied'
+            Deny {Invoke-PosWizardLabRemoval $base $labRoot $descriptor.release 1 $labPrefix '' ''} 'lab_confirmation_required'
+            Deny {Invoke-PosWizardLabRemoval $base $labRoot $descriptor.release 1 $labPrefix '' '' -ConfirmDiscardTrialData} 'lab_removal_denied'
+            $mod=Get-Module PosInstallerWizard
+            $identity=& $mod {param($r,$s) ConvertTo-PosWizardExistingIdentity $r $s} $labRoot ([pscustomobject]$descriptor)
+            Check ($identity.lab_eligible -and $identity.http -eq 19092) 'exact lab identity recognized without touching services'
+            $bad=[pscustomobject]($descriptor.Clone());$bad.url='http://example.com:19092/'
+            Deny {& $mod {param($r,$s) ConvertTo-PosWizardExistingIdentity $r $s} $labRoot $bad} 'existing_invalid'
+            $bad=[pscustomobject]($descriptor.Clone());$bad.mariadb_service='Other-MariaDB'
+            Deny {& $mod {param($r,$s) ConvertTo-PosWizardExistingIdentity $r $s} $labRoot $bad} 'existing_invalid'
+            $bad=[pscustomobject]($descriptor.Clone());$bad.release='3.4.5-stable-'+('a'*40)
+            $ci=& $mod {param($r,$s) ConvertTo-PosWizardExistingIdentity $r $s} $labRoot $bad
+            Check (-not $ci.lab_eligible) 'commercial descriptor never eligible for lab removal'
+            Deny {& $mod {param($i) Assert-PosWizardExternalBackup $i 'missing' 'missing'} $identity} 'backup_unverified'
+            $pending=Join-Path $control 'runtime-pending.json';Put $pending '{"transaction":"synthetic"}'
+            $removeTool=Join-Path $repo 'tools/deployment/windows/Remove-PosLab.ps1'
+            $refused=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix|Out-Null}catch{$refused=$_.Exception.Message -match 'Finish or recover pending maintenance'}
+            Check ($refused -and (Test-Path -LiteralPath $installed)) 'runtime pending refusal occurs before any service or tree operation'
+        }finally{Remove-Item -LiteralPath $labRoot -Recurse -Force}
+
     }
     Write-Output "Installer wizard preflight: $count checks passed."
 }finally{Remove-Item -LiteralPath $base -Recurse -Force}
