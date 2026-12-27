@@ -84,3 +84,16 @@ test('device prefix search is constrained to the explicitly selected customer',a
  assert.equal((await get(scopedB,{...data('c-a'),device_search:'bulk-dev-104'})).status,404);
  assert.equal((await get(owner,{...data('c-a'),device_search:'%'})).status,400);
 });
+
+test('admin mutations share an accessible first-party confirmation dialog; no browser prompts',async()=>{
+ const s=await setup(),html=await (await s.fetch(request('/admin'))).text(),js=await (await s.fetch(request('/admin/app.js'))).text(),css=await (await s.fetch(request('/admin/style.css'))).text();
+ assert.match(html,/<dialog id="actionDialog"[^>]+aria-labelledby="actionTitle"[^>]+aria-describedby="actionDescription"/);
+ assert.match(html,/id="actionExpected"[^>]+readonly/);
+ assert.match(html,/id="actionConfirm"[^>]+disabled/);
+ assert.match(js,/actionEntry\.value===pendingAction\.expected/);
+ assert.match(js,/navigator\.clipboard\.writeText\(current\.expected\)/);
+ assert.match(js,/current\.session===token&&current\.role===role/);
+ assert.match(js,/expected:'REVOKE '\+d\.id/);
+ assert.doesNotMatch(js,/\b(?:prompt|confirm)\s*\(/);
+ assert.match(css,/\.action-dialog::backdrop/);assert.match(css,/max-height:calc\(100dvh - 24px\)/);
+});
