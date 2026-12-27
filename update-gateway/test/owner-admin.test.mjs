@@ -109,7 +109,11 @@ test('D1 REST total_changes includes owner credential history triggers; precise 
  assert.equal((await changeOwnerCredential(d1,{action:'status',id},now+1)).account.credential_hash,undefined);
  assert.equal((await s.store.one('SELECT count(*) AS n FROM owner_admin_credential_history WHERE owner_id=?',id)).n,2);
  assert.equal((await s.fetch(req('/v1/owner/overview',a.token,{after:null}))).status,401);
- assert.equal((await s.fetch(req('/v1/owner/overview',b.token,{after:null}))).status,200);
+ // A freshly rotated credential must not authenticate before its issued_at.
+ assert.equal((await s.fetch(req('/v1/owner/overview',b.token,{after:null}))).status,401);
+ const rotatedFetch=createGateway({store:s.store,objects:new LocalR2(),origin,now:()=>now+1,remoteIdentity:()=> 'fixture-network',adminUI:true,ownerUI:true});
+ assert.equal((await rotatedFetch(req('/v1/owner/overview',a.token,{after:null}))).status,401);
+ assert.equal((await rotatedFetch(req('/v1/owner/overview',b.token,{after:null}))).status,200);
  await changeOwnerCredential(d1,{action:'disable',id,expected:now+1},now+2);
  assert.deepEqual(counts,[2,2,1]);
  const falseAck={one:(...args)=>s.store.one(...args),run:async()=>({meta:{changes:2,served_by_primary:true}})};
