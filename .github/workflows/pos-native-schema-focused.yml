@@ -36,6 +36,11 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
           node tools/acceptance/pos-offline-theme-fonts.mjs
           if($LASTEXITCODE -ne 0){throw 'Offline theme asset acceptance failed'}
+      - name: Verify canonical application contract checkout
+        shell: powershell
+        run: |
+          node tools/acceptance/pos-contract-checkout.mjs
+          if($LASTEXITCODE -ne 0){throw 'Application contract checkout differs from reviewed source.'}
       - name: Audit application production dependencies (do not suppress known backports)
         shell: powershell
         run: |
