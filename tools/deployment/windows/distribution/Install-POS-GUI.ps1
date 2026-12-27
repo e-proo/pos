@@ -17,7 +17,7 @@ if($preparedMode -and ($preparedCount -ne $preparedFields.Count -or -not $Prepar
 # Never elevate or import another script from a prepared-but-writable tree.
 # The native signed launcher must already have verified the extracted bytes.
 if($preparedMode){
-    $signature=Get-AuthenticodeSignature -FilePath $EnvelopePath
+    $signature=Get-AuthenticodeSignature -LiteralPath $EnvelopePath
     if($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ine $ExpectedEnvelopeSignerThumbprint){throw 'Prepared installer envelope is not trusted.'}
     $trusted=@('S-1-5-18','S-1-5-32-544')
     try{$trusted+=([Security.Principal.NTAccount]::new('NT SERVICE','TrustedInstaller')).Translate([Security.Principal.SecurityIdentifier]).Value}catch{}

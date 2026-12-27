@@ -2,7 +2,7 @@
 # Execute only in the signed, pinned, isolated fixture after the OS PowerShell
 # preflight created the protected stage and sealed this exact script by SHA.
 [CmdletBinding()]param(
- [Parameter(Mandatory)][ValidatePattern('^POS-EnvelopeLab-[a-f0-9]{32}$')][string]$StageName,
+ [Parameter(Mandatory)][ValidatePattern('^POS-EnvelopeLab-[A-Za-z0-9][A-Za-z0-9_-]{1,31}\.tmp$')][string]$StageName,
  [Parameter(Mandatory)][string]$EnvelopePath,
  [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedInventorySha256,
  [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedProfileSha256,
@@ -13,7 +13,7 @@
 )
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -cne 'true' -or -not [Environment]::Is64BitProcess){exit 91}
-$base=[Environment]::GetFolderPath('ProgramFiles');$stage=Join-Path $base $StageName;$lock=$stage+'.lock'
+$base=[Environment]::GetFolderPath('ProgramFiles');$stage=Join-Path $base $StageName;$lockName=$StageName.Substring(16);$lock=Join-Path $base $lockName
 $admin='S-1-5-32-544';$trusted=@($admin,'S-1-5-18')
 try{$trusted+=([Security.Principal.NTAccount]'NT SERVICE\TrustedInstaller').Translate([Security.Principal.SecurityIdentifier]).Value}catch{}
 $danger=[int64]([Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership)
@@ -45,7 +45,7 @@ function Seal-LabEntry([IO.FileSystemInfo]$Entry){
 $sealed=$false;$status=43
 try{
     if($PSScriptRoot -ine $stage){throw 'guard path mismatch'}
-    $sig=Get-AuthenticodeSignature -FilePath $EnvelopePath
+    $sig=Get-AuthenticodeSignature -LiteralPath $EnvelopePath
     if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ine $ExpectedSignerThumbprint){throw 'envelope signature mismatch'}
     $parent=Assert-LabAcl $base
     $p=$parent.Parent;while($p){[void](Assert-LabAcl $p.FullName -ParentOnly);$p=$p.Parent}
@@ -77,6 +77,17 @@ try{
         $gui=Join-Path $payload 'Install-POS-GUI.ps1'
         $out=@(& $ps -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $gui -LayoutProbe -PreparedInventoryPath $inventory -ExpectedPreparedInventorySha256 $ExpectedInventorySha256 -ExpectedPreparedProfileSha256 $ExpectedProfileSha256 -EnvelopePath $EnvelopePath -ExpectedEnvelopeSignerThumbprint $ExpectedSignerThumbprint)
         if($LASTEXITCODE -ne 0 -or ($out -join ' ') -notmatch 'PASS prepared trust layout' -or ($out -join ' ') -notmatch 'PASS graphical wizard'){$status=45}
+        if($status -eq 0){
+            # Fixture evidence: a new lock/stage name for each run, without
+            # the download path or any customer data. No overwrite.
+            $e=[IO.Path]::GetFullPath($env:POS_PREPARED_LAYOUT_EVIDENCE)
+            $runner=[IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd([char]'\')+'\'
+            if(-not $e.StartsWith($runner,[StringComparison]::OrdinalIgnoreCase) -or -not(Test-Path -LiteralPath $e -PathType Container)){throw 'invalid CI evidence path'}
+            $proof=Join-Path $e ('stage-proof-'+$StageName+'.json')
+            $j=[ordered]@{state='prepared_layout_ok';stage_name=$StageName;lock_name=$lockName;envelope_sha256=(Get-FileHash -LiteralPath $EnvelopePath -Algorithm SHA256).Hash.ToLowerInvariant()}|ConvertTo-Json -Compress
+            $stream=[IO.File]::Open($proof,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try{$bytes=[Text.UTF8Encoding]::new($false).GetBytes($j);$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+        }
     }
 }catch{$status=43}
 finally{

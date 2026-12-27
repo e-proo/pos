@@ -11,9 +11,6 @@ $identity=[Security.Principal.WindowsPrincipal]::new([Security.Principal.Windows
 if(-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Lab must already run elevated; no interactive UAC handoff.'}
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('pos-nsis-fixture-'+[guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $temp);$cert=$null
-$stageName='POS-EnvelopeLab-'+[guid]::NewGuid().ToString('N')
-$stagePath=Join-Path $env:ProgramFiles $stageName
-$lockPath=$stagePath+'.lock'
 function Run-Lab([string]$File){
     $info=New-Object Diagnostics.ProcessStartInfo
     $info.FileName=$File;$info.UseShellExecute=$false
@@ -53,24 +50,38 @@ try{
     $guardScript=Join-Path $PSScriptRoot 'Test-PosProtectedEnvelopeGuard.ps1'
     $auditScript=Join-Path $PSScriptRoot 'Test-PosEnvelopeAudit.ps1'
     $module=Join-Path $deployment 'PosInstallerInventory.psm1'
-    $compile=Invoke-PosNative -Exe $Makensis -Arguments @('/V3','/DPOS_LAB_ONLY=1',"/DPOS_OUTPUT=$exe","/DPOS_CONTAINER=$container","/DPOS_INVENTORY_MODULE=$module","/DPOS_AUDIT_SCRIPT=$auditScript","/DPOS_GUARD_SCRIPT=$guardScript","/DPOS_STAGE_NAME=$stageName","/DPOS_GUARD_SHA=$((Get-FileHash -LiteralPath $guardScript).Hash.ToLowerInvariant())","/DPOS_AUDIT_SHA=$((Get-FileHash -LiteralPath $auditScript).Hash.ToLowerInvariant())","/DPOS_MODULE_SHA=$((Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant())","/DPOS_INVENTORY_SHA=$($prepared.inventory_sha256)","/DPOS_PROFILE_SHA=$profilePin","/DPOS_SIGNER=$($cert.Thumbprint)",(Join-Path $PSScriptRoot 'PosPreparedEnvelopeLab.nsi')) -TimeoutSeconds 90
-    Check ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Get-AuthenticodeSignature -FilePath $exe).Status -eq 'NotSigned') 'created single unsigned fixture envelope'
+    $compile=Invoke-PosNative -Exe $Makensis -Arguments @('/V3','/DPOS_LAB_ONLY=1',"/DPOS_OUTPUT=$exe","/DPOS_CONTAINER=$container","/DPOS_INVENTORY_MODULE=$module","/DPOS_AUDIT_SCRIPT=$auditScript","/DPOS_GUARD_SCRIPT=$guardScript","/DPOS_GUARD_SHA=$((Get-FileHash -LiteralPath $guardScript).Hash.ToLowerInvariant())","/DPOS_AUDIT_SHA=$((Get-FileHash -LiteralPath $auditScript).Hash.ToLowerInvariant())","/DPOS_MODULE_SHA=$((Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant())","/DPOS_INVENTORY_SHA=$($prepared.inventory_sha256)","/DPOS_PROFILE_SHA=$profilePin","/DPOS_SIGNER=$($cert.Thumbprint)",(Join-Path $PSScriptRoot 'PosRuntimeEnvelopeLab.nsi')) -TimeoutSeconds 90
+    Check ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Get-AuthenticodeSignature -LiteralPath $exe).Status -eq 'NotSigned') 'created single unsigned fixture envelope'
     # Signing and trust exist only on the disposable CI host. No timestamp,
     # owner key, public CA, SmartScreen reputation or commercial approval.
     Write-Host 'Signing only the generated lab executable.'
     $signed=Set-AuthenticodeSignature -FilePath $exe -Certificate $cert -HashAlgorithm SHA256
     Check ($signed.Status -eq 'Valid' -and $signed.SignerCertificate.Thumbprint -ieq $cert.Thumbprint) 'fixture Authenticode signature actually validates'
     if(-not $env:POS_PREPARED_LAYOUT_EVIDENCE -or $env:GITHUB_ACTIONS -cne 'true'){throw 'CI screenshot destination required'}
-    Write-Host 'Running the actual prepared GUI layout through signed and protected synthetic envelope.'
+    $e=$env:POS_PREPARED_LAYOUT_EVIDENCE
+    [void](New-Item -ItemType Directory -Path $e -Force)
+    if(@(Get-ChildItem -LiteralPath $e -Filter 'stage-proof-*.json' -File).Count){throw 'CI evidence directory must be new'}
+    Write-Host 'Opening same signed file twice, including a renamed path with quotes, spaces, brackets, Arabic, and dollar.'
+    $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     $code=Run-Lab $exe
-    Check ($code -eq 0) "signed envelope verified staging and launched prepared Arabic GUI probe (exit $code)"
-    $shot=Join-Path $env:POS_PREPARED_LAYOUT_EVIDENCE 'prepared-wizard.png'
-    Check ((Test-Path -LiteralPath $shot -PathType Leaf) -and (Get-Item -LiteralPath $shot).Length -gt 1000) 'actual prepared wizard screenshot from envelope exists'
-    Check (-not(Test-Path -LiteralPath $stagePath) -and -not(Test-Path -LiteralPath $lockPath)) 'protected staged data cleaned after layout-only probe'
-    Write-Host 'ENVELOPE_PREPARED_GUI_LAYOUT_LAB_OK'
+    Check ($code -eq 0) "first signed envelope invocation (exit $code)"
+    $special='[copy] POS user''s '+[char]0x2019+[char]0x0628+' $ demo.exe'
+    $renamed=Join-Path $temp $special
+    Copy-Item -LiteralPath $exe -Destination $renamed
+    Check ((Get-AuthenticodeSignature -LiteralPath $renamed).Status -eq 'Valid' -and (Get-FileHash -LiteralPath $renamed -Algorithm SHA256).Hash -ieq $hash) 'renamed executable retains exact signature and bytes'
+    $code=Run-Lab $renamed
+    Check ($code -eq 0) "renamed file from same signed bytes opens protected GUI (exit $code)"
+    $facts=@(Get-ChildItem -LiteralPath $e -Filter 'stage-proof-*.json' -File|ForEach-Object {Get-Content -LiteralPath $_.FullName -Raw|ConvertFrom-Json})
+    Check ($facts.Count -eq 2 -and $facts[0].stage_name -cne $facts[1].stage_name -and $facts[0].lock_name -cne $facts[1].lock_name) 'two independent runtime staging identities; no previous path reused'
+    foreach($f in $facts){
+        Check ($f.state -ceq 'prepared_layout_ok' -and $f.envelope_sha256 -ceq $hash -and $f.stage_name -match '^POS-EnvelopeLab-[A-Za-z0-9][A-Za-z0-9_-]{1,31}\.tmp$' -and $f.lock_name -ceq $f.stage_name.Substring(16) -and -not(Test-Path -LiteralPath (Join-Path $env:ProgramFiles $f.stage_name)) -and -not(Test-Path -LiteralPath (Join-Path $env:ProgramFiles $f.lock_name))) 'exact reviewed run evidence and only its staging/lock cleaned'
+    }
+    $shot=Join-Path $e 'prepared-wizard.png'
+    Check ((Test-Path -LiteralPath $shot -PathType Leaf) -and (Get-Item -LiteralPath $shot).Length -gt 1000) 'renamed envelope Arabic prepared wizard screenshot exists'
+    Write-Host 'ENVELOPE_UNIQUE_RUNTIME_PATH_AND_REOPEN_LAB_OK'
     Check ((Get-PosInstallerPayloadInventory $source).sha256 -ceq $i.manifest_sha256) 'input distribution unchanged'
     Check ((Test-PosInstallerPayloadInventory (Join-Path $container 'payload') (Join-Path $container 'payload.inventory.json') $prepared.inventory_sha256).state -ceq 'payload_inventory_verified') 'prepared payload itself unchanged'
-    Write-Host "Protected NSIS prepared GUI laboratory: $script:n checks passed; actual customer installation was not started."
+    Write-Host "Runtime-stage signed envelope laboratory: $script:n checks passed; actual customer installation was not started."
 }finally{
     if($cert){
         foreach($name in @('Root','TrustedPublisher','My')){

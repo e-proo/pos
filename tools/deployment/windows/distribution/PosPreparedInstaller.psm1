@@ -45,7 +45,7 @@ function Get-PosPreparedInstallerTrust(
     if($InventorySha256 -cnotmatch '^[a-f0-9]{64}$' -or $ProfileSha256 -cnotmatch '^[a-f0-9]{64}$' -or $EnvelopeSignerThumbprint -notmatch '^[a-f0-9]{40}$'){throw 'prepared_pin_required'}
     $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if(-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or -not [Environment]::Is64BitProcess){throw 'prepared_path_unsafe'}
-    $sig=Get-AuthenticodeSignature -FilePath $EnvelopePath
+    $sig=Get-AuthenticodeSignature -LiteralPath $EnvelopePath
     if($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ine $EnvelopeSignerThumbprint){throw 'prepared_envelope_untrusted'}
     $root=Assert-PosPreparedTree $Bundle $Inventory
     $module=Join-Path $root 'PosInstallerInventory.psm1'

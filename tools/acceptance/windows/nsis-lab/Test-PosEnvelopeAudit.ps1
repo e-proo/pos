@@ -11,7 +11,7 @@
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -cne 'true' -or -not [Environment]::Is64BitProcess){exit 91}
 try{
-    $signature=Get-AuthenticodeSignature -FilePath $EnvelopePath
+    $signature=Get-AuthenticodeSignature -LiteralPath $EnvelopePath
     if($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ine $ExpectedSignerThumbprint){exit 20}
 }catch{exit 20}
 try{
