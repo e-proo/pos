@@ -5,6 +5,8 @@ SilentInstall normal
 ShowInstDetails nevershow
 AutoCloseWindow true
 Name "نظام نقاط البيع"
+Caption "تجهيز مثبت نظام نقاط البيع"
+BrandingText "نظام نقاط البيع | التثبيت"
 Page instfiles
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\Arabic.nlf"
 !ifndef POS_UNSIGNED_CANDIDATE
@@ -15,6 +17,7 @@ OutFile "${POS_OUTPUT}"
 Var StageLabel
 Var LockFile
 Var LockLeaf
+Var FailureMessage
 Function ValidateLockLeaf
   StrLen $R1 $LockLeaf
   IntCmp $R1 5 min_ok bad min_ok
@@ -53,7 +56,7 @@ Function .onInit
   StrCmp $0 "0" signed_ok
   rejected:
   IfSilent +2
-  MessageBox MB_ICONSTOP "تعذر التحقق من توقيع المثبّت. استخدم نسخة معتمدة من الناشر."
+  MessageBox MB_ICONSTOP "تعذر التحقق من توقيع المثبت.$\r$\nاستخدم نسخة معتمدة من الناشر ولا تغيّر حماية Windows.$\r$\nرمز الدعم: 20"
   SetErrorLevel 20
   Quit
   signed_ok:
@@ -98,13 +101,35 @@ Section
   IfErrors launch_failed
   StrCmp $0 "0" done
   failed:
+  StrCpy $FailureMessage "لم تكتمل عملية المعالج. راجع حالة التثبيت قبل المحاولة مرة أخرى."
+  StrCmp $0 "40" stage_identity
+  StrCmp $0 "41" stage_permissions
+  StrCmp $0 "42" stage_guard
+  StrCmp $0 "43" stage_review
+  StrCmp $0 "44" stage_cleanup
+  Goto show_failure
+  stage_identity:
+  StrCpy $FailureMessage "لم يتم تجهيز مساحة تثبيت جديدة وآمنة. لم يبدأ المعالج. راجع مسؤول النظام."
+  Goto show_failure
+  stage_permissions:
+  StrCpy $FailureMessage "تعذر تأمين مساحة التثبيت. لم يبدأ المعالج. لا تغيّر صلاحيات ملفات Windows."
+  Goto show_failure
+  stage_guard:
+  StrCpy $FailureMessage "تعذر التحقق من ملفات تجهيز المثبت. لم يبدأ المعالج. استخدم نسخة معتمدة."
+  Goto show_failure
+  stage_review:
+  StrCpy $FailureMessage "تعذر استكمال التحقق الآمن من الحزمة أو المعالج. راجع مسؤول النظام."
+  Goto show_failure
+  stage_cleanup:
+  StrCpy $FailureMessage "تعذر تنظيف الملفات المؤقتة بعد إغلاق المعالج. قد تكون عملية التثبيت اكتملت أو ألغيت. لا تحذف المجلدات يدويًا. تحقق من حالة التركيب مع مسؤول النظام."
+  Goto show_failure
+  launch_failed:
+  StrCpy $0 "90"
+  StrCpy $FailureMessage "تعذر تشغيل أحد مكونات التثبيت. راجع حالة التركيب مع مسؤول النظام."
+  show_failure:
   IfSilent +2
-  MessageBox MB_ICONSTOP "تعذر إكمال عملية المثبّت. راجع حالة المعالج أو مسؤول النظام."
+  MessageBox MB_ICONSTOP "$FailureMessage$\r$\n$\r$\nرمز الدعم: $0"
   SetErrorLevel $0
   Goto done
-  launch_failed:
-  IfSilent +2
-  MessageBox MB_ICONSTOP "تعذر فتح واجهة التثبيت. راجع مسؤول النظام."
-  SetErrorLevel 90
   done:
 SectionEnd
