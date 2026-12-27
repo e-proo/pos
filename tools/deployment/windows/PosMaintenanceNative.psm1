@@ -700,7 +700,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;recoveryPlan=$null;recoveryExpected=''}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;recoveryPlan=$null;recoveryExpected=''}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -743,19 +743,23 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $initialStatus=if($instance){"النسخة: $($instance.name) | المنفذ المحلي: $($instance.http_port)"}else{'جارٍ قراءة حالة النظام…'}
         $healthState=Label 'الخدمات والورديات: جارٍ القراءة…' 12 $green;$healthState.Font=[Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold);$healthState.BackColor=[Drawing.Color]::FromArgb(230,245,237);$healthState.Padding=[Windows.Forms.Padding]::new(10);[void]$overviewPage.body.Controls.Add($healthState)
         $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::FromArgb(247,250,248);$status.Padding=[Windows.Forms.Padding]::new(12);[void]$overviewPage.body.Controls.Add($status)
-        $lastTimes=Label 'آخر نسخة وآخر فحص: جارٍ القراءة…' 10 $muted;[void]$overviewPage.body.Controls.Add($lastTimes)
+        $lastTimes=Label 'آخر نسخة وآخر فحص مؤكد: جارٍ القراءة…' 10 $muted;[void]$overviewPage.body.Controls.Add($lastTimes)
         [void]$updatePage.body.Controls.Add((Label 'فحص وتثبيت التحديثات الموقعة' 14 $green))
         [void]$updatePage.body.Controls.Add((Label 'افحص عبر الإنترنت أو استورد حزمة USB موثوقة. لا يبدأ التثبيت قبل التحقق وموافقتك.' 10 $muted))
+        $updateGuide=Label 'جارٍ قراءة الحالة اللازمة للتحديث…' 11 $dark;$updateGuide.BackColor=[Drawing.Color]::FromArgb(247,250,248);$updateGuide.Padding=[Windows.Forms.Padding]::new(8);[void]$updatePage.body.Controls.Add($updateGuide)
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
         [void]$updatePage.body.Controls.Add($selector)
         [void]$backupPage.body.Controls.Add((Label 'النسخ الاحتياطي للبيانات' 14 $green))
         $backupState=Label 'آخر نسخة موثقة: جارٍ الفحص…' 11 $dark;[void]$backupPage.body.Controls.Add($backupState)
         [void]$backupPage.body.Controls.Add((Label 'أغلق الورديات قبل النسخ. احفظ النسخة المشفرة ومفتاح الاسترداد في مكانين منفصلين.' 10 $muted))
+        $backupGuide=Label 'جارٍ التحقق من حالة الورديات…' 11 $dark;$backupGuide.BackColor=[Drawing.Color]::FromArgb(247,250,248);$backupGuide.Padding=[Windows.Forms.Padding]::new(8);[void]$backupPage.body.Controls.Add($backupGuide)
         [void]$devicePage.body.Controls.Add((Label 'تسجيل هذا الجهاز' 14 $green))
         $deviceState=Label 'حالة التسجيل: جارٍ الفحص…' 11 $dark;[void]$devicePage.body.Controls.Add($deviceState)
         [void]$devicePage.body.Controls.Add((Label 'التسجيل مطلوب للتحديث عبر الإنترنت فقط. البيع المحلي يستمر دون اتصال.' 10 $muted))
+        $deviceGuide=Label 'جارٍ التحقق من حالة تسجيل الجهاز…' 11 $dark;$deviceGuide.BackColor=[Drawing.Color]::FromArgb(247,250,248);$deviceGuide.Padding=[Windows.Forms.Padding]::new(8);[void]$devicePage.body.Controls.Add($deviceGuide)
         [void]$supportPage.body.Controls.Add((Label 'الدعم والتشخيص' 14 $green))
         [void]$supportPage.body.Controls.Add((Label 'احفظ تقريرًا مختصرًا وآمنًا يتضمن الحالة وآخر عطل ومراحل العمليات دون كلمات مرور أو بيانات مالية.' 11 $muted))
+        $supportState=Label 'آخر عطل مسجل: جارٍ القراءة…' 11 $dark;$supportState.BackColor=[Drawing.Color]::FromArgb(247,250,248);$supportState.Padding=[Windows.Forms.Padding]::new(8);[void]$supportPage.body.Controls.Add($supportState)
         function ActionRow([object]$Parent){
             $panel=New-Object Windows.Forms.FlowLayoutPanel;$panel.Dock='Top';$panel.AutoSize=$true;$panel.AutoSizeMode='GrowAndShrink';$panel.WrapContents=$true
             $panel.RightToLeft='Yes';$panel.FlowDirection='LeftToRight'
@@ -786,7 +790,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         function RenderStatus{
             $r=$u.status;if(-not $r){return}
             $app=([string]$r.application) -replace '-[a-f0-9]{40}$',''
-            $services=if(-not $r.http_ready -or @($r.services|Where-Object{$_ -ne 'Running'}).Count){'تحتاج مراجعة'}else{'تعمل'}
+            $services=if(-not $r.http_ready -or @($r.services).Count -lt 2 -or @($r.services|Where-Object{$_ -ne 'Running'}).Count){'تحتاج مراجعة'}else{'تعمل'}
             $backup=if($r.last_backup_utc){Ltr (([DateTimeOffset]::Parse($r.last_backup_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'لا توجد نسخة موثقة'}
             $last=if($r.last_check_utc){Ltr (([DateTimeOffset]::Parse($r.last_check_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'لم يتم الفحص'}
             $channel=switch -CaseSensitive ([string]$r.domain){'beta'{'تجريبية (Beta)'} 'stable'{'مستقرة (Stable)'} default{'غير معروفة'}}
@@ -798,7 +802,40 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $healthState.ForeColor=if($services -ceq 'تعمل'){$green}else{$warning}
             $healthState.BackColor=if($services -ceq 'تعمل'){[Drawing.Color]::FromArgb(230,245,237)}else{[Drawing.Color]::FromArgb(255,243,226)}
             $status.Text="$identityLine`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt"
-            $lastTimes.Text="آخر نسخة احتياطية: $backup     |     آخر فحص: $last"
+            $lastTimes.Text="آخر نسخة احتياطية: $backup     |     آخر فحص مؤكد: $last"
+        }
+        function SetStatusUnknown{
+            $u.status=$null
+            $healthState.Text='حالة الخدمات والورديات غير مؤكدة — حدّث الحالة مجددًا.'
+            $healthState.ForeColor=$warning;$healthState.BackColor=[Drawing.Color]::FromArgb(255,243,226)
+            $status.Text=$initialStatus+"`r`n"+'الإصدار وبيئة التشغيل: لم يتم التأكد من الحالة الحالية.'
+            $backupState.Text='آخر نسخة موثقة: تعذر التحقق من الحالة الحالية'
+            $deviceState.Text='حالة التسجيل: تعذر التحقق'
+            $lastTimes.Text='آخر نسخة وآخر فحص مؤكد: تعذر التحقق'
+        }
+        function RenderSupportStatus{
+            try{
+                $f=(Get-PosCenterSupportSnapshot $InstallRoot).last_failure
+                if(-not $f){$supportState.Text='آخر عطل مسجل: لا يوجد عطل محفوظ.';$supportState.ForeColor=$muted;return}
+                $operation=switch -CaseSensitive ($f.operation){
+                    'CenterStatus'{'قراءة الحالة'} 'Check'{'فحص التحديثات'} 'Download'{'التنزيل'} 'Import'{'الاستيراد'} 'Backup'{'النسخ الاحتياطي'} 'Enroll'{'تسجيل الجهاز'} 'RotateCredential'{'تجديد الاعتماد'} 'ManagerUpdate'{'تحديث مدير الصيانة'} default{'الصيانة أو الاسترداد'}
+                }
+                $when=Ltr (([DateTimeOffset]::Parse([string]$f.time_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))
+                $reason=switch -CaseSensitive ([string]$f.code){
+                    'not_connected'{'لم يُسجل الجهاز للتحديث عبر الإنترنت. يمكنك الاستيراد من USB.';break}
+                    {$_ -cin @('network','archive_interrupted','native_timeout')}{'تعذر الاتصال أو انقطع تنزيل الحزمة. أعد المحاولة عند توفر الاتصال.';break}
+                    'capacity'{'المساحة غير كافية. حرّر مساحة آمنة ثم أعد الفحص.';break}
+                    'open_shift'{'أغلق الورديات ثم حدّث الحالة قبل التثبيت أو النسخ.';break}
+                    'gateway_authorization'{'تعذر تأكيد صلاحية تنزيل التحديث. راجع الدعم.';break}
+                    'compatibility'{'الإصدار لا يتوافق مع حالة الجهاز الحالية. أعد الفحص.';break}
+                    'permission'{'العملية تحتاج مسؤولًا مخولًا أو انتظار صيانة قائمة.';break}
+                    {$_ -cin @('archive_digest','archive_size','archive_range_length','delivery_inventory','delivery_copy')}{'تعذر التحقق من سلامة الحزمة. استورد أو نزّل نسخة معتمدة.';break}
+                    'pending'{'الصيانة تحتاج استردادًا أو مراجعة. لا تحذف الملفات يدويًا.';break}
+                    default{'تعذر تأكيد اكتمال العملية. احفظ تقرير الدعم للمراجعة.'}
+                }
+                $supportState.Text="آخر عطل محفوظ: $operation — $when"+[Environment]::NewLine+$reason+[Environment]::NewLine+"رمز الدعم: $(Ltr ([string]$f.code))"
+                $supportState.ForeColor=$warning
+            }catch{$supportState.Text='تعذر قراءة سجل الدعم. يمكنك حفظ تقرير أو إعادة المحاولة.';$supportState.ForeColor=$warning}
         }
         function CapacityReady([object]$Offer){
             if(-not $Offer){return $false}
@@ -824,15 +861,33 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $o=$u.offer;$componentText=if($o.PSObject.Properties['components']){(@($o.components.PSObject.Properties|ForEach-Object{"$($_.Name): $($_.Value.from) ← $($_.Value.to)"}) -join "`r`n")}else{''}
             $banner.Text=if(CapacityReady $o){'تحديث متاح ومعلوماته موقعة.'}else{'المساحة غير كافية. حرّر مساحة ثم أعد الفحص؛ البيع مستمر.'}
             $detail.Text="$(RuntimeLabel $o) — الإصدار: $($o.version)`r`nالحجم: $([Math]::Round($o.archive_bytes/1MB,2)) ميغابايت`r`n$componentText`r`n$(SpaceText $o)`r`n$($o.notes)"
+            $u.updateDetails=$detail.Text
         }
         $selector.Add_SelectedIndexChanged({
             if($u.busy -or $selector.SelectedIndex -lt 0 -or $selector.SelectedIndex -ge @($u.offers).Count){return}
             $u.offer=@($u.offers)[$selector.SelectedIndex];$u.delivery=$null;$u.verify=$null
+            # A newly selected offer is not the previous operation's result.
+            if($u.timelineAction -cne 'Check'){$u.timeline=@();$u.timelineAction='';$u.timelinePage='';$u.timelineDetails='';$u.timelineText=''}
             DisplaySelectedOffer;RefreshControls
         })
         function UpdateDetailVisibility{
-            $show=($tabs.SelectedTab -eq $updatePage.page) -or $u.timeline.Count -gt 0 -or $u.timelineAction -ne ''
+            # A running operation stays visible across workspaces. After it
+            # finishes, retain details only in its own workspace. The update
+            # tab exposes actual offer or operation information, not an empty panel.
+            $selected=[string]$tabs.SelectedTab.Text
+            $updateResult=$selected -ceq 'التحديثات' -and ($null -ne $u.offer -or (VerifiedDelivery $u.verify $u.delivery))
+            $show=$u.busy -or $updateResult -or ($u.timeline.Count -gt 0 -and $u.timelinePage -ceq $selected)
+            $detailHeading.Text=if($u.busy){'الإجراء الجاري — المراحل والتفاصيل'}elseif($u.timeline.Count -gt 0 -and $u.timelinePage -ceq $selected){'نتيجة آخر إجراء — المراحل والتفاصيل'}else{'معلومات التحديث'}
+            if(-not $u.busy -and $selected -ceq 'التحديثات' -and $u.timelinePage -cne $selected){$detail.Text=$u.updateDetails}
+            elseif(-not $u.busy -and $u.timeline.Count -gt 0 -and $u.timelinePage -ceq $selected -and $detail.Text -cne $u.timelineText){RenderCenterTimeline}
             $detailHeading.Visible=$show;$detail.Visible=$show;$progress.Visible=$u.busy
+        }
+        function VerifiedDelivery([object]$Result,[string]$Directory){
+            try{
+                if(-not $Result -or -not $Directory -or $Result.state -cnotin @('verified_download','verified_import') -or $Result.active -isnot [bool] -or $Result.active -or $Result.delivery -cne $Directory -or $Result.package_type -cnotin @('application','runtime','manager')){return $false}
+                if($Result.package_type -ceq 'manager' -and (-not $Result.PSObject.Properties['payload_verified'] -or $Result.payload_verified -ne $true)){return $false}
+                return $true
+            }catch{return $false}
         }
         function RefreshControls{
             UpdateDetailVisibility
@@ -842,10 +897,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $check.Enabled=$normal;$import.Enabled=$normal;$refresh.Enabled=$ready;$support.Enabled=$ready;$selector.Enabled=$normal
             $enroll.Enabled=$normal
             $backupButton.Enabled=$normal -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
-            $download.Enabled=$normal -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $u.delivery
+            $verifiedDelivery=VerifiedDelivery $u.verify $u.delivery
+            $download.Enabled=$normal -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $verifiedDelivery
             $apply.Text=if($u.recoveryPlan.action){'استكمال الاسترداد'}else{'تثبيت التحديث'}
-            $verifiedManager=$u.verify -and $u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -ceq 'manager' -and $u.verify.PSObject.Properties['payload_verified'] -and $u.verify.payload_verified
-            $apply.Enabled=$ready -and (($u.recoveryPlan.action -ne '') -or ($normal -and $null -ne $u.delivery -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (-not $u.verify -or (CapacityReady $u.verify))))
+            $verifiedManager=$verifiedDelivery -and $u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -ceq 'manager' -and $u.verify.PSObject.Properties['payload_verified'] -and $u.verify.payload_verified
+            $apply.Enabled=$ready -and (($u.recoveryPlan.action -ne '') -or ($normal -and $verifiedDelivery -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (CapacityReady $u.verify)))
             $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
             if($u.busy){$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=30}else{$progress.MarqueeAnimationSpeed=0;$progress.Style='Continuous';$progress.Value=0}
             $form.UseWaitCursor=$u.busy
@@ -855,6 +911,23 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $b.FlatAppearance.BorderColor=if($b.Enabled){$green}else{$disabled}
             }}
             $banner.ForeColor=if($u.error -or ($u.status -and $u.status.pending)){$warning}else{$green}
+            RenderGuidance $verifiedManager
+            if($tabs.SelectedTab -eq $supportPage.page -and -not $u.busy){RenderSupportStatus}
+        }
+        function RenderGuidance([bool]$VerifiedManager){
+            $unavailable=if($u.busy){'انتظر اكتمال الإجراء الجاري.'}elseif(-not $u.status){'انتقل إلى الحالة ثم اختر تحديث حالة النظام.'}elseif($u.recoveryPlan.mode -ne 'none'){'يلزم استكمال الصيانة أو مراجعة الدعم قبل إجراء جديد.'}else{''}
+            $closed=$u.status -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
+            $updateGuide.Text=if($u.busy){$unavailable}elseif($u.recoveryPlan.action){'الخطوة التالية: استكمال الاسترداد من السجل المحمي، ثم التحقق من الحالة.'}elseif($unavailable){$unavailable}elseif(VerifiedDelivery $u.verify $u.delivery){
+                if(-not(CapacityReady $u.verify)){'الحزمة متحقق منها، لكن المساحة لا تكفي للتثبيت.'}
+                elseif($VerifiedManager){'الحزمة جاهزة. الخطوة التالية: اعتماد تحديث مدير الصيانة. لا يتوقف البيع.'}
+                elseif(-not $closed){'الحزمة جاهزة. أغلق جميع الورديات ثم حدّث الحالة قبل التثبيت.'}
+                else{'الحزمة جاهزة. الخطوة التالية: مراجعة وتأكيد التثبيت.'}
+            }elseif($u.offer -and -not(CapacityReady $u.offer)){'حرّر مساحة التخزين ثم أعد الفحص.'}elseif($u.offer -and $u.offer.compatible){'الخطوة التالية: تنزيل الحزمة أو استئنافها؛ لا يتغير النظام المحلي.'}elseif(-not $u.status.gateway_configured){'الجهاز غير مسجل للتحديث عبر الإنترنت. يمكنك استيراد حزمة USB موقعة.'}else{'الخطوة التالية: فحص التحديثات أو استيراد حزمة محلية موقعة.'}
+            $backupGuide.Text=if($unavailable){$unavailable}elseif(-not $closed){'أغلق الورديات ثم حدّث الحالة لإتاحة إنشاء النسخة.'}else{'جاهز للنسخ المشفر بعد تأكيدك.'}
+            $deviceGuide.Text=if($unavailable){$unavailable}elseif($u.status.gateway_configured){'التسجيل الحالي متاح. استخدم التجديد فقط عند الحاجة.'}else{'استخدم عنوان التحديث ورمز التفعيل من الدعم للتسجيل؛ لا يلزم للبيع المحلي.'}
+            $updateGuide.ForeColor=if($unavailable -or ($u.delivery -and -not $VerifiedManager -and -not $closed)){$warning}else{$dark}
+            $backupGuide.ForeColor=if($unavailable -or -not $closed){$warning}else{$dark}
+            $deviceGuide.ForeColor=if($unavailable){$warning}else{$dark}
         }
         function ErrorText([string]$Message){
             switch -Regex ($Message){
@@ -868,7 +941,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
         }
         function RenderCenterTimeline{
-            if(-not $u.timelineAction){return}
+            if(-not $u.timeline.Count){return}
             $detail.Clear()
             foreach($entry in $u.timeline){
                 $detail.SelectionStart=$detail.TextLength
@@ -890,7 +963,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         function BeginCenterTimeline([string]$Action,[string]$Message){
             if($Action -ceq 'CenterStatus'){return}
-            $u.timeline=@();$u.timelineAction=$Action;$u.timelineDetails='';$u.timelineText='';$u.timelineExpected=''
+            $u.timeline=@();$u.timelineAction=$Action;$u.timelinePage=switch($Action){'Backup'{'النسخ الاحتياطي'} 'Enroll'{'الجهاز'} 'RotateCredential'{'الجهاز'} default{'التحديثات'}};$u.timelineDetails='';$u.timelineText='';$u.timelineExpected=''
             if($u.verify -and $u.verify.PSObject.Properties['id']){$u.timelineExpected=[string]$u.verify.id}
             $u.timelineStarted=[DateTimeOffset]::UtcNow;$u.timelineNextRead=$u.timelineStarted
             $u.timelineExisting=@()
@@ -951,7 +1024,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'cancelled' 'none')){$u.supportLogHealthy=$false};$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
-            if($failure){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
+            if($failure){if($action -ceq 'CenterStatus'){SetStatusUnknown};if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
             $recordState='attention';$recordCode='unconfirmed_result'
             $rs=if($result -and $result.PSObject.Properties['state']){[string]$result.state}else{''}
@@ -959,7 +1032,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $ack=switch($action){
                 'CenterStatus'{$rs -ceq 'center_status'}
                 'Check'{$rs -ceq 'verified_catalog'}
-                {$_ -in @('Download','Import')}{($rs -cin @('verified_download','verified_import')) -and (-not $result.active)}
+                {$_ -in @('Download','Import')}{if($result -and $result.PSObject.Properties['delivery']){VerifiedDelivery $result ([string]$result.delivery)}else{$false}}
                 'ManagerUpdate'{Test-PosCenterManagerCommit $result $u.verify}
                 'RecoverManager'{$rs -cin @('committed','aborted') -and $result.PSObject.Properties['transaction'] -and $result.transaction -ceq $u.recoveryExpected -and -not(Test-Path -LiteralPath (Join-Path $InstallRoot 'control\manager-pending.json'))}
                 'ResumeLan'{$rs -ceq 'lan_restored' -and $result.PSObject.Properties['certificate_unchanged'] -and $result.certificate_unchanged -eq $true -and -not(Test-Path -LiteralPath (Join-Path $InstallRoot 'control\update-lan-continuation.json'))}
@@ -969,10 +1042,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 'RotateCredential'{$rs -ceq 'rotated'}
                 default{$false}
             }
-            if($ack){$recordState='done';$recordCode='none'}
+            if($ack){$recordState='done';$recordCode='none';$u.last_success=$action}
             if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action $recordState $recordCode)){$u.supportLogHealthy=$false}
             switch($action){
                 'CenterStatus'{
+                    if(-not $ack){SetStatusUnknown;$u.error='لم يتم تأكيد حالة النظام. حدّث الحالة مجددًا.';$banner.Text=$u.error;RefreshControls;return}
                     $u.status=$result
                     RenderStatus
                     $plan=Get-PosCenterRecoveryPlan $InstallRoot $result
@@ -1001,17 +1075,19 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                         elseif(@($result.offers).Count){$banner.Text='يوجد تحديث غير متوافق مع هذا الجهاز.';$detail.Text='تواصل مع الدعم لمراجعة متطلبات مدير الصيانة أو بيئة التشغيل.'}
                         else{$banner.Text='لا يوجد تحديث متوافق أحدث متاح.';$detail.Text='الإصدار المثبت هو المتاح لجهازك.'}
                     }else{$banner.Text='لا يوجد إصدار متاح لجهازك.';$detail.Text='يمكنك التحقق لاحقًا دون التأثير على المبيعات.'}
-                    if($u.status){$u.status.last_check_utc=[DateTime]::UtcNow.ToString('o');RenderStatus}
+                    if($ack -and $u.status){$u.status.last_check_utc=[DateTime]::UtcNow.ToString('o');RenderStatus}
+                    $u.updateDetails=$detail.Text
                 }
                 {$_ -in @('Download','Import')}{
-                    if($result.state -notin @('verified_download','verified_import') -or $result.active){$banner.Text='لم يتم التحقق من الحزمة.';break}
+                    if(-not $ack){$banner.Text='لم يتم التحقق من الحزمة.';break}
                     $u.delivery=[string]$result.delivery;$u.verify=$result;$banner.Text='الحزمة جاهزة ومتحقق منها. لم يتغير النظام المحلي.'
                     $instruction=if($result.PSObject.Properties['package_type'] -and $result.package_type -ceq 'manager'){'تحديث المدير مستقل ولا يوقف البيع. بعد اكتمال التحديث سيعيد مركز الصيانة فتح نفسه تلقائيًا.'}else{'يلزم إغلاق الورديات والتأكيد قبل التثبيت.'}
                     $detail.Text="$(RuntimeLabel $result) — الإصدار: $($result.version)`r`nالحجم: $([Math]::Round($result.archive_bytes/1MB,2)) ميغابايت`r`n$(SpaceText $result)`r`n$($result.notes)`r`n$instruction"
+                    $u.updateDetails=$detail.Text
                 }
                 'ManagerUpdate'{
                     $expected=$u.verify
-                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false;$u.updateDetails='افحص التحديثات مجددًا لعرض معلومات الحزم المتاحة.'
                     if(-not(Test-PosCenterManagerCommit $result $expected)){$banner.Text='لم يتأكد اكتمال تحديث مدير الصيانة. راجع الحالة أو تواصل مع الدعم.';$detail.Text=$banner.Text;break}
                     $banner.Text='تم التحديث بنجاح. جارٍ إعادة فتح مركز الصيانة تلقائيًا…';$detail.Text=$banner.Text
                     FinishCenterTimeline $banner.Text 'done'
@@ -1019,7 +1095,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $form.Close();return
                 }
                 {$_ -in @('RecoverManager','ResumeLan')}{
-                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false;$u.updateDetails='افحص التحديثات مجددًا لعرض معلومات الحزم المتاحة.'
                     if(-not $ack){$u.status=$null;$banner.Text='لم يتم تأكيد الاسترداد. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text;break}
                     $banner.Text=if($action -ceq 'ResumeLan'){'تم استعادة الشبكة المحلية بالشهادة السابقة.'}elseif($rs -ceq 'committed'){'تم تأكيد المدير الحالي. جارٍ إعادة فتح مركز الصيانة.'}else{'تم إغلاق عملية تحديث المدير دون تغيير النسخة السابقة.'}
                     FinishCenterTimeline $banner.Text 'done'
@@ -1027,7 +1103,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $detail.Text=$banner.Text;StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النظام بعد الاسترداد…'
                 }
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{
-                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false;$u.updateDetails='افحص التحديثات مجددًا لعرض معلومات الحزم المتاحة.'
                     if($result.state -eq 'restart_required'){$banner.Text='أعد تشغيل Windows ثم افتح مركز الصيانة واختر استكمال الاسترداد. لا تعد تثبيت النظام.'}
                     elseif($result.state -eq 'aborted'){$banner.Text='استعيد الإصدار السابق. يمكنك إعادة الفحص والمحاولة.'}
                     elseif($result.state -notin @('application_update_complete','committed')){$banner.Text='راجع نتيجة التحديث مع المسؤول.'}
@@ -1035,19 +1111,19 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $detail.Text=$banner.Text
                     StartCenter 'CenterStatus' @{} 'جارٍ التأكد من حالة النظام بعد التحديث…'
                 }
-                'Backup'{$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}
-                'RotateCredential'{$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
-                'Enroll'{$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
+                'Backup'{if($ack){$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}else{$banner.Text='لم يتم تأكيد النسخة الاحتياطية. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text}}
+                'RotateCredential'{if($ack){$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تجديد الاعتماد؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
+                'Enroll'{if($ack){$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تسجيل الجهاز؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
             }
             if($action -ne 'CenterStatus' -and $u.timelineAction){
                 $outcomeKind='warning';$outcomeText=$banner.Text
                 switch($action){
                     'Check'{if($result.state -ceq 'verified_catalog'){$outcomeKind='done';$outcomeText='تم التحقق من بيان الإصدارات الموقّع.'}}
-                    {$_ -cin @('Download','Import')}{if($result.state -cin @('verified_download','verified_import') -and -not $result.active){$outcomeKind='done';$outcomeText='الحزمة جاهزة بعد التحقق؛ لم يتغير التثبيت المحلي.'}}
+                    {$_ -cin @('Download','Import')}{if($ack){$outcomeKind='done';$outcomeText='الحزمة جاهزة بعد التحقق؛ لم يتغير التثبيت المحلي.'}}
                     {$_ -cin @('Apply','RuntimeApply','RuntimeRecover')}{if($result.state -cin @('application_update_complete','committed')){$outcomeKind='done';$outcomeText='اكتملت عملية التحديث وتأكيد النتيجة.'}elseif($result.state -ceq 'aborted'){$outcomeText='تمت استعادة الإصدار السابق.'}elseif($result.state -ceq 'restart_required'){$outcomeText='يلزم إعادة تشغيل Windows يدويًا لاستكمال الاسترداد.'}}
                     'Backup'{if($result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'){$outcomeKind='done';$outcomeText='تم إنشاء النسخة المشفرة والتحقق منها.'}}
-                    'Enroll'{$outcomeKind='done';$outcomeText='تم تسجيل الجهاز بنجاح.'}
-                    'RotateCredential'{$outcomeKind='done';$outcomeText='تم تجديد اعتماد الجهاز بنجاح.'}
+                    'Enroll'{if($ack){$outcomeKind='done';$outcomeText='تم تسجيل الجهاز بنجاح.'}}
+                    'RotateCredential'{if($ack){$outcomeKind='done';$outcomeText='تم تجديد اعتماد الجهاز بنجاح.'}}
                 }
                 FinishCenterTimeline $outcomeText $outcomeKind -KeepDetails
             }
@@ -1075,6 +1151,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 return
             }
             if($observed.mode -cne 'none'){RefreshControls;return}
+            if(-not(VerifiedDelivery $u.verify $u.delivery)){$banner.Text='الحزمة غير مؤكدة. أعد الفحص أو الاستيراد.';RefreshControls;return}
             if($u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -eq 'manager'){
                 if([Windows.Forms.MessageBox]::Show($form,"سيتم تحديث مدير الصيانة إلى $($u.verify.version) فقط. بعد اكتماله سيغلق المركز ويعيد فتح نفسه تلقائيًا. لا يتم تغيير التطبيق أو قاعدة البيانات. هل تعتمد التحديث؟",'تأكيد تحديث مدير الصيانة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'ManagerUpdate' @{PackageDirectory=$u.delivery} 'جارٍ تحديث مدير الصيانة…'}
                 return
@@ -1106,7 +1183,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 if([IO.Path]::GetFullPath($d.FileName).StartsWith($InstallRoot+'\',[StringComparison]::OrdinalIgnoreCase)){$banner.Text='اختر مكانًا خارج مجلد تثبيت النظام.';return}
                 # Explicit allowlist: never raw exception, paths, credentials, URLs, SQL or financial records.
                 $snapshot=Get-PosCenterSupportSnapshot $InstallRoot
-                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;last_failure=$snapshot.last_failure;recovery_mode=(Get-PosCenterRecoveryPlan $InstallRoot $u.status).mode;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=$snapshot.recent_events}
+                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_success;last_failure=$snapshot.last_failure;recovery_mode=(Get-PosCenterRecoveryPlan $InstallRoot $u.status).mode;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=$snapshot.recent_events}
                 [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
             }}finally{$d.Dispose()}
         })
@@ -1142,7 +1219,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $layout.PerformLayout()
         }
         $form.Add_Resize({SizeCenterLayout})
-        $tabs.Add_SelectedIndexChanged({SizeCenterLayout})
+        $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $supportPage.page){RenderSupportStatus};SizeCenterLayout})
         SizeCenterLayout
         $form.Add_FormClosing({param($sender,$e);if($u.busy){$e.Cancel=$true;$banner.Text='انتظر انتهاء العملية الحالية قبل إغلاق المركز.'}})
         $form.Add_Shown({$form.ActiveControl=$refresh;StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
@@ -1167,16 +1244,18 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 }
             }
             $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
-            RefreshControls;if($apply.Enabled -or $backupButton.Enabled){throw 'Open shifts did not disable destructive maintenance controls.'}
-            $u.verify=[pscustomobject]@{package_type='manager';payload_verified=$true}
-            RefreshControls;if(-not $apply.Enabled -or $backupButton.Enabled){throw 'Independent verified manager update should not block an open sales shift.'}
+            RefreshControls;if($apply.Enabled -or $backupButton.Enabled -or $backupGuide.Text -notmatch 'أغلق الورديات'){throw 'Open shifts did not disable destructive maintenance controls with explanation.'}
+            $u.verify=[pscustomobject]@{state='verified_download';active=$false;delivery=$u.delivery;package_type='manager';payload_verified=$true}
+            RefreshControls;if(-not $apply.Enabled -or $backupButton.Enabled -or $updateGuide.Text -notmatch 'لا يتوقف البيع'){throw 'Independent verified manager update should not block an open sales shift.'}
             $u.status.pending=$true;RefreshControls;if($apply.Enabled -or $check.Enabled -or $import.Enabled -or $download.Enabled -or $enroll.Enabled){throw 'Unknown pending maintenance must block new operations.'}
             $u.status.pending=$false;$u.verify=$null
-            $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
+            $u.status.open_shifts=0;RefreshControls;if($apply.Enabled){throw 'Missing verification must not enable apply even with closed shifts.'}
+            $u.verify=[pscustomobject]@{state='verified_import';active=$false;delivery=$u.delivery;package_type='application'}
+            RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
             $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
             # Exercise the actual WinForms event loop, not merely synthetic control state.
             # Runs before enrollment and against the isolated HTTPS fixture only.
-            $u.busy=$false;$u.status=$null;$u.delivery=$null;$u.offer=$null;$u.last_result='';RefreshControls
+            $u.busy=$false;$u.status=$null;$u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.last_result='';RefreshControls
             $timer.Start();$form.Show()
             [Windows.Forms.Application]::DoEvents()
             if(-not $u.busy -or -not $u.async){throw 'Center did not start its real background status request.'}
@@ -1210,9 +1289,23 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $tabs.SelectedTab=$overviewPage.page
             }
             if($detail.Visible -or $detailHeading.Visible -or $progress.Visible){throw 'Idle overview shows unused operational panels.'}
+            if($env:POS_CENTER_UX_PROBE -ceq 'true'){
+                $failMarker=Join-Path $InstallRoot 'control\fixture-status-failure';[IO.File]::WriteAllText($failMarker,'fixture')
+                try{$refresh.PerformClick();WaitCenterIdle;if($u.status -or -not $u.error -or $apply.Enabled -or $backupButton.Enabled -or $check.Enabled -or $enroll.Enabled -or $healthState.Text -notmatch 'غير مؤكدة' -or $updateGuide.Text -notmatch 'تحديث حالة النظام' -or $status.Text -match 'fixture'){throw 'Stale status remained after failed refresh.'}}finally{Remove-Item -LiteralPath $failMarker -Force}
+                $refresh.PerformClick();WaitCenterProbe 'CenterStatus';if(-not $u.status.http_ready -or -not $backupButton.Enabled){throw 'Successful refresh did not restore valid controls.'}
+                $tabs.SelectedTab=$supportPage.page;[Windows.Forms.Application]::DoEvents();if($supportState.Text -notmatch 'آخر عطل محفوظ' -or $supportState.Text -notmatch 'رمز الدعم' -or $supportState.Text -notmatch 'تعذر الاتصال أو انقطع تنزيل الحزمة'){throw 'Support workspace lacks sanitized persisted failure and plain Arabic reason.'}
+                $tabs.SelectedTab=$overviewPage.page
+                Write-Host 'PASS failed refresh clears stale state, explains disabled actions, successful refresh recovers, support shows sanitized retained failure.'
+            }
             $tabs.SelectedTab=$updatePage.page;[Windows.Forms.Application]::DoEvents()
-            if(-not $detail.Visible -or -not $check.Visible -or $backupButton.Visible -or $support.Visible -or $enroll.Visible){throw 'Tabs expose unrelated operations.'}
+            if($detail.Visible -or $detailHeading.Visible -or -not $check.Visible -or $backupButton.Visible -or $support.Visible -or $enroll.Visible){throw 'Idle update workspace exposes an empty panel or unrelated operations.'}
             $check.PerformClick();WaitCenterProbe 'Check'
+            if($env:POS_CENTER_UX_PROBE -ceq 'true'){
+                if($u.status.last_check_utc -or $updateGuide.Text -notmatch 'USB'){throw 'Offline attempt misreported confirmed check or USB path.'}
+                $tabs.SelectedTab=$backupPage.page;[Windows.Forms.Application]::DoEvents();if($detail.Visible -or $detailHeading.Visible){throw 'Completed update timeline leaked into backup workspace.'}
+                $tabs.SelectedTab=$updatePage.page;[Windows.Forms.Application]::DoEvents();if(-not $detail.Visible -or $detail.Text -notmatch 'غير مسجل'){throw 'Update workspace lost its own result.'}
+                Write-Host 'PASS offline check has no false timestamp, workspace-specific completed history and clear USB path.'
+            }
             $offline=$false;$online=$false;$managerFirstPreview=$false;$partialBytes=0;$verified=$null
             if(-not $u.status.gateway_configured){
                 if($u.offer -or $u.delivery -or $apply.Enabled -or $download.Enabled){throw 'Offline check enabled unverified package controls.'}

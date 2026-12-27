@@ -130,12 +130,13 @@ if($Action -eq 'ManagerUpdate'){
     @{state='committed';manager=@{active=$true;id=('2.1.0-'+('a'*40));version='2.1.0';sequence=3}}|ConvertTo-Json -Depth 5 -Compress;return
 }
 Start-Sleep -Milliseconds 700
+if($Action -eq 'CenterStatus' -and (Test-Path -LiteralPath (Join-Path $InstallRoot 'control\fixture-status-failure'))){throw 'Synthetic connection unavailable.'}
 if($Action -eq 'Check'){@{state='not_connected';offers=@()}|ConvertTo-Json -Compress;return}
 @{state='center_status';application='fixture';application_sequence=1;manager='2.0.0';domain='beta';runtime=@{apache='2.4.0';php='8.4.0';mariadb='11.8.0';vc='14.52.0'};services=@('Running','Running');http_ready=$true;last_backup_utc=$null;last_check_utc=$null;open_shifts=0;pending=$false;gateway_configured=$false}|ConvertTo-Json -Compress
 '@ | Set-Content -LiteralPath $launcher -Encoding ASCII
     $probe=& $mod {param($r) Get-PosCenterInstance $r} $root
     if($probe.name -cne 'POSFieldBeta' -or $probe.http_port -ne 8093){throw 'Protected local instance identity unavailable.'}
-    $env:POS_CENTER_LAYOUT_SCREENSHOT='true';$env:POS_CENTER_RESTART_PROBE='true';$env:POS_CENTER_PROGRESS_PROBE='true'
+    $env:POS_CENTER_LAYOUT_SCREENSHOT='true';$env:POS_CENTER_RESTART_PROBE='true';$env:POS_CENTER_PROGRESS_PROBE='true';$env:POS_CENTER_UX_PROBE='true'
     $result=Show-PosMaintenanceCenter -InstallRoot $root -Launcher $launcher -LayoutProbe
     if(@($result.layout).Count -ne 6 -or -not $result.background_status -or -not $result.offline_check -or -not $result.busy_close_blocked){throw 'UI acceptance incomplete.'}
     & $mod {param($Root)
