@@ -26,6 +26,10 @@ $actual=@(Get-ChildItem -LiteralPath $source -Force|ForEach-Object Name|Sort-Obj
 if(($actual -join '|') -cne (($expected|Sort-Object) -join '|')){throw 'customer_payload_distribution_shape'}
 foreach($dir in @('application','deployment','runtime')){if(-not(Test-Path -LiteralPath (Join-Path $source $dir) -PathType Container)){throw 'customer_payload_distribution_shape'}}
 foreach($name in ($expected|Where-Object {$_ -notin @('application','deployment','runtime')})){if(-not(Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)){throw 'customer_payload_distribution_shape'}}
+foreach($name in @('Install-POS-GUI.ps1','PosInstallerWizard.psm1')){
+    $current=Join-Path (Join-Path $PSScriptRoot 'distribution') $name
+    if((Get-FileHash -LiteralPath (Join-Path $source $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $current -Algorithm SHA256).Hash){throw 'customer_payload_gui_version_mismatch'}
+}
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if((Test-Path -LiteralPath $out) -or $out.Equals($source,[StringComparison]::OrdinalIgnoreCase) -or $out.StartsWith($source+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'customer_payload_output_must_be_new'}
 $managerSource=(Get-Item -LiteralPath $ManagerPackageDirectory -Force).FullName.TrimEnd([char]'\')
@@ -63,8 +67,14 @@ try{
         if(Test-Path -LiteralPath $target){throw 'customer_payload_reviewer_collision'}
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $name) -Destination $target
     }
+    foreach($pair in @(@((Join-Path (Join-Path $PSScriptRoot 'distribution') 'PosPreparedInstaller.psm1'),'PosPreparedInstaller.psm1'),@((Join-Path $PSScriptRoot 'PosInstallerInventory.psm1'),'PosInstallerInventory.psm1'))){
+        $target=Join-Path $payload $pair[1]
+        if(Test-Path -LiteralPath $target){throw 'customer_payload_reviewer_collision'}
+        Copy-Item -LiteralPath $pair[0] -Destination $target
+    }
     $profile=[ordered]@{format=1;kind='pos-customer-installer-inputs';source_inventory_sha256=$ExpectedDistributionInventorySha256;review=$after;windows_signing_completed=$false;commercial_approved=$false}
     [IO.File]::WriteAllText((Join-Path $payload 'customer-payload.json'),($profile|ConvertTo-Json -Depth 12 -Compress),[Text.UTF8Encoding]::new($false))
+    $profilePin=(Get-FileHash -LiteralPath (Join-Path $payload 'customer-payload.json') -Algorithm SHA256).Hash.ToLowerInvariant()
     $finalInventory=Join-Path $stage 'payload.inventory.json'
     $final=New-PosInstallerPayloadInventory $payload $finalInventory
     [void](Test-PosInstallerPayloadInventory $payload $finalInventory $final.manifest_sha256)
@@ -72,7 +82,7 @@ try{
     # A single no-overwrite rename publishes both payload and inventory.
     [IO.Directory]::Move($stage,$out)
     [void](Test-PosInstallerPayloadInventory (Join-Path $out 'payload') (Join-Path $out 'payload.inventory.json') $final.manifest_sha256)
-    [pscustomobject]@{state='customer_payload_prepared';release=$ExpectedRelease;domain=$after.domain;expected_schema=$after.expected_schema;manager_release=$after.manager.manager_id;inventory_sha256=$final.manifest_sha256;files=$final.files;total_bytes=$final.total_bytes;windows_signing_completed=$false;installed=$false;commercial_approved=$false}|ConvertTo-Json -Compress
+    [pscustomobject]@{state='customer_payload_prepared';release=$ExpectedRelease;domain=$after.domain;expected_schema=$after.expected_schema;manager_release=$after.manager.manager_id;inventory_sha256=$final.manifest_sha256;profile_sha256=$profilePin;files=$final.files;total_bytes=$final.total_bytes;windows_signing_completed=$false;installed=$false;commercial_approved=$false}|ConvertTo-Json -Compress
 }finally{
     if(Test-Path -LiteralPath $stage){
         # Never recursively clean a staging tree unless a complete safe path

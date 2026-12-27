@@ -28,6 +28,7 @@ try{
     Check (-not $r.installed -and -not $r.commercial_approved -and -not $r.windows_signing_completed) 'unsigned engineering input only'
     $v=Test-PosInstallerPayloadInventory $payload $manifest $r.inventory_sha256
     Check ($v.state -ceq 'payload_inventory_verified' -and -not $v.executed) 'published payload and sibling inventory verify independently'
+    Check ((Get-FileHash -LiteralPath (Join-Path $payload 'customer-payload.json')).Hash.ToLowerInvariant() -ceq $r.profile_sha256 -and (Test-Path -LiteralPath (Join-Path $payload 'PosPreparedInstaller.psm1')) -and (Test-Path -LiteralPath (Join-Path $payload 'PosInstallerInventory.psm1'))) 'prepared profile pin and fixed verifier modules included'
     $profile=Get-Content -Raw -LiteralPath (Join-Path $payload 'customer-payload.json')|ConvertFrom-Json
     Check ($profile.review.context_sha256 -ceq $fixture.context_pin -and $profile.review.root_sha256 -ceq $fixture.root_pin -and $profile.source_inventory_sha256 -ceq $i.manifest_sha256 -and -not $profile.review.actual_machine_verified) 'review profile binds all independently reviewed inputs, not actual machine'
     Check (-not (Test-Path -LiteralPath (Join-Path $payload 'test-private.pem')) -and @(Get-ChildItem -LiteralPath (Join-Path $payload 'initial-manager') -Force).Count -eq 4 -and @(Get-ChildItem -LiteralPath (Join-Path $payload 'initial-trust') -Force).Count -eq 2) 'no private key in payload; exact public trust and manager entries'

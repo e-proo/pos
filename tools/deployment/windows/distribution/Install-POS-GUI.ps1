@@ -1,12 +1,52 @@
 ﻿#Requires -Version 5.1
 # Windows native graphical front-end. Trust pins must be obtained independently.
-[CmdletBinding()]param([switch]$LayoutProbe)
+[CmdletBinding()]param([switch]$LayoutProbe,
+    [string]$PreparedInventoryPath,[ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedPreparedInventorySha256,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedPreparedProfileSha256,[string]$EnvelopePath,
+    [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$ExpectedEnvelopeSignerThumbprint)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if($LayoutProbe -and $env:GITHUB_ACTIONS -cne 'true'){throw 'Layout probe is restricted to CI.'}
 if($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw '64-bit Windows PowerShell is required.'}
 $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-if(-not $LayoutProbe -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
+$preparedFields=@('PreparedInventoryPath','ExpectedPreparedInventorySha256','ExpectedPreparedProfileSha256','EnvelopePath','ExpectedEnvelopeSignerThumbprint')
+$bound=$PSBoundParameters
+$preparedCount=@($preparedFields|Where-Object {$bound.ContainsKey($_)}).Count
+$preparedMode=$preparedCount -gt 0
+if($preparedMode -and ($preparedCount -ne $preparedFields.Count -or -not $PreparedInventoryPath -or -not $EnvelopePath -or -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))){throw 'Prepared installer requires an already verified elevated launcher and complete independent pins.'}
+# Never elevate or import another script from a prepared-but-writable tree.
+# The native signed launcher must already have verified the extracted bytes.
+if($preparedMode){
+    $signature=Get-AuthenticodeSignature -FilePath $EnvelopePath
+    if($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ine $ExpectedEnvelopeSignerThumbprint){throw 'Prepared installer envelope is not trusted.'}
+    $trusted=@('S-1-5-18','S-1-5-32-544')
+    try{$trusted+=([Security.Principal.NTAccount]::new('NT SERVICE','TrustedInstaller')).Translate([Security.Principal.SecurityIdentifier]).Value}catch{}
+    $danger=[int64]([Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership)
+    $r=Get-Item -LiteralPath $PSScriptRoot -Force
+    if($r.Name -cne 'payload' -or -not $r.Parent){throw 'Prepared payload path is unsafe.'}
+    $paths=@($r.FullName,$r.Parent.FullName,$PSCommandPath,(Join-Path $PSScriptRoot 'PosPreparedInstaller.psm1'),(Join-Path $PSScriptRoot 'PosInstallerInventory.psm1'),(Join-Path $PSScriptRoot 'PosInstallerWizard.psm1'))
+    foreach($path in $paths){
+        $item=Get-Item -LiteralPath $path -Force
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Prepared payload path is unsafe.'}
+        $acl=Get-Acl -LiteralPath $item.FullName
+        if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted){throw 'Prepared payload ownership is unsafe.'}
+        foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+            if($rule.AccessControlType -eq 'Allow' -and -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and $rule.IdentityReference.Value -notin $trusted -and ([int64]$rule.FileSystemRights -band $danger)){throw 'Prepared payload permissions are unsafe.'}
+        }
+    }
+    $ancestor=$r.Parent.Parent
+    while($ancestor){
+        if($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Prepared payload ancestor is unsafe.'}
+        $acl=Get-Acl -LiteralPath $ancestor.FullName
+        if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted){throw 'Prepared payload ancestor is unsafe.'}
+        $parentDanger=[int64]([Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership)
+        foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+            if($rule.AccessControlType -eq 'Allow' -and -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and $rule.IdentityReference.Value -notin $trusted -and ([int64]$rule.FileSystemRights -band $parentDanger)){throw 'Prepared payload ancestor is unsafe.'}
+        }
+        $ancestor=$ancestor.Parent
+    }
+}
+if(-not $preparedMode -and -not $LayoutProbe -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
     # No input or password is collected until after UAC.
     try{
         $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -20,10 +60,21 @@ Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91)
 $paper=[Drawing.Color]::FromArgb(241,245,243);$white=[Drawing.Color]::White
-try{$delivery=if($LayoutProbe){[pscustomobject]@{lab_only=$true;release='3.4.5-native-lab-fixture'}}else{Get-PosWizardDelivery $PSScriptRoot}}
-catch{[void][Windows.Forms.MessageBox]::Show('حزمة التثبيت ناقصة أو لا تطابق بيانات الإصدار. لا تستخدمها.','نظام نقاط البيع');return}
+$preparedTrust=$null
+function ReadPreparedTrust{
+    Get-PosPreparedInstallerTrust $PSScriptRoot $PreparedInventoryPath $ExpectedPreparedInventorySha256 $ExpectedPreparedProfileSha256 $EnvelopePath $ExpectedEnvelopeSignerThumbprint
+}
+try{
+    $delivery=if($LayoutProbe -and -not $preparedMode){[pscustomobject]@{lab_only=$true;release='3.4.5-native-lab-fixture'}}else{Get-PosWizardDelivery $PSScriptRoot}
+    if($preparedMode){
+        Import-Module (Join-Path $PSScriptRoot 'PosPreparedInstaller.psm1') -Force
+        $preparedTrust=ReadPreparedTrust
+        if($preparedTrust.release -cne $delivery.release -or $preparedTrust.domain -cne $(if($delivery.lab_only){'beta'}else{'stable'})){throw 'prepared_profile_invalid'}
+    }
+}
+catch{if($LayoutProbe){throw};[void][Windows.Forms.MessageBox]::Show('حزمة التثبيت ناقصة أو لا تطابق بيانات الإصدار. لا تستخدمها.','نظام نقاط البيع');return}
 $lab=[bool]$delivery.lab_only
-$u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;dest=$null;params=$null;complete=$false;result=$null;locked=$false;step=''}
+$u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;pins=$null;dest=$null;params=$null;complete=$false;result=$null;locked=$false;step=''}
 $form=New-Object Windows.Forms.Form
 $form.Text='معالج تثبيت نظام نقاط البيع';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true;$form.StartPosition='CenterScreen';$form.Font=[Drawing.Font]::new('Segoe UI',11);$form.AutoScaleMode='Dpi';$form.BackColor=$paper
 $primary=[Windows.Forms.Screen]::PrimaryScreen;$screen=if($primary){$primary.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
@@ -228,12 +279,19 @@ $p1=NewPage;$pages+=,$p1
 [void]$p1.Controls.Add((Label 'التحقق من مصدر الحزمة' 15 $green))
 $existing=Button 'إدارة تركيب موجود' $false;$existing.Dock='Top';[void]$p1.Controls.Add($existing)
 $existing.Add_Click({if(-not $u.busy -and -not $LayoutProbe){ShowExistingDialog}})
-[void]$p1.Controls.Add((Label 'أدخل البصمات التي وصلتك عبر قناة التوزيع الموثوقة. لا تعتمد البصمات من ملف الحزمة نفسها.' 10 $muted))
-$runtime=AddField $p1 'بصمة SHA-256 لبيان مكونات التشغيل'
-$publisher=AddField $p1 'بصمة SHA-256 لمفتاح الناشر العام'
-$rootPin=AddField $p1 'بصمة SHA-256 لجذر التحديثات الموثوق'
-$rootFile=AddPicker $p1 'ملف جذر التحديث الموقّع (root.json)' $false
-$manager=AddPicker $p1 'مجلد حزمة مركز الصيانة الموقّعة' $true
+if($preparedMode){
+    [void]$p1.Controls.Add((Label 'تم التحقق من الحزمة وبياناتها' 16 $green))
+    [void]$p1.Controls.Add((Label ('الإصدار: '+($preparedTrust.release -replace '-[a-f0-9]{40}$','')) 12 $dark))
+    [void]$p1.Controls.Add((Label ('مركز الصيانة: '+$preparedTrust.manager_version) 12 $dark))
+    [void]$p1.Controls.Add((Label 'تم تجهيز مكونات التشغيل والثقة ومدير الصيانة من ملف التوزيع المراجع. سيُعاد فحصها قبل بدء التثبيت. لا تحتاج إلى إدخال بصمات أو مفاتيح.' 11 $muted))
+}else{
+    [void]$p1.Controls.Add((Label 'أدخل البصمات التي وصلتك عبر قناة التوزيع الموثوقة. لا تعتمد البصمات من ملف الحزمة نفسها.' 10 $muted))
+    $runtime=AddField $p1 'بصمة SHA-256 لبيان مكونات التشغيل'
+    $publisher=AddField $p1 'بصمة SHA-256 لمفتاح الناشر العام'
+    $rootPin=AddField $p1 'بصمة SHA-256 لجذر التحديثات الموثوق'
+    $rootFile=AddPicker $p1 'ملف جذر التحديث الموقّع (root.json)' $false
+    $manager=AddPicker $p1 'مجلد حزمة مركز الصيانة الموقّعة' $true
+}
 $p2=NewPage;$pages+=,$p2
 [void]$p2.Controls.Add((Label 'إعداد مكان التثبيت' 15 $green))
 [void]$p2.Controls.Add((Label 'يتم إنشاء خدمات مستقلة، ولا يوقف المثبت Apache أو MariaDB أو Herd أو Wamp الموجود مسبقًا.' 10 $muted))
@@ -303,21 +361,38 @@ $next.Add_Click({
     if($u.busy -or $u.locked){return}
     try{
         switch($u.page){
-            0{$u.trust=Test-PosWizardTrust $PSScriptRoot $runtime.Text.Trim() $publisher.Text.Trim() $rootFile.Text.Trim() $rootPin.Text.Trim() $manager.Text.Trim();$banner.Text='تطابقت البصمات الأولية؛ التحقق الكامل من التوقيع داخل المثبت.';ShowPage 1}
+            0{
+                if($preparedMode){
+                    $u.pins=$preparedTrust
+                    $u.trust=Test-PosWizardTrust $PSScriptRoot $u.pins.runtime_pin $u.pins.publisher_pin $u.pins.root_file $u.pins.root_pin $u.pins.manager_folder
+                    $banner.Text='الحزمة المراجعة مطابقة. سيُعاد التحقق قبل بدء التثبيت.'
+                }else{
+                    $u.pins=[pscustomobject]@{runtime_pin=$runtime.Text.Trim().ToLowerInvariant();publisher_pin=$publisher.Text.Trim().ToLowerInvariant();root_pin=$rootPin.Text.Trim().ToLowerInvariant()}
+                    $u.trust=Test-PosWizardTrust $PSScriptRoot $u.pins.runtime_pin $u.pins.publisher_pin $rootFile.Text.Trim() $u.pins.root_pin $manager.Text.Trim()
+                    $banner.Text='تطابقت البصمات الأولية؛ التحقق الكامل من التوقيع داخل المثبت.'
+                }
+                ShowPage 1
+            }
             1{$u.dest=Test-PosWizardDestination $root.Text.Trim() $prefix.Text.Trim() ([int]$http.Text) ([int]$db.Text);$banner.Text='لم نجد تعارضًا؛ سيُعاد الفحص قبل بدء التثبيت.';ShowPage 2}
             2{
                 if(-not $agree.Checked){$banner.Text='وافق على التثبيت الجديد أولًا.';return}
                 $u.password=New-PosWizardSecurePassword $pass.Text $again.Text;$pass.Clear();$again.Clear()
-                $u.params=@{ExpectedRuntimeManifestSha256=$runtime.Text.Trim().ToLowerInvariant();ExpectedPublisherKeySha256=$publisher.Text.Trim().ToLowerInvariant();InstallRoot=$u.dest.root;ServicePrefix=$u.dest.prefix;HttpPort=$u.dest.http;DatabasePort=$u.dest.database;AdminPassword=$u.password;TrustRootFile=$u.trust.root_file;ExpectedRootSha256=$rootPin.Text.Trim().ToLowerInvariant();TrustDomain=$u.trust.domain;ManagerPackageDirectory=$u.trust.manager_folder;ConfirmInitializeManager=$true;ConfirmFreshInstall=$true;ConfirmLabUse=$lab}
+                $u.params=@{ExpectedRuntimeManifestSha256=$u.pins.runtime_pin;ExpectedPublisherKeySha256=$u.pins.publisher_pin;InstallRoot=$u.dest.root;ServicePrefix=$u.dest.prefix;HttpPort=$u.dest.http;DatabasePort=$u.dest.database;AdminPassword=$u.password;TrustRootFile=$u.trust.root_file;ExpectedRootSha256=$u.pins.root_pin;TrustDomain=$u.trust.domain;ManagerPackageDirectory=$u.trust.manager_folder;ConfirmInitializeManager=$true;ConfirmFreshInstall=$true;ConfirmLabUse=$lab}
                 $u.busy=$true;$u.locked=$true;$form.UseWaitCursor=$true;$bar.Visible=$true;$bar.MarqueeAnimationSpeed=30;ShowPage 3
                 $banner.Text='جاري تنفيذ التثبيت الآمن. لا تغلق هذا البرنامج.'
                 $u.worker=[PowerShell]::Create()
                 [void]$u.worker.AddScript({
-                    param($ModulePath,$Bundle,$InstallArgs)
+                    param($ModulePath,$Bundle,$InstallArgs,$PreparedArgs)
                     $ErrorActionPreference='Stop';$WarningPreference='SilentlyContinue'
+                    if($PreparedArgs){
+                        Import-Module (Join-Path $Bundle 'PosPreparedInstaller.psm1') -Force
+                        Write-Progress -Activity 'POS' -Status 'verify_prepared_payload' -PercentComplete -1
+                        $fresh=Get-PosPreparedInstallerTrust @PreparedArgs
+                        if($fresh.runtime_pin -cne $InstallArgs.ExpectedRuntimeManifestSha256 -or $fresh.publisher_pin -cne $InstallArgs.ExpectedPublisherKeySha256 -or $fresh.root_pin -cne $InstallArgs.ExpectedRootSha256 -or $fresh.root_file -cne $InstallArgs.TrustRootFile -or $fresh.manager_folder -cne $InstallArgs.ManagerPackageDirectory -or $fresh.domain -cne $InstallArgs.TrustDomain){throw 'prepared_profile_invalid'}
+                    }
                     Import-Module $ModulePath -Force
                     Invoke-PosWizardInstall $Bundle $InstallArgs
-                }.ToString()).AddArgument((Join-Path $PSScriptRoot 'PosInstallerWizard.psm1')).AddArgument($PSScriptRoot).AddArgument($u.params)
+                }.ToString()).AddArgument((Join-Path $PSScriptRoot 'PosInstallerWizard.psm1')).AddArgument($PSScriptRoot).AddArgument($u.params).AddArgument($(if($preparedMode){@{Bundle=$PSScriptRoot;Inventory=$PreparedInventoryPath;InventorySha256=$ExpectedPreparedInventorySha256;ProfileSha256=$ExpectedPreparedProfileSha256;EnvelopePath=$EnvelopePath;EnvelopeSignerThumbprint=$ExpectedEnvelopeSignerThumbprint}}else{$null}))
                 $u.async=$u.worker.BeginInvoke()
             }
         }
@@ -341,7 +416,17 @@ try{
             }
         }
         if(-not $pass.UseSystemPasswordChar -or -not $again.UseSystemPasswordChar -or $u.busy -or $u.complete){throw 'wizard_safety'}
+        if($preparedMode -and @($p1.Controls|Where-Object {$_ -is [Windows.Forms.TextBox]}).Count -ne 0){throw 'prepared_manual_pins_visible'}
+        if($preparedMode -and $env:POS_PREPARED_LAYOUT_EVIDENCE){
+            $form.Size=[Drawing.Size]::new([Math]::Min(820,$screen.Width-20),[Math]::Min(700,$screen.Height-20))
+            ShowPage 0;ResizePage;$form.PerformLayout();[Windows.Forms.Application]::DoEvents()
+            $dir=$env:POS_PREPARED_LAYOUT_EVIDENCE
+            if(-not(Test-Path -LiteralPath $dir)){[void](New-Item -ItemType Directory -Path $dir)}
+            $bitmap=[Drawing.Bitmap]::new($form.Width,$form.Height)
+            try{$form.DrawToBitmap($bitmap,[Drawing.Rectangle]::new(0,0,$form.Width,$form.Height));$bitmap.Save((Join-Path $dir 'prepared-wizard.png'),[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
+        }
         ShowExistingDialog -Probe
+        if($preparedMode){'PASS prepared trust layout: actual verified summary; no editable hash inputs or installation.'}
         'PASS graphical wizard: four views, separate two-tab existing-install workspace, masked passwords, no engine invocation.'
         return
     }

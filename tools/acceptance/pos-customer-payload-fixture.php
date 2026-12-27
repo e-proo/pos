@@ -19,7 +19,8 @@ mkdir($dist.'/application');foreach(['release.zip'=>'archive','manifest.json'=>'
 put($dist.'/runtime/runtime-manifest.json','{"format":1,"synthetic":true}');
 put($dist.'/runtime/apache/bin/httpd.exe','synthetic bytes only, never execute');
 put($dist.'/deployment/existing.php','synthetic placeholder');
-foreach(['Install-POS-GUI.cmd','Install-POS-GUI.ps1','Install-POS.ps1','PosInstallerWizard.psm1','README-ar.md'] as $name)put($dist.'/'.$name,'synthetic placeholder');
+foreach(['Install-POS-GUI.cmd','Install-POS.ps1','README-ar.md'] as $name)put($dist.'/'.$name,'synthetic placeholder');
+foreach(['Install-POS-GUI.ps1','PosInstallerWizard.psm1'] as $name)copy(dirname(__DIR__).'/deployment/windows/distribution/'.$name,$dist.'/'.$name);
 $runtimePin=hash_file('sha256',$dist.'/runtime/runtime-manifest.json');$publisherPin=hash_file('sha256',$dist.'/publisher-public.pem');
 put($dist.'/delivery.json',json_encode(['format'=>1,'lab_only'=>true,'release'=>$app['id'],'sequence'=>1,'runtime_manifest_sha256'=>$runtimePin,'publisher_key_sha256'=>$publisherPin],JSON_THROW_ON_ERROR));
 foreach(PosManagerRelease::FILES as $f)put($mgrSrc.'/'.$f,'synthetic:'.$f);
