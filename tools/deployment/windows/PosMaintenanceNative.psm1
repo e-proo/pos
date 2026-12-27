@@ -741,7 +741,9 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $pages=@($overviewPage,$updatePage,$backupPage,$devicePage,$supportPage)
         [void]$overviewPage.body.Controls.Add((Label 'ملخص حالة النظام' 14 $green))
         $initialStatus=if($instance){"النسخة: $($instance.name) | المنفذ المحلي: $($instance.http_port)"}else{'جارٍ قراءة حالة النظام…'}
-        $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::FromArgb(240,247,243);$status.Padding=[Windows.Forms.Padding]::new(12);[void]$overviewPage.body.Controls.Add($status)
+        $healthState=Label 'الخدمات والورديات: جارٍ القراءة…' 12 $green;$healthState.Font=[Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold);$healthState.BackColor=[Drawing.Color]::FromArgb(230,245,237);$healthState.Padding=[Windows.Forms.Padding]::new(10);[void]$overviewPage.body.Controls.Add($healthState)
+        $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::FromArgb(247,250,248);$status.Padding=[Windows.Forms.Padding]::new(12);[void]$overviewPage.body.Controls.Add($status)
+        $lastTimes=Label 'آخر نسخة وآخر فحص: جارٍ القراءة…' 10 $muted;[void]$overviewPage.body.Controls.Add($lastTimes)
         [void]$updatePage.body.Controls.Add((Label 'فحص وتثبيت التحديثات الموقعة' 14 $green))
         [void]$updatePage.body.Controls.Add((Label 'افحص عبر الإنترنت أو استورد حزمة USB موثوقة. لا يبدأ التثبيت قبل التحقق وموافقتك.' 10 $muted))
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
@@ -772,7 +774,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $apply=Button $row 'تثبيت التحديث' $true;$cancel=Button $row 'إيقاف التنزيل' $false
         $backupButton=Button $backupRow 'إنشاء نسخة احتياطية' $true;$enroll=Button $deviceRow 'تسجيل / تجديد الجهاز' $true;$support=Button $supportRow 'حفظ تقرير الدعم' $true
         $rows=@($systemRow,$row,$backupRow,$deviceRow,$supportRow)
-        [void]$layout.Controls.Add((Label 'تفاصيل الإجراء ومراحل العمل' 11 $muted))
+        $detailHeading=Label 'آخر إجراء أو إجراء جارٍ — التفاصيل ومراحل العمل' 11 $muted;[void]$layout.Controls.Add($detailHeading)
         $detail=New-Object Windows.Forms.RichTextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=134;$detail.RightToLeft='Yes';$detail.DetectUrls=$false
         $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.TabStop=$false;$detail.Text='تظهر هنا تفاصيل الإجراء الجاري أو نتيجة آخر عملية.'
         [void]$layout.Controls.Add($detail)
@@ -792,7 +794,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $shift=if($null -eq $r.open_shifts){'غير متاح'}else{Ltr ([string]$r.open_shifts)}
             $identityLine=if($instance){"النسخة: $(Ltr ([string]$instance.name))     |     المنفذ المحلي: $(Ltr ([string]$instance.http_port))"}else{'النسخة والمنفذ المحلي: غير متاحين'}
             $backupState.Text="آخر نسخة موثقة: $backup";$deviceState.Text=if($r.gateway_configured){'حالة التسجيل: الجهاز مسجل'}else{'حالة التسجيل: الجهاز غير مسجل'}
-            $status.Text="$identityLine`r`nالخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
+            $healthState.Text="الخدمات: $services     |     الورديات المفتوحة: $shift"
+            $healthState.ForeColor=if($services -ceq 'تعمل'){$green}else{$warning}
+            $healthState.BackColor=if($services -ceq 'تعمل'){[Drawing.Color]::FromArgb(230,245,237)}else{[Drawing.Color]::FromArgb(255,243,226)}
+            $status.Text="$identityLine`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt"
+            $lastTimes.Text="آخر نسخة احتياطية: $backup     |     آخر فحص: $last"
         }
         function CapacityReady([object]$Offer){
             if(-not $Offer){return $false}
@@ -824,7 +830,12 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $u.offer=@($u.offers)[$selector.SelectedIndex];$u.delivery=$null;$u.verify=$null
             DisplaySelectedOffer;RefreshControls
         })
+        function UpdateDetailVisibility{
+            $show=($tabs.SelectedTab -eq $updatePage.page) -or $u.timeline.Count -gt 0 -or $u.timelineAction -ne ''
+            $detailHeading.Visible=$show;$detail.Visible=$show;$progress.Visible=$u.busy
+        }
         function RefreshControls{
+            UpdateDetailVisibility
             $ready=-not $u.busy
             $u.recoveryPlan=Get-PosCenterRecoveryPlan $InstallRoot $u.status
             $normal=$ready -and $u.recoveryPlan.mode -ceq 'none'
@@ -1107,7 +1118,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $contentWidth=[Math]::Max(200,$viewport-$layout.Padding.Horizontal)
             $tabs.Width=[Math]::Max(200,$contentWidth-$tabs.Margin.Horizontal)
             $factor=[Math]::Max(1,$check.MinimumSize.Height/44.0)
-            $tabs.Height=[Math]::Min([int](340*$factor),[Math]::Max([int](246*$factor),[int]($form.ClientSize.Height*0.52)))
+            $tabs.Height=[Math]::Min([int](340*$factor),[Math]::Max([int](180*$factor),[int]($form.ClientSize.Height*0.55)))
             $tabs.PerformLayout()
             $pageWidth=[Math]::Max(180,$tabs.DisplayRectangle.Width-24-[Windows.Forms.SystemInformation]::VerticalScrollBarWidth)
             foreach($pg in $pages){
@@ -1118,6 +1129,16 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $actionWidth=[Math]::Max(160,$pageWidth-30)
             foreach($panel in $rows){$panel.MaximumSize=[Drawing.Size]::new($actionWidth,0);$panel.MinimumSize=[Drawing.Size]::new($actionWidth,0);$panel.Width=$actionWidth;$panel.PerformLayout()}
             foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){$l.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$contentWidth-$l.Margin.Horizontal),0)}
+            # Size to the active workspace, not to the longest tab. The
+            # content still scrolls naturally when the display is too small.
+            $active=@($pages|Where-Object{$_.page -eq $tabs.SelectedTab}|Select-Object -First 1)
+            if($active.Count -eq 1){
+                $headerHeight=[Math]::Max(35,$tabs.Height-$tabs.DisplayRectangle.Height)
+                $desired=$active[0].body.PreferredSize.Height+$headerHeight+$active[0].page.Padding.Vertical+12
+                $maxHeight=[Math]::Min([int](350*$factor),[Math]::Max([int](165*$factor),[int]($form.ClientSize.Height*0.60)))
+                $tabs.Height=[Math]::Min($maxHeight,[Math]::Max([int](140*$factor),$desired))
+            }
+            UpdateDetailVisibility
             $layout.PerformLayout()
         }
         $form.Add_Resize({SizeCenterLayout})
@@ -1188,8 +1209,9 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 for($ti=1;$ti -lt $pages.Count;$ti++){$tabs.SelectedIndex=$ti;SizeCenterLayout;$form.PerformLayout();[Windows.Forms.Application]::DoEvents();$shot=[Drawing.Bitmap]::new($form.Width,$form.Height);try{$form.DrawToBitmap($shot,[Drawing.Rectangle]::new(0,0,$shot.Width,$shot.Height));$shot.Save((Join-Path $env:RUNNER_TEMP ('pos-center-ui-tab-'+$ti+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$shot.Dispose()}}
                 $tabs.SelectedTab=$overviewPage.page
             }
+            if($detail.Visible -or $detailHeading.Visible -or $progress.Visible){throw 'Idle overview shows unused operational panels.'}
             $tabs.SelectedTab=$updatePage.page;[Windows.Forms.Application]::DoEvents()
-            if(-not $check.Visible -or $backupButton.Visible -or $support.Visible -or $enroll.Visible){throw 'Tabs expose unrelated operations.'}
+            if(-not $detail.Visible -or -not $check.Visible -or $backupButton.Visible -or $support.Visible -or $enroll.Visible){throw 'Tabs expose unrelated operations.'}
             $check.PerformClick();WaitCenterProbe 'Check'
             $offline=$false;$online=$false;$managerFirstPreview=$false;$partialBytes=0;$verified=$null
             if(-not $u.status.gateway_configured){
