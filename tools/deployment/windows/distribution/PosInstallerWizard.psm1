@@ -190,6 +190,27 @@ function Get-PosWizardLabRemovalPreview([string]$Bundle,[string]$Root){
     if($plan.state -cne 'plan_only' -or $plan.root -cne $i.root -or $plan.data_will_be_deleted -ne $false -or $plan.shared_vc_runtime_retained -ne $true -or @($plan.services).Count -ne 2){throw 'lab_removal_denied'}
     [pscustomobject]@{state='lab_plan';root=$i.root;prefix=$i.prefix;release=$i.release;sequence=$i.sequence;services=@($plan.services);scheduled_tasks=@($plan.scheduled_tasks);estimated_bytes=[long]$plan.estimated_bytes;shared_vc_runtime_retained=$true;changes_made=$false}
 }
+# Drive letters can be aliases or different partitions of the same disk.
+# Require distinct Windows storage disk identities; never infer physical
+# independence from a path or from a second drive letter alone.
+function Get-PosWizardMediaDisk([string]$DriveRoot){
+    if($DriveRoot -cnotmatch '^[A-Za-z]:\\$'){throw 'backup_separate_media'}
+    try{
+        $parts=@(Get-Partition -DriveLetter $DriveRoot.Substring(0,1) -ErrorAction Stop)
+        if($parts.Count -ne 1){throw 'backup_separate_media'}
+        $disks=@(Get-Disk -Number $parts[0].DiskNumber -ErrorAction Stop)
+        if($disks.Count -ne 1 -or $disks[0].Number -ne $parts[0].DiskNumber){throw 'backup_separate_media'}
+        [pscustomobject]@{number=[int]$disks[0].Number;bus=[string]$disks[0].BusType}
+    }catch{throw 'backup_separate_media'}
+}
+function Assert-PosWizardIndependentDisks([object]$InstallDisk,[object]$BackupDisk,[object]$KeyDisk){
+    if(-not $InstallDisk -or -not $BackupDisk -or -not $KeyDisk -or @(@($InstallDisk.number,$BackupDisk.number,$KeyDisk.number)|Select-Object -Unique).Count -ne 3){throw 'backup_separate_media'}
+    # File-backed virtual/unknown/Storage Spaces media cannot be verified as
+    # independently recoverable here. Support-only rather than guessing.
+    foreach($disk in @($BackupDisk,$KeyDisk)){
+        if(-not $disk.bus -or $disk.bus -match 'virtual|unknown|spaces|raid'){throw 'backup_separate_media'}
+    }
+}
 function Assert-PosWizardExternalBackup([object]$I,[string]$BackupFile,[string]$KeyFile){
     try{
         $record=Assert-PosWizardFile (Join-Path $I.root 'control\last-backup.json') 65536
@@ -201,6 +222,7 @@ function Assert-PosWizardExternalBackup([object]$I,[string]$BackupFile,[string]$
         $drive=[IO.Path]::GetPathRoot($I.root);$ad=[IO.Path]::GetPathRoot($archive.FullName);$kd=[IO.Path]::GetPathRoot($key.FullName)
         if($ad -ieq $drive -or $kd -ieq $drive -or $ad -ieq $kd -or $ad -notmatch '^[A-Za-z]:\\$' -or $kd -notmatch '^[A-Za-z]:\\$'){throw 'backup_separate_media'}
         foreach($d in @($ad,$kd)){if([IO.DriveInfo]::new($d).DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'backup_separate_media'}}
+        Assert-PosWizardIndependentDisks (Get-PosWizardMediaDisk $drive) (Get-PosWizardMediaDisk $ad) (Get-PosWizardMediaDisk $kd)
         $original=Assert-PosWizardFile (Join-Path $I.root 'config\admin\backup.key') 32
         Assert-PosWizardOwned $original.FullName
         if($original.Length -ne 32 -or $key.Length -ne 32 -or (Get-FileHash -LiteralPath $key.FullName -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $original.FullName -Algorithm SHA256).Hash -or (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash -ine $last.sha256){throw 'backup_unverified'}
@@ -217,7 +239,7 @@ function Invoke-PosWizardLabRemoval([string]$Bundle,[string]$Root,[string]$Expec
     $current=Get-PosWizardExistingInspection $Root
     if(-not $current.lab_preview -or $current.release -cne $ExpectedRelease -or $current.sequence -ne $ExpectedSequence -or $current.prefix -cne $TypedPrefix){throw 'existing_changed'}
     $tool=Assert-PosWizardFile (Join-Path $Bundle 'deployment\windows\Remove-PosLab.ps1') 1MB
-    $answer=(& $tool.FullName -InstallRoot $plan.root -ExpectedServicePrefix $plan.prefix -ConfirmRemoveLab -DiscardTrialData | Out-String)|ConvertFrom-Json
+    $answer=(& $tool.FullName -InstallRoot $plan.root -ExpectedServicePrefix $plan.prefix -ExpectedRelease $ExpectedRelease -ExpectedSequence $ExpectedSequence -ConfirmRemoveLab -DiscardTrialData | Out-String)|ConvertFrom-Json
     if($answer.state -cne 'lab_removed' -or $answer.root -cne $plan.root -or $answer.shared_vc_runtime_retained -ne $true -or $answer.data_discarded -ne $true -or (Test-Path -LiteralPath $plan.root)){throw 'lab_removal_unconfirmed'}
     [pscustomobject]@{state='lab_removed';root=$plan.root;shared_vc_runtime_retained=$true;external_backup_verified=$true}
 }

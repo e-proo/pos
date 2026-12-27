@@ -90,6 +90,22 @@ try{
             $ci=& $mod {param($r,$s) ConvertTo-PosWizardExistingIdentity $r $s} $labRoot $bad
             Check (-not $ci.lab_eligible) 'commercial descriptor never eligible for lab removal'
             Deny {& $mod {param($i) Assert-PosWizardExternalBackup $i 'missing' 'missing'} $identity} 'backup_unverified'
+            & $mod {
+                $install=[pscustomobject]@{number=0;bus='NVMe'}
+                $archive=[pscustomobject]@{number=1;bus='USB'}
+                $key=[pscustomobject]@{number=2;bus='USB'}
+                Assert-PosWizardIndependentDisks $install $archive $key
+            }
+            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=2;bus='USB'})}} 'backup_separate_media'
+            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=1;bus='USB'}) ([pscustomobject]@{number=1;bus='USB'})}} 'backup_separate_media'
+            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=1;bus='File Backed Virtual'}) ([pscustomobject]@{number=2;bus='USB'})}} 'backup_separate_media'
+            Check (-not (Test-Path -LiteralPath (Join-Path $control 'lab-removal.json'))) 'external media check is read-only'
+            $removeTool=Join-Path $repo 'tools/deployment/windows/Remove-PosLab.ps1'
+            $deniedRelease=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix -ExpectedRelease $descriptor.release -ExpectedSequence 2|Out-Null}catch{$deniedRelease=$_.Exception.Message -match 'Installation differs from exact preview'}
+            Check ($deniedRelease -and (Test-Path -LiteralPath $installed)) 'changed sequence denied before service operations'
+            $deniedPair=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix -ExpectedRelease $descriptor.release|Out-Null}catch{$deniedPair=$_.Exception.Message -match 'Both exact preview release'}
+            Check $deniedPair 'release and sequence must be supplied together'
+
             $pending=Join-Path $control 'runtime-pending.json';Put $pending '{"transaction":"synthetic"}'
             $removeTool=Join-Path $repo 'tools/deployment/windows/Remove-PosLab.ps1'
             $refused=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix|Out-Null}catch{$refused=$_.Exception.Message -match 'Finish or recover pending maintenance'}

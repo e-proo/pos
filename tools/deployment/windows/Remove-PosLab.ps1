@@ -9,6 +9,8 @@
 param(
     [Parameter(Mandatory)][string]$InstallRoot,
     [Parameter(Mandatory)][string]$ExpectedServicePrefix,
+    [string]$ExpectedRelease,
+    [ValidateRange(1,2147483647)][long]$ExpectedSequence,
     [switch]$ConfirmRemoveLab,
     [switch]$DiscardTrialData
 )
@@ -35,6 +37,8 @@ foreach ($path in @($control, $statePath)) {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe installation state path.' }
 }
 $state = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+if($PSBoundParameters.ContainsKey('ExpectedRelease') -ne $PSBoundParameters.ContainsKey('ExpectedSequence')){throw 'Both exact preview release and sequence are required together.'}
+if($PSBoundParameters.ContainsKey('ExpectedRelease') -and ($state.release -cne $ExpectedRelease -or $state.sequence -ne $ExpectedSequence)){throw 'Installation differs from exact preview; no removal attempted.'}
 $web = "$ExpectedServicePrefix-Apache"
 $db = "$ExpectedServicePrefix-MariaDB"
 if ($state.format -ne 1 -or $state.state -ne 'ready_local_only' -or $state.release -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9.-]+-[a-f0-9]{40}$' -or $state.release -cnotmatch '(?:^|-)lab(?:-|$)' -or $state.apache_service -cne $web -or $state.mariadb_service -cne $db -or $state.url -notmatch '^http://127\.0\.0\.1:[0-9]+/$') {
