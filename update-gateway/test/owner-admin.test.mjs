@@ -94,3 +94,26 @@ test('owner search spans pages, retains beta-only scope and exact literal identi
  for(const bad of [42,'%','A','a b','a'.repeat(78),''])assert.equal((await get({after:null,search:bad})).status,400);
  assert.equal((await get({after:null,search:'stg-customer-',channel:'stable'})).status,400);
 });
+
+test('D1 REST total_changes includes owner credential history triggers; precise readback is mandatory',async()=>{
+ const {changeOwnerCredential}=await import('../owner-admin-provision.mjs');
+ const s=await setup(),id='stg-owner-real-d1',counts=[];
+ const total=()=>s.db.db.prepare('SELECT total_changes() AS n').get().n;
+ const d1={one:(...args)=>s.store.one(...args),run:async(...args)=>{
+  const before=total();await s.store.run(...args);
+  const delta=total()-before;counts.push(delta);return {meta:{changes:delta,served_by_primary:true}};
+ }};
+ const a=await changeOwnerCredential(d1,{action:'create',id,expected:null},now);
+ const b=await changeOwnerCredential(d1,{action:'rotate',id,expected:now},now+1);
+ assert.notEqual(a.token,b.token);
+ assert.equal((await changeOwnerCredential(d1,{action:'status',id},now+1)).account.credential_hash,undefined);
+ assert.equal((await s.store.one('SELECT count(*) AS n FROM owner_admin_credential_history WHERE owner_id=?',id)).n,2);
+ assert.equal((await s.fetch(req('/v1/owner/overview',a.token,{after:null}))).status,401);
+ assert.equal((await s.fetch(req('/v1/owner/overview',b.token,{after:null}))).status,200);
+ await changeOwnerCredential(d1,{action:'disable',id,expected:now+1},now+2);
+ assert.deepEqual(counts,[2,2,1]);
+ const falseAck={one:(...args)=>s.store.one(...args),run:async()=>({meta:{changes:2,served_by_primary:true}})};
+ await assert.rejects(changeOwnerCredential(falseAck,{action:'create',id:'stg-owner-not-written',expected:null},now));
+ const missingHistory={one:(sql,...args)=>sql.includes('owner_admin_credential_history')?Promise.resolve(null):s.store.one(sql,...args),run:(...args)=>d1.run(...args)};
+ await assert.rejects(changeOwnerCredential(missingHistory,{action:'create',id:'stg-owner-proof-missing',expected:null},now));
+});

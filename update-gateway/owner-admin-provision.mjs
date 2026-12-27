@@ -23,8 +23,8 @@ export function parseOwnerProvision(args){
 export async function changeOwnerCredential(store,request,now){
  const {action,id,expected}=request;
  requireTrue(idPattern.test(id)&&Number.isSafeInteger(now)&&now>0);
- const current=await store.one('SELECT id,active,issued_at,expires FROM owner_admin_accounts WHERE id=?',id);
- if(action==='status')return {state:'owner_admin_status',commercial:false,account:current??null};
+ const current=await store.one('SELECT id,active,issued_at,expires,credential_hash FROM owner_admin_accounts WHERE id=?',id);
+ if(action==='status')return {state:'owner_admin_status',commercial:false,account:current?{id:current.id,active:current.active,issued_at:current.issued_at,expires:current.expires}:null};
  requireTrue(action==='create'?!current:!!current&&current.issued_at===expected);
  if(action==='disable'){
   requireTrue(current.active===1);
@@ -37,9 +37,17 @@ export async function changeOwnerCredential(store,request,now){
  const r=action==='create'
   ?await store.run('INSERT INTO owner_admin_accounts(id,credential_hash,active,issued_at,expires) VALUES(?,?,1,?,?)',id,digest,now,expiry)
   :await store.run('UPDATE owner_admin_accounts SET credential_hash=?,active=1,issued_at=?,expires=? WHERE id=? AND issued_at=?',digest,now,expiry,id,expected);
- requireTrue(Number(r?.meta?.changes??r?.changes)===1);
+ // SQLite direct changes is 1; D1 REST meta.changes includes the AFTER
+ // trigger that registers a credential's immutable history (total changes 2).
+ // Never rely exclusively on the reported count: verify exact account/history.
+ requireTrue([1,2].includes(Number(r?.meta?.changes??r?.changes)));
  const proof=await store.one('SELECT id FROM owner_admin_accounts WHERE id=? AND credential_hash=? AND issued_at=? AND expires=? AND active=1',id,digest,now,expiry);
- requireTrue(proof?.id===id);
+ const history=await store.one('SELECT owner_id FROM owner_admin_credential_history WHERE digest=?',digest);
+ requireTrue(proof?.id===id&&history?.owner_id===id);
+ if(action==='rotate'){
+  const priorHistory=await store.one('SELECT owner_id FROM owner_admin_credential_history WHERE digest=?',current.credential_hash);
+  requireTrue(priorHistory?.owner_id===id);
+ }
  return {state:'owner_admin_credential_ready',commercial:false,id,issued_at:now,expires:expiry,token};
 }
 export async function runOwnerProvision(args,env=process.env){
