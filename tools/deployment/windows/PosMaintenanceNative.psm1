@@ -88,7 +88,7 @@ function Get-PosCenterSupportDirectory([string]$Root,[switch]$Create){
 }
 function Write-PosCenterSupportEvent([string]$Root,[string]$Id,[string]$Operation,[string]$State,[string]$Code){
     try{
-        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
+        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
         $dir=Get-PosCenterSupportDirectory $Root -Create
         $time=[DateTime]::UtcNow
         $name=$time.ToString('yyyyMMddHHmmssfffffff',[Globalization.CultureInfo]::InvariantCulture)+'-'+[guid]::NewGuid().ToString('N')+'.json'
@@ -113,7 +113,7 @@ function Read-PosCenterSupportEvents([string]$Root,[ValidateRange(1,256)][int]$L
         foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First $Limit)){
             try{
                 Assert-PosGatewayPath $f.FullName;$v=[IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
-                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
+                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
                 [pscustomobject]@{format=1;time_utc=[string]$v.time_utc;operation_id=[string]$v.operation_id;operation=[string]$v.operation;state=[string]$v.state;code=[string]$v.code}
             }catch{}
         }
@@ -651,6 +651,43 @@ function Get-PosCenterObservedMilestones([string]$Root,[string]$Action,[string]$
     }catch{} # Missing/uncertain progress must never block maintenance.
 }
 
+# Read-only recovery routing. Unknown or overlapping maintenance stays closed;
+# the protected launcher remains the authority for every actual recovery.
+function Get-PosCenterRecoveryPlan([string]$Root,[object]$Status){
+    $blocked=[pscustomobject]@{mode='support';action='';transaction=''}
+    try{
+        if(-not $Status -or -not $Status.PSObject.Properties['pending'] -or $Status.pending -isnot [bool]){return $blocked}
+        $control=Join-Path $Root 'control';Assert-PosGatewayPath $control
+        $kinds=@()
+        foreach($pair in @(@('runtime','runtime-pending.json'),@('manager','manager-pending.json'),@('lan','update-lan-continuation.json'),@('support','lan-pending.json'),@('support','backup-pending.json'),@('support','FAILED.json'))){
+            $path=Join-Path $control $pair[1]
+            if(Test-Path -LiteralPath $path){
+                $r=Read-PosCenterSmallRecord $path
+                if($pair[0] -ceq 'support' -or [string]$r.transaction -cnotmatch '^[a-f0-9]{32}$'){return $blocked}
+                $kinds+=,[pscustomobject]@{mode=$pair[0];transaction=[string]$r.transaction}
+            }
+        }
+        $gate=Test-Path -LiteralPath (Join-Path $Root 'config\apache\update-block.flag')
+        foreach($dir in @(Get-ChildItem -LiteralPath $control -Directory -Force|Where-Object{$_.Name -cmatch '^[a-f0-9]{32}$'})){
+            Assert-PosGatewayPath $dir.FullName
+            $last=@(Get-ChildItem -LiteralPath $dir.FullName -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{6}\.json$'}|Sort-Object Name -Descending|Select-Object -First 1)
+            if($last.Count -ne 1){return $blocked}
+            $event=Read-PosCenterSmallRecord $last[0].FullName
+            # The UI does not choose an application rollback or reopen a
+            # committed database. This requires the full protected journal.
+            if($event.state -cnotin @('committed','aborted')){return $blocked}
+        }
+        $runtimeReported=$Status.PSObject.Properties['runtime_pending'] -and $Status.runtime_pending -eq $true
+        if($kinds.Count -eq 0 -and -not $Status.pending -and -not $gate -and -not $runtimeReported){return [pscustomobject]@{mode='none';action='';transaction=''}}
+        if($kinds.Count -ne 1 -or -not $Status.pending){return $blocked}
+        $k=$kinds[0]
+        if($k.mode -ceq 'runtime' -and $runtimeReported){return [pscustomobject]@{mode='runtime';action='RuntimeRecover';transaction=$k.transaction}}
+        if($gate -or $runtimeReported){return $blocked}
+        if($k.mode -ceq 'manager'){return [pscustomobject]@{mode='manager';action='RecoverManager';transaction=$k.transaction}}
+        if($k.mode -ceq 'lan' -and $Status.PSObject.Properties['open_shifts'] -and $null -ne $Status.open_shifts -and $Status.open_shifts -eq 0){return [pscustomobject]@{mode='lan';action='ResumeLan';transaction=$k.transaction}}
+        return $blocked
+    }catch{return $blocked}
+}
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
     Assert-PosGatewayPath (Join-Path $InstallRoot 'control')
@@ -663,7 +700,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;recoveryPlan=$null;recoveryExpected=''}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -731,9 +768,6 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $identityLine=if($instance){"النسخة: $(Ltr ([string]$instance.name))     |     المنفذ المحلي: $(Ltr ([string]$instance.http_port))"}else{'النسخة والمنفذ المحلي: غير متاحين'}
             $status.Text="$identityLine`r`nالخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
         }
-        function RuntimeRecoveryAvailable{
-            $u.status -and $u.status.PSObject.Properties['runtime_pending'] -and [bool]$u.status.runtime_pending
-        }
         function CapacityReady([object]$Offer){
             if(-not $Offer){return $false}
             if($Offer.PSObject.Properties['space']){return [bool]$Offer.space.sufficient}
@@ -766,13 +800,15 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         })
         function RefreshControls{
             $ready=-not $u.busy
-            $check.Enabled=$ready -and -not (RuntimeRecoveryAvailable);$import.Enabled=$check.Enabled;$refresh.Enabled=$ready;$support.Enabled=$ready;$selector.Enabled=$ready
-            $enroll.Enabled=$ready -and $u.status -and -not $u.status.pending
-            $backupButton.Enabled=$ready -and $u.status -and -not $u.status.pending -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
-            $download.Enabled=$ready -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $u.delivery
-            $apply.Text=if(RuntimeRecoveryAvailable){'استكمال الاسترداد'}else{'تثبيت التحديث'}
+            $u.recoveryPlan=Get-PosCenterRecoveryPlan $InstallRoot $u.status
+            $normal=$ready -and $u.recoveryPlan.mode -ceq 'none'
+            $check.Enabled=$normal;$import.Enabled=$normal;$refresh.Enabled=$ready;$support.Enabled=$ready;$selector.Enabled=$normal
+            $enroll.Enabled=$normal
+            $backupButton.Enabled=$normal -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
+            $download.Enabled=$normal -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $u.delivery
+            $apply.Text=if($u.recoveryPlan.action){'استكمال الاسترداد'}else{'تثبيت التحديث'}
             $verifiedManager=$u.verify -and $u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -ceq 'manager' -and $u.verify.PSObject.Properties['payload_verified'] -and $u.verify.payload_verified
-            $apply.Enabled=$ready -and ((RuntimeRecoveryAvailable) -or ($null -ne $u.delivery -and $u.status -and -not $u.status.pending -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (-not $u.verify -or (CapacityReady $u.verify))))
+            $apply.Enabled=$ready -and (($u.recoveryPlan.action -ne '') -or ($normal -and $null -ne $u.delivery -and ($verifiedManager -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0)) -and (-not $u.verify -or (CapacityReady $u.verify))))
             $cancel.Enabled=$u.busy -and $u.action -eq 'Download' -and -not $u.cancelled
             if($u.busy){$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=30}else{$progress.MarqueeAnimationSpeed=0;$progress.Style='Continuous';$progress.Value=0}
             $form.UseWaitCursor=$u.busy
@@ -839,7 +875,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
             if($u.busy){return}
-            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
+            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
             $u.supportId=[guid]::NewGuid().ToString('N');$u.lastAttempt=$Action
             if(-not(Write-PosCenterSupportEvent $InstallRoot $u.supportId $Action 'started' 'none')){$u.supportLogHealthy=$false}
             $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;BeginCenterTimeline $Action $Message;RefreshControls
@@ -878,7 +914,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'cancelled' 'none')){$u.supportLogHealthy=$false};$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
-            if($failure){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
+            if($failure){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
             $recordState='attention';$recordCode='unconfirmed_result'
             $rs=if($result -and $result.PSObject.Properties['state']){[string]$result.state}else{''}
@@ -888,6 +924,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 'Check'{$rs -ceq 'verified_catalog'}
                 {$_ -in @('Download','Import')}{($rs -cin @('verified_download','verified_import')) -and (-not $result.active)}
                 'ManagerUpdate'{Test-PosCenterManagerCommit $result $u.verify}
+                'RecoverManager'{$rs -cin @('committed','aborted') -and $result.PSObject.Properties['transaction'] -and $result.transaction -ceq $u.recoveryExpected -and -not(Test-Path -LiteralPath (Join-Path $InstallRoot 'control\manager-pending.json'))}
+                'ResumeLan'{$rs -ceq 'lan_restored' -and $result.PSObject.Properties['certificate_unchanged'] -and $result.certificate_unchanged -eq $true -and -not(Test-Path -LiteralPath (Join-Path $InstallRoot 'control\update-lan-continuation.json'))}
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{$rs -cin @('application_update_complete','committed')}
                 'Backup'{$result -and $result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'}
                 'Enroll'{$rs -cin @('enrolled','already_enrolled')}
@@ -900,7 +938,14 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 'CenterStatus'{
                     $u.status=$result
                     RenderStatus
-                    $banner.Text=if($result.pending){'هناك صيانة غير مكتملة؛ راجع المسؤول قبل تثبيت تحديث.'}elseif($result.open_shifts -gt 0){'يمكن الفحص والتنزيل الآن. أغلق الورديات قبل التثبيت.'}else{'حالة النظام محدّثة.'}
+                    $plan=Get-PosCenterRecoveryPlan $InstallRoot $result
+                    $banner.Text=switch($plan.mode){
+                        'runtime'{'يوجد استرداد لمكونات التشغيل؛ اختر استكمال الاسترداد.'}
+                        'manager'{'يوجد استرداد لمدير الصيانة؛ اختر استكمال الاسترداد.'}
+                        'lan'{'يوجد استكمال لاستعادة الشبكة السابقة؛ اختر استكمال الاسترداد.'}
+                        'support'{'حالة الصيانة غير مكتملة أو غير مؤكدة. احفظ تقرير الدعم؛ لا تعِد التثبيت أو تحذف البيانات.'}
+                        default{if($result.open_shifts -gt 0){'يمكن الفحص والتنزيل الآن. أغلق الورديات قبل التثبيت.'}else{'حالة النظام محدّثة.'}}
+                    }
                 }
                 'Check'{
                     $u.offer=$null;$u.delivery=$null;$u.verify=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
@@ -934,6 +979,14 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     FinishCenterTimeline $banner.Text 'done'
                     $u.restartRequested=$true
                     $form.Close();return
+                }
+                {$_ -in @('RecoverManager','ResumeLan')}{
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
+                    if(-not $ack){$u.status=$null;$banner.Text='لم يتم تأكيد الاسترداد. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text;break}
+                    $banner.Text=if($action -ceq 'ResumeLan'){'تم استعادة الشبكة المحلية بالشهادة السابقة.'}elseif($rs -ceq 'committed'){'تم تأكيد المدير الحالي. جارٍ إعادة فتح مركز الصيانة.'}else{'تم إغلاق عملية تحديث المدير دون تغيير النسخة السابقة.'}
+                    FinishCenterTimeline $banner.Text 'done'
+                    if($action -ceq 'RecoverManager' -and $rs -ceq 'committed'){$u.restartRequested=$true;$form.Close();return}
+                    $detail.Text=$banner.Text;StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النظام بعد الاسترداد…'
                 }
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{
                     $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
@@ -971,10 +1024,19 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         })
         $apply.Add_Click({
             if(-not $apply.Enabled){return}
-            if(RuntimeRecoveryAvailable){
-                if([Windows.Forms.MessageBox]::Show($form,'سيستكمل النظام عملية الاسترداد المحمية دون إعادة التثبيت. هل تعتمد المتابعة؟','استكمال الاسترداد','YesNo','Warning','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'RuntimeRecover' @{} 'جارٍ استكمال الاسترداد الآمن…'}
+            $observed=Get-PosCenterRecoveryPlan $InstallRoot $u.status
+            if($observed.mode -cne $u.recoveryPlan.mode -or $observed.transaction -cne $u.recoveryPlan.transaction){$banner.Text='تغيرت حالة الصيانة. حدّث الحالة قبل المتابعة.';RefreshControls;return}
+            if($observed.action){
+                $question=switch($observed.mode){'manager'{'سيتم استكمال استرداد مدير الصيانة وفق السجل المحمي، دون استعادة قاعدة البيانات.'};'lan'{'سيتم استعادة اتصال الشبكة المحلي السابق بالشهادة نفسها بعد التحقق، دون استعادة قاعدة البيانات.'};'runtime'{'سيستكمل النظام استرداد مكونات التشغيل طبقًا للسجل المحمي.'}}
+                if([Windows.Forms.MessageBox]::Show($form,($question+' هل تعتمد المتابعة؟'),'استكمال الاسترداد','YesNo','Warning','Button2','RightAlign,RtlReading') -eq 'Yes'){
+                    $fresh=Get-PosCenterRecoveryPlan $InstallRoot $u.status
+                    if($fresh.action -cne $observed.action -or $fresh.transaction -cne $observed.transaction){$banner.Text='تغيرت حالة الصيانة. حدّث الحالة قبل المتابعة.';RefreshControls;return}
+                    $u.recoveryExpected=$fresh.transaction
+                    StartCenter $fresh.action @{ConfirmMaintenance=$true} 'جارٍ استكمال الاسترداد الآمن…'
+                }
                 return
             }
+            if($observed.mode -cne 'none'){RefreshControls;return}
             if($u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -eq 'manager'){
                 if([Windows.Forms.MessageBox]::Show($form,"سيتم تحديث مدير الصيانة إلى $($u.verify.version) فقط. بعد اكتماله سيغلق المركز ويعيد فتح نفسه تلقائيًا. لا يتم تغيير التطبيق أو قاعدة البيانات. هل تعتمد التحديث؟",'تأكيد تحديث مدير الصيانة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'ManagerUpdate' @{PackageDirectory=$u.delivery} 'جارٍ تحديث مدير الصيانة…'}
                 return
@@ -1006,7 +1068,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 if([IO.Path]::GetFullPath($d.FileName).StartsWith($InstallRoot+'\',[StringComparison]::OrdinalIgnoreCase)){$banner.Text='اختر مكانًا خارج مجلد تثبيت النظام.';return}
                 # Explicit allowlist: never raw exception, paths, credentials, URLs, SQL or financial records.
                 $snapshot=Get-PosCenterSupportSnapshot $InstallRoot
-                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;last_failure=$snapshot.last_failure;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=$snapshot.recent_events}
+                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;last_failure=$snapshot.last_failure;recovery_mode=(Get-PosCenterRecoveryPlan $InstallRoot $u.status).mode;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=$snapshot.recent_events}
                 [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
             }}finally{$d.Dispose()}
         })
@@ -1052,7 +1114,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             RefreshControls;if($apply.Enabled -or $backupButton.Enabled){throw 'Open shifts did not disable destructive maintenance controls.'}
             $u.verify=[pscustomobject]@{package_type='manager';payload_verified=$true}
             RefreshControls;if(-not $apply.Enabled -or $backupButton.Enabled){throw 'Independent verified manager update should not block an open sales shift.'}
-            $u.status.pending=$true;RefreshControls;if($apply.Enabled){throw 'Manager update must never bypass pending maintenance protection.'}
+            $u.status.pending=$true;RefreshControls;if($apply.Enabled -or $check.Enabled -or $import.Enabled -or $download.Enabled -or $enroll.Enabled){throw 'Unknown pending maintenance must block new operations.'}
             $u.status.pending=$false;$u.verify=$null
             $u.status.open_shifts=0;RefreshControls;if(-not $apply.Enabled){throw 'Verified package with closed shift should offer explicit confirmation.'}
             $u.busy=$true;$u.action='Apply';RefreshControls;if($apply.Enabled -or $check.Enabled -or $cancel.Enabled){throw 'Busy apply does not block duplicate or cancellation.'}
