@@ -61,6 +61,65 @@ function Assert-PosGatewayPath([string]$Path){
         if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Gateway credentials require Administrators/SYSTEM-only ACL.'}
     }
 }
+# Persistent, bounded, administrator-only diagnostic records. Never serialize raw
+# exceptions, command arguments, URLs, paths, credentials or financial data.
+function Get-PosCenterSupportCode([Exception]$ErrorObject){
+    $rules=[ordered]@{
+        archive_range_length='Invalid download range or length\.'; archive_digest='Download digest mismatch|Cached gateway bytes do not match';
+        archive_interrupted='Download interrupted|Download time limit'; archive_size='Download exceeds declared size|Invalid partial download size';
+        delivery_inventory='Exact regular application delivery files required|Exact runtime delivery inventory|Exact manager delivery inventory';
+        delivery_copy='Delivery copy changed|Previously downloaded delivery changed|Existing delivery differs';
+        native_php_failed='php\.exe failed \(exit [0-9]+\)'; native_timeout='Native program timed out';
+        gateway_authorization='Download authorization unavailable|Grant differs from requested artifact|Invalid grant path';
+        compatibility='compatible|schema|catalog|replay|manager version'; capacity='space|disk';
+        permission='administrator|access|lock|being used'; pending='maintenance|recover|pending';
+        network='timeout|unavailable|connection'; open_shift='shift|وردية'
+    }
+    for($e=$ErrorObject;$e;$e=$e.InnerException){foreach($k in $rules.Keys){if($e.Message -match $rules[$k]){return [string]$k}}}
+    'unknown_failure'
+}
+function Get-PosCenterSupportDirectory([string]$Root,[switch]$Create){
+    $control=Join-Path $Root 'control';Assert-PosGatewayPath $control
+    $dir=Join-Path $control 'support-events'
+    if(-not(Test-Path -LiteralPath $dir)){if(-not $Create){return $null};[void](New-Item -ItemType Directory -Path $dir -ErrorAction Stop)}
+    Assert-PosGatewayPath $dir
+    if(-not (Get-Item -LiteralPath $dir -Force).PSIsContainer){throw 'Protected support directory invalid.'}
+    $dir
+}
+function Write-PosCenterSupportEvent([string]$Root,[string]$Id,[string]$Operation,[string]$State,[string]$Code){
+    try{
+        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
+        $dir=Get-PosCenterSupportDirectory $Root -Create
+        $time=[DateTime]::UtcNow
+        $name=$time.ToString('yyyyMMddHHmmssfffffff',[Globalization.CultureInfo]::InvariantCulture)+'-'+[guid]::NewGuid().ToString('N')+'.json'
+        $path=Join-Path $dir $name;$tmp=Join-Path $dir ('.new-'+[guid]::NewGuid().ToString('N'))
+        $record=[ordered]@{format=1;time_utc=$time.ToString('o');operation_id=$Id;operation=$Operation;state=$State;code=$Code}
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($record|ConvertTo-Json -Compress))
+        try{
+            $f=[IO.File]::Open($tmp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try{$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
+            Assert-PosGatewayPath $tmp;[IO.File]::Move($tmp,$path);Assert-PosGatewayPath $path
+        }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
+        # Bound disk use. Only files matching our exact diagnostic naming pattern
+        # inside the verified ACL are eligible; never touch other control data.
+        $all=@(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$'}|Sort-Object Name -Descending)
+        foreach($old in @($all|Select-Object -Skip 256)){Assert-PosGatewayPath $old.FullName;Remove-Item -LiteralPath $old.FullName -Force}
+        $true
+    }catch{$false}
+}
+function Read-PosCenterSupportEvents([string]$Root){
+    try{
+        $dir=Get-PosCenterSupportDirectory $Root;if(-not $dir){return}
+        foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First 128)){
+            try{
+                Assert-PosGatewayPath $f.FullName;$v=[IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
+                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
+                [pscustomobject]@{format=1;time_utc=[string]$v.time_utc;operation_id=[string]$v.operation_id;operation=[string]$v.operation;state=[string]$v.state;code=[string]$v.code}
+            }catch{}
+        }
+    }catch{}
+}
+
 function New-PosGatewayToken{
     $bytes=New-Object byte[] 32;$rng=[Security.Cryptography.RandomNumberGenerator]::Create()
     try{$rng.GetBytes($bytes);([BitConverter]::ToString($bytes)).Replace('-','').ToLowerInvariant()}finally{$rng.Dispose();[Array]::Clear($bytes,0,$bytes.Length)}
@@ -594,7 +653,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -771,6 +830,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
             if($u.busy){return}
             if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
+            $u.supportId=[guid]::NewGuid().ToString('N');$u.lastAttempt=$Action
+            if(-not(Write-PosCenterSupportEvent $InstallRoot $u.supportId $Action 'started' 'none')){$u.supportLogHealthy=$false}
             $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;BeginCenterTimeline $Action $Message;RefreshControls
             $u.worker=[PowerShell]::Create()
             [void]$u.worker.AddScript({
@@ -778,7 +839,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $ErrorActionPreference='Stop';$WarningPreference='SilentlyContinue'
                 & $FixedLauncher -InstallRoot $Root -Action $Mode @Parameters
             }.ToString()).AddArgument($Launcher).AddArgument($InstallRoot).AddArgument($Action).AddArgument($Parameters)
-            try{$u.async=$u.worker.BeginInvoke()}catch{$u.worker.Dispose();$u.worker=$null;$u.busy=$false;$banner.Text='تعذر بدء العملية.';RefreshControls}
+            try{$u.async=$u.worker.BeginInvoke()}catch{$u.worker.Dispose();$u.worker=$null;$u.busy=$false;$banner.Text='تعذر بدء العملية.';if(-not(Write-PosCenterSupportEvent $InstallRoot $u.supportId $Action 'failed' 'start_failed')){$u.supportLogHealthy=$false};RefreshControls}
         }
         $timer=New-Object Windows.Forms.Timer;$timer.Interval=250
         $timer.Add_Tick({
@@ -799,16 +860,32 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
             if($u.stop -and -not $u.stop.IsCompleted){return}
             ObserveCenterTimeline -Final
-            $action=$u.action;$result=$null;$failure=$null
+            $action=$u.action;$supportId=$u.supportId;$result=$null;$failure=$null;$failureCode='unknown_failure'
             try{
                 $out=$u.worker.EndInvoke($u.async)
                 if($u.worker.HadErrors){throw $u.worker.Streams.Error[0]}
                 $result=($out|Out-String)|ConvertFrom-Json -ErrorAction Stop
-            }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failure=ErrorText $_.Exception.Message}
+            }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
-            if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
-            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
+            if($u.cancelled){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'cancelled' 'none')){$u.supportLogHealthy=$false};$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
+            if($failure){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
+            $recordState='attention';$recordCode='unconfirmed_result'
+            $rs=if($result -and $result.PSObject.Properties['state']){[string]$result.state}else{''}
+            if($rs -in @('aborted','restart_required','not_connected')){$recordCode=$rs}
+            $ack=switch($action){
+                'CenterStatus'{$rs -ceq 'center_status'}
+                'Check'{$rs -ceq 'verified_catalog'}
+                {$_ -in @('Download','Import')}{($rs -cin @('verified_download','verified_import')) -and (-not $result.active)}
+                'ManagerUpdate'{Test-PosCenterManagerCommit $result $u.verify}
+                {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{$rs -cin @('application_update_complete','committed')}
+                'Backup'{$result -and $result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'}
+                'Enroll'{$rs -cin @('enrolled','already_enrolled')}
+                'RotateCredential'{$rs -ceq 'rotated'}
+                default{$false}
+            }
+            if($ack){$recordState='done';$recordCode='none'}
+            if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action $recordState $recordCode)){$u.supportLogHealthy=$false}
             switch($action){
                 'CenterStatus'{
                     $u.status=$result
@@ -918,7 +995,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             try{if($d.ShowDialog($form) -eq 'OK'){
                 if([IO.Path]::GetFullPath($d.FileName).StartsWith($InstallRoot+'\',[StringComparison]::OrdinalIgnoreCase)){$banner.Text='اختر مكانًا خارج مجلد تثبيت النظام.';return}
                 # Explicit allowlist: never raw exception, paths, credentials, URLs, SQL or financial records.
-                $report=[ordered]@{format=1;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.last_result;message=$u.error;status=$u.status}
+                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=@(Read-PosCenterSupportEvents $InstallRoot)}
                 [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
             }}finally{$d.Dispose()}
         })
