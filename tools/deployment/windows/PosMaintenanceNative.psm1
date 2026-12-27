@@ -465,11 +465,35 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
 }
 Export-ModuleMember -Function Assert-PosApplicationDeliveryCapacity,Assert-PosGatewayPath,New-PosGatewayToken,Get-PosGatewayDigest,Test-PosGatewayOrigin,Write-PosGatewayIdentity,Read-PosGatewayIdentity,Invoke-PosGatewayEnrollment,Invoke-PosGatewayRotation,Receive-PosGatewayFile,Invoke-PosGatewayMaintenance,Import-PosRuntimeDelivery,Import-PosManagerDelivery,Get-PosGatewayRemainingBytes,Get-PosGatewayDeliveryCopyBytes
 
+# Read only the protected local installation identity. This is presentation
+# metadata, not a replacement for the fixed launcher's trust or status checks.
+function ConvertTo-PosCenterInstance([object]$State){
+    if(-not $State -or $State.format -ne 1 -or $State.state -cne 'ready_local_only'){throw 'Installation identity is not ready.'}
+    $apache=[string]$State.apache_service;$db=[string]$State.mariadb_service
+    if($apache -cnotmatch '^([A-Za-z][A-Za-z0-9_-]{0,24})-Apache$'){throw 'Invalid local service identity.'}
+    $prefix=$Matches[1]
+    if($db -cne ($prefix+'-MariaDB')){throw 'Local service prefix differs.'}
+    $url=[string]$State.url
+    if($url -cnotmatch '^http://127\.0\.0\.1:([1-9][0-9]{0,4})/$'){throw 'Invalid local POS endpoint.'}
+    $port=[int]$Matches[1];if($port -lt 1 -or $port -gt 65535){throw 'Invalid local POS port.'}
+    [pscustomobject]@{name=$prefix;http_port=$port}
+}
+function Get-PosCenterInstance([string]$InstallRoot){
+    $record=Join-Path $InstallRoot 'control\installed.json'
+    try{
+        Assert-PosGatewayPath $record
+        $file=Get-Item -LiteralPath $record -Force
+        if($file.PSIsContainer -or $file.Length -lt 1 -or $file.Length -gt 65536){throw 'Invalid installed record.'}
+        ConvertTo-PosCenterInstance ([IO.File]::ReadAllText($file.FullName)|ConvertFrom-Json)
+    }catch{ $null } # Never guess another port or expose a private path.
+}
+
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
     Assert-PosGatewayPath (Join-Path $InstallRoot 'control')
     Assert-PosGatewayPath $Launcher
     if($LayoutProbe -and ($env:GITHUB_ACTIONS -ne 'true' -or $InstallRoot -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID))){throw 'Layout probe is restricted to the disposable Windows lab.'}
+    $instance=Get-PosCenterInstance $InstallRoot
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     $lease=[IO.File]::Open((Join-Path $InstallRoot 'control\.center-window.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
@@ -478,7 +502,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         [Windows.Forms.Application]::EnableVisualStyles()
         $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@()}
         $form=New-Object Windows.Forms.Form
-        $form.Text='إدارة وصيانة POS';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
+        $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
         $form.BackColor=[Drawing.Color]::FromArgb(241,245,243)
         $screen=[Windows.Forms.Screen]::PrimaryScreen;$area=if($screen){$screen.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
@@ -496,7 +520,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         [void]$layout.Controls.Add((Label 'مركز الصيانة والتحديث' 20 $green))
         [void]$layout.Controls.Add((Label 'نظامك المحلي يعمل دون إنترنت. لا يبدأ التثبيت إلا بعد التحقق وموافقة المسؤول.' 11 $muted))
         [void]$layout.Controls.Add((Label 'حالة النظام' 13 $green))
-        $status=Label 'جارٍ قراءة حالة النظام…' 11 $dark;$status.BackColor=[Drawing.Color]::White;$status.Padding=[Windows.Forms.Padding]::new(12);[void]$layout.Controls.Add($status)
+        $initialStatus=if($instance){"النسخة: $($instance.name) | المنفذ المحلي: $($instance.http_port)"}else{'جارٍ قراءة حالة النظام…'}
+        $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::White;$status.Padding=[Windows.Forms.Padding]::new(12);[void]$layout.Controls.Add($status)
         [void]$layout.Controls.Add((Label 'التحديثات' 13 $green))
         $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 11 $green;[void]$layout.Controls.Add($banner)
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
@@ -539,7 +564,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $channel=switch -CaseSensitive ([string]$r.domain){'beta'{'تجريبية (Beta)'} 'stable'{'مستقرة (Stable)'} default{'غير معروفة'}}
             $rt=if($r.runtime){Ltr "PHP $($r.runtime.php)  •  Apache $($r.runtime.apache)  •  MariaDB $($r.runtime.mariadb)  •  VC++ $($r.runtime.vc)"}else{'غير متاحة'}
             $shift=if($null -eq $r.open_shifts){'غير متاح'}else{Ltr ([string]$r.open_shifts)}
-            $status.Text="الخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
+            $identityLine=if($instance){"النسخة: $(Ltr ([string]$instance.name))     |     المنفذ المحلي: $(Ltr ([string]$instance.http_port))"}else{'النسخة والمنفذ المحلي: غير متاحين'}
+            $status.Text="$identityLine`r`nالخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
         }
         function RuntimeRecoveryAvailable{
             $u.status -and $u.status.PSObject.Properties['runtime_pending'] -and [bool]$u.status.runtime_pending
@@ -808,6 +834,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }
             WaitCenterProbe 'CenterStatus'
             if($u.status.state -cne 'center_status' -or -not $u.status.http_ready -or -not $check.Enabled){throw 'Center event did not display current healthy status.'}
+            if($instance -and ($form.Text -notlike ('*'+$instance.name+'*'+$instance.http_port+'*') -or $status.Text -notlike ('*'+$instance.name+'*') -or $status.Text -notlike ('*'+$instance.http_port+'*'))){throw 'Maintenance center instance label missing.'}
             if($status.Text -notmatch 'قناة التحديث: تجريبية' -or $status.Text -notmatch 'مدير الصيانة:' -or $status.Text -notmatch [regex]::Escape([string][char]0x200e) -or $status.Text -match ('['+[char]0x2066+'-'+[char]0x2069+']')){throw 'Arabic status or isolated version presentation missing.'}
             if($env:POS_CENTER_LAYOUT_SCREENSHOT -ceq 'true' -and $env:GITHUB_ACTIONS -ceq 'true' -and $u.status.application -ceq 'fixture' -and -not $u.status.gateway_configured){
                 # The focused CI fixture contains only synthetic status. Capture
