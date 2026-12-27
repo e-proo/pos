@@ -116,11 +116,6 @@ jobs:
           cp .env.example .env
           sed -i 's/production/development/g' .env
 
-      - name: Update commit hash
-        run: |
-          SHORT_SHA="${{ steps.version.outputs.short-sha }}"
-          sed -i "s/commit_sha1 = 'dev'/commit_sha1 = '$SHORT_SHA'/g" app/Config/OSPOS.php
-
       - name: Build frontend assets
         run: npm run build
 
@@ -145,6 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node tools/acceptance/pos-contract-checkout.mjs
           mkdir -p "$RUNNER_TEMP/pos-candidate-build" "$RUNNER_TEMP/pos-candidate-upload"
           php tools/deployment/pos-application-package.php build "$PWD" "$VERSION" "$GITHUB_SHA" "$SEQUENCE" "$RUNNER_TEMP/pos-candidate-build" "$(git show -s --format=%ct "$GITHUB_SHA")" > "$RUNNER_TEMP/pos-candidate-result.json"
           DIRECTORY=$(php -r '$d=json_decode(file_get_contents($argv[1]),true,flags:JSON_THROW_ON_ERROR); if(!$d["unsigned"]||!$d["approval_required"]) exit(1); echo $d["directory"];' "$RUNNER_TEMP/pos-candidate-result.json")
@@ -158,6 +154,11 @@ jobs:
           path: ${{ runner.temp }}/pos-candidate-upload/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Update commit hash for legacy distribution only
+        run: |
+          SHORT_SHA="${{ steps.version.outputs.short-sha }}"
+          sed -i "s/commit_sha1 = 'dev'/commit_sha1 = '$SHORT_SHA'/g" app/Config/OSPOS.php
 
       - name: Create distribution archives
         run: |
