@@ -518,6 +518,70 @@ function Start-PosCenterReplacement([string]$InstallRoot,[string]$Launcher){
     try{if($child.WaitForExit(1500)){throw 'Replacement center ended before opening.'}}finally{$child.Dispose()}
 }
 
+# Read-only presentation from the protected transaction journal. These
+# observations neither authorize nor advance any maintenance transition.
+function Get-PosCenterMilestone([string]$State){
+    switch -CaseSensitive ($State){
+        'prepared'{@{key=$State;text='تم تجهيز خطة التحديث.';kind='done'}}
+        'maintenance_closed'{@{key=$State;text='تم تأمين عمليات البيع خلال الصيانة.';kind='done'}}
+        'backup_verified'{@{key=$State;text='تم إنشاء النسخة الاحتياطية والتحقق من سلامتها.';kind='done'}}
+        'candidate_restored'{@{key=$State;text='تم تجهيز نسخة البيانات المعزولة.';kind='done'}}
+        'candidate_migrated'{@{key=$State;text='تم تجهيز بيانات الإصدار المرشح.';kind='done'}}
+        'candidate_healthy'{@{key=$State;text='اجتاز الإصدار المرشح فحص السلامة.';kind='done'}}
+        'probe_verified'{@{key=$State;text='اجتاز مكوّن التشغيل فحص التوافق.';kind='done'}}
+        'switching'{@{key=$State;text='جارٍ تبديل الإصدار بعد الفحص.';kind='working'}}
+        'switched_locked'{@{key=$State;text='تم تبديل الإصدار؛ جارٍ التحقق النهائي.';kind='working'}}
+        'committed'{@{key=$State;text='سُجل اعتماد الإصدار؛ جارٍ تأكيد النتيجة.';kind='working'}}
+        'rollback_pending'{@{key=$State;text='جارٍ استعادة الإصدار السابق بأمان.';kind='warning'}}
+        'rolled_back_locked'{@{key=$State;text='استعيد الإصدار السابق؛ جارٍ فحص التشغيل.';kind='warning'}}
+        'aborted'{@{key=$State;text='سُجل التراجع؛ جارٍ تأكيد حالة النظام.';kind='warning'}}
+    }
+}
+function Read-PosCenterSmallRecord([string]$Path){
+    Assert-PosGatewayPath $Path
+    $f=Get-Item -LiteralPath $Path -Force
+    if($f.PSIsContainer -or $f.Length -lt 1 -or $f.Length -gt 65536){throw 'Unexpected progress record.'}
+    [IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
+}
+function Get-PosCenterObservedMilestones([string]$Root,[string]$Action,[string]$Expected,[string[]]$Existing,[DateTimeOffset]$Started){
+    $control=Join-Path $Root 'control'
+    try{
+        Assert-PosGatewayPath $control
+        if($Action -ceq 'ManagerUpdate'){
+            $path=Join-Path $control 'manager-pending.json'
+            if(Test-Path -LiteralPath $path){$p=Read-PosCenterSmallRecord $path;if($Expected -and $p.next.manager_release -ceq $Expected){return @{key='manager_prepared';text='تم تجهيز ملفات مدير الصيانة؛ جارٍ فحص الإصدار.';kind='done'}}}
+            return
+        }
+        if($Action -ceq 'Backup'){
+            $path=Join-Path $control 'backup-pending.json'
+            if(Test-Path -LiteralPath $path){$p=Read-PosCenterSmallRecord $path;if([DateTimeOffset]::Parse($p.started_utc) -ge $Started.AddSeconds(-2)){return @{key='backup_started';text='بدأت عملية النسخ المحمية للنسخة الحالية.';kind='working'}}}
+            return
+        }
+        if($Action -ceq 'Apply'){
+            if(-not $Expected){return}
+            $dirs=@(Get-ChildItem -LiteralPath $control -Directory -Force|Where-Object{$_.Name -cmatch '^[a-f0-9]{32}$' -and $_.Name -cnotin $Existing}|Select-Object -First 2)
+            if($dirs.Count -ne 1){return}
+            $dir=$dirs[0].FullName
+        }elseif($Action -cin @('RuntimeApply','RuntimeRecover')){
+            $p=Read-PosCenterSmallRecord (Join-Path $control 'runtime-pending.json')
+            if([string]$p.transaction -cnotmatch '^[a-f0-9]{32}$' -or ($Action -ceq 'RuntimeApply' -and (-not $Expected -or $p.candidate_id -cne $Expected))){return}
+            $dir=Join-Path $control ('runtime-work-'+$p.transaction)
+        }else{return}
+        Assert-PosGatewayPath $dir
+        $files=@(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{6}\.json$'}|Sort-Object Name|Select-Object -First 32)
+        if($files.Count -lt 1 -or $files.Count -ge 32){return}
+        $events=@()
+        foreach($file in $files){
+            $e=Read-PosCenterSmallRecord $file.FullName
+            if($Action -ceq 'Apply'){
+                if($e.candidate.id -cne $Expected -or [DateTimeOffset]::Parse($e.time_utc) -lt $Started.AddSeconds(-2)){return}
+            }elseif($e.transaction -cne $p.transaction){return}
+            $events+=@(Get-PosCenterMilestone ([string]$e.state))
+        }
+        $events
+    }catch{} # Missing/uncertain progress must never block maintenance.
+}
+
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
     Assert-PosGatewayPath (Join-Path $InstallRoot 'control')
@@ -530,7 +594,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelineDetails='';timelineText='';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -556,7 +620,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 11 $green;[void]$layout.Controls.Add($banner)
         $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
         [void]$layout.Controls.Add($selector)
-        $detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=110;$detail.RightToLeft='Yes'
+        [void]$layout.Controls.Add((Label 'تفاصيل الإصدار ومراحل العمل' 11 $muted))
+        $detail=New-Object Windows.Forms.RichTextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=155;$detail.RightToLeft='Yes';$detail.DetectUrls=$false
         $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.TabStop=$false;$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
         [void]$layout.Controls.Add($detail)
         $progress=New-Object Windows.Forms.ProgressBar;$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=0;$progress.Dock='Top';$progress.Height=10;[void]$layout.Controls.Add($progress)
@@ -660,10 +725,53 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 default{'تعذر إكمال العملية بأمان. حدّث الحالة أو أرسل تقرير الدعم.'}
             }
         }
+        function RenderCenterTimeline{
+            if(-not $u.timelineAction){return}
+            $detail.Clear()
+            foreach($entry in $u.timeline){
+                $detail.SelectionStart=$detail.TextLength
+                $detail.SelectionColor=switch($entry.kind){'done'{$green} 'warning'{$warning} 'error'{[Drawing.Color]::Firebrick} default{$muted}}
+                $tag=switch($entry.kind){'done'{'تم'} 'warning'{'تنبيه'} 'error'{'تعثر'} default{'جارٍ'}}
+                $detail.AppendText("[$tag] $($entry.text)`r`n")
+            }
+            if($u.timelineDetails){
+                $detail.SelectionStart=$detail.TextLength;$detail.SelectionColor=$dark
+                $detail.AppendText("`r`nالتفاصيل:`r`n$($u.timelineDetails)")
+            }
+            $u.timelineText=$detail.Text
+            $detail.SelectionStart=$detail.TextLength;$detail.ScrollToCaret()
+        }
+        function AddCenterTimeline([string]$Key,[string]$Text,[string]$Kind){
+            if(-not $u.timelineAction -or @($u.timeline|Where-Object{$_.key -ceq $Key}).Count){return}
+            $u.timeline+=@([pscustomobject]@{key=$Key;text=$Text;kind=$Kind})
+            RenderCenterTimeline
+        }
+        function BeginCenterTimeline([string]$Action,[string]$Message){
+            if($Action -ceq 'CenterStatus'){return}
+            $u.timeline=@();$u.timelineAction=$Action;$u.timelineDetails='';$u.timelineText='';$u.timelineExpected=''
+            if($u.verify -and $u.verify.PSObject.Properties['id']){$u.timelineExpected=[string]$u.verify.id}
+            $u.timelineStarted=[DateTimeOffset]::UtcNow;$u.timelineNextRead=$u.timelineStarted
+            $u.timelineExisting=@()
+            if($Action -ceq 'Apply'){try{$u.timelineExisting=@(Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'control') -Directory -Force|Where-Object{$_.Name -cmatch '^[a-f0-9]{32}$'}|ForEach-Object Name)}catch{}}
+            AddCenterTimeline 'started' $Message 'working'
+        }
+        function ObserveCenterTimeline([switch]$Final){
+            if(-not $u.timelineAction -or $u.timelineAction -cnotin @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Backup')){return}
+            if(-not $Final -and [DateTimeOffset]::UtcNow -lt $u.timelineNextRead){return}
+            $u.timelineNextRead=[DateTimeOffset]::UtcNow.AddMilliseconds(750)
+            foreach($e in @(Get-PosCenterObservedMilestones $InstallRoot $u.timelineAction $u.timelineExpected $u.timelineExisting $u.timelineStarted)){if($e){AddCenterTimeline ([string]$e.key) ([string]$e.text) ([string]$e.kind)}}
+        }
+        function FinishCenterTimeline([string]$Message,[string]$Kind,[switch]$KeepDetails){
+            if(-not $u.timelineAction){return}
+            if($KeepDetails -and $detail.Text -cne $u.timelineText){$u.timelineDetails=$detail.Text}
+            AddCenterTimeline 'result' $Message $Kind
+            $detail.SelectionStart=0;$detail.ScrollToCaret()
+            $u.timelineAction=''
+        }
         function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
             if($u.busy){return}
             if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
-            $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;RefreshControls
+            $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;BeginCenterTimeline $Action $Message;RefreshControls
             $u.worker=[PowerShell]::Create()
             [void]$u.worker.AddScript({
                 param($FixedLauncher,$Root,$Mode,$Parameters)
@@ -676,19 +784,21 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $timer.Add_Tick({
             if(-not $u.async){return}
             if(-not $u.async.IsCompleted){
+                ObserveCenterTimeline
                 if($u.action -eq 'Download' -and $u.offer -and $u.offer.archive_sha256 -cmatch '^[a-f0-9]{64}$'){
                     try{
                         $part=Join-Path $InstallRoot ('control\gateway-cache\'+$u.offer.archive_sha256+'.part')
                         if(Test-Path -LiteralPath $part){
                             Assert-PosGatewayPath $part
                             $progress.Style='Continuous';$progress.Value=[Math]::Min(100,[int](100*(Get-Item -LiteralPath $part).Length/$u.offer.archive_bytes))
-                            if(-not $u.cancelled){$banner.Text="تنزيل الحزمة: $($progress.Value)% — يمكنك متابعة المبيعات."}
+                            if(-not $u.cancelled){$banner.Text="تنزيل الحزمة: $($progress.Value)% — يمكنك متابعة المبيعات.";if($progress.Value -gt 0){AddCenterTimeline 'download_bytes' 'بدأ استلام بيانات الحزمة؛ النسبة المعروضة من الحجم الفعلي.' 'working'}}
                         }
                     }catch{}
                 }
                 return
             }
             if($u.stop -and -not $u.stop.IsCompleted){return}
+            ObserveCenterTimeline -Final
             $action=$u.action;$result=$null;$failure=$null
             try{
                 $out=$u.worker.EndInvoke($u.async)
@@ -696,8 +806,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $result=($out|Out-String)|ConvertFrom-Json -ErrorAction Stop
             }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failure=ErrorText $_.Exception.Message}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
-            if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';RefreshControls;return}
-            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};RefreshControls;return}
+            if($u.cancelled){$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
+            if($failure){$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
             switch($action){
                 'CenterStatus'{
@@ -734,6 +844,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
                     if(-not(Test-PosCenterManagerCommit $result $expected)){$banner.Text='لم يتأكد اكتمال تحديث مدير الصيانة. راجع الحالة أو تواصل مع الدعم.';$detail.Text=$banner.Text;break}
                     $banner.Text='تم التحديث بنجاح. جارٍ إعادة فتح مركز الصيانة تلقائيًا…';$detail.Text=$banner.Text
+                    FinishCenterTimeline $banner.Text 'done'
                     $u.restartRequested=$true
                     $form.Close();return
                 }
@@ -749,6 +860,18 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 'Backup'{$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}
                 'RotateCredential'{$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
                 'Enroll'{$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}
+            }
+            if($action -ne 'CenterStatus' -and $u.timelineAction){
+                $outcomeKind='warning';$outcomeText=$banner.Text
+                switch($action){
+                    'Check'{if($result.state -ceq 'verified_catalog'){$outcomeKind='done';$outcomeText='تم التحقق من بيان الإصدارات الموقّع.'}}
+                    {$_ -cin @('Download','Import')}{if($result.state -cin @('verified_download','verified_import') -and -not $result.active){$outcomeKind='done';$outcomeText='الحزمة جاهزة بعد التحقق؛ لم يتغير التثبيت المحلي.'}}
+                    {$_ -cin @('Apply','RuntimeApply','RuntimeRecover')}{if($result.state -cin @('application_update_complete','committed')){$outcomeKind='done';$outcomeText='اكتملت عملية التحديث وتأكيد النتيجة.'}elseif($result.state -ceq 'aborted'){$outcomeText='تمت استعادة الإصدار السابق.'}elseif($result.state -ceq 'restart_required'){$outcomeText='يلزم إعادة تشغيل Windows يدويًا لاستكمال الاسترداد.'}}
+                    'Backup'{if($result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'){$outcomeKind='done';$outcomeText='تم إنشاء النسخة المشفرة والتحقق منها.'}}
+                    'Enroll'{$outcomeKind='done';$outcomeText='تم تسجيل الجهاز بنجاح.'}
+                    'RotateCredential'{$outcomeKind='done';$outcomeText='تم تجديد اعتماد الجهاز بنجاح.'}
+                }
+                FinishCenterTimeline $outcomeText $outcomeKind -KeepDetails
             }
             RefreshControls
         })
@@ -910,6 +1033,13 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 Write-Host 'PASS real WinForms signed offer, interrupted download, retained partial bytes, resumed verified delivery and explicit apply gate.'
             }
             $probeResult=[pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;manager_first_preview=$managerFirstPreview;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
+            if($env:POS_CENTER_PROGRESS_PROBE -ceq 'true'){
+                if($detail -isnot [Windows.Forms.RichTextBox] -or $detail.Text -notmatch 'غير مسجل' -or $detail.Text -notmatch 'تنبيه'){throw 'Offline operation history must be truthful and visible.'}
+                $u.verify=[pscustomobject]@{package_type='application';payload_verified=$true;id=('3.4.5-beta.probe-'+('b'*40));version='3.4.5-beta.probe';sequence=2}
+                StartCenter 'Apply' @{PackageDirectory='fixture-progress';ConfirmMaintenance=$true} 'اختبار مراحل العمل…'
+                WaitCenterIdle
+                if($u.error -or $detail.Text -notmatch 'تم إنشاء النسخة الاحتياطية' -or $detail.Text -notmatch 'اجتاز الإصدار المرشح' -or $detail.Text -notmatch 'اكتملت عملية التحديث' -or $detail.Text -match '100%'){throw 'Actual journal milestones not rendered correctly.'}
+            }
             if($env:POS_CENTER_RESTART_PROBE -ceq 'true'){
                 $candidateId='2.1.0-'+('a'*40)
                 function RestartFixtureOffer{[pscustomobject]@{package_type='manager';payload_verified=$true;id=$candidateId;version='2.1.0';sequence=3}}
