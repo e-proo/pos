@@ -80,3 +80,17 @@ test('guarded local owner provisioning generates independent tokens, supports in
  assert.equal((await changeOwnerCredential(s.store,status,now+2)).account.active,0);
  assert.equal((await s.fetch(req('/v1/owner/overview',b.token,{after:null}))).status,401);
 });
+
+test('owner search spans pages, retains beta-only scope and exact literal identifiers',async()=>{
+ const s=await setup(),get=body=>s.fetch(req('/v1/owner/overview',own,body));
+ for(let i=0;i<55;i++)await s.store.run('INSERT INTO customers VALUES(?,?,?)','stg-customer-bulk-'+String(i).padStart(3,'0'),1,'beta');
+ for(const id of ['stg-customer-z_last','stg-customer-zxlast'])await s.store.run('INSERT INTO customers VALUES(?,?,?)',id,1,'beta');
+ for(const [id,channel] of [['stg-customer-z-stable','stable'],['real-customer-z','beta']])await assert.rejects(s.store.run('INSERT INTO customers VALUES(?,?,?)',id,1,channel));
+ const a=await (await get({after:null,search:'stg-customer-bulk-'})).json();assert.equal(a.customers.items.length,50);
+ const b=await (await get({after:a.customers.next,search:'stg-customer-bulk-'})).json();assert.equal(b.customers.items.length,5);assert.equal(b.customers.next,null);
+ const c=await (await get({after:null,search:'stg-customer-z_'})).json();assert.deepEqual(c.customers.items.map(x=>x.id),['stg-customer-z_last']);
+ const d=await (await get({after:null,search:'stg-customer-z'})).json();assert.deepEqual(d.customers.items.map(x=>x.id),['stg-customer-z_last','stg-customer-zxlast']);
+ assert.deepEqual((await (await get({after:null,search:'real-customer'})).json()).customers.items,[]);
+ for(const bad of [42,'%','A','a b','a'.repeat(78),''])assert.equal((await get({after:null,search:bad})).status,400);
+ assert.equal((await get({after:null,search:'stg-customer-',channel:'stable'})).status,400);
+});

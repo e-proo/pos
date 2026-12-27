@@ -58,3 +58,29 @@ test('bounded pagination and invalid request denial',async()=>{
  for(const b of [{customer:'c-a'},data("x' OR 1=1"),data(null,null,'dev-a'),{...data(),role:'owner'}])assert.equal((await s.fetch(request('/v1/support/overview',owner,b))).status,400);
  assert.equal((await s.fetch(request('/v1/support/overview?token=secret',owner,data()))).status,404);
 });
+
+test('prefix search reaches later pages without extending support scope or interpreting wildcards',async()=>{
+ const s=await setup(),get=(token,body)=>s.fetch(request('/v1/support/overview',token,body));
+ for(let i=0;i<55;i++)await s.store.run('INSERT INTO customers VALUES(?,?,?)','bulk-'+String(i).padStart(3,'0'),1,'beta');
+ for(const id of ['bulk_match-one','bulkXmatch-two','zz-last'])await s.store.run('INSERT INTO customers VALUES(?,?,?)',id,1,'beta');
+ const first=await (await get(owner,data())).json();assert(!first.customers.items.some(x=>x.id==='zz-last'));
+ const last=await (await get(owner,{...data(),customer_search:'zz-'})).json();assert.deepEqual(last.customers.items.map(x=>x.id),['zz-last']);
+ const literal=await (await get(owner,{...data(),customer_search:'bulk_match'})).json();assert.deepEqual(literal.customers.items.map(x=>x.id),['bulk_match-one']);
+ const filtered=await (await get(owner,{...data(),customer_search:'bulk-'})).json();assert.equal(filtered.customers.items.length,50);
+ const next=await (await get(owner,{...data(null,filtered.customers.next),customer_search:'bulk-'})).json();assert.equal(next.customers.items.length,5);assert.equal(next.customers.next,null);
+ assert.deepEqual((await (await get(scopedA,{...data(),customer_search:'zz-'})).json()).customers.items,[]);
+ assert.equal((await get(scopedA,{...data('c-b'),customer_search:'c-b'})).status,404);
+ for(const q of ['','%','a b',"x' OR 1=1",'a'.repeat(101),42])assert.equal((await get(owner,{...data(),customer_search:q})).status,400);
+ assert.equal((await get(owner,{...data(),device_search:'dev-'})).status,400);
+});
+
+test('device prefix search is constrained to the explicitly selected customer',async()=>{
+ const s=await setup(),get=(token,body)=>s.fetch(request('/v1/support/overview',token,body));
+ for(let i=0;i<105;i++){const id='bulk-dev-'+String(i).padStart(3,'0');await s.store.run('INSERT INTO devices(id,customer_id,credential_hash,channel,active,cohort,created,expires) VALUES(?,?,?,?,1,0,?,?)',id,'c-a',await sha256(id),'beta',now-1,now+3600);}
+ const a=await (await get(scopedA,{...data('c-a'),device_search:'bulk-dev-104'})).json();assert.deepEqual(a.devices.items.map(d=>d.id),['bulk-dev-104']);
+ const filtered=await (await get(owner,{...data('c-a'),device_search:'bulk-dev-'})).json();assert.equal(filtered.devices.items.length,100);
+ const next=await (await get(owner,{...data('c-a',null,filtered.devices.next),device_search:'bulk-dev-'})).json();assert.equal(next.devices.items.length,5);assert.equal(next.devices.next,null);
+ const b=await (await get(scopedB,{...data('c-b'),device_search:'bulk-dev-'})).json();assert.deepEqual(b.devices.items,[]);
+ assert.equal((await get(scopedB,{...data('c-a'),device_search:'bulk-dev-104'})).status,404);
+ assert.equal((await get(owner,{...data('c-a'),device_search:'%'})).status,400);
+});
