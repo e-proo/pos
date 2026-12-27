@@ -488,6 +488,36 @@ function Get-PosCenterInstance([string]$InstallRoot){
     }catch{ $null } # Never guess another port or expose a private path.
 }
 
+# Only a confirmed, exact manager commit may request an automatic restart.
+# This excludes application/runtime updates and the distinct Windows reboot state.
+function Test-PosCenterManagerCommit([object]$Result,[object]$Expected){
+    try{
+        return [bool]($Expected.package_type -ceq 'manager' -and $Expected.payload_verified -eq $true -and
+            [string]$Expected.id -cmatch '^[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{40}$' -and
+            $Result.state -ceq 'committed' -and $Result.manager.active -eq $true -and
+            $Result.manager.id -ceq $Expected.id -and $Result.manager.version -ceq $Expected.version -and
+            [int]$Result.manager.sequence -eq [int]$Expected.sequence)
+    }catch{return $false}
+}
+function Start-PosCenterReplacement([string]$InstallRoot,[string]$Launcher){
+    $root=(Resolve-Path -LiteralPath $InstallRoot).ProviderPath
+    $fixed=Join-Path $root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
+    $actual=(Resolve-Path -LiteralPath $Launcher).ProviderPath
+    $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if($actual -ine $fixed -or -not(Test-Path -LiteralPath $ps -PathType Leaf)){throw 'Verified fixed center launcher unavailable.'}
+    foreach($path in @($root,$fixed,$ps)){if($path -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$'){throw 'Unsafe center replacement path.'}}
+    Assert-PosGatewayPath (Join-Path $root 'bootstrap')
+    Assert-PosGatewayPath (Split-Path -Parent $fixed)
+    Assert-PosGatewayPath $fixed
+    # This is called only AFTER the old form, worker and exclusive center
+    # lease have been disposed. Inherit the current administrator token.
+    # Never invoke a candidate-supplied executable, shell command, or URL.
+    $args="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File $fixed -InstallRoot $root -Action Center"
+    $child=Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -PassThru
+    if(-not $child){throw 'Replacement center process did not start.'}
+    try{if($child.WaitForExit(1500)){throw 'Replacement center ended before opening.'}}finally{$child.Dispose()}
+}
+
 # The desktop owns presentation only; the fixed protected CLI remains the sole operation boundary.
 function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switch]$LayoutProbe){
     Assert-PosGatewayPath (Join-Path $InstallRoot 'control')
@@ -500,7 +530,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@()}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';busy=$false;offers=@();restartRequested=$false}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -696,13 +726,15 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 {$_ -in @('Download','Import')}{
                     if($result.state -notin @('verified_download','verified_import') -or $result.active){$banner.Text='لم يتم التحقق من الحزمة.';break}
                     $u.delivery=[string]$result.delivery;$u.verify=$result;$banner.Text='الحزمة جاهزة ومتحقق منها. لم يتغير النظام المحلي.'
-                    $instruction=if($result.PSObject.Properties['package_type'] -and $result.package_type -ceq 'manager'){'تحديث المدير مستقل ولا يوقف البيع. أكّد التثبيت ثم أعد فتح مركز الصيانة.'}else{'يلزم إغلاق الورديات والتأكيد قبل التثبيت.'}
+                    $instruction=if($result.PSObject.Properties['package_type'] -and $result.package_type -ceq 'manager'){'تحديث المدير مستقل ولا يوقف البيع. بعد اكتمال التحديث سيعيد مركز الصيانة فتح نفسه تلقائيًا.'}else{'يلزم إغلاق الورديات والتأكيد قبل التثبيت.'}
                     $detail.Text="$(RuntimeLabel $result) — الإصدار: $($result.version)`r`nالحجم: $([Math]::Round($result.archive_bytes/1MB,2)) ميغابايت`r`n$(SpaceText $result)`r`n$($result.notes)`r`n$instruction"
                 }
                 'ManagerUpdate'{
-                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@()
-                    if($result.state -ne 'committed'){$banner.Text='راجع نتيجة تحديث مدير الصيانة مع المسؤول.';break}
-                    [void][Windows.Forms.MessageBox]::Show($form,'تم تحديث مدير الصيانة بنجاح. أعد فتح مركز الصيانة من الاختصار ثم افحص تحديثات التطبيق. لم يتم تغيير نظام البيع.','اكتمل تحديث مدير الصيانة','OK','Information','Button1','RightAlign,RtlReading')
+                    $expected=$u.verify
+                    $u.delivery=$null;$u.verify=$null;$u.offer=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
+                    if(-not(Test-PosCenterManagerCommit $result $expected)){$banner.Text='لم يتأكد اكتمال تحديث مدير الصيانة. راجع الحالة أو تواصل مع الدعم.';$detail.Text=$banner.Text;break}
+                    $banner.Text='تم التحديث بنجاح. جارٍ إعادة فتح مركز الصيانة تلقائيًا…';$detail.Text=$banner.Text
+                    $u.restartRequested=$true
                     $form.Close();return
                 }
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{
@@ -734,7 +766,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 return
             }
             if($u.verify.PSObject.Properties['package_type'] -and $u.verify.package_type -eq 'manager'){
-                if([Windows.Forms.MessageBox]::Show($form,"سيتم تحديث مدير الصيانة إلى $($u.verify.version) فقط. لا يتم تغيير التطبيق أو قاعدة البيانات. هل تعتمد التحديث؟",'تأكيد تحديث مدير الصيانة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'ManagerUpdate' @{PackageDirectory=$u.delivery} 'جارٍ تحديث مدير الصيانة…'}
+                if([Windows.Forms.MessageBox]::Show($form,"سيتم تحديث مدير الصيانة إلى $($u.verify.version) فقط. بعد اكتماله سيغلق المركز ويعيد فتح نفسه تلقائيًا. لا يتم تغيير التطبيق أو قاعدة البيانات. هل تعتمد التحديث؟",'تأكيد تحديث مدير الصيانة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'ManagerUpdate' @{PackageDirectory=$u.delivery} 'جارٍ تحديث مدير الصيانة…'}
                 return
             }
             $ok=[Windows.Forms.MessageBox]::Show($form,"سيتم تثبيت الإصدار $($u.verify.version) بعد النسخ الاحتياطي والفحص. تأكد من إغلاق الورديات؛ قد يتوقف البيع مؤقتًا. هل تعتمد التثبيت؟",'تأكيد إدارة الصيانة','YesNo','Warning','Button2','RightAlign,RtlReading')
@@ -877,10 +909,28 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $verified=$u.verify;$online=$true
                 Write-Host 'PASS real WinForms signed offer, interrupted download, retained partial bytes, resumed verified delivery and explicit apply gate.'
             }
-            $form.Close()
-            return [pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;manager_first_preview=$managerFirstPreview;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
+            $probeResult=[pscustomobject]@{layout=$probes;unverified_apply_denied=$true;open_shift_blocked=$true;busy_apply_blocked=$true;background_status=$true;offline_check=$offline;online_resume=$online;manager_first_preview=$managerFirstPreview;partial_bytes=$partialBytes;verified_delivery=$verified;busy_close_blocked=$true}
+            if($env:POS_CENTER_RESTART_PROBE -ceq 'true'){
+                $candidateId='2.1.0-'+('a'*40)
+                function RestartFixtureOffer{[pscustomobject]@{package_type='manager';payload_verified=$true;id=$candidateId;version='2.1.0';sequence=3}}
+                $u.verify=RestartFixtureOffer;StartCenter 'ManagerUpdate' @{PackageDirectory='fixture-denied'} 'اختبار رفض التحديث…'
+                WaitCenterProbe 'ManagerUpdate'
+                if($u.restartRequested -or $form.IsDisposed -or -not $form.Visible){throw 'Uncommitted manager update closed the center.'}
+                $u.verify=RestartFixtureOffer;StartCenter 'ManagerUpdate' @{PackageDirectory='fixture-committed'} 'اختبار إعادة الفتح…'
+                WaitCenterProbe 'ManagerUpdate'
+                if(-not $u.restartRequested){throw 'Exact committed manager did not request replacement.'}
+                # The real replacement is started after finally disposes the lease.
+            }else{$form.Close();return $probeResult}
         }
-        $timer.Start();[void]$form.ShowDialog()
+        if(-not $LayoutProbe){$timer.Start();[void]$form.ShowDialog()}
     }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}
+    if($u.restartRequested){
+        try{Start-PosCenterReplacement $InstallRoot $Launcher}
+        catch{
+            if($LayoutProbe){throw}
+            [void][Windows.Forms.MessageBox]::Show('تم تثبيت التحديث، لكن تعذر فتح مركز الصيانة تلقائيًا. افتحه من اختصار مركز الصيانة؛ نظام البيع لم يتوقف.','مركز الصيانة','OK','Warning','Button1','RightAlign,RtlReading')
+        }
+    }
+    if($LayoutProbe){return $probeResult}
 }
 Export-ModuleMember -Function Show-PosMaintenanceCenter
