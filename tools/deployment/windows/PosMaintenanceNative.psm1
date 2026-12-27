@@ -718,26 +718,48 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91);$warning=[Drawing.Color]::FromArgb(133,75,20);$disabled=[Drawing.Color]::FromArgb(230,235,232)
         [void]$layout.Controls.Add((Label 'مركز الصيانة والتحديث' 20 $green))
-        [void]$layout.Controls.Add((Label 'نظامك المحلي يعمل دون إنترنت. لا يبدأ التثبيت إلا بعد التحقق وموافقة المسؤول.' 11 $muted))
-        [void]$layout.Controls.Add((Label 'حالة النظام' 13 $green))
-        $initialStatus=if($instance){"النسخة: $($instance.name) | المنفذ المحلي: $($instance.http_port)"}else{'جارٍ قراءة حالة النظام…'}
-        $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::White;$status.Padding=[Windows.Forms.Padding]::new(12);[void]$layout.Controls.Add($status)
-        [void]$layout.Controls.Add((Label 'التحديثات' 13 $green))
-        $banner=Label 'جاهز للفحص أو الاستيراد من ملف التحديث.' 11 $green;[void]$layout.Controls.Add($banner)
-        $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
-        [void]$layout.Controls.Add($selector)
-        [void]$layout.Controls.Add((Label 'تفاصيل الإصدار ومراحل العمل' 11 $muted))
-        $detail=New-Object Windows.Forms.RichTextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=155;$detail.RightToLeft='Yes';$detail.DetectUrls=$false
-        $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.TabStop=$false;$detail.Text='تظهر تفاصيل الإصدار الموقعة هنا.'
-        [void]$layout.Controls.Add($detail)
+        $identityHeader=Label $(if($instance){'النسخة: '+$instance.name+'  |  المنفذ: '+$instance.http_port}else{'نظام نقاط البيع المحلي'}) 10 $muted
+        [void]$layout.Controls.Add($identityHeader)
+        # The global banner and timeline remain visible for all operations;
+        # commands are organized by intent into five independent workspaces.
+        $banner=Label 'جارٍ قراءة حالة النظام…' 11 $green;[void]$layout.Controls.Add($banner)
         $progress=New-Object Windows.Forms.ProgressBar;$progress.Style='Marquee';$progress.MarqueeAnimationSpeed=0;$progress.Dock='Top';$progress.Height=10;[void]$layout.Controls.Add($progress)
-        function ActionRow{
-            $panel=New-Object Windows.Forms.FlowLayoutPanel;$panel.Dock='Top';$panel.AutoSize=$true;$panel.AutoSizeMode='GrowAndShrink';$panel.WrapContents=$true
-            # The RTL container already mirrors the flow. Avoid reversing it twice.
-            $panel.RightToLeft='Yes';$panel.FlowDirection='LeftToRight'
-            [void]$layout.Controls.Add($panel);$panel
+        $tabs=New-Object Windows.Forms.TabControl;$tabs.Dock='Top';$tabs.Height=285;$tabs.RightToLeft='Yes';$tabs.RightToLeftLayout=$true;$tabs.Multiline=$true;$tabs.Padding=[Drawing.Point]::new(12,7)
+        [void]$layout.Controls.Add($tabs)
+        function NewCenterPage([string]$Name){
+            $page=New-Object Windows.Forms.TabPage;$page.Text=$Name;$page.AutoScroll=$true;$page.Padding=[Windows.Forms.Padding]::new(8);$page.BackColor=[Drawing.Color]::White
+            $body=New-Object Windows.Forms.TableLayoutPanel;$body.Dock='Top';$body.AutoSize=$true;$body.AutoSizeMode='GrowAndShrink';$body.ColumnCount=1
+            [void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100));$body.Padding=[Windows.Forms.Padding]::new(8)
+            $page.Controls.Add($body);[void]$tabs.TabPages.Add($page)
+            [pscustomobject]@{page=$page;body=$body}
         }
-        $row=ActionRow
+        $overviewPage=NewCenterPage 'الحالة'
+        $updatePage=NewCenterPage 'التحديثات'
+        $backupPage=NewCenterPage 'النسخ الاحتياطي'
+        $devicePage=NewCenterPage 'الجهاز'
+        $supportPage=NewCenterPage 'الدعم'
+        $pages=@($overviewPage,$updatePage,$backupPage,$devicePage,$supportPage)
+        [void]$overviewPage.body.Controls.Add((Label 'ملخص حالة النظام' 14 $green))
+        $initialStatus=if($instance){"النسخة: $($instance.name) | المنفذ المحلي: $($instance.http_port)"}else{'جارٍ قراءة حالة النظام…'}
+        $status=Label $initialStatus 11 $dark;$status.BackColor=[Drawing.Color]::FromArgb(240,247,243);$status.Padding=[Windows.Forms.Padding]::new(12);[void]$overviewPage.body.Controls.Add($status)
+        [void]$updatePage.body.Controls.Add((Label 'فحص وتثبيت التحديثات الموقعة' 14 $green))
+        [void]$updatePage.body.Controls.Add((Label 'افحص عبر الإنترنت أو استورد حزمة USB موثوقة. لا يبدأ التثبيت قبل التحقق وموافقتك.' 10 $muted))
+        $selector=New-Object Windows.Forms.ComboBox;$selector.DropDownStyle='DropDownList';$selector.Dock='Top';$selector.RightToLeft='Yes';$selector.Visible=$false;$selector.DisplayMember='label'
+        [void]$updatePage.body.Controls.Add($selector)
+        [void]$backupPage.body.Controls.Add((Label 'النسخ الاحتياطي للبيانات' 14 $green))
+        $backupState=Label 'آخر نسخة موثقة: جارٍ الفحص…' 11 $dark;[void]$backupPage.body.Controls.Add($backupState)
+        [void]$backupPage.body.Controls.Add((Label 'أغلق الورديات قبل النسخ. احفظ النسخة المشفرة ومفتاح الاسترداد في مكانين منفصلين.' 10 $muted))
+        [void]$devicePage.body.Controls.Add((Label 'تسجيل هذا الجهاز' 14 $green))
+        $deviceState=Label 'حالة التسجيل: جارٍ الفحص…' 11 $dark;[void]$devicePage.body.Controls.Add($deviceState)
+        [void]$devicePage.body.Controls.Add((Label 'التسجيل مطلوب للتحديث عبر الإنترنت فقط. البيع المحلي يستمر دون اتصال.' 10 $muted))
+        [void]$supportPage.body.Controls.Add((Label 'الدعم والتشخيص' 14 $green))
+        [void]$supportPage.body.Controls.Add((Label 'احفظ تقريرًا مختصرًا وآمنًا يتضمن الحالة وآخر عطل ومراحل العمليات دون كلمات مرور أو بيانات مالية.' 11 $muted))
+        function ActionRow([object]$Parent){
+            $panel=New-Object Windows.Forms.FlowLayoutPanel;$panel.Dock='Top';$panel.AutoSize=$true;$panel.AutoSizeMode='GrowAndShrink';$panel.WrapContents=$true
+            $panel.RightToLeft='Yes';$panel.FlowDirection='LeftToRight'
+            [void]$Parent.Controls.Add($panel);$panel
+        }
+        $systemRow=ActionRow $overviewPage.body;$row=ActionRow $updatePage.body;$backupRow=ActionRow $backupPage.body;$deviceRow=ActionRow $devicePage.body;$supportRow=ActionRow $supportPage.body
         function Button([Windows.Forms.FlowLayoutPanel]$Panel,[string]$Text,[bool]$Primary){
             $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(120,44)
             $b.Padding=[Windows.Forms.Padding]::new(10,4,10,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.RightToLeft='Yes'
@@ -745,12 +767,15 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $b.BackColor=if($Primary){$green}else{[Drawing.Color]::White};$b.ForeColor=if($Primary){[Drawing.Color]::White}else{$dark}
             [void]$Panel.Controls.Add($b);$b
         }
+        $refresh=Button $systemRow 'تحديث حالة النظام' $false
         $check=Button $row 'فحص التحديثات' $true;$import=Button $row 'استيراد حزمة محلية (USB)' $false;$download=Button $row 'تنزيل / استئناف' $false
         $apply=Button $row 'تثبيت التحديث' $true;$cancel=Button $row 'إيقاف التنزيل' $false
-        [void]$layout.Controls.Add((Label 'أدوات الصيانة والدعم' 13 $green))
-        $toolsRow=ActionRow
-        $refresh=Button $toolsRow 'تحديث حالة النظام' $false;$backupButton=Button $toolsRow 'نسخ احتياطي' $false;$enroll=Button $toolsRow 'تسجيل / تجديد الجهاز' $false;$support=Button $toolsRow 'تقرير الدعم' $false
-        $rows=@($row,$toolsRow)
+        $backupButton=Button $backupRow 'إنشاء نسخة احتياطية' $true;$enroll=Button $deviceRow 'تسجيل / تجديد الجهاز' $true;$support=Button $supportRow 'حفظ تقرير الدعم' $true
+        $rows=@($systemRow,$row,$backupRow,$deviceRow,$supportRow)
+        [void]$layout.Controls.Add((Label 'تفاصيل الإجراء ومراحل العمل' 11 $muted))
+        $detail=New-Object Windows.Forms.RichTextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=134;$detail.RightToLeft='Yes';$detail.DetectUrls=$false
+        $detail.BackColor=[Drawing.Color]::White;$detail.ForeColor=$dark;$detail.BorderStyle='FixedSingle';$detail.TabStop=$false;$detail.Text='تظهر هنا تفاصيل الإجراء الجاري أو نتيجة آخر عملية.'
+        [void]$layout.Controls.Add($detail)
         function Ltr([string]$Text){
             # Legacy native WinForms/GDI renders LRI/PDI as visible glyphs on
             # some Windows versions. Use the older invisible LTR mark.
@@ -766,6 +791,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $rt=if($r.runtime){Ltr "PHP $($r.runtime.php)  •  Apache $($r.runtime.apache)  •  MariaDB $($r.runtime.mariadb)  •  VC++ $($r.runtime.vc)"}else{'غير متاحة'}
             $shift=if($null -eq $r.open_shifts){'غير متاح'}else{Ltr ([string]$r.open_shifts)}
             $identityLine=if($instance){"النسخة: $(Ltr ([string]$instance.name))     |     المنفذ المحلي: $(Ltr ([string]$instance.http_port))"}else{'النسخة والمنفذ المحلي: غير متاحين'}
+            $backupState.Text="آخر نسخة موثقة: $backup";$deviceState.Text=if($r.gateway_configured){'حالة التسجيل: الجهاز مسجل'}else{'حالة التسجيل: الجهاز غير مسجل'}
             $status.Text="$identityLine`r`nالخدمات: $services     |     الورديات المفتوحة: $shift`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt`r`nآخر نسخة احتياطية: $backup     |     آخر فحص: $last"
         }
         function CapacityReady([object]$Offer){
@@ -939,6 +965,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $u.status=$result
                     RenderStatus
                     $plan=Get-PosCenterRecoveryPlan $InstallRoot $result
+                    if($plan.action -and $tabs.SelectedTab -eq $overviewPage.page){$tabs.SelectedTab=$updatePage.page}
                     $banner.Text=switch($plan.mode){
                         'runtime'{'يوجد استرداد لمكونات التشغيل؛ اختر استكمال الاسترداد.'}
                         'manager'{'يوجد استرداد لمدير الصيانة؛ اختر استكمال الاسترداد.'}
@@ -1073,23 +1100,31 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }}finally{$d.Dispose()}
         })
         function SizeCenterLayout{
-            # AutoSize is needed vertically, but an unconstrained FlowLayoutPanel
-            # chooses its preferred width instead of wrapping to the actual viewport.
+            # Constrain each independent scrollable page to the actual viewport
+            # so RTL action groups wrap rather than overflowing at high DPI.
             $viewport=[Math]::Max(240,$form.ClientSize.Width-[Windows.Forms.SystemInformation]::VerticalScrollBarWidth-4)
-            $layout.MaximumSize=[Drawing.Size]::new($viewport,0)
-            $layout.MinimumSize=[Drawing.Size]::new($viewport,0)
-            $layout.Width=$viewport
-            $contentWidth=[Math]::Max(200,$viewport-$layout.Padding.Horizontal-$row.Margin.Horizontal)
-            foreach($panel in $rows){$panel.MaximumSize=[Drawing.Size]::new($contentWidth,0);$panel.MinimumSize=[Drawing.Size]::new($contentWidth,0);$panel.Width=$contentWidth}
-            foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){
-                $l.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$contentWidth-$l.Margin.Horizontal),0)
+            $layout.MaximumSize=[Drawing.Size]::new($viewport,0);$layout.MinimumSize=[Drawing.Size]::new($viewport,0);$layout.Width=$viewport
+            $contentWidth=[Math]::Max(200,$viewport-$layout.Padding.Horizontal)
+            $tabs.Width=[Math]::Max(200,$contentWidth-$tabs.Margin.Horizontal)
+            $factor=[Math]::Max(1,$check.MinimumSize.Height/44.0)
+            $tabs.Height=[Math]::Min([int](340*$factor),[Math]::Max([int](246*$factor),[int]($form.ClientSize.Height*0.52)))
+            $tabs.PerformLayout()
+            $pageWidth=[Math]::Max(180,$tabs.DisplayRectangle.Width-24-[Windows.Forms.SystemInformation]::VerticalScrollBarWidth)
+            foreach($pg in $pages){
+                $pg.body.MaximumSize=[Drawing.Size]::new($pageWidth,0);$pg.body.MinimumSize=[Drawing.Size]::new($pageWidth,0);$pg.body.Width=$pageWidth
+                foreach($l in @($pg.body.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){$l.MaximumSize=[Drawing.Size]::new([Math]::Max(160,$pageWidth-$pg.body.Padding.Horizontal-$l.Margin.Horizontal),0)}
+                $pg.body.PerformLayout()
             }
-            $layout.PerformLayout();foreach($panel in $rows){$panel.PerformLayout()}
+            $actionWidth=[Math]::Max(160,$pageWidth-30)
+            foreach($panel in $rows){$panel.MaximumSize=[Drawing.Size]::new($actionWidth,0);$panel.MinimumSize=[Drawing.Size]::new($actionWidth,0);$panel.Width=$actionWidth;$panel.PerformLayout()}
+            foreach($l in @($layout.Controls|Where-Object{$_ -is [Windows.Forms.Label]})){$l.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$contentWidth-$l.Margin.Horizontal),0)}
+            $layout.PerformLayout()
         }
         $form.Add_Resize({SizeCenterLayout})
+        $tabs.Add_SelectedIndexChanged({SizeCenterLayout})
         SizeCenterLayout
         $form.Add_FormClosing({param($sender,$e);if($u.busy){$e.Cancel=$true;$banner.Text='انتظر انتهاء العملية الحالية قبل إغلاق المركز.'}})
-        $form.Add_Shown({$form.ActiveControl=$check;StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
+        $form.Add_Shown({$form.ActiveControl=$refresh;StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
         RefreshControls
         if($LayoutProbe){
             # Construct the real controls and exercise their layout at six simulated screen/DPI combinations.
@@ -1098,7 +1133,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             foreach($factor in @(1,2)){
                 if($factor -eq 2){$form.Scale([Drawing.SizeF]::new(2,2))}
                 foreach($width in @(1024,1366,1920)){
-                    $form.ClientSize=[Drawing.Size]::new($width-48,680);SizeCenterLayout;$form.PerformLayout();$layout.PerformLayout();foreach($panel in $rows){$panel.PerformLayout()}
+                    $form.ClientSize=[Drawing.Size]::new($width-48,680);foreach($pg in $pages){$tabs.SelectedTab=$pg.page;SizeCenterLayout;$form.PerformLayout();$layout.PerformLayout();$pg.body.PerformLayout()};$tabs.SelectedTab=$overviewPage.page;foreach($panel in $rows){$panel.PerformLayout()}
                     $buttons=@($rows|ForEach-Object{$_.Controls|Where-Object{$_ -is [Windows.Forms.Button]}})
                     $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($_.Parent.ClientSize.Width+2) -or $_.Top -lt 0 -or $_.Bottom -gt ($_.Parent.ClientSize.Height+2)}).Count
                     $minHeight=($buttons|Measure-Object Height -Minimum).Minimum
@@ -1106,8 +1141,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     if(-not $form.RightToLeftLayout -or $buttons.Count -ne 9 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
                     if($apply.Enabled -or $download.Enabled){throw 'Unverified update controls must be disabled.'}
                     if($apply.BackColor -ne $disabled -or $download.BackColor -ne $disabled){throw 'Disabled action styling is misleading.'}
-                    if($row.Controls.Count -ne 5 -or $toolsRow.Controls.Count -ne 4 -or $check.Parent -ne $row -or $backupButton.Parent -ne $toolsRow -or $status.TextAlign -ne 'MiddleLeft'){throw 'Arabic action groups or mirrored text alignment missing.'}
-                    $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false}
+                    if($tabs.TabPages.Count -ne 5 -or $row.Controls.Count -ne 5 -or $systemRow.Controls.Count -ne 1 -or $backupRow.Controls.Count -ne 1 -or $deviceRow.Controls.Count -ne 1 -or $supportRow.Controls.Count -ne 1 -or $check.Parent -ne $row -or $backupButton.Parent -ne $backupRow -or $enroll.Parent -ne $deviceRow -or $support.Parent -ne $supportRow -or $status.Parent -ne $overviewPage.body -or $status.TextAlign -ne 'MiddleLeft'){throw 'Independent Arabic workspaces or mirrored status missing.'}
+                    $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false;workspaces=5}
                 }
             }
             $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
@@ -1150,7 +1185,11 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $form.PerformLayout();[Windows.Forms.Application]::DoEvents()
                 $preview=[Drawing.Bitmap]::new($form.Width,$form.Height)
                 try{$form.DrawToBitmap($preview,[Drawing.Rectangle]::new(0,0,$preview.Width,$preview.Height));$preview.Save((Join-Path $env:RUNNER_TEMP 'pos-center-ui-preview.png'),[Drawing.Imaging.ImageFormat]::Png)}finally{$preview.Dispose()}
+                for($ti=1;$ti -lt $pages.Count;$ti++){$tabs.SelectedIndex=$ti;SizeCenterLayout;$form.PerformLayout();[Windows.Forms.Application]::DoEvents();$shot=[Drawing.Bitmap]::new($form.Width,$form.Height);try{$form.DrawToBitmap($shot,[Drawing.Rectangle]::new(0,0,$shot.Width,$shot.Height));$shot.Save((Join-Path $env:RUNNER_TEMP ('pos-center-ui-tab-'+$ti+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$shot.Dispose()}}
+                $tabs.SelectedTab=$overviewPage.page
             }
+            $tabs.SelectedTab=$updatePage.page;[Windows.Forms.Application]::DoEvents()
+            if(-not $check.Visible -or $backupButton.Visible -or $support.Visible -or $enroll.Visible){throw 'Tabs expose unrelated operations.'}
             $check.PerformClick();WaitCenterProbe 'Check'
             $offline=$false;$online=$false;$managerFirstPreview=$false;$partialBytes=0;$verified=$null
             if(-not $u.status.gateway_configured){
