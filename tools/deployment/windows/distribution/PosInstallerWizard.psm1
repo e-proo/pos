@@ -40,7 +40,8 @@ function Test-PosWizardTrust([string]$Bundle,[string]$RuntimePin,[string]$Publis
 }
 function Test-PosWizardDestination([string]$Root,[string]$Prefix,[int]$HttpPort,[int]$DatabasePort){
     if($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw 'windows_x64'}
-    $path=[IO.Path]::GetFullPath($Root).TrimEnd([char]'\')
+    if([string]::IsNullOrWhiteSpace($Root) -or $Root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_-]+(?:\\[A-Za-z0-9_-]+)*\\?$'){throw 'destination_new'}
+    try{$path=[IO.Path]::GetFullPath($Root).TrimEnd([char]'\')}catch{throw 'destination_new'}
     if($path -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_-]+(?:\\[A-Za-z0-9_-]+)*$' -or $path.Length -gt 90 -or (Test-Path -LiteralPath $path)){throw 'destination_new'}
     $parentPath=Split-Path -Parent $path
     if(-not(Test-Path -LiteralPath $parentPath -PathType Container)){throw 'destination_parent'}
@@ -252,6 +253,8 @@ function Get-PosWizardError([string]$Code){
         '^backup_separate_media$'{'اختر النسخة المشفرة ومفتاحها من وسيطين منفصلين خارج قرص التثبيت.';break}
         '^backup_unverified$'{'تعذر مطابقة النسخة المشفرة ومفتاح الاسترداد مع آخر نسخة موثقة. لم تبدأ الإزالة.';break}
         '^lab_removal_unconfirmed$'{'لم يتم تأكيد الإزالة. احفظ ملفاتك الخارجية وراجع الدعم؛ لا تكرر الحذف يدويًا.';break}
+        '^prepared_profile_invalid$|^preflight_invalid$'{'تعذر تأكيد بيانات الحزمة أو نتيجة الفحص. أعد فحص الحزمة من مصدر معتمد.';break}
+        '^center_not_ready$'{'لم يتم تأكيد جاهزية النظام ومركز الصيانة. لا تعِد التثبيت فوق المسار الحالي؛ راجع الدعم.';break}
         '^pin_required$|^pin_mismatch$'{'البصمة غير صحيحة أو غير متطابقة. استخدم البصمة المعتمدة من المطور، وليس من الحزمة نفسها.';break}
         '^file_missing$|^file_invalid$|^delivery_invalid$|^manager_missing$|^manager_invalid$'{'ملفات التثبيت أو حزمة مركز الصيانة ناقصة أو غير صالحة.';break}
         '^destination_new$|^destination_parent$|^path_link$'{'اختر مسارًا محليًا قصيرًا وجديدًا داخل مجلد أب موجود، دون روابط أو مجلد سابق.';break}

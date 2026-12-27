@@ -72,19 +72,19 @@ try{
         if($preparedTrust.release -cne $delivery.release -or $preparedTrust.domain -cne $(if($delivery.lab_only){'beta'}else{'stable'})){throw 'prepared_profile_invalid'}
     }
 }
-catch{if($LayoutProbe){throw};[void][Windows.Forms.MessageBox]::Show('حزمة التثبيت ناقصة أو لا تطابق بيانات الإصدار. لا تستخدمها.','نظام نقاط البيع');return}
+catch{if($LayoutProbe){throw};[void][Windows.Forms.MessageBox]::Show('حزمة التثبيت ناقصة أو لا تطابق بيانات الإصدار. لا تستخدمها.','نظام نقاط البيع');exit 21}
 $lab=[bool]$delivery.lab_only
-$u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;pins=$null;dest=$null;params=$null;complete=$false;result=$null;locked=$false;step=''}
+$u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;pins=$null;dest=$null;params=$null;complete=$false;result=$null;locked=$false;step='';mode='';advanced=$false;failed=$false}
 $form=New-Object Windows.Forms.Form
 $form.Text='معالج تثبيت نظام نقاط البيع';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true;$form.StartPosition='CenterScreen';$form.Font=[Drawing.Font]::new('Segoe UI',11);$form.AutoScaleMode='Dpi';$form.BackColor=$paper
 $primary=[Windows.Forms.Screen]::PrimaryScreen;$screen=if($primary){$primary.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
 $form.Size=[Drawing.Size]::new([Math]::Min(860,$screen.Width-30),[Math]::Min(740,$screen.Height-36))
 $form.MinimumSize=[Drawing.Size]::new([Math]::Min(530,$screen.Width-20),[Math]::Min(440,$screen.Height-20))
 function Label([string]$Text,[int]$Size=11,[Drawing.Color]$Color=$dark){
-    $l=New-Object Windows.Forms.Label;$l.Text=$Text;$l.AutoSize=$true;$l.Font=[Drawing.Font]::new('Segoe UI',$Size);$l.ForeColor=$Color;$l.Padding=[Windows.Forms.Padding]::new(3,5,3,5);$l.Dock='Top';$l.TextAlign='MiddleRight';$l
+    $l=New-Object Windows.Forms.Label;$l.Text=$Text;$l.AutoSize=$true;$l.Font=[Drawing.Font]::new('Segoe UI',$Size);$l.ForeColor=$Color;$l.Padding=[Windows.Forms.Padding]::new(3,5,3,5);$l.Dock='Top';$l.TextAlign='MiddleLeft';$l
 }
 function Button([string]$Text,[bool]$Primary){
-    $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(110,44);$b.Padding=[Windows.Forms.Padding]::new(12,4,12,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.BackColor=if($Primary){$green}else{$white};$b.ForeColor=if($Primary){$white}else{$dark};$b
+    $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AccessibleName=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(110,44);$b.Padding=[Windows.Forms.Padding]::new(12,4,12,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.BackColor=if($Primary){$green}else{$white};$b.ForeColor=if($Primary){$white}else{$dark};$b
 }
 $outer=New-Object Windows.Forms.TableLayoutPanel;$outer.Dock='Fill';$outer.ColumnCount=1;$outer.RowCount=3;[void]$outer.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
 [void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'))
@@ -107,7 +107,7 @@ function NewPage{
 }
 function AddField([object]$Page,[string]$Caption,[string]$Value='', [switch]$Password){
     [void]$Page.Controls.Add((Label $Caption))
-    $t=New-Object Windows.Forms.TextBox;$t.Dock='Top';$t.Margin=[Windows.Forms.Padding]::new(4,1,4,7);$t.RightToLeft='No';$t.Text=$Value
+    $t=New-Object Windows.Forms.TextBox;$t.Dock='Top';$t.Margin=[Windows.Forms.Padding]::new(4,1,4,7);$t.RightToLeft='No';$t.Text=$Value;$t.AccessibleName=$Caption
     if($Password){$t.UseSystemPasswordChar=$true;$t.MaxLength=72}
     [void]$Page.Controls.Add($t);$t
 }
@@ -277,7 +277,9 @@ function ShowExistingDialog([switch]$Probe){
 }
 $p1=NewPage;$pages+=,$p1
 [void]$p1.Controls.Add((Label 'التحقق من مصدر الحزمة' 15 $green))
+[void]$p1.Controls.Add((Label 'إذا كان النظام مثبتًا، افتح الإدارة والفحص بدل إنشاء تركيب جديد.' 10 $muted))
 $existing=Button 'إدارة تركيب موجود' $false;$existing.Dock='Top';[void]$p1.Controls.Add($existing)
+[void]$p1.Controls.Add((Label 'تثبيت جديد' 15 $green))
 $existing.Add_Click({if(-not $u.busy -and -not $LayoutProbe){ShowExistingDialog}})
 if($preparedMode){
     [void]$p1.Controls.Add((Label 'تم التحقق من الحزمة وبياناتها' 16 $green))
@@ -293,40 +295,83 @@ if($preparedMode){
     $manager=AddPicker $p1 'مجلد حزمة مركز الصيانة الموقّعة' $true
 }
 $p2=NewPage;$pages+=,$p2
-[void]$p2.Controls.Add((Label 'إعداد مكان التثبيت' 15 $green))
-[void]$p2.Controls.Add((Label 'يتم إنشاء خدمات مستقلة، ولا يوقف المثبت Apache أو MariaDB أو Herd أو Wamp الموجود مسبقًا.' 10 $muted))
-$root=AddField $p2 'المجلد الجديد (يجب ألا يكون موجودًا)' $(if($lab){'C:\POSFieldLocal'}else{'C:\ProgramData\POS'})
-$prefix=AddField $p2 'اسم الخدمات والاختصار (بالإنجليزية)' $(if($lab){'POSFieldLocal'}else{'POS'})
-$http=AddField $p2 'منفذ واجهة النظام' $(if($lab){'18092'}else{'8091'})
-$db=AddField $p2 'منفذ قاعدة البيانات' $(if($lab){'13308'}else{'3307'})
-[void]$p2.Controls.Add((Label 'يتطلب قرصًا محليًا ثابتًا ومساحة 10 غيغابايت. يبدأ النظام محليًا فقط؛ إعداد الشبكة المحلية مستقل.' 10 $muted))
+[void]$p2.Controls.Add((Label 'مكان التثبيت والإعدادات' 15 $green))
+[void]$p2.Controls.Add((Label 'الإعدادات المقترحة تكفي عادة. يعمل النظام محليًا دون الإنترنت، ولا يغير خدمات Apache أو MariaDB أو Herd أو Wamp الموجودة.' 10 $muted))
+$systemDrive=[IO.Path]::GetPathRoot($env:SystemRoot)
+$defaults=@{root=$(if($lab){Join-Path $systemDrive 'POSFieldLocal'}else{Join-Path $systemDrive 'ProgramData\POS'});prefix=$(if($lab){'POSFieldLocal'}else{'POS'});http=$(if($lab){'18092'}else{'8091'});database=$(if($lab){'13308'}else{'3307'})}
+$destHeading=Label 'الإعدادات المقترحة' 13 $green;[void]$p2.Controls.Add($destHeading)
+$destSummary=Label '' 11 $dark;[void]$p2.Controls.Add($destSummary)
+$advancedButton=Button 'تخصيص الإعدادات…' $false;$advancedButton.Dock='Top';[void]$p2.Controls.Add($advancedButton)
+$advancedPage=NewPage;$advancedPage.Padding=[Windows.Forms.Padding]::new(6);$advancedPage.Visible=$false
+[void]$p2.Controls.Add($advancedPage)
+$root=AddField $advancedPage 'المجلد الجديد (يجب ألا يكون موجودًا)' $defaults.root
+$prefix=AddField $advancedPage 'اسم الخدمات والاختصار (بالإنجليزية)' $defaults.prefix
+$http=AddField $advancedPage 'منفذ واجهة النظام' $defaults.http
+$db=AddField $advancedPage 'منفذ قاعدة البيانات' $defaults.database
+$http.MaxLength=5;$db.MaxLength=5;$prefix.MaxLength=25;$root.MaxLength=90
+$reset=Button 'استعادة الإعدادات المقترحة' $false;$reset.Dock='Top';[void]$advancedPage.Controls.Add($reset)
+[void]$p2.Controls.Add((Label 'يلزم قرص محلي ثابت ومساحة حرة 10 غيغابايت على الأقل. سنفحص تعارض المجلد والخدمات والمنافذ قبل الانتقال. تفعيل الجوال والشبكة المحلية لاحقًا من مركز الصيانة.' 10 $muted))
+function UpdateDestinationSummary{
+    $changed=$root.Text -cne $defaults.root -or $prefix.Text -cne $defaults.prefix -or $http.Text -cne $defaults.http -or $db.Text -cne $defaults.database
+    $destHeading.Text=if($changed){'الإعدادات المخصصة'}else{'الإعدادات المقترحة'}
+    $destSummary.Text=@(("المجلد: "+$root.Text.Trim()),("اسم النسخة: "+$prefix.Text.Trim()),("منفذ البيع: "+$http.Text.Trim()+" | قاعدة البيانات: "+$db.Text.Trim())) -join [Environment]::NewLine
+}
+function SetAdvanced([bool]$Expanded){
+    $u.advanced=$Expanded;$advancedPage.Visible=$Expanded
+    $advancedButton.Text=if($Expanded){'إخفاء الإعدادات المتقدمة'}else{'تخصيص الإعدادات…'}
+    $advancedButton.AccessibleName=$advancedButton.Text
+}
+foreach($field in @($root,$prefix,$http,$db)){$field.Add_TextChanged({$u.dest=$null;UpdateDestinationSummary})}
+$advancedButton.Add_Click({SetAdvanced (-not $u.advanced);ResizePage})
+$reset.Add_Click({$root.Text=$defaults.root;$prefix.Text=$defaults.prefix;$http.Text=$defaults.http;$db.Text=$defaults.database;UpdateDestinationSummary;$banner.Text='تمت استعادة الإعدادات المقترحة. لم يتغير شيء على الجهاز.'})
+UpdateDestinationSummary
 $p3=NewPage;$pages+=,$p3
 [void]$p3.Controls.Add((Label 'المراجعة النهائية' 15 $green))
 $review=Label 'تظهر مراجعة المكان والإصدار هنا.' 11 $dark;[void]$p3.Controls.Add($review)
 $pass=AddField $p3 'كلمة مرور المسؤول الجديدة (12 حرفًا على الأقل)' '' -Password
 $again=AddField $p3 'تأكيد كلمة المرور' '' -Password
+$passwordHint=Label 'أنشئ كلمة مرور خاصة بالنظام (ليست كلمة مرور Windows).' 10 $muted;[void]$p3.Controls.Add($passwordHint)
 $agree=New-Object Windows.Forms.CheckBox;$agree.Text=if($lab){'أوافق على تثبيت نسخة تجريبية مستقلة، دون بيانات حقيقية.'}else{'أوافق على التثبيت الجديد المستقل بالخدمات والمنافذ الموضحة.'};$agree.AutoSize=$true;$agree.Dock='Top';$agree.Padding=[Windows.Forms.Padding]::new(6,8,6,8);[void]$p3.Controls.Add($agree)
 $p4=NewPage;$pages+=,$p4
 [void]$p4.Controls.Add((Label 'نتيجة التثبيت' 17 $green))
+$phase=Label 'الاستعداد للتثبيت' 13 $green;[void]$p4.Controls.Add($phase)
 $final=Label 'جارٍ التثبيت والتحقق…' 12 $dark;[void]$p4.Controls.Add($final)
 $open=Button 'فتح نظام نقاط البيع' $true;$open.Dock='Top';$open.Visible=$false;[void]$p4.Controls.Add($open)
 $center=Button 'فتح مركز الصيانة' $false;$center.Dock='Top';$center.Visible=$false;[void]$p4.Controls.Add($center)
+function UpdatePasswordState{
+    $valid=$pass.Text.Length -ge 12 -and [Text.Encoding]::UTF8.GetByteCount($pass.Text) -le 72 -and $pass.Text -notmatch '[\x00-\x1f\x7f]' -and $pass.Text.Trim().Length -gt 0
+    $match=$valid -and $pass.Text -ceq $again.Text
+    $passwordHint.Text=if(-not $pass.Text){'أنشئ كلمة مرور خاصة بالنظام (ليست كلمة مرور Windows).'}elseif(-not $valid){'يلزم 12 حرفًا على الأقل وبحد أقصى 72 بايت UTF-8، دون محارف تحكم.'}elseif(-not $match){'أعد كتابة كلمة المرور نفسها في حقل التأكيد.'}else{'كلمتا المرور متطابقتان. وافق على التثبيت للمتابعة.'}
+    if($u.page -eq 2){$next.Enabled=-not $u.busy -and $match -and $agree.Checked}
+}
+foreach($field in @($pass,$again)){$field.Add_TextChanged({UpdatePasswordState})}
+$agree.Add_CheckedChanged({UpdatePasswordState})
+function SetWizardBusy([bool]$Busy){
+    $u.busy=$Busy;$next.Enabled=-not $Busy;$back.Enabled=-not $Busy;$close.Enabled=-not $Busy
+    foreach($page in @($p1,$p2,$p3)){$page.Enabled=-not $Busy}
+    $form.UseWaitCursor=$Busy;$bar.Visible=$Busy;$bar.MarqueeAnimationSpeed=if($Busy){30}else{0}
+    UpdatePasswordState
+}
 function ShowPage([int]$Index){
     $u.page=$Index;$hostPanel.Controls.Clear();$hostPanel.Controls.Add($pages[$Index]);$hostPanel.AutoScrollPosition=[Drawing.Point]::new(0,0)
     $counter.Text=@('١ من ٣ • التحقق من الحزمة','٢ من ٣ • مكان التثبيت','٣ من ٣ • المراجعة','النتيجة')[ $Index ]
-    $back.Visible=$Index -in @(1,2);$next.Visible=$Index -lt 3;$next.Text=if($Index -eq 2){'تثبيت'}else{'التالي'}
+    $back.Visible=$Index -in @(1,2);$next.Visible=$Index -lt 3;$next.Text=@('متابعة','فحص الإعدادات','تثبيت','التالي')[$Index];$next.AccessibleName=$next.Text
+    $form.AcceptButton=if($Index -in @(0,1)){$next}else{$null}
+    $next.Enabled=-not $u.busy;$back.Enabled=-not $u.busy;UpdatePasswordState
     $close.Enabled=-not $u.busy
-    if($Index -eq 2 -and $u.dest -and $u.trust){$review.Text="الإصدار: $($u.trust.release -replace '-[a-f0-9]{40}$','')`r`nالمجلد: $($u.dest.root)`r`nالمنفذ: $($u.dest.http) | قاعدة البيانات: $($u.dest.database)`r`nالمساحة الفارغة: $($u.dest.free_gib) غيغابايت`r`nسيتم تهيئة مدير الصيانة الموقّع بعد جاهزية النظام."}
+    if($Index -eq 2 -and $u.dest -and $u.trust){$review.Text="الإصدار: $($u.trust.release -replace '-[a-f0-9]{40}$','')`r`nالمجلد: $($u.dest.root)`r`nاسم النسخة: $($u.dest.prefix)`r`nمنفذ البيع: $($u.dest.http) | قاعدة البيانات: $($u.dest.database)`r`nالمساحة الفارغة: $($u.dest.free_gib) غيغابايت`r`nسيتم تهيئة مدير الصيانة الموقّع بعد جاهزية النظام."}
 }
 function ResizePage{
     $width=[Math]::Max(250,$hostPanel.ClientSize.Width-30)
     foreach($p in $pages){$p.MaximumSize=[Drawing.Size]::new($width,0);foreach($c in $p.Controls){if($c -is [Windows.Forms.Label] -or $c -is [Windows.Forms.CheckBox]){$c.MaximumSize=[Drawing.Size]::new([Math]::Max(200,$width-30),0)}}}
+    $advancedPage.MaximumSize=[Drawing.Size]::new([Math]::Max(210,$width-30),0)
+    foreach($c in $advancedPage.Controls){if($c -is [Windows.Forms.Label]){$c.MaximumSize=[Drawing.Size]::new([Math]::Max(180,$width-50),0)}}
     foreach($c in @($title,$subtitle,$counter,$banner)){$c.MaximumSize=[Drawing.Size]::new([Math]::Max(250,$form.ClientSize.Width-45),0)}
 }
 $hostPanel.Add_Resize({ResizePage});$form.Add_Shown({ResizePage})
-$back.Add_Click({if(-not $u.busy -and $u.page -gt 0 -and $u.page -lt 3){$pass.Clear();$again.Clear();$agree.Checked=$false;ShowPage ($u.page-1)}})
+$back.Add_Click({if(-not $u.busy -and $u.page -gt 0 -and $u.page -lt 3){$pass.Clear();$again.Clear();$agree.Checked=$false;$u.dest=$null;if($u.page -eq 1){$u.trust=$null};$banner.Text='راجع الإعدادات ثم تابع الفحص قبل التثبيت.';ShowPage ($u.page-1)}})
 $close.Add_Click({if(-not $u.busy){$form.Close()}})
-$form.Add_FormClosing({param($sender,$e) if($u.busy){$e.Cancel=$true;$banner.Text='التهيئة جارية؛ انتظر اكتمالها حفاظًا على سلامة النظام.'}})
+$form.Add_FormClosing({param($sender,$e) if($u.busy){$e.Cancel=$true;$banner.Text=if($u.mode -ceq 'install'){'التهيئة جارية؛ انتظر اكتمالها حفاظًا على سلامة النظام.'}else{'الفحص مستمر دون تغيير الجهاز؛ انتظر اكتماله.'}}})
 $open.Add_Click({if($u.complete -and $u.result.url -ceq "http://127.0.0.1:$($u.dest.http)/"){Start-Process $u.result.url}})
 $center.Add_Click({
     if(-not $u.complete){return}
@@ -334,52 +379,105 @@ $center.Add_Click({
     $record=Join-Path $u.dest.root 'control\center-shortcut.json'
     try{$r=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($record))|ConvertFrom-Json;if($r.name -cne [IO.Path]::GetFileName($link) -or (Get-FileHash -LiteralPath $link -Algorithm SHA256).Hash -ine $r.sha256){throw 'shortcut_mismatch'};Start-Process -FilePath $link}catch{$banner.Text='تعذر التحقق من اختصار الصيانة؛ تواصل مع الدعم.'}
 })
+function FinishWorker{
+    if($u.worker){$u.worker.Dispose();$u.worker=$null}
+    $u.async=$null;$u.mode=''
+    if($u.password){$u.password.Dispose();$u.password=$null}
+    $u.params=$null;SetWizardBusy $false
+}
+function StartWizardPreflight([string]$Mode,[hashtable]$Params,[string]$Message){
+    if($u.busy){return}
+    $u.mode=$Mode;$banner.Text=$Message;SetWizardBusy $true
+    try{
+        $u.worker=[PowerShell]::Create()
+        [void]$u.worker.AddScript({
+            param($ModulePath,$Mode,$Params)
+            $ErrorActionPreference='Stop';$WarningPreference='SilentlyContinue'
+            Import-Module $ModulePath -Force
+            switch($Mode){
+                'trust'{Test-PosWizardTrust @Params}
+                'destination'{Test-PosWizardDestination @Params}
+                default{throw 'preflight_invalid'}
+            }
+        }.ToString()).AddArgument((Join-Path $PSScriptRoot 'PosInstallerWizard.psm1')).AddArgument($Mode).AddArgument($Params)
+        $u.async=$u.worker.BeginInvoke()
+    }catch{FinishWorker;$banner.Text='تعذر بدء الفحص. لم يتغير شيء على الجهاز.'}
+}
+function ShowInstallStage([string]$Stage){
+    if($Stage -ceq $u.step){return}
+    switch($Stage){
+        'verify_prepared_payload'{$phase.Text='فحص الحمولة الموقعة';$final.Text='يُعاد التحقق من الملفات والثقة قبل أي تغيير على الجهاز.'}
+        'install_engine'{$phase.Text='تهيئة النظام المحلي';$final.Text='يجري تجهيز مكونات التشغيل والخدمات وقاعدة البيانات ومركز الصيانة. انتظر النتيجة؛ لا توجد نسبة زمنية تقديرية.'}
+        'verify_center'{$phase.Text='التحقق النهائي';$final.Text='يجري التحقق من تشغيل الخدمات وواجهة النظام ومركز الصيانة قبل اعتماد الجاهزية.'}
+        default{return}
+    }
+    $u.step=$Stage
+}
 $timer=New-Object Windows.Forms.Timer;$timer.Interval=250
 $timer.Add_Tick({
     if(-not $u.async){return}
     if(-not $u.async.IsCompleted){
-        $records=@($u.worker.Streams.Progress)
-        if($records.Count){$stage=$records[-1].StatusDescription;if($stage -ceq 'verify_center'){$final.Text='تم التثبيت؛ جارٍ التحقق من الخدمات ومركز الصيانة…'}}
+        if($u.mode -ceq 'install'){
+            $records=@($u.worker.Streams.Progress|Where-Object {$_.StatusDescription -cin @('verify_prepared_payload','install_engine','verify_center')})
+            if($records.Count){ShowInstallStage ([string]$records[-1].StatusDescription)}
+        }
         return
     }
-    $errorCode=$null
+    $mode=$u.mode;$target=-1
     try{
-        $out=$u.worker.EndInvoke($u.async)
+        $result=@($u.worker.EndInvoke($u.async))
         if($u.worker.HadErrors){throw $u.worker.Streams.Error[0]}
-        $result=@($out);if($result.Count -ne 1 -or $result[0].state -cne 'ready_verified' -or $result[0].center -ne $true){throw 'center_not_ready'}
-        $u.result=$result[0];$u.complete=$true
-        $final.Text="تم تثبيت النظام والتحقق من تشغيله ومركز الصيانة.`r`n$($u.result.url)`r`nمدير الصيانة: $($u.result.manager)"
-        $banner.Text='يمكنك فتح النظام أو مركز الصيانة الآن.';$open.Visible=$true;$center.Visible=$true
-    }catch{$errorCode=$_.Exception.Message;$final.Text=Get-PosWizardError $errorCode
-        # A reboot or preflight refusal may be safe to repeat, but never
-        # auto-retry. A partial root is preserved for maintainer recovery.
-        if(Test-Path -LiteralPath $u.dest.root){$final.Text+="`r`nلا تُعِد التثبيت فوق المجلد الحالي. سجل الدعم الخاص: logs\installer\install.log"}
-        $banner.Text='لم تُعتمد نتيجة التثبيت. لا تقم بحذف أي ملفات.'}
-    finally{$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false;if($u.password){$u.password.Dispose();$u.password=$null};$u.params=$null;$bar.MarqueeAnimationSpeed=0;$bar.Visible=$false;$close.Enabled=$true;$form.UseWaitCursor=$false}
+        if($result.Count -ne 1){throw 'preflight_invalid'}
+        switch($mode){
+            'trust'{$u.trust=$result[0];$banner.Text='تطابقت ملفات الثقة. سيُعاد الفحص قبل بدء التثبيت.';$target=1}
+            'destination'{$u.dest=$result[0];$banner.Text='لم نجد تعارضًا الآن. سيُعاد الفحص قبل بدء التثبيت.';$target=2}
+            'install'{
+                if($result[0].state -cne 'ready_verified' -or $result[0].center -ne $true){throw 'center_not_ready'}
+                $u.result=$result[0];$u.complete=$true
+                $phase.Text='جاهز للاستخدام'
+                $final.Text=@('تم تثبيت النظام والتحقق من تشغيله ومركز الصيانة.',[string]$u.result.url,('مدير الصيانة: '+$u.result.manager),('اسم النسخة: '+$u.dest.prefix),'يمكنك فتح النظام أو مركز الصيانة من هنا أو من سطح المكتب.') -join [Environment]::NewLine
+                $banner.Text='اكتمل التثبيت والتحقق.';$open.Visible=$true;$center.Visible=$true
+            }
+            default{throw 'preflight_invalid'}
+        }
+    }catch{
+        $errorCode=$_.Exception.Message
+        if($mode -ceq 'install'){
+            $u.failed=$true;$phase.Text='توقف التثبيت قبل تأكيد الجاهزية';$final.Text=Get-PosWizardError $errorCode
+            if(Test-Path -LiteralPath $u.dest.root){$final.Text+=[Environment]::NewLine+'لا تُعِد التثبيت فوق المجلد الحالي. سجل الدعم الخاص: logs\installer\install.log'}
+            $banner.Text='لم تُعتمد نتيجة التثبيت. لا تقم بحذف أي ملفات.'
+        }else{
+            $banner.Text=Get-PosWizardError $errorCode
+            if($mode -ceq 'destination'){SetAdvanced $true;ResizePage}
+        }
+    }finally{FinishWorker}
+    if($target -ge 0){ShowPage $target;ResizePage}
 })
 $next.Add_Click({
     if($u.busy -or $u.locked){return}
     try{
         switch($u.page){
             0{
+                $u.trust=$null;$u.dest=$null
                 if($preparedMode){
-                    $u.pins=$preparedTrust
-                    $u.trust=Test-PosWizardTrust $PSScriptRoot $u.pins.runtime_pin $u.pins.publisher_pin $u.pins.root_file $u.pins.root_pin $u.pins.manager_folder
-                    $banner.Text='الحزمة المراجعة مطابقة. سيُعاد التحقق قبل بدء التثبيت.'
+                    $u.pins=$preparedTrust;$rootPath=$u.pins.root_file;$mgrPath=$u.pins.manager_folder
                 }else{
                     $u.pins=[pscustomobject]@{runtime_pin=$runtime.Text.Trim().ToLowerInvariant();publisher_pin=$publisher.Text.Trim().ToLowerInvariant();root_pin=$rootPin.Text.Trim().ToLowerInvariant()}
-                    $u.trust=Test-PosWizardTrust $PSScriptRoot $u.pins.runtime_pin $u.pins.publisher_pin $rootFile.Text.Trim() $u.pins.root_pin $manager.Text.Trim()
-                    $banner.Text='تطابقت البصمات الأولية؛ التحقق الكامل من التوقيع داخل المثبت.'
+                    $rootPath=$rootFile.Text.Trim();$mgrPath=$manager.Text.Trim()
                 }
-                ShowPage 1
+                StartWizardPreflight 'trust' @{Bundle=$PSScriptRoot;RuntimePin=$u.pins.runtime_pin;PublisherPin=$u.pins.publisher_pin;RootFile=$rootPath;RootPin=$u.pins.root_pin;ManagerFolder=$mgrPath} 'جارٍ فحص ملفات الحزمة والثقة دون تغيير الجهاز…'
             }
-            1{$u.dest=Test-PosWizardDestination $root.Text.Trim() $prefix.Text.Trim() ([int]$http.Text) ([int]$db.Text);$banner.Text='لم نجد تعارضًا؛ سيُعاد الفحص قبل بدء التثبيت.';ShowPage 2}
+            1{
+                $u.dest=$null;$httpPort=0;$databasePort=0
+                if(-not [int]::TryParse($http.Text.Trim(),[ref]$httpPort) -or -not [int]::TryParse($db.Text.Trim(),[ref]$databasePort)){SetAdvanced $true;ResizePage;throw 'port_invalid'}
+                StartWizardPreflight 'destination' @{Root=$root.Text.Trim();Prefix=$prefix.Text.Trim();HttpPort=$httpPort;DatabasePort=$databasePort} 'جارٍ فحص المساحة والخدمات والمنافذ دون تغيير الجهاز…'
+            }
             2{
-                if(-not $agree.Checked){$banner.Text='وافق على التثبيت الجديد أولًا.';return}
+                if(-not $agree.Checked -or -not $u.trust -or -not $u.dest){$banner.Text='أكمل الفحص ووافق على التثبيت الجديد أولًا.';return}
                 $u.password=New-PosWizardSecurePassword $pass.Text $again.Text;$pass.Clear();$again.Clear()
                 $u.params=@{ExpectedRuntimeManifestSha256=$u.pins.runtime_pin;ExpectedPublisherKeySha256=$u.pins.publisher_pin;InstallRoot=$u.dest.root;ServicePrefix=$u.dest.prefix;HttpPort=$u.dest.http;DatabasePort=$u.dest.database;AdminPassword=$u.password;TrustRootFile=$u.trust.root_file;ExpectedRootSha256=$u.pins.root_pin;TrustDomain=$u.trust.domain;ManagerPackageDirectory=$u.trust.manager_folder;ConfirmInitializeManager=$true;ConfirmFreshInstall=$true;ConfirmLabUse=$lab}
-                $u.busy=$true;$u.locked=$true;$form.UseWaitCursor=$true;$bar.Visible=$true;$bar.MarqueeAnimationSpeed=30;ShowPage 3
-                $banner.Text='جاري تنفيذ التثبيت الآمن. لا تغلق هذا البرنامج.'
+                $u.locked=$true;$u.mode='install';SetWizardBusy $true;ShowPage 3
+                $banner.Text='جارٍ تنفيذ التثبيت الآمن. لا تغلق هذا البرنامج.'
                 $u.worker=[PowerShell]::Create()
                 [void]$u.worker.AddScript({
                     param($ModulePath,$Bundle,$InstallArgs,$PreparedArgs)
@@ -398,7 +496,7 @@ $next.Add_Click({
         }
     }catch{
         $banner.Text=Get-PosWizardError $_.Exception.Message
-        if($u.busy -and -not $u.async){if($u.worker){$u.worker.Dispose();$u.worker=$null};if($u.password){$u.password.Dispose();$u.password=$null};$u.params=$null;$u.busy=$false;$form.UseWaitCursor=$false;$bar.Visible=$false;$close.Enabled=$true;$final.Text='تعذر بدء التثبيت؛ لا توجد نتيجة معتمدة.'}
+        if($u.busy -and -not $u.async){$u.failed=$u.mode -ceq 'install';FinishWorker;$phase.Text='تعذر بدء التثبيت';$final.Text='لم تبدأ العملية أو لا توجد نتيجة معتمدة.'}elseif($u.password -and -not $u.busy){$u.password.Dispose();$u.password=$null}
     }
 })
 try{
@@ -411,11 +509,51 @@ try{
             $form.Size=[Drawing.Size]::new([Math]::Min($size[0],$screen.Width-20),[Math]::Min($size[1],$screen.Height-20))
             foreach($i in 0..3){
                 ShowPage $i;ResizePage;$form.PerformLayout();[Windows.Forms.Application]::DoEvents()
-                if($pages[$i].Controls.Count -lt 3 -or $hostPanel.ClientSize.Width -lt 220 -or $hostPanel.HorizontalScroll.Visible){throw 'wizard_layout'}
+                if($pages[$i].Controls.Count -lt 3 -or $hostPanel.ClientSize.Width -lt 220 -or $hostPanel.HorizontalScroll.Visible -or @($pages[$i].Controls|Where-Object{$_ -is [Windows.Forms.Label] -and $_.TextAlign -ne 'MiddleLeft'}).Count){throw 'wizard_layout'}
                 if($next.MinimumSize.Height -lt 44 -or $close.MinimumSize.Height -lt 44){throw 'wizard_touch_target'}
+                if($i -eq 1){
+                    SetAdvanced $false;ResizePage;$form.PerformLayout();[Windows.Forms.Application]::DoEvents()
+                    if($advancedPage.Visible -or $root.Visible){throw 'advanced_default_layout'}
+                    SetAdvanced $true;ResizePage;$form.PerformLayout();[Windows.Forms.Application]::DoEvents()
+                    if(-not $advancedPage.Visible -or -not $root.Visible -or $hostPanel.HorizontalScroll.Visible){throw 'advanced_expanded_layout'}
+                    SetAdvanced $false
+                }
             }
         }
         if(-not $pass.UseSystemPasswordChar -or -not $again.UseSystemPasswordChar -or $u.busy -or $u.complete){throw 'wizard_safety'}
+        ShowPage 1;SetAdvanced $true;$http.Text='bad'
+        if($destHeading.Text -cne 'الإعدادات المخصصة' -or -not $destSummary.Text.Contains('bad')){throw 'destination_summary'}
+        $reset.PerformClick()
+        if($destHeading.Text -cne 'الإعدادات المقترحة' -or $http.Text -cne $defaults.http){throw 'destination_reset'}
+        SetAdvanced $false
+        # Actual production runspace + normal timer: read-only destination refusal.
+        # The probe locks navigation before these calls; no setup path is reachable.
+        $timer.Start()
+        try{
+            StartWizardPreflight 'destination' @{Root=$env:SystemRoot;Prefix='POSProbe';HttpPort=19081;DatabasePort=19307} 'فحص مختبري فقط'
+            if(-not $u.busy -or $next.Enabled -or $back.Enabled -or $close.Enabled -or $p2.Enabled){throw 'wizard_busy_controls'}
+            $deadline=[DateTime]::UtcNow.AddSeconds(30)
+            while($u.busy -and [DateTime]::UtcNow -lt $deadline){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50}
+            if($u.busy -or $u.page -ne 1 -or $null -ne $u.dest -or -not $u.advanced -or -not $next.Enabled -or -not $close.Enabled){throw 'preflight_refusal_state'}
+            if($preparedMode){
+                ShowPage 0;StartWizardPreflight 'trust' @{Bundle=$PSScriptRoot;RuntimePin=$preparedTrust.runtime_pin;PublisherPin=$preparedTrust.publisher_pin;RootFile=$preparedTrust.root_file;RootPin=$preparedTrust.root_pin;ManagerFolder=$preparedTrust.manager_folder} 'فحص مختبري فقط'
+                $deadline=[DateTime]::UtcNow.AddSeconds(30)
+                while($u.busy -and [DateTime]::UtcNow -lt $deadline){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 50}
+                if($u.busy -or $u.page -ne 1 -or $null -eq $u.trust -or -not $next.Enabled){throw 'preflight_trust_state'}
+            }
+        }finally{$timer.Stop()}
+        ShowPage 2
+        if($next.Enabled){throw 'password_empty_gate'}
+        $pass.Text='Synthetic-Password-Only';$again.Text='Other-Synthetic-Password';$agree.Checked=$true
+        if($next.Enabled){throw 'password_mismatch_gate'}
+        $again.Text=$pass.Text
+        if(-not $next.Enabled){throw 'password_match_gate'}
+        $agree.Checked=$false
+        if($next.Enabled){throw 'password_confirmation_gate'}
+        $pass.Clear();$again.Clear()
+        ShowPage 3;ShowInstallStage 'verify_prepared_payload';ShowInstallStage 'install_engine';ShowInstallStage 'verify_center'
+        if($phase.Text -cne 'التحقق النهائي' -or $open.Visible -or $center.Visible -or $u.complete){throw 'wizard_progress_safety'}
+        'PASS installer UX: collapsed/expanded destination, summary/reset, real async read-only preflight and busy gate, password confirmation, truthful progress labels.'
         if($preparedMode -and @($p1.Controls|Where-Object {$_ -is [Windows.Forms.TextBox]}).Count -ne 0){throw 'prepared_manual_pins_visible'}
         if($preparedMode -and $env:POS_PREPARED_LAYOUT_EVIDENCE){
             $form.Size=[Drawing.Size]::new([Math]::Min(820,$screen.Width-20),[Math]::Min(700,$screen.Height-20))
@@ -431,7 +569,8 @@ try{
         return
     }
     $timer.Start();[void]$form.ShowDialog()
+    if($u.failed){exit 22}
 }finally{
     $timer.Stop();$timer.Dispose();$pass.Clear();$again.Clear()
-    if($u.password){$u.password.Dispose()};$form.Dispose()
+    if($u.worker){$u.worker.Dispose()};if($u.password){$u.password.Dispose()};$form.Dispose()
 }
