@@ -1,3 +1,5 @@
+import {ownerAuthenticate,ownerAction,validOwnerAction} from './owner-admin.mjs';
+import {supportAdminAsset,supportOverview,validOverview} from './support-admin.mjs';
 // Gateway transport is separate from POS signing and installation.
 // This build accepts only an explicitly isolated TEST binding. Production
 // activation and authenticated publisher/enrollment workflows are POS-52/53.
@@ -147,13 +149,30 @@ export class R2Objects {
 }
 // Source ingress is an external trusted proxy in eventual deployment;
 // TEST runs only on configured HTTPS origin, never trusts URL forwarded headers.
-export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
+export function createGateway({store,objects,origin,now=epoch,remoteIdentity,adminUI=false,ownerUI=false}) {
   if(!/^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?$/.test(origin)) throw Error('HTTPS origin required');
   return async req=>{
     try {
       const u=new URL(req.url);
       if(u.origin!==origin || u.search || u.hash || /%|\\/.test(u.pathname))fail(404,'not_found');
-      const m=/^\/v1\/(private|public|support)\/(check|grants|enroll|rotate|activation|revoke|download\/([a-f0-9]{64}))$/.exec(u.pathname);
+      if(adminUI===true&&['/admin','/admin/app.js','/admin/style.css'].includes(u.pathname)){
+        if(req.method!=='GET')fail(405,'method_not_allowed');
+        return supportAdminAsset(u.pathname,ownerUI);
+      }
+
+      const ownerRoute=/^\/v1\/owner\/(overview|customer-create|customer-status)$/.exec(u.pathname);
+      if(ownerRoute){
+        if(adminUI!==true||ownerUI!==true||req.method!=='POST')fail(404,'not_found');
+        if(req.headers.has('Origin')&&req.headers.get('Origin')!==origin||req.headers.get('Sec-Fetch-Site')==='cross-site')fail(403,'origin_denied');
+        const t=now(),network=remoteIdentity(req);
+        if(typeof network!=='string'||network.length<1||network.length>128)fail(503,'gateway_unavailable');
+        await store.limit('network:'+await sha256(network),t,120);
+        const actor=await ownerAuthenticate(store,await sha256(bearer(req)),t);if(!actor)fail(401,'authorization_required');
+        await store.limit('owner:'+actor.id,t,20);
+        const v=await body(req),route=ownerRoute[1];if(!validOwnerAction(route,v))fail(400,'invalid_body');
+        const result=await ownerAction(store,actor,route,v,t);if(!result)fail(409,'not_available');return reply(result,route==='customer-create'?201:200);
+      }
+      const m=/^\/v1\/(private|public|support)\/(check|grants|enroll|rotate|activation|revoke|overview|download\/([a-f0-9]{64}))$/.exec(u.pathname);
       if(!m)fail(404,'not_found');
       const [,visibility,route,id]=m, t=now();
       const network=remoteIdentity(req);
@@ -161,10 +180,16 @@ export function createGateway({store,objects,origin,now=epoch,remoteIdentity}) {
       const netHash=await sha256(network);
       await store.limit('network:'+netHash,t,120);
       if(visibility==='support'){
-        if(req.method!=='POST'||!['activation','revoke'].includes(route))fail(404,'not_found');
+        if(req.method!=='POST'||!['activation','revoke','overview'].includes(route)||(route==='overview'&&adminUI!==true))fail(404,'not_found');
+        if(req.headers.has('Origin')&&req.headers.get('Origin')!==origin)fail(403,'origin_denied');
+        if(req.headers.get('Sec-Fetch-Site')==='cross-site')fail(403,'origin_denied');
         const actor=await store.support(await sha256(bearer(req)),t);if(!actor)fail(401,'authorization_required');
         await store.limit('support:'+actor.id,t,20);
         const v=await body(req);
+        if(route==='overview'){
+          if(!validOverview(v))fail(400,'invalid_body');
+          const overview=await supportOverview(store,actor,v,t);if(!overview)fail(404,'not_available');return reply(overview);
+        }
         if(route==='activation'){
           if(!fields(v,['customer','replace'])||typeof v.customer!=='string'||!ID.test(v.customer)||!(v.replace===null||(typeof v.replace==='string'&&ID.test(v.replace))))fail(400,'invalid_body');
           return reply(await store.issueActivation(actor,v.customer,v.replace,t),201);

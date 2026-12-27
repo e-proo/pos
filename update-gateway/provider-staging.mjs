@@ -55,7 +55,10 @@ export default {async fetch(req,env){
   const origin=env.POS_STAGING_ORIGIN,stageId=env.POS_STAGING_ID,betaRootPin=env.POS_STAGING_BETA_ROOT_PIN;
   try{
     const u=new URL(req.url);
-    if(u.origin!==origin||!/^\/v1\/(?:private|support)\//.test(u.pathname))return deny(404,'not_found');
+    const adminUI=env.POS_STAGING_ADMIN_UI==='enabled';
+    const ownerUI=adminUI&&env.POS_STAGING_OWNER_UI==='enabled';
+    const adminAsset=adminUI&&['/admin','/admin/app.js','/admin/style.css'].includes(u.pathname);
+    if(u.origin!==origin||(!/^\/v1\/(?:private|support)\//.test(u.pathname)&&!(ownerUI&&/^\/v1\/owner\//.test(u.pathname))&&!adminAsset))return deny(404,'not_found');
     // Legacy custom-domain mode has no alternate route; workers.dev always
     // requires an explicit matched opt-in in the dedicated worker config.
     selectStagingRoute(stageId,origin,env.POS_STAGING_ROUTE_MODE,env.POS_STAGING_WORKERS_DEV_ACCOUNT);
@@ -64,6 +67,6 @@ export default {async fetch(req,env){
     const ip=req.headers.get('CF-Connecting-IP');
     if(!ip||!/^[0-9a-fA-F:.]{3,45}$/.test(ip))return deny();
     const store=await verifyStagingBindings({db:env.STAGING_DB,bucket:env.STAGING_PACKAGES,stageId,origin,betaRootPin});
-    return createGateway({store,objects:new R2Objects(env.STAGING_PACKAGES),origin,remoteIdentity:()=>ip})(req);
+    return createGateway({store,objects:new R2Objects(env.STAGING_PACKAGES),origin,remoteIdentity:()=>ip,adminUI,ownerUI})(req);
   }catch{return deny();}
 }};

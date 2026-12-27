@@ -107,10 +107,10 @@ function Write-PosCenterSupportEvent([string]$Root,[string]$Id,[string]$Operatio
         $true
     }catch{$false}
 }
-function Read-PosCenterSupportEvents([string]$Root){
+function Read-PosCenterSupportEvents([string]$Root,[ValidateRange(1,256)][int]$Limit=128){
     try{
         $dir=Get-PosCenterSupportDirectory $Root;if(-not $dir){return}
-        foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First 128)){
+        foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First $Limit)){
             try{
                 Assert-PosGatewayPath $f.FullName;$v=[IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
                 if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
@@ -118,6 +118,16 @@ function Read-PosCenterSupportEvents([string]$Root){
             }catch{}
         }
     }catch{}
+}
+
+# Preserve the most recent sanitized failure even if ordinary status refreshes
+# have pushed it out of the shorter recent-events list. Disk retention remains
+# bounded to 256 approved event files; no raw message or private details added.
+function Get-PosCenterSupportSnapshot([string]$Root){
+    $retained=@(Read-PosCenterSupportEvents $Root -Limit 256)
+    $failure=@($retained|Where-Object{$_.state -ceq 'failed'}|Select-Object -First 1)
+    $lastFailure=$null;if($failure.Count){$lastFailure=$failure[0]}
+    [pscustomobject]@{last_failure=$lastFailure;recent_events=@($retained|Select-Object -First 128)}
 }
 
 function New-PosGatewayToken{
@@ -995,7 +1005,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             try{if($d.ShowDialog($form) -eq 'OK'){
                 if([IO.Path]::GetFullPath($d.FileName).StartsWith($InstallRoot+'\',[StringComparison]::OrdinalIgnoreCase)){$banner.Text='اختر مكانًا خارج مجلد تثبيت النظام.';return}
                 # Explicit allowlist: never raw exception, paths, credentials, URLs, SQL or financial records.
-                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=@(Read-PosCenterSupportEvents $InstallRoot)}
+                $snapshot=Get-PosCenterSupportSnapshot $InstallRoot
+                $report=[ordered]@{format=2;time_utc=[DateTime]::UtcNow.ToString('o');last_operation=$u.lastAttempt;last_success=$u.last_result;last_failure=$snapshot.last_failure;message=$u.error;status=$u.status;automatic_log_healthy=$u.supportLogHealthy;recent_events=$snapshot.recent_events}
                 [IO.File]::WriteAllText($d.FileName,($report|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false));$banner.Text='تم حفظ تقرير الدعم المختصر دون بيانات مالية أو رموز.'
             }}finally{$d.Dispose()}
         })

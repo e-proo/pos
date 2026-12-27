@@ -20,7 +20,7 @@ for(const provider of ['SQLite','D1/R2'])test('exact reviewed aggregate app/runt
   let db,bucket;
   if(provider==='SQLite'){db=new LocalD1();bucket=new LocalR2();}
   else{
-    mf=new Miniflare({workers:[{config:{name:'publisher-aggregate-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'core.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:{'core.mjs':{type:'esm',contents:readFileSync(new URL('../core.mjs',import.meta.url),'utf8')}}},env:{POS_GATEWAY_MODE:{type:'text',value:'isolated-test'},POS_GATEWAY_ORIGIN:{type:'text',value:'https://updates.test'},DB:{type:'d1',id:'aggregate-test'},PACKAGES:{type:'r2',name:'aggregate-test'}}},dev:{rootPath:new URL('../',import.meta.url).pathname}}],logRequests:false,enableDevRegistry:false,telemetry:{enabled:false}});
+    mf=new Miniflare({workers:[{config:{name:'publisher-aggregate-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'core.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:Object.fromEntries(['core.mjs','support-admin.mjs','owner-admin.mjs'].map(n=>[n,{type:'esm',contents:readFileSync(new URL('../'+n,import.meta.url),'utf8')}]))},env:{POS_GATEWAY_MODE:{type:'text',value:'isolated-test'},POS_GATEWAY_ORIGIN:{type:'text',value:'https://updates.test'},DB:{type:'d1',id:'aggregate-test'},PACKAGES:{type:'r2',name:'aggregate-test'}}},dev:{rootPath:new URL('../',import.meta.url).pathname}}],logRequests:false,enableDevRegistry:false,telemetry:{enabled:false}});
     db=await mf.getD1Database('DB');bucket=await mf.getR2Bucket('PACKAGES');
     const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');await db.batch(schema.match(/CREATE TRIGGER[\s\S]*?END;|CREATE (?:TABLE|INDEX)[\s\S]*?;/g).map(x=>db.prepare(x)));
   }

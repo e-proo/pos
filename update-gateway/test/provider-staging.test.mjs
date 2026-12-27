@@ -19,8 +19,8 @@ for(const kind of ['custom-domain','workers-dev-staging'])test('separate provide
   for(const host of ['https://preview-'+worker+'.'+account+'.workers.dev','https://'+worker+'.a.b.workers.dev','http://'+worker+'.'+account+'.workers.dev','https://'+worker+'.'+account+'.workers.dev:443','https://'+worker+'.'+account+'.workers.dev/','https://'+worker+'.'+account+'.workers.dev.evil.invalid','https://pos-staging-'+'0'.repeat(16)+'.'+account+'.workers.dev'])
     assert.throws(()=>stagingMarker({stageId,origin:host,betaRootPin}));
   const mf=new Miniflare({workers:[{config:{
-    name:'pos-staging-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'provider-staging.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:Object.fromEntries(['core.mjs','provider-staging.mjs'].map(n=>[n,{type:'esm',contents:sql(n)}]))},
-    env:{...mfRouteEnv,POS_GATEWAY_MODE:{type:'text',value:'provider-staging'},POS_STAGING_ORIGIN:{type:'text',value:origin},POS_STAGING_ID:{type:'text',value:stageId},POS_STAGING_BETA_ROOT_PIN:{type:'text',value:betaRootPin},STAGING_DB:{type:'d1',id:'pos-staging-test'},STAGING_PACKAGES:{type:'r2',name:'pos-staging-test'}}
+    name:'pos-staging-test',compatibilityDate:'2026-12-01',manifest:{mainModule:'provider-staging.mjs',modulesRoot:new URL('../',import.meta.url).pathname,modules:Object.fromEntries(['core.mjs','provider-staging.mjs','support-admin.mjs','owner-admin.mjs'].map(n=>[n,{type:'esm',contents:sql(n)}]))},
+    env:{...mfRouteEnv,...(workersDev?{POS_STAGING_ADMIN_UI:{type:'text',value:'enabled'},POS_STAGING_OWNER_UI:{type:'text',value:'enabled'}}:{}),POS_GATEWAY_MODE:{type:'text',value:'provider-staging'},POS_STAGING_ORIGIN:{type:'text',value:origin},POS_STAGING_ID:{type:'text',value:stageId},POS_STAGING_BETA_ROOT_PIN:{type:'text',value:betaRootPin},STAGING_DB:{type:'d1',id:'pos-staging-test'},STAGING_PACKAGES:{type:'r2',name:'pos-staging-test'}}
   },dev:{rootPath:new URL('../',import.meta.url).pathname}}],logRequests:false,enableDevRegistry:false,telemetry:{enabled:false}});
   try{
     const db=await mf.getD1Database('STAGING_DB'),bucket=await mf.getR2Bucket('STAGING_PACKAGES'),s=new SqlStore(db);
@@ -65,6 +65,33 @@ for(const kind of ['custom-domain','workers-dev-staging'])test('separate provide
     assert.equal((await dispatch('public/check',{channel:'stable'})).status,404);
     assert.equal((await dispatch('publisher/publish',{},support)).status,404);
     assert.equal((await staging.fetch(new Request(origin+'/v1/private/check',{method:'POST',body:'{}'}),{POS_GATEWAY_MODE:'provider-staging',POS_STAGING_ID:stageId,POS_STAGING_ORIGIN:origin,POS_STAGING_BETA_ROOT_PIN:betaRootPin,STAGING_DB:db,STAGING_PACKAGES:bucket})).status,503);
+    // Optional owner schema is exercised against actual local D1, not a mock.
+    const dashboard=await mf.dispatchFetch(origin+'/admin',{headers:{'CF-Connecting-IP':'192.0.2.1'}});
+    assert.equal(dashboard.status,workersDev?200:404);
+    if(workersDev){
+      assert.match(await dashboard.text(),/value="owner"/);
+      await db.batch(statements(sql('owner-admin-schema.sql')).map(x=>db.prepare(x)));
+      const owner='3'.repeat(64);
+      await s.run('INSERT INTO owner_admin_accounts VALUES(?,?,?,?,?)','stg-owner-fixture',await sha256(owner),1,now-1,now+3600);
+      assert.equal((await dispatch('owner/overview',{after:null},support)).status,401);
+      assert.equal((await dispatch('support/overview',{customer:null,customer_after:null,device_after:null},owner)).status,401);
+      const created='stg-customer-admin-fixture';
+      assert.equal((await dispatch('owner/customer-create',{customer:created,confirm:'CREATE '+created},owner)).status,201);
+      const overview=await dispatch('owner/overview',{after:null},owner);
+      assert.equal(overview.status,200);
+      assert.deepEqual((await overview.json()).customers.items.map(x=>x.id),[created]);
+      assert.equal((await dispatch('owner/customer-status',{customer:created,active:false,expected_active:true,confirm:'SUSPEND '+created},owner)).status,200);
+      assert.equal((await dispatch('owner/customer-status',{customer:created,active:false,expected_active:true,confirm:'SUSPEND '+created},owner)).status,409);
+      assert.equal((await dispatch('owner/customer-status',{customer:created,active:true,expected_active:false,confirm:'ENABLE '+created},owner)).status,200);
+      assert.equal((await s.one('SELECT count(*) AS n FROM owner_customer_audit')).n,3);
+      await assert.rejects(s.run('DELETE FROM owner_customer_audit'));
+      // Origin, exact bound staging identity, and ingress still apply to the admin UI.
+      assert.equal((await staging.fetch(new Request(origin+'/admin'),{...directEnv,POS_STAGING_ADMIN_UI:'enabled',POS_STAGING_OWNER_UI:'enabled'})).status,503);
+      assert.equal((await staging.fetch(new Request(origin+'/admin',{headers:{'CF-Connecting-IP':'192.0.2.1'}}),{...directEnv,POS_STAGING_ADMIN_UI:'enabled',POS_STAGING_OWNER_UI:'enabled',POS_STAGING_BETA_ROOT_PIN:'0'.repeat(64)})).status,503);
+    }else{
+      assert.equal((await dispatch('owner/overview',{after:null},support)).status,404);
+      assert.equal((await dispatch('support/overview',{customer:null,customer_after:null,device_after:null},support)).status,404);
+    }
     const res=await dispatch('support/activation',{customer:'stg-shop',replace:null},support);assert.equal(res.status,201,await res.clone().text());
     const activation=await res.json();
     const enrolled=await dispatch('private/enroll',{code:activation.code,credential_sha256:await sha256(device)});assert.equal(enrolled.status,201,await enrolled.clone().text());
