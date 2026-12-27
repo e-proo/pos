@@ -13,7 +13,7 @@ return [
     'format'           => 'Choose a valid, nonempty Excel or UTF-8 CSV file.',
     'headers'          => 'The column headings do not match the current template. Download the latest template without changing its headings.',
     'import_action'    => 'Import items',
-    'instructions'     => 'Download the template, enter one item per row, and upload the completed file. Item name, category and selling price are required for new items. Leave item ID blank for new items; an existing ID updates that item. Quantities are opening/absolute stock quantities, not additional purchases.',
+    'instructions'     => 'Download the template, enter one item per row, and upload the completed file. Item name, category, cost price and selling price are required for new items. Leave item ID blank for new items; an existing ID updates that item. Quantities are opening/absolute stock quantities, not additional purchases.',
     'number'           => 'Enter nonnegative plain numbers (up to 2 decimal places for prices and 3 for quantities).',
     'required'         => 'Item name, category, cost price and selling price are required.',
     'row'              => 'Row',
