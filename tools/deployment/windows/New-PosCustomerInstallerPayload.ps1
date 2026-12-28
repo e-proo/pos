@@ -55,6 +55,9 @@ try{
     # Before adding anything, insist the copied ordinary distribution matches
     # the same separately reviewed inventory exactly.
     [void](Test-PosInstallerPayloadInventory $payload $DistributionInventory $ExpectedDistributionInventorySha256)
+    $brand=Join-Path $PSScriptRoot 'pos-brand.ico'
+    if((Get-FileHash -LiteralPath $brand -Algorithm SHA256).Hash -ine '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){throw 'customer_payload_brand_icon_invalid'}
+    Copy-Item -LiteralPath $brand -Destination (Join-Path $payload 'pos-brand.ico')
     $trust=Join-Path $payload 'initial-trust';$manager=Join-Path $payload 'initial-manager'
     [void](New-Item -ItemType Directory -Path $trust,$manager)
     Copy-Item -LiteralPath $TrustRootFile -Destination (Join-Path $trust 'root.json')

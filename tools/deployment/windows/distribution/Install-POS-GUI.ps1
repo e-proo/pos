@@ -78,19 +78,26 @@ $u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;pins
 $form=New-Object Windows.Forms.Form
 $form.Text='معالج تثبيت نظام نقاط البيع';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true;$form.StartPosition='CenterScreen';$form.Font=[Drawing.Font]::new('Segoe UI',11);$form.AutoScaleMode='Dpi';$form.BackColor=$paper
 $primary=[Windows.Forms.Screen]::PrimaryScreen;$screen=if($primary){$primary.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
+$brandIcon=$null
+foreach($iconPath in @((Join-Path $PSScriptRoot 'pos-brand.ico'),(Join-Path $PSScriptRoot 'deployment\windows\pos-brand.ico'),(Join-Path (Split-Path -Parent $PSScriptRoot) 'pos-brand.ico'))){
+    if((Test-Path -LiteralPath $iconPath -PathType Leaf) -and (Get-FileHash -LiteralPath $iconPath -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){
+        $brandIcon=[Drawing.Icon]::new($iconPath);$form.Icon=$brandIcon;break
+    }
+}
+if($preparedMode -and -not $brandIcon){throw 'prepared_brand_icon_missing'}
 $form.Size=[Drawing.Size]::new([Math]::Min(860,$screen.Width-30),[Math]::Min(740,$screen.Height-36))
 $form.MinimumSize=[Drawing.Size]::new([Math]::Min(530,$screen.Width-20),[Math]::Min(440,$screen.Height-20))
 function Label([string]$Text,[int]$Size=11,[Drawing.Color]$Color=$dark){
     $l=New-Object Windows.Forms.Label;$l.Text=$Text;$l.AutoSize=$true;$l.Font=[Drawing.Font]::new('Segoe UI',$Size);$l.ForeColor=$Color;$l.Padding=[Windows.Forms.Padding]::new(3,5,3,5);$l.Dock='Top';$l.TextAlign='MiddleLeft';$l
 }
 function Button([string]$Text,[bool]$Primary){
-    $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AccessibleName=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(110,44);$b.Padding=[Windows.Forms.Padding]::new(12,4,12,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.BackColor=if($Primary){$green}else{$white};$b.ForeColor=if($Primary){$white}else{$dark};$b
+    $b=New-Object Windows.Forms.Button;$b.Text=$Text;$b.AccessibleName=$Text;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(110,44);$b.Padding=[Windows.Forms.Padding]::new(12,4,12,4);$b.Margin=[Windows.Forms.Padding]::new(5);$b.FlatStyle='Flat';$b.Tag=$Primary;$b.BackColor=if($Primary){$green}else{$white};$b.ForeColor=if($Primary){$white}else{$dark};$b
 }
 $outer=New-Object Windows.Forms.TableLayoutPanel;$outer.Dock='Fill';$outer.ColumnCount=1;$outer.RowCount=3;[void]$outer.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
 [void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'))
 $outer.Padding=[Windows.Forms.Padding]::new(16);$form.Controls.Add($outer)
 $header=New-Object Windows.Forms.FlowLayoutPanel;$header.Dock='Fill';$header.AutoSize=$true;$header.FlowDirection='TopDown';$header.WrapContents=$false
-$title=Label 'تثبيت نظام نقاط البيع' 20 $green;[void]$header.Controls.Add($title)
+$title=Label 'نظام نقاط البيع | POS' 20 $green;[void]$header.Controls.Add($title)
 $subtitle=Label $(if($lab){'مختبر تجريبي فقط | لا تستخدم هذه الحزمة في المحل'}else{'تثبيت محلي مستقل | إدارة وصيانة من سطح المكتب'}) 11 $muted;[void]$header.Controls.Add($subtitle)
 $counter=Label '١ من ٣ • التحقق من الحزمة' 12 $green;[void]$header.Controls.Add($counter)
 $outer.Controls.Add($header,0,0)
@@ -111,6 +118,17 @@ function AddField([object]$Page,[string]$Caption,[string]$Value='', [switch]$Pas
     if($Password){$t.UseSystemPasswordChar=$true;$t.MaxLength=72}
     [void]$Page.Controls.Add($t);$t
 }
+# Keep path and browse action together instead of using two full-width rows.
+function AddPathField([object]$Page,[string]$Caption,[string]$ButtonText,[string]$Value=''){
+    [void]$Page.Controls.Add((Label $Caption))
+    $row=New-Object Windows.Forms.TableLayoutPanel;$row.Dock='Top';$row.AutoSize=$true;$row.AutoSizeMode='GrowAndShrink';$row.ColumnCount=2;$row.RowCount=1
+    [void]$row.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    [void]$row.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('AutoSize'))
+    $t=New-Object Windows.Forms.TextBox;$t.Dock='Fill';$t.Anchor='Left,Right';$t.Margin=[Windows.Forms.Padding]::new(4,8,4,8);$t.MinimumSize=[Drawing.Size]::new(70,0);$t.RightToLeft='No';$t.Text=$Value;$t.AccessibleName=$Caption
+    $b=Button $ButtonText $false;$b.Dock='Fill';$b.MinimumSize=[Drawing.Size]::new(90,44)
+    $row.Controls.Add($t,0,0);$row.Controls.Add($b,1,0);[void]$Page.Controls.Add($row)
+    [pscustomobject]@{Field=$t;Button=$b;Panel=$row}
+}
 function AddPicker([object]$Page,[string]$Caption,[bool]$Folder,[string]$Value=''){
     $t=AddField $Page $Caption $Value
     $b=Button 'اختيار…' $false;$b.Dock='Top';[void]$Page.Controls.Add($b)
@@ -127,6 +145,7 @@ function AddPicker([object]$Page,[string]$Caption,[bool]$Folder,[string]$Value='
 function ShowExistingDialog([switch]$Probe){
     $d=New-Object Windows.Forms.Form
     $d.Text='إدارة تركيب موجود';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Font=$form.Font;$d.BackColor=$paper
+    if($brandIcon){$d.Icon=$brandIcon}
     $d.Size=[Drawing.Size]::new([Math]::Min(760,$screen.Width-30),[Math]::Min(680,$screen.Height-35))
     $d.MinimumSize=[Drawing.Size]::new([Math]::Min(500,$screen.Width-20),[Math]::Min(420,$screen.Height-20))
     $m=@{info=$null;plan=$null;busy=$false;worker=$null;async=$null;mode='';removed=$false}
@@ -139,8 +158,7 @@ function ShowExistingDialog([switch]$Probe){
     $infoPage=NewPage;$overview.Controls.Add($infoPage)
     [void]$infoPage.Controls.Add((Label 'التركيب الموجود' 16 $green))
     [void]$infoPage.Controls.Add((Label 'حدد مجلد POS الذي تريد فحصه. لا يحدث تثبيت أو تغيير للبيانات أو الخدمات أثناء الفحص.' 10 $muted))
-    $existingRoot=AddField $infoPage 'مسار التركيب المحلي'
-    $chooseRoot=Button 'اختيار المجلد…' $false;$chooseRoot.Dock='Top';[void]$infoPage.Controls.Add($chooseRoot)
+    $pathRow=AddPathField $infoPage 'مسار التركيب المحلي' 'اختيار المجلد…';$existingRoot=$pathRow.Field;$chooseRoot=$pathRow.Button
     $inspect=Button 'فحص التركيب' $true;$inspect.Dock='Top';[void]$infoPage.Controls.Add($inspect)
     $infoLabel=Label 'لم يتم اختيار تركيب.' 11 $dark;[void]$infoPage.Controls.Add($infoLabel)
     $existingCenter=Button 'فتح مركز الصيانة الموثوق' $false;$existingCenter.Dock='Top';[void]$infoPage.Controls.Add($existingCenter)
@@ -150,10 +168,8 @@ function ShowExistingDialog([switch]$Probe){
     $preview=Button 'معاينة الإزالة دون حذف' $false;$preview.Dock='Top';[void]$removePage.Controls.Add($preview)
     $planLabel=Label 'ابدأ بالفحص في التبويب الأول.' 11 $dark;[void]$removePage.Controls.Add($planLabel)
     $saveRecovery=Button 'تجهيز نسخة الاسترداد ومفتاحها تلقائيًا' $true;$saveRecovery.Dock='Top';[void]$removePage.Controls.Add($saveRecovery)
-    $backupFile=AddField $removePage 'مسار النسخة المشفرة خارج مجلد التركيب'
-    $pickBackup=Button 'اختيار النسخة…' $false;$pickBackup.Dock='Top';[void]$removePage.Controls.Add($pickBackup)
-    $keyFile=AddField $removePage 'مفتاح الاسترداد في مجلد مستقل'
-    $pickKey=Button 'اختيار المفتاح…' $false;$pickKey.Dock='Top';[void]$removePage.Controls.Add($pickKey)
+    $pathRow=AddPathField $removePage 'مسار النسخة المشفرة خارج مجلد التركيب' 'اختيار النسخة…';$backupFile=$pathRow.Field;$pickBackup=$pathRow.Button
+    $pathRow=AddPathField $removePage 'مفتاح الاسترداد في مجلد مستقل' 'اختيار المفتاح…';$keyFile=$pathRow.Field;$pickKey=$pathRow.Button
     $typed=AddField $removePage 'اكتب اسم نسخة المختبر حرفيًا لتأكيدها'
     $discard=New-Object Windows.Forms.CheckBox;$discard.Text='أؤكد أنها بيانات تجريبية قابلة للحذف، بما فيها ما بعد آخر نسخة احتياطية.';$discard.AutoSize=$true;$discard.Dock='Top';$discard.Padding=[Windows.Forms.Padding]::new(6);[void]$removePage.Controls.Add($discard)
     $remove=Button 'إزالة المختبر نهائيًا' $false;$remove.Dock='Top';[void]$removePage.Controls.Add($remove)
@@ -173,6 +189,12 @@ function ShowExistingDialog([switch]$Probe){
         $hasPlan=$idle -and $null -ne $m.plan
         foreach($c in @($saveRecovery,$backupFile,$keyFile,$pickBackup,$pickKey,$typed,$discard)){$c.Enabled=$hasPlan}
         $remove.Enabled=$hasPlan -and $discard.Checked -and $typed.Text -ceq $m.plan.prefix -and $backupFile.Text.Trim().Length -gt 0 -and $keyFile.Text.Trim().Length -gt 0
+        foreach($b in @($chooseRoot,$inspect,$existingCenter,$preview,$saveRecovery,$pickBackup,$pickKey,$remove)){
+            if(-not $b.Enabled){$b.BackColor=[Drawing.Color]::FromArgb(231,237,234);$b.ForeColor=$muted}
+            elseif($b -eq $remove){$b.BackColor=[Drawing.Color]::FromArgb(153,34,34);$b.ForeColor=$white}
+            elseif($b.Tag -eq $true){$b.BackColor=$green;$b.ForeColor=$white}
+            else{$b.BackColor=$white;$b.ForeColor=$dark}
+        }
         $d.UseWaitCursor=$m.busy
     }
     function StartExisting([string]$Mode,[hashtable]$Params,[string]$Message){
@@ -284,6 +306,8 @@ function ShowExistingDialog([switch]$Probe){
             if($tabs.TabPages.Count -ne 2 -or $remove.Enabled -or $existingCenter.Enabled -or $preview.Enabled -or $saveRecovery.Enabled -or $m.busy){throw 'existing_dialog_safety'}
             foreach($i in 0..1){$tabs.SelectedIndex=$i;ResizeExisting;$d.PerformLayout();[Windows.Forms.Application]::DoEvents()}
             if($overview.HorizontalScroll.Visible -or $removal.HorizontalScroll.Visible){throw 'existing_dialog_layout'}
+            if($saveRecovery.BackColor.ToArgb() -eq $green.ToArgb() -or $remove.BackColor.ToArgb() -eq $green.ToArgb()){throw 'existing_disabled_action_style'}
+            if($existingRoot.Parent -ne $chooseRoot.Parent -or $backupFile.Parent -ne $pickBackup.Parent -or $keyFile.Parent -ne $pickKey.Parent){throw 'existing_path_row_layout'}
             return
         }
         $timerExisting.Start();[void]$d.ShowDialog($form)
@@ -586,5 +610,5 @@ try{
     if($u.failed){exit 22}
 }finally{
     $timer.Stop();$timer.Dispose();$pass.Clear();$again.Clear()
-    if($u.worker){$u.worker.Dispose()};if($u.password){$u.password.Dispose()};$form.Dispose()
+    if($u.worker){$u.worker.Dispose()};if($u.password){$u.password.Dispose()};$form.Dispose();if($brandIcon){$brandIcon.Dispose()}
 }

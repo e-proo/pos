@@ -54,9 +54,14 @@ function Verify-Payload([string]$Root,[string]$Manifest){
         if((Hash (Join-Path $Root $f)) -cne (Hash (Join-Path (Join-Path $PSScriptRoot 'distribution') $f))){throw 'customer_envelope_gui_source_mismatch'}
     }
     if((Hash (Join-Path $Root 'PosInstallerInventory.psm1')) -cne (Hash (Join-Path $PSScriptRoot 'PosInstallerInventory.psm1'))){throw 'customer_envelope_inventory_source_mismatch'}
+    if((Hash (Join-Path $Root 'pos-brand.ico')) -cne '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){throw 'customer_envelope_brand_icon_invalid'}
     $p.review.release
 }
 $release=Verify-Payload $payload $inventory
+if($release -cnotmatch '^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})(?:[-.]|$)'){throw 'customer_envelope_product_version_invalid'}
+$parts=@([int]$Matches[1],[int]$Matches[2],[int]$Matches[3])
+if(@($parts|Where-Object {$_ -gt 65535}).Count){throw 'customer_envelope_product_version_invalid'}
+$productVersion=($parts -join '.')+'.1'
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $out){throw 'customer_envelope_output_must_be_new'}
 $parent=Get-Item -LiteralPath (Split-Path -Parent $out) -Force
@@ -83,18 +88,20 @@ try{
     Copy-Item -LiteralPath (Join-Path $src 'Start-PosCustomerEnvelopeGuard.ps1') -Destination (Join-Path $work 'Start-PosCustomerEnvelopeGuard.ps1')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PosInstallerInventory.psm1') -Destination (Join-Path $work 'PosInstallerInventory.psm1')
     $guardPin=Hash (Join-Path $work 'Start-PosCustomerEnvelopeGuard.ps1');$modulePin=Hash (Join-Path $work 'PosInstallerInventory.psm1')
+    Copy-Item -LiteralPath (Join-Path $copy 'payload\pos-brand.ico') -Destination (Join-Path $work 'pos-brand.ico')
+    if((Hash (Join-Path $work 'pos-brand.ico')) -cne '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){throw 'customer_envelope_brand_icon_invalid'}
     $templatePin=Hash (Join-Path $work 'PosCustomerEnvelope.nsi')
     $result=Join-Path $work 'result';[void](New-Item -ItemType Directory -Path $result)
     # The compiler only receives fixed relative paths and validated hex pins,
     # never a caller path interpolated into PowerShell or NSIS source.
-    $argsCompile=@('/NOCONFIG','/V3','/DPOS_UNSIGNED_CANDIDATE=1','/DPOS_OUTPUT=result\POS-Customer-UNSIGNED.exe','/DPOS_CONTAINER=container','/DPOS_INVENTORY_MODULE=PosInstallerInventory.psm1','/DPOS_GUARD_SCRIPT=Start-PosCustomerEnvelopeGuard.ps1',"/DPOS_GUARD_SHA=$guardPin","/DPOS_MODULE_SHA=$modulePin","/DPOS_INVENTORY_SHA=$ExpectedInventorySha256","/DPOS_PROFILE_SHA=$ExpectedProfileSha256","/DPOS_SIGNER=$ExpectedSignerThumbprint","/DPOS_CERT_SHA=$ExpectedCertificateSha256",'PosCustomerEnvelope.nsi')
+    $argsCompile=@('/NOCONFIG','/V3',"/DPOS_PRODUCT_VERSION=$productVersion",'/DPOS_UNSIGNED_CANDIDATE=1','/DPOS_OUTPUT=result\POS-Customer-UNSIGNED.exe','/DPOS_CONTAINER=container','/DPOS_INVENTORY_MODULE=PosInstallerInventory.psm1','/DPOS_GUARD_SCRIPT=Start-PosCustomerEnvelopeGuard.ps1',"/DPOS_GUARD_SHA=$guardPin","/DPOS_MODULE_SHA=$modulePin","/DPOS_INVENTORY_SHA=$ExpectedInventorySha256","/DPOS_PROFILE_SHA=$ExpectedProfileSha256","/DPOS_SIGNER=$ExpectedSignerThumbprint","/DPOS_CERT_SHA=$ExpectedCertificateSha256",'PosCustomerEnvelope.nsi')
     $build=Invoke-PosNative -Exe $exe -Arguments $argsCompile -WorkingDirectory $work -TimeoutSeconds 900 -AllowFailure
     if($build.ExitCode -ne 0){throw ('customer_envelope_compile_failed: '+$build.Output)}
     $candidate=Join-Path $result 'POS-Customer-UNSIGNED.exe'
     if((Get-AuthenticodeSignature -LiteralPath $candidate).Status -ne 'NotSigned'){throw 'customer_envelope_must_be_unsigned'}
     [void](Verify-Payload (Join-Path $copy 'payload') (Join-Path $copy 'payload.inventory.json'))
     [void](Verify-Payload $payload $inventory)
-    $proof=[ordered]@{format=1;state='unsigned_customer_envelope_candidate';domain='stable';release=$release;unsigned_exe_sha256=(Hash $candidate);unsigned_exe_bytes=(Get-Item -LiteralPath $candidate).Length;inventory_sha256=$ExpectedInventorySha256;profile_sha256=$ExpectedProfileSha256;certificate_der_sha256=$derHash;certificate_thumbprint=$ExpectedSignerThumbprint.ToUpperInvariant();nsis_zip_sha256=$nsisPin;template_sha256=$templatePin;guard_sha256=$guardPin;inventory_module_sha256=$modulePin;windows_signing_completed=$false;actual_machine_verified=$false;commercial_approved=$false;published=$false}
+    $proof=[ordered]@{format=1;state='unsigned_customer_envelope_candidate';domain='stable';release=$release;unsigned_exe_sha256=(Hash $candidate);unsigned_exe_bytes=(Get-Item -LiteralPath $candidate).Length;inventory_sha256=$ExpectedInventorySha256;profile_sha256=$ExpectedProfileSha256;certificate_der_sha256=$derHash;certificate_thumbprint=$ExpectedSignerThumbprint.ToUpperInvariant();nsis_zip_sha256=$nsisPin;template_sha256=$templatePin;brand_icon_sha256='0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0';product_version=$productVersion;guard_sha256=$guardPin;inventory_module_sha256=$modulePin;windows_signing_completed=$false;actual_machine_verified=$false;commercial_approved=$false;published=$false}
     $json=$proof|ConvertTo-Json -Compress
     [IO.File]::WriteAllText((Join-Path $result 'candidate.json'),$json,[Text.UTF8Encoding]::new($false))
     [IO.Directory]::Move($result,$out)

@@ -9,6 +9,13 @@ Caption "تجهيز مثبت نظام نقاط البيع"
 BrandingText "نظام نقاط البيع | التثبيت"
 Page instfiles
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\Arabic.nlf"
+Icon "pos-brand.ico"
+VIProductVersion "${POS_PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1025 "ProductName" "نظام نقاط البيع | POS"
+VIAddVersionKey /LANG=1025 "FileDescription" "مثبت نظام نقاط البيع"
+VIAddVersionKey /LANG=1025 "FileVersion" "${POS_PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1025 "ProductVersion" "${POS_PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1025 "OriginalFilename" "POS-Installer.exe"
 !ifndef POS_UNSIGNED_CANDIDATE
   !error "Build-only candidate. No distribution or signing authority."
 !endif
