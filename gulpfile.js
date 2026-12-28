@@ -107,7 +107,7 @@ gulp.task('clean', () => {
 
 // Generate dependency-only Composer and npm production/development notices.
 async function writeComposerDistributionLicenses() {
-    const { stdout } = await execAsync('composer licenses --format=json --no-dev');
+    const { stdout } = await execAsync('composer licenses --format=json --no-dev --locked');
     const report = JSON.parse(stdout);
     if (!report.dependencies || typeof report.dependencies !== 'object' || Array.isArray(report.dependencies)) {
         throw new Error('Invalid Composer dependency license report');

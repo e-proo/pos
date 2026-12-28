@@ -19,7 +19,7 @@ assert.deepEqual(Object.keys(composer), ['dependencies']);
 assert.ok(composer.dependencies && typeof composer.dependencies === 'object' && !Array.isArray(composer.dependencies));
 assert.ok(Object.keys(composer.dependencies).length > 0 && composer.dependencies['codeigniter4/framework']);
 if (root === source) {
-    const completeReport = JSON.parse(execFileSync('composer', ['licenses', '--format=json', '--no-dev'], { cwd: source, encoding: 'utf8' }));
+    const completeReport = JSON.parse(execFileSync('composer', ['licenses', '--format=json', '--no-dev', '--locked'], { cwd: source, encoding: 'utf8' }));
     assert.deepEqual(composer.dependencies, completeReport.dependencies, 'each Composer dependency record must be preserved');
 } else {
     assert.deepEqual(read('public/license/composer.LICENSES'), fs.readFileSync(path.join(source, 'public/license/composer.LICENSES')));
