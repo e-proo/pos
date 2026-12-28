@@ -1,0 +1,85 @@
+name: POS exact branded initial payload assembly TEST
+on:
+  push:
+    branches: [pos/development]
+    paths:
+      - 'tools/acceptance/provider-staging/Prepare-POSBrandedInstallerPayload.ps1'
+      - '.github/workflows/pos-branded-prepared-payload.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-payload:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, sodium, openssl, mbstring
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Obtain exact previously reviewed original Beta installer ZIP (no execution)
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'pos-field-installer.zip'
+          $headers=@{Authorization=("Bearer "+$env:GH_TOKEN);Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28';'User-Agent'='POS-CI'}
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://api.github.com/repos/e-proo/pos/actions/artifacts/17932347148/zip' -Headers $headers -OutFile $zip -TimeoutSec 180
+          if((Get-FileHash -LiteralPath $zip).Hash -ine 'c122808bbf249b42c879e286921550e36e4f285d13327f8dcad116c6c516ffd1'){throw 'Original archive digest mismatch'}
+          "POS_FIELD_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Rebuild exact initial manager and verify preserved private reviewed pins
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $source='69ef5f26922b95f642e0c2c3403778cb3f3704cb'
+          $epoch=(git show -s --format=%ct $source).Trim()
+          $out=Join-Path $env:RUNNER_TEMP 'pos-initial-fixture-build'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          & php tools/deployment/pos-manager.php build tools/deployment 3.2.0 $source 1 $out $epoch | Out-Null
+          if($LASTEXITCODE -ne 0){throw 'Build failed'}
+          $candidate=Join-Path $out "3.2.0-$source"
+          if((Get-FileHash (Join-Path $candidate 'manifest.json')).Hash -ine 'e50e1094e579c7706bbf0979b0877e91aded76db396e985ae24e915420e31751' -or (Get-FileHash (Join-Path $candidate 'release.zip')).Hash -ine '2fd2a77fd0a4a730186e8efe7f3311673fa87957754bc65995f5b856d7f005b1'){throw 'Manager reconstruction differs from exact reviewed candidate; do not substitute'}
+          "POS_INITIAL_CANDIDATE=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Prepare actual original distribution with synthetic custody only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP ('pos-branded-payload-fixture-'+[guid]::NewGuid().ToString('N'))
+          [void](New-Item -ItemType Directory -Path $base)
+          $kit=Join-Path $base 'kit';$dep=Join-Path $kit 'tools\deployment';$manager=Join-Path $kit 'review-inputs\initial-manager'
+          [void](New-Item -ItemType Directory -Path $dep,$manager -Force)
+          Copy-Item -LiteralPath (Join-Path $env:POS_INITIAL_CANDIDATE 'manifest.json'),(Join-Path $env:POS_INITIAL_CANDIDATE 'release.zip') -Destination $manager
+          Expand-Archive -LiteralPath (Join-Path $manager 'release.zip') -DestinationPath $dep
+          foreach($name in @('PosManagerRelease.php','PosManagerControl.php','pos-manager.php','PosFreshManagerPreflight.php','pos-fresh-manager-preflight.php','PosFreshInstallerReview.php','pos-fresh-installer-review.php','windows\Install-PosWindows.ps1','windows\Initialize-PosMaintenance.ps1','windows\Invoke-PosMaintenance.ps1','windows\PosInstallerInventory.psm1','windows\New-PosCustomerInstallerPayload.ps1','windows\distribution\Install-POS-GUI.ps1','windows\distribution\PosInstallerWizard.psm1','windows\distribution\PosPreparedInstaller.psm1','windows\distribution\Install-POS.ps1','windows\distribution\Install-POS-GUI.cmd','windows\pos-brand.ico')){
+            $target=Join-Path $dep $name
+            [void](New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force)
+            Copy-Item -LiteralPath (Join-Path 'tools\deployment' $name) -Destination $target -Force
+          }
+          Copy-Item -LiteralPath 'tools/acceptance/provider-staging/Prepare-POSBrandedInstallerPayload.ps1' -Destination (Join-Path $kit 'Prepare-POSBrandedInstallerPayload.ps1')
+          $records=@(Get-ChildItem -LiteralPath $kit -Recurse -File|ForEach-Object {[ordered]@{path=$_.FullName.Substring($kit.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}})
+          [ordered]@{format=1;commercial=$false;files=$records}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $kit 'KIT-MANIFEST.json') -Encoding UTF8
+          $php=(Get-Command php.exe).Source
+          $keyDir=Join-Path $base 'custody';$pubDir=Join-Path $base 'public';$pass=ConvertTo-SecureString 'disposable-hosted-beta-fixture-only-000' -AsPlainText -Force
+          $before=(@(Get-Service|Where-Object {$_.Name -like 'POS*'}|Select-Object -ExpandProperty Name|Sort-Object) -join '|')
+          try{
+            $custody=(& ./tools/acceptance/provider-staging/Start-POSBetaCustody.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -ConfirmPrivateBetaTrial -FixturePassphrase $pass|Out-String)|ConvertFrom-Json
+            $initial=Join-Path $base 'initial'
+            $signed=(& ./tools/acceptance/provider-staging/Start-POSBrandedBetaBootstrap.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -BaselineDirectory $manager -OutputDirectory $initial -ExpectedRootSha256 $custody.root_sha256 -ExpectedOwnerKeyId $custody.public_key_ids.owner -ConfirmInitialPrivateBetaPilot -FixturePassphrase $pass|Out-String)|ConvertFrom-Json
+            if($signed.state -cne 'owner_beta_initial_delivery_ready'){throw 'Synthetic initial manager signing not ready'}
+            $prepared=Join-Path $base 'prepared'
+            $proof=& (Join-Path $kit 'Prepare-POSBrandedInstallerPayload.ps1') -OriginalZip $env:POS_FIELD_ZIP -InitialDeliveryDirectory $initial -TrustRootFile (Join-Path $pubDir 'root.json') -ExpectedRootSha256 $custody.root_sha256 -OutputDirectory $prepared|ConvertFrom-Json
+            if($proof.state -cne 'owner_branded_payload_prepared' -or $proof.commercial -or $proof.installed -or -not $proof.temporary_review_removed -or (Get-FileHash (Join-Path $prepared 'payload\pos-brand.ico')).Hash -ine '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){throw 'Prepared proof mismatch'}
+            $after=(@(Get-Service|Where-Object {$_.Name -like 'POS*'}|Select-Object -ExpandProperty Name|Sort-Object) -join '|')
+            if($before -cne $after){throw 'Unexpected services changed'}
+            Write-Host 'PASS exact original Beta ZIP, latest GUI, exact branded manager, reviewed payload, source untouched, no installation or publication'
+          }finally{if(Test-Path -LiteralPath $base){Remove-Item -LiteralPath $base -Recurse -Force}}
