@@ -23,10 +23,14 @@ final class PosProductionExceptionHandler implements ExceptionHandlerInterface
 {
     use ResponseTrait;
 
-    /** ResponseTrait needs this request. */
+    /**
+     * ResponseTrait needs this request.
+     */
     private ?RequestInterface $request = null;
 
-    /** ResponseTrait needs this response. */
+    /**
+     * ResponseTrait needs this response.
+     */
     private ?ResponseInterface $response = null;
 
     public function __construct(
@@ -68,6 +72,7 @@ final class PosProductionExceptionHandler implements ExceptionHandlerInterface
     {
         $this->request  = $request;
         $this->response = $response;
+
         try {
             $response->setStatusCode($statusCode);
         } catch (HTTPException) {
@@ -76,6 +81,7 @@ final class PosProductionExceptionHandler implements ExceptionHandlerInterface
         }
 
         $response->noCache();
+
         // Remove stale redirect/download metadata from an interrupted action.
         foreach (['Location', 'Content-Length', 'Content-Disposition', 'Content-Encoding', 'Content-Range', 'ETag', 'Last-Modified'] as $header) {
             $response->removeHeader($header);
@@ -97,14 +103,15 @@ final class PosProductionExceptionHandler implements ExceptionHandlerInterface
     private function renderHtml(int $statusCode): string
     {
         $name = match ($statusCode) {
-            400 => 'error_400.php',
-            404 => 'error_404.php',
+            400     => 'error_400.php',
+            404     => 'error_404.php',
             default => 'production.php',
         };
         $file = rtrim($this->errorViewPath, '/\\') . DIRECTORY_SEPARATOR . 'html' . DIRECTORY_SEPARATOR . $name;
         if (is_file($file)) {
             $level = ob_get_level();
             ob_start();
+
             try {
                 // The fixed 400 template expects message in development; never
                 // supply any exception details, including in accidental tests.
