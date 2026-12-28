@@ -1,0 +1,21 @@
+name: POS maintenance authorization UX TEST
+on:
+  push:
+    branches:
+      - pos/development
+    paths:
+      - 'tools/deployment/windows/PosMaintenanceNative.psm1'
+      - 'tools/acceptance/windows/Test-PosCenterAuthorization.ps1'
+      - '.github/workflows/pos-center-authorization.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify isolated native PowerShell authorization state and Arabic diagnosis
+        shell: powershell
+        run: ./tools/acceptance/windows/Test-PosCenterAuthorization.ps1

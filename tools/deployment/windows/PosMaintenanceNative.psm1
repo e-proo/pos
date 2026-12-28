@@ -70,13 +70,30 @@ function Get-PosCenterSupportCode([Exception]$ErrorObject){
         delivery_inventory='Exact regular application delivery files required|Exact runtime delivery inventory|Exact manager delivery inventory';
         delivery_copy='Delivery copy changed|Previously downloaded delivery changed|Existing delivery differs';
         native_php_failed='php\.exe failed \(exit [0-9]+\)'; native_timeout='Native program timed out';
-        gateway_authorization='Download authorization unavailable|Grant differs from requested artifact|Invalid grant path';
+        gateway_access_denied='Update gateway authorization denied'; gateway_authorization='Download authorization unavailable|Grant differs from requested artifact|Invalid grant path';
         compatibility='compatible|schema|catalog|replay|manager version'; capacity='space|disk';
         permission='administrator|access|lock|being used'; pending='maintenance|recover|pending';
         network='timeout|unavailable|connection'; open_shift='shift|وردية'
     }
     for($e=$ErrorObject;$e;$e=$e.InnerException){foreach($k in $rules.Keys){if($e.Message -match $rules[$k]){return [string]$k}}}
     'unknown_failure'
+}
+function Get-PosCenterActionErrorText([string]$Message,[string]$Code=''){
+    if($Code -ceq 'gateway_access_denied'){return 'صلاحية التحديث عبر الإنترنت غير متاحة لهذا الجهاز. تواصل مع الدعم؛ البيع المحلي مستمر دون تأثر.'}
+    switch -Regex ($Message){
+        'shift|وردية'{'أغلق جميع الورديات أولًا ثم حدّث الحالة.';break}
+        'space|disk'{'المساحة غير كافية للتحديث. حرّر مساحة ثم أعد المحاولة.';break}
+        'changed|catalog|replay|compatib|schema|manager version'{'الإصدار غير متاح أو غير متوافق. أعد الفحص وتواصل مع الدعم عند استمرار المشكلة.';break}
+        'interrupted|timeout|unavailable|connection'{'انقطع الاتصال أو لم يستجب الخادم. يمكنك إعادة المحاولة أو متابعة التنزيل من حيث توقف.';break}
+        'maintenance|recover|pending'{'تحتاج العملية إلى مراجعة أو استرداد من المسؤول. لا تعِد التثبيت يدويًا.';break}
+        'access|administrator|lock|being used'{'العملية غير متاحة الآن. تأكد من صلاحيات المسؤول وعدم وجود صيانة أخرى.';break}
+        default{'تعذر إكمال العملية بأمان. حدّث الحالة أو أرسل تقرير الدعم.'}
+    }
+}
+function Set-PosCenterGatewayDenial([hashtable]$State){
+    # Clear only the in-memory online selection; no package, credential,
+    # backup or store data is removed and USB import remains available.
+    $State.gatewayDenied=$true;$State.offer=$null;$State.delivery=$null;$State.verify=$null;$State.offers=@()
 }
 function Get-PosCenterSupportDirectory([string]$Root,[switch]$Create){
     $control=Join-Path $Root 'control';Assert-PosGatewayPath $control
@@ -88,7 +105,7 @@ function Get-PosCenterSupportDirectory([string]$Root,[switch]$Create){
 }
 function Write-PosCenterSupportEvent([string]$Root,[string]$Id,[string]$Operation,[string]$State,[string]$Code){
     try{
-        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
+        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
         $dir=Get-PosCenterSupportDirectory $Root -Create
         $time=[DateTime]::UtcNow
         $name=$time.ToString('yyyyMMddHHmmssfffffff',[Globalization.CultureInfo]::InvariantCulture)+'-'+[guid]::NewGuid().ToString('N')+'.json'
@@ -113,7 +130,7 @@ function Read-PosCenterSupportEvents([string]$Root,[ValidateRange(1,256)][int]$L
         foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First $Limit)){
             try{
                 Assert-PosGatewayPath $f.FullName;$v=[IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
-                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
+                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
                 [pscustomobject]@{format=1;time_utc=[string]$v.time_utc;operation_id=[string]$v.operation_id;operation=[string]$v.operation;state=[string]$v.state;code=[string]$v.code}
             }catch{}
         }
@@ -199,9 +216,16 @@ function Invoke-PosGatewayJson([string]$Origin,[string]$Path,[string]$Token,[obj
             [pscustomobject]@{status=[int]$resp.StatusCode;data=([Text.Encoding]::UTF8.GetString($output.ToArray())|ConvertFrom-Json)}
         }finally{$inStream.Dispose();$output.Dispose()}
     }catch [Net.WebException]{
-        if($_.Exception.Response){$status=[int]$_.Exception.Response.StatusCode;$_.Exception.Response.Dispose();if($status -in @(400,401,404,409,429,503)){return [pscustomobject]@{status=$status;data=$null}}}
+        if($_.Exception.Response){$status=[int]$_.Exception.Response.StatusCode;$_.Exception.Response.Dispose();if($status -in @(400,401,403,404,409,429,503)){return [pscustomobject]@{status=$status;data=$null}}}
         throw 'Update gateway connection unavailable; POS remains local.'
     }catch{throw 'Invalid or unavailable gateway response.'}finally{[Array]::Clear($bytes,0,$bytes.Length);if($resp){$resp.Dispose()}}
+}
+# HTTP denial is not a transport outage: never disclose provider details,
+# change the local credential, or affect sale/runtime service availability.
+function Assert-PosGatewayAuthorizationStatus([int]$Status,[int]$Expected){
+    if($Status -eq $Expected){return}
+    if($Status -in @(401,403)){throw 'Update gateway authorization denied; POS remains local.'}
+    throw 'Update gateway response unavailable; POS remains local.'
 }
 function Resolve-PosGatewayIdentity([string]$Root,[object]$Identity){
     if(-not $Identity){return $null}
@@ -243,7 +267,7 @@ function Invoke-PosGatewayRotation([string]$Root){
     if(-not $i){throw 'Device is not enrolled.'}
     $i.pending=New-PosGatewayToken;Write-PosGatewayIdentity $Root $i
     $r=Invoke-PosGatewayJson $i.origin '/v1/private/rotate' $i.token @{credential_sha256=(Get-PosGatewayDigest $i.pending)}
-    if($r.status -ne 200){throw 'Credential rotation incomplete; retry check or contact support.'}
+    if($r.status -in @(401,403)){Assert-PosGatewayAuthorizationStatus $r.status 200};if($r.status -ne 200){throw 'Credential rotation incomplete; retry check or contact support.'}
     $i.token=$i.pending;$i.pending='';$i.device=[string]$r.data.device;Write-PosGatewayIdentity $Root $i
     [pscustomobject]@{state='rotated';device=$i.device;expires=$r.data.expires}
 }
@@ -259,7 +283,7 @@ function Receive-PosGatewayFile([string]$Root,[object]$Identity,[string]$Release
     if($offset -lt $size){
         $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($cache));if($drive.AvailableFreeSpace -lt ($size-$offset+10485760)){throw 'Insufficient space for update download.'}
         $g=Invoke-PosGatewayJson $Identity.origin '/v1/private/grants' $Identity.token @{release=$Release;name=$File.name}
-        if($g.status -ne 201){throw 'Download authorization unavailable.'}
+        Assert-PosGatewayAuthorizationStatus $g.status 201
         $grant=$g.data
         if($grant.sha256 -cne $sha -or [long]$grant.bytes -ne $size -or $grant.authorization -cnotmatch '^Bearer [a-f0-9]{64}$'){throw 'Grant differs from requested artifact.'}
         $origin=Test-PosGatewayOrigin $Identity.origin
@@ -280,7 +304,7 @@ function Receive-PosGatewayFile([string]$Root,[object]$Identity,[string]$Release
                 while(($n=$stream.Read($buf,0,$buf.Length)) -gt 0){if([DateTime]::UtcNow -gt $deadline){throw 'Download time limit; retry to resume.'};if($received+$n -gt $expected){throw 'Download exceeds declared size.'};$f.Write($buf,0,$n);$received+=$n}
                 $f.Flush($true);if($received -ne $expected){throw 'Download interrupted; retry to resume.'}
             }finally{$f.Dispose();$stream.Dispose()}
-        }catch [Net.WebException]{if($_.Exception.Response){$_.Exception.Response.Dispose()};throw 'Download interrupted; retry to resume.'}
+        }catch [Net.WebException]{if($_.Exception.Response){$responseStatus=[int]$_.Exception.Response.StatusCode;$_.Exception.Response.Dispose();if($responseStatus -in @(401,403)){Assert-PosGatewayAuthorizationStatus $responseStatus 200}};throw 'Download interrupted; retry to resume.'}
         finally{if($resp){$resp.Dispose()}}
     }
     Assert-PosGatewayPath $part
@@ -424,7 +448,7 @@ function Invoke-PosGatewayMaintenance([object]$I,[string]$Manager,[string]$Actio
     $identity=Resolve-PosGatewayIdentity $I.root (Read-PosGatewayIdentity $I.root)
     if(-not $identity){return [pscustomobject]@{state='not_connected';message='Update gateway is not configured. Import an approved signed package from offline media.'}}
     $result=Invoke-PosGatewayJson $identity.origin '/v1/private/check' $identity.token @{}
-    if($result.status -ne 200){throw 'Update authorization unavailable; POS remains local.'}
+    Assert-PosGatewayAuthorizationStatus $result.status 200
     $offer=$result.data
     if($offer.state -eq 'no_eligible_release'){return [pscustomobject]@{state='no_eligible_release'}}
     if($offer.state -cne 'available' -or $offer.visibility -cne 'private' -or @($offer.files).Count -lt 4 -or @($offer.files).Count -gt 49){throw 'Invalid gateway catalog offer.'}
@@ -700,7 +724,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;recoveryPlan=$null;recoveryExpected=''}
+        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;gatewayDenied=$false;recoveryPlan=$null;recoveryExpected=''}
         $form=New-Object Windows.Forms.Form
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
@@ -797,7 +821,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $rt=if($r.runtime){Ltr "PHP $($r.runtime.php)  •  Apache $($r.runtime.apache)  •  MariaDB $($r.runtime.mariadb)  •  VC++ $($r.runtime.vc)"}else{'غير متاحة'}
             $shift=if($null -eq $r.open_shifts){'غير متاح'}else{Ltr ([string]$r.open_shifts)}
             $identityLine=if($instance){"النسخة: $(Ltr ([string]$instance.name))     |     المنفذ المحلي: $(Ltr ([string]$instance.http_port))"}else{'النسخة والمنفذ المحلي: غير متاحين'}
-            $backupState.Text="آخر نسخة موثقة: $backup";$deviceState.Text=if($r.gateway_configured){'حالة التسجيل: الجهاز مسجل'}else{'حالة التسجيل: الجهاز غير مسجل'}
+            $backupState.Text="آخر نسخة موثقة: $backup";$deviceState.Text=if($u.gatewayDenied){'الجهاز مسجل محليًا — صلاحية التحديث غير متاحة'}elseif($r.gateway_configured){'حالة التسجيل: الجهاز مسجل محليًا'}else{'حالة التسجيل: الجهاز غير مسجل'}
             $healthState.Text="الخدمات: $services     |     الورديات المفتوحة: $shift"
             $healthState.ForeColor=if($services -ceq 'تعمل'){$green}else{$warning}
             $healthState.BackColor=if($services -ceq 'تعمل'){[Drawing.Color]::FromArgb(230,245,237)}else{[Drawing.Color]::FromArgb(255,243,226)}
@@ -826,7 +850,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     {$_ -cin @('network','archive_interrupted','native_timeout')}{'تعذر الاتصال أو انقطع تنزيل الحزمة. أعد المحاولة عند توفر الاتصال.';break}
                     'capacity'{'المساحة غير كافية. حرّر مساحة آمنة ثم أعد الفحص.';break}
                     'open_shift'{'أغلق الورديات ثم حدّث الحالة قبل التثبيت أو النسخ.';break}
-                    'gateway_authorization'{'تعذر تأكيد صلاحية تنزيل التحديث. راجع الدعم.';break}
+                    'gateway_access_denied'{'رفضت البوابة صلاحية التحديث؛ البيع المحلي مستمر. راجع الدعم.';break}
+                     'gateway_authorization'{'تعذر تأكيد صلاحية تنزيل التحديث. راجع الدعم.';break}
                     'compatibility'{'الإصدار لا يتوافق مع حالة الجهاز الحالية. أعد الفحص.';break}
                     'permission'{'العملية تحتاج مسؤولًا مخولًا أو انتظار صيانة قائمة.';break}
                     {$_ -cin @('archive_digest','archive_size','archive_range_length','delivery_inventory','delivery_copy')}{'تعذر التحقق من سلامة الحزمة. استورد أو نزّل نسخة معتمدة.';break}
@@ -922,23 +947,12 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 elseif($VerifiedManager){'الحزمة جاهزة. الخطوة التالية: اعتماد تحديث مدير الصيانة. لا يتوقف البيع.'}
                 elseif(-not $closed){'الحزمة جاهزة. أغلق جميع الورديات ثم حدّث الحالة قبل التثبيت.'}
                 else{'الحزمة جاهزة. الخطوة التالية: مراجعة وتأكيد التثبيت.'}
-            }elseif($u.offer -and -not(CapacityReady $u.offer)){'حرّر مساحة التخزين ثم أعد الفحص.'}elseif($u.offer -and $u.offer.compatible){'الخطوة التالية: تنزيل الحزمة أو استئنافها؛ لا يتغير النظام المحلي.'}elseif(-not $u.status.gateway_configured){'الجهاز غير مسجل للتحديث عبر الإنترنت. يمكنك استيراد حزمة USB موقعة.'}else{'الخطوة التالية: فحص التحديثات أو استيراد حزمة محلية موقعة.'}
+            }elseif($u.gatewayDenied){'صلاحية التحديث غير متاحة. تواصل مع الدعم أو استورد حزمة USB موقعة.'}elseif($u.offer -and -not(CapacityReady $u.offer)){'حرّر مساحة التخزين ثم أعد الفحص.'}elseif($u.offer -and $u.offer.compatible){'الخطوة التالية: تنزيل الحزمة أو استئنافها؛ لا يتغير النظام المحلي.'}elseif(-not $u.status.gateway_configured){'الجهاز غير مسجل للتحديث عبر الإنترنت. يمكنك استيراد حزمة USB موقعة.'}else{'الخطوة التالية: فحص التحديثات أو استيراد حزمة محلية موقعة.'}
             $backupGuide.Text=if($unavailable){$unavailable}elseif(-not $closed){'أغلق الورديات ثم حدّث الحالة لإتاحة إنشاء النسخة.'}else{'جاهز للنسخ المشفر بعد تأكيدك.'}
-            $deviceGuide.Text=if($unavailable){$unavailable}elseif($u.status.gateway_configured){'التسجيل الحالي متاح. استخدم التجديد فقط عند الحاجة.'}else{'استخدم عنوان التحديث ورمز التفعيل من الدعم للتسجيل؛ لا يلزم للبيع المحلي.'}
-            $updateGuide.ForeColor=if($unavailable -or ($u.delivery -and -not $VerifiedManager -and -not $closed)){$warning}else{$dark}
+            $deviceGuide.Text=if($unavailable){$unavailable}elseif($u.gatewayDenied){'آخر فحص لم يقبل صلاحية التحديث. راجع الدعم لاستعادة الوصول؛ البيع المحلي مستمر.'}elseif($u.status.gateway_configured){'الاعتماد محفوظ محليًا؛ افحص التحديثات للتحقق من الوصول.'}else{'استخدم عنوان التحديث ورمز التفعيل من الدعم للتسجيل؛ لا يلزم للبيع المحلي.'}
+            $updateGuide.ForeColor=if($unavailable -or $u.gatewayDenied -or ($u.delivery -and -not $VerifiedManager -and -not $closed)){$warning}else{$dark}
             $backupGuide.ForeColor=if($unavailable -or -not $closed){$warning}else{$dark}
-            $deviceGuide.ForeColor=if($unavailable){$warning}else{$dark}
-        }
-        function ErrorText([string]$Message){
-            switch -Regex ($Message){
-                'shift|وردية'{'أغلق جميع الورديات أولًا ثم حدّث الحالة.';break}
-                'space|disk'{'المساحة غير كافية للتحديث. حرّر مساحة ثم أعد المحاولة.';break}
-                'changed|catalog|replay|compatib|schema|manager version'{'الإصدار غير متاح أو غير متوافق. أعد الفحص وتواصل مع الدعم عند استمرار المشكلة.';break}
-                'interrupted|timeout|unavailable|connection'{'انقطع الاتصال أو لم يستجب الخادم. يمكنك إعادة المحاولة أو متابعة التنزيل من حيث توقف.';break}
-                'maintenance|recover|pending'{'تحتاج العملية إلى مراجعة أو استرداد من المسؤول. لا تعِد التثبيت يدويًا.';break}
-                'access|administrator|lock|being used'{'العملية غير متاحة الآن. تأكد من صلاحيات المسؤول وعدم وجود صيانة أخرى.';break}
-                default{'تعذر إكمال العملية بأمان. حدّث الحالة أو أرسل تقرير الدعم.'}
-            }
+            $deviceGuide.ForeColor=if($unavailable -or $u.gatewayDenied){$warning}else{$dark}
         }
         function RenderCenterTimeline{
             if(-not $u.timeline.Count){return}
@@ -1021,10 +1035,10 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $out=$u.worker.EndInvoke($u.async)
                 if($u.worker.HadErrors){throw $u.worker.Streams.Error[0]}
                 $result=($out|Out-String)|ConvertFrom-Json -ErrorAction Stop
-            }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=ErrorText $_.Exception.Message}
+            }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=Get-PosCenterActionErrorText $_.Exception.Message $failureCode}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'cancelled' 'none')){$u.supportLogHealthy=$false};$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
-            if($failure){if($action -ceq 'CenterStatus'){SetStatusUnknown};if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
+            if($failure){if($failureCode -ceq 'gateway_access_denied'){Set-PosCenterGatewayDenial $u;$selector.Items.Clear();$selector.Visible=$false;$deviceState.Text='الجهاز مسجل محليًا — صلاحية التحديث غير متاحة';$u.updateDetails=$failure};if($action -ceq 'CenterStatus'){SetStatusUnknown};if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
             $recordState='attention';$recordCode='unconfirmed_result'
             $rs=if($result -and $result.PSObject.Properties['state']){[string]$result.state}else{''}
@@ -1061,7 +1075,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 }
                 'Check'{
                     $u.offer=$null;$u.delivery=$null;$u.verify=$null;$u.offers=@();$selector.Items.Clear();$selector.Visible=$false
-                    if($result.state -eq 'not_connected'){$banner.Text='الجهاز غير مسجل. يمكنك استخدام حزمة USB الموقعة.';$detail.Text='سجل الجهاز لتفعيل التحديثات عبر الإنترنت.'}
+                    if($result.state -in @('not_connected','verified_catalog','no_eligible_release')){$u.gatewayDenied=$false;if($u.status){RenderStatus}}
+                     if($result.state -eq 'not_connected'){$banner.Text='الجهاز غير مسجل. يمكنك استخدام حزمة USB الموقعة.';$detail.Text='سجل الجهاز لتفعيل التحديثات عبر الإنترنت.'}
                     elseif($result.state -eq 'verified_catalog'){
                         $appOffers=@($result.offers|Where-Object{$_.compatible -and $_.package_type -eq 'application'}|Sort-Object sequence -Descending)
                         $runtimeOffers=@($result.offers|Where-Object{$_.compatible -and $_.package_type -eq 'runtime'}|Sort-Object sequence)
@@ -1112,8 +1127,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     StartCenter 'CenterStatus' @{} 'جارٍ التأكد من حالة النظام بعد التحديث…'
                 }
                 'Backup'{if($ack){$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}else{$banner.Text='لم يتم تأكيد النسخة الاحتياطية. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text}}
-                'RotateCredential'{if($ack){$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تجديد الاعتماد؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
-                'Enroll'{if($ack){$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تسجيل الجهاز؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
+                'RotateCredential'{if($ack){$u.gatewayDenied=$false;$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تجديد الاعتماد؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
+                'Enroll'{if($ack){$u.gatewayDenied=$false;$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تسجيل الجهاز؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
             }
             if($action -ne 'CenterStatus' -and $u.timelineAction){
                 $outcomeKind='warning';$outcomeText=$banner.Text
