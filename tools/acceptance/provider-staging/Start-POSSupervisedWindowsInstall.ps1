@@ -15,6 +15,14 @@ $cerPath = Assert-SupervisedFile $PublicDerCertificate $ExpectedCertificateSha25
 $cert = Get-SupervisedPublicCert $cerPath $ExpectedCertificateSha256 $ExpectedThumbprint
 $thumb = $cert.Thumbprint
 Assert-SupervisedTrustAbsent $thumb
+# Copy into a unique protected Program Files directory; neither the original
+# Downloads path nor a writable ancestor is used to start an elevated process.
+$stage = New-SupervisedDirectory (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('POS-Supervised-Verify-'+[guid]::NewGuid().ToString('N'))) $sid
+try {
+    Copy-Item -LiteralPath $path -Destination (Join-Path $stage 'epro-POS-Setup.exe')
+    Copy-Item -LiteralPath $cerPath -Destination (Join-Path $stage 'epro-POS-Supervised-Public.cer')
+    $path = Assert-SupervisedFile (Join-Path $stage 'epro-POS-Setup.exe') $ExpectedSignedExeSha256
+    $cerPath = Assert-SupervisedFile (Join-Path $stage 'epro-POS-Supervised-Public.cer') $ExpectedCertificateSha256
 # Prevent modification or replacement of the approved EXE and CER while trust is active.
 $exeLock = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
 try {
@@ -41,3 +49,11 @@ try {
         if ($status -ne 0) { throw 'Installer reported failure; trust cleanup completed. Inspect the installer outcome before retrying.' }
     } finally { $cerLock.Dispose() }
 } finally { $exeLock.Dispose() }
+} finally {
+    foreach ($name in @('epro-POS-Setup.exe','epro-POS-Supervised-Public.cer')) {
+        $entry = Join-Path $stage $name
+        if (Test-Path -LiteralPath $entry) { Remove-Item -LiteralPath $entry -Force }
+    }
+    if (@(Get-ChildItem -LiteralPath $stage -Force).Count -ne 0) { throw 'Unexpected supervised staging entry; retained for inspection.' }
+    Remove-Item -LiteralPath $stage -Force
+}

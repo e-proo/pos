@@ -49,8 +49,10 @@ Write-Host "Temporary signer: $($public.Subject) / $($public.Thumbprint)"
 Write-Host 'Only this local signing copy; temporary trust in this Windows user profile will be removed. No POS signing keys are used.'
 if ((Read-Host 'Type SIGN-STABLE to approve signing and temporary CurrentUser trust') -cne 'SIGN-STABLE') { throw 'Not approved.' }
 $out = New-SupervisedDirectory $OutputDirectory $sid
-$signed = Join-Path $out 'epro-POS-Setup.exe'
-$outCer = Join-Path $out 'epro-POS-Supervised-Public.cer'
+$stage = New-SupervisedDirectory (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('POS-Supervised-Sign-'+[guid]::NewGuid().ToString('N'))) $sid
+try {
+$signed = Join-Path $stage 'epro-POS-Setup.exe'
+$outCer = Join-Path $stage 'epro-POS-Supervised-Public.cer'
 Copy-Item -LiteralPath $exe -Destination $signed
 Copy-Item -LiteralPath $cer -Destination $outCer
 [void](Assert-SupervisedFile $signed $ExpectedUnsignedExeSha256)
@@ -70,6 +72,19 @@ try {
         if (Test-Path -LiteralPath "Cert:\CurrentUser\My\$($public.Thumbprint)") { throw 'Owner temporary private key cleanup not confirmed.' }
     }
 }
-$proof = [ordered]@{state='supervised_stable_exe_signed';domain='stable';release=$r.release;candidate_receipt_sha256=$ExpectedCandidateReceiptSha256;unsigned_exe_sha256=$ExpectedUnsignedExeSha256;signed_exe_sha256=(Get-SupervisedHash $signed);certificate_der_sha256=$ExpectedCertificateSha256;certificate_thumbprint=$public.Thumbprint;certificate_subject=$public.Subject;not_after_utc=$public.NotAfter.ToUniversalTime().ToString('o');root_trust=$cleanup.root_trust;publisher_trust=$cleanup.publisher_trust;machine_root_trust=$cleanup.machine_root_trust;machine_publisher_trust=$cleanup.machine_publisher_trust;temporary_private_key_removed=$true;windows_signing_completed=$true;actual_machine_verified=$false;commercial_approved=$false;published=$false;public_publisher=$false}
+$signedHash = Get-SupervisedHash $signed
+Copy-Item -LiteralPath $signed -Destination (Join-Path $out 'epro-POS-Setup.exe')
+Copy-Item -LiteralPath $outCer -Destination (Join-Path $out 'epro-POS-Supervised-Public.cer')
+[void](Assert-SupervisedFile (Join-Path $out 'epro-POS-Setup.exe') $signedHash)
+[void](Assert-SupervisedFile (Join-Path $out 'epro-POS-Supervised-Public.cer') $ExpectedCertificateSha256)
+$proof = [ordered]@{state='supervised_stable_exe_signed';domain='stable';release=$r.release;candidate_receipt_sha256=$ExpectedCandidateReceiptSha256;unsigned_exe_sha256=$ExpectedUnsignedExeSha256;signed_exe_sha256=$signedHash;certificate_der_sha256=$ExpectedCertificateSha256;certificate_thumbprint=$public.Thumbprint;certificate_subject=$public.Subject;not_after_utc=$public.NotAfter.ToUniversalTime().ToString('o');root_trust=$cleanup.root_trust;publisher_trust=$cleanup.publisher_trust;machine_root_trust=$cleanup.machine_root_trust;machine_publisher_trust=$cleanup.machine_publisher_trust;temporary_private_key_removed=$true;windows_signing_completed=$true;actual_machine_verified=$false;commercial_approved=$false;published=$false;public_publisher=$false}
 $proof | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'SUPERVISED-SIGNING-PUBLIC.json') -Encoding UTF8
 $proof | ConvertTo-Json
+} finally {
+    foreach ($name in @('epro-POS-Setup.exe','epro-POS-Supervised-Public.cer')) {
+        $entry = Join-Path $stage $name
+        if (Test-Path -LiteralPath $entry) { Remove-Item -LiteralPath $entry -Force }
+    }
+    if (@(Get-ChildItem -LiteralPath $stage -Force).Count -ne 0) { throw 'Unexpected signing staging entry; retained for inspection.' }
+    Remove-Item -LiteralPath $stage -Force
+}

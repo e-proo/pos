@@ -87,7 +87,7 @@ function New-SupervisedDirectory([string]$Path,[string]$Sid) {
     if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ine 'NTFS') { throw 'A fixed local NTFS directory is required.' }
     [void](New-Item -ItemType Directory -Path $full)
     $acl = New-Object Security.AccessControl.DirectorySecurity
-    $acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$Sid)")
+    $acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;$Sid)")
     Set-Acl -LiteralPath $full -AclObject $acl
     $full
 }
