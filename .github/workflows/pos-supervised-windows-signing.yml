@@ -1,0 +1,60 @@
+name: POS supervised Windows signing helpers TEST
+on:
+  workflow_dispatch:
+  push:
+    branches: ['pos/development']
+    paths:
+      - 'tools/acceptance/provider-staging/*Supervised*.ps1'
+      - '.github/workflows/pos-supervised-windows-signing.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and exercise temporary signing primitives
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $PWD 'tools/acceptance/provider-staging'
+          foreach($script in Get-ChildItem $base -Filter '*Supervised*.ps1'){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors|Out-String)}
+          }
+          . (Join-Path $base 'PosSupervisedWindowsCommon.ps1')
+          $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject $SupervisedSubject -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -Provider 'Microsoft Software Key Storage Provider' -NotAfter (Get-Date).AddHours(47) -TextExtension @('2.5.29.19={critical}{text}ca=0')
+          $thumb=$cert.Thumbprint
+          try{
+            Assert-SupervisedCert $cert $thumb
+            Assert-SupervisedTrustAbsent $thumb
+            $key=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+            try{if ($key -isnot [Security.Cryptography.RSACng] -or $key.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None){throw 'Not a non-exportable signing key'}}finally{$key.Dispose()}
+            $cer=Join-Path $env:RUNNER_TEMP 'supervised-synthetic.cer'
+            Export-Certificate -Cert $cert -FilePath $cer -Type CERT|Out-Null
+            $hash=Get-SupervisedHash $cer
+            $pub=Get-SupervisedPublicCert $cer $hash $thumb
+            $pub.Dispose()
+            $badRejected=$false
+            try{[void](Get-SupervisedPublicCert $cer ('0'*64) $thumb)}catch{$badRejected=$true}
+            if(-not $badRejected){throw 'Wrong pin accepted'}
+            $wrongThumbRejected=$false
+            try{[void](Get-SupervisedPublicCert $cer $hash ('0'*40))}catch{$wrongThumbRejected=$true}
+            if(-not $wrongThumbRejected){throw 'Wrong thumb accepted'}
+            $fixture=Join-Path $env:RUNNER_TEMP 'benign-supervised-fixture.exe'
+            $source=Join-Path $env:RUNNER_TEMP 'benign.cs'
+            [IO.File]::WriteAllText($source,'public class Benign {public static void Main() {}}')
+            & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe "/out:$fixture" $source
+            if($LASTEXITCODE -ne 0){throw 'Fixture compile failed'}
+            Set-AuthenticodeSignature -LiteralPath $fixture -Certificate $cert -HashAlgorithm SHA256 -IncludeChain Signer|Out-Null
+            Assert-SupervisedSignature $fixture $thumb $hash $false
+            $wrongSignatureRejected=$false
+            try{Assert-SupervisedSignature $fixture ('0'*40) $hash $false}catch{$wrongSignatureRejected=$true}
+            if(-not $wrongSignatureRejected){throw 'Wrong embedded signer accepted'}
+            Assert-SupervisedTrustAbsent $thumb
+            Write-Host 'Synthetic certificate and benign signature passed. No trusted root was installed; interactive consent/cleanup require physical test.'
+          }finally{
+            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$thumb" -DeleteKey -Force
+          }
