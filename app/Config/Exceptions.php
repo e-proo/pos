@@ -105,6 +105,39 @@ class Exceptions extends BaseConfig
      */
     public function handler(int $statusCode, Throwable $exception): ExceptionHandlerInterface
     {
-        return new ExceptionHandler($this);
+        $ignoreArgs = filter_var(ini_get('zend.exception_ignore_args'), FILTER_VALIDATE_BOOLEAN);
+
+        return new ExceptionHandler($this->configurationForTrace($exception, ENVIRONMENT, $ignoreArgs));
+    }
+
+    /**
+     * CI4 4.7.7 assumes every trace frame has an 'args' key when masking.
+     * PHP omits it with zend.exception_ignore_args=On. In production this
+     * otherwise makes the error handler itself fail recursively.
+     *
+     * Never collect or enable arguments to work around that bug. Clone only
+     * this handler's config when there are provably no argument fields in
+     * any exception in the chain; there is then nothing for the upstream
+     * argument masker to redact. Keep the original masking configuration and
+     * the PHP privacy setting unchanged, especially for traces with args.
+     */
+    private function configurationForTrace(Throwable $exception, string $environment, bool $ignoreArgs): self
+    {
+        if ($environment !== 'production' || !$ignoreArgs) {
+            return $this;
+        }
+
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            foreach ($current->getTrace() as $frame) {
+                if (array_key_exists('args', $frame)) {
+                    return $this;
+                }
+            }
+        }
+
+        $configuration = clone $this;
+        $configuration->sensitiveDataInTrace = [];
+
+        return $configuration;
     }
 }

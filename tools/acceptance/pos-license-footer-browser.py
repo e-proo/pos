@@ -29,6 +29,8 @@ with sync_playwright() as p:
         executable_path=os.environ.get("POS_CHROMIUM_EXECUTABLE"),
         args=["--no-zygote", "--disable-dev-shm-usage", "--disable-background-networking", "--no-proxy-server"],
     )
+    sessions = []
+    errors_by_width = []
     for width in (320, 390, 1280):
         context = browser.new_context(viewport={"width": width, "height": 900}, service_workers="block")
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
@@ -55,10 +57,41 @@ with sync_playwright() as p:
                 expect(commit_link).to_have_attribute('href', 'https://github.com/opensourcepos/opensourcepos/commit/' + expected_release['commit'].lower())
                 expect(commit_link).to_have_text(expected_release['commit'][:6].lower())
                 expect(footer).to_contain_text(expected_release['version'])
-        response = page.goto(f"{base}/pos-license-missing-page")
-        assert response and response.status == 404
-        verify_visible(page.locator("footer"))
-        expect(page.locator("footer")).to_contain_text("Open Source Point of Sale")
+        print(f"PASS {width}px login and five full module license footers", flush=True)
+        sessions.append((width, context.storage_state()))
         context.close()
-        print(f"PASS {width}px login, five modules and 404 license footers", flush=True)
+
+    for width, state in sessions:
+        context = browser.new_context(
+            viewport={"width": width, "height": 900}, service_workers="block", storage_state=state
+        )
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+        page = context.new_page()
+
+        # Explicitly report the HTTP result instead of losing the real failure
+        # behind a bare assertion. Probe both a flat and a nested unrouted URL;
+        # these must be rendered app error pages, not empty API responses.
+        errors = []
+        for missing in ("pos-license-missing-page", "poslicense404probe/missing"):
+            response = page.goto(f"{base}/{missing}", wait_until="domcontentloaded")
+            footer = page.locator("footer")
+            code = response.status if response else None
+            # Do not emit arbitrary response bodies or exception stack traces.
+            print(
+                f"ERROR-PAGE probe width={width} path=/{missing} status={code} "
+                f"final_path={urlsplit(page.url).path} title={page.title()!r} footer_count={footer.count()}",
+                flush=True,
+            )
+            if code != 404:
+                errors.append((missing, code, urlsplit(page.url).path))
+                continue
+            verify_visible(footer)
+            expect(footer).to_contain_text("Open Source Point of Sale")
+            expect(page.locator("main .code")).to_have_text("404")
+        context.close()
+        if errors:
+            errors_by_width.extend((width, *error) for error in errors)
+        else:
+            print(f"PASS {width}px two genuine rendered HTTP 404 license footers", flush=True)
     browser.close()
+    assert not errors_by_width, f"Unrouted URL did not return a rendered HTTP 404: {errors_by_width}"
