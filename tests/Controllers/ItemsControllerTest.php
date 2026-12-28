@@ -14,6 +14,9 @@ use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 use Config\Database;
 use Config\OSPOS;
+use DOMDocument;
+use DOMElement;
+use DOMXPath;
 use App\Models\Item;
 use App\Models\Item_quantity;
 use App\Models\Inventory;
@@ -2236,7 +2239,20 @@ class ItemsControllerTest extends CIUnitTestCase
             $form->assertStatus(200);
             $this->assertMatchesRegularExpression('/<input\b[^>]*\bname=["\x27]category["\x27]/u', $form->getBody());
             $this->assertStringContainsString('id="category-options"', $form->getBody());
-            $this->assertStringContainsString($typed['category'], $form->getBody());
+            $document = new DOMDocument();
+            $previousLibxmlErrors = libxml_use_internal_errors(true);
+            try {
+                $this->assertTrue($document->loadHTML($form->getBody()));
+            } finally {
+                libxml_clear_errors();
+                libxml_use_internal_errors($previousLibxmlErrors);
+            }
+            $categoryInputs = (new DOMXPath($document))->query('//input[@name="category"]');
+            $this->assertNotFalse($categoryInputs);
+            $this->assertSame(1, $categoryInputs->length);
+            $categoryInput = $categoryInputs->item(0);
+            $this->assertInstanceOf(DOMElement::class, $categoryInput);
+            $this->assertSame($typed['category'], $categoryInput->getAttribute('value'));
 
             $invalid = $this->get('/items/suggestCategory?term%5B%5D=x');
             $invalid->assertStatus(400);

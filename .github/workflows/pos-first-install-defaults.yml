@@ -8,6 +8,7 @@ on:
       - 'app/Models/Appconfig.php'
       - 'app/Models/Attribute.php'
       - 'tests/Models/AppconfigTest.php'
+      - 'tests/Controllers/ItemsControllerTest.php'
       - '.github/workflows/pos-first-install-defaults.yml'
   workflow_dispatch:
 
