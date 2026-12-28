@@ -127,11 +127,10 @@ final class PosProductionExceptionHandler implements ExceptionHandlerInterface
         }
 
         // An early boot/template failure must not recurse into exception
-        // rendering. Static fallback keeps status and required attribution.
+        // rendering. Static fallback keeps the HTTP error status.
         return '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>تعذر إكمال الطلب</title><main><h1>' . $statusCode . '</h1><p>تعذر إكمال الطلب.</p></main>'
-            . '<footer dir="ltr"><a href="https://opensourcepos.org" target="_blank" rel="noopener noreferrer">'
-            . 'Open Source Point of Sale</a></footer></html>';
+            . '</html>';
     }
 }

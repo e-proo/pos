@@ -80,8 +80,5 @@
         <?php endif; ?>
     </p>
 </div>
-<footer dir="ltr" style="margin: 1.5rem auto 1rem; text-align: center;">
-    <a href="https://opensourcepos.org" target="_blank" rel="noopener noreferrer">Open Source Point of Sale</a>
-</footer>
 </body>
 </html>

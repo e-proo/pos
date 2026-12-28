@@ -71,13 +71,13 @@ class LoginTest extends CIUnitTestCase
         }
     }
 
-    public function testLoginPage_RendersOriginalFooterSignature(): void
+    public function testLoginPage_DoesNotRenderUpstreamAttribution(): void
     {
         $response = $this->get('/login');
         $response->assertStatus(200);
         $html = (string) $response->response()->getBody();
-        $this->assertStringContainsString('<footer class="d-flex justify-content-center flex-shrink-0 text-center" dir="ltr">', $html);
-        $this->assertStringContainsString('href="https://opensourcepos.org" target="_blank" rel="noopener noreferrer">Open Source Point of Sale</a>', $html);
+        $this->assertStringNotContainsString('href="https://opensourcepos.org"', $html);
+        $this->assertStringNotContainsString('<footer class="d-flex justify-content-center flex-shrink-0 text-center" dir="ltr">', $html);
     }
 
     public function testValidCredentialsLogsIn(): void

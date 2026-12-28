@@ -4,7 +4,10 @@
  * @var array $config
  */
 
+use App\Libraries\PosReleaseIdentity;
 use Config\OSPOS;
+
+$identity = PosReleaseIdentity::display(FCPATH, config('App')->application_version, config(OSPOS::class)->commit_sha1);
 
 ?>
 
@@ -16,7 +19,7 @@ use Config\OSPOS;
             <label class="control-label col-xs-3 col-sm-2">General Info</label>
             <div class="text-left col-xs-9 col-sm-10">
                 <?= lang('Config.ospos_info') . ':' ?>
-                <?= esc(config('App')->application_version) ?> - <?= esc(substr(config(OSPOS::class)->commit_sha1, 0, 6)) ?><br>
+                <?= esc($identity['version']) ?> - <?= esc(substr($identity['commit'], 0, 6)) ?><br>
                 Language Code: <?= current_language_code() ?><br><br>
                 <div id="timeerror"></div>
                 Extensions & Modules:<br>
@@ -188,7 +191,7 @@ use Config\OSPOS;
 <div class="row">
     <div class="col-xs-12 text-center">
         <br>
-        <a class="copy" role="button" data-clipboard-action="copy" data-clipboard-target="#issuetemplate"><?= lang('Config.system_info_copy') ?></a> | <a href="https://github.com/opensourcepos/opensourcepos/issues/new?template=bug+report.yml" target="_blank"> <?= lang('Config.report_an_issue') ?></a>
+        <a class="copy" role="button" data-clipboard-action="copy" data-clipboard-target="#issuetemplate"><?= lang('Config.system_info_copy') ?></a>
         <script type="text/javascript">
             const clipboard = new ClipboardJS('.copy');
 

@@ -1,0 +1,9 @@
+epro POS
+Software distribution notice
+
+This distribution includes independent third-party software and artwork. Their
+respective license terms, copyright notices, and corresponding source
+materials remain applicable. See public/license/ and the dependency license
+files included with the distribution.
+
+This product notice does not replace, restrict, or change third-party rights.

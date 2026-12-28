@@ -105,15 +105,27 @@ gulp.task('clean', () => {
     return fs.rm('public/resources', { recursive: true, force: true });
 });
 
+// Generate dependency-only Composer and npm production/development notices.
+async function writeComposerDistributionLicenses() {
+    const { stdout } = await execAsync('composer licenses --format=json --no-dev');
+    const report = JSON.parse(stdout);
+    if (!report.dependencies || typeof report.dependencies !== 'object' || Array.isArray(report.dependencies)) {
+        throw new Error('Invalid Composer dependency license report');
+    }
+    // Composer's top-level fields describe the source project, not independent dependencies.
+    // Preserve every dependency record verbatim (including its license and authors).
+    await fs.writeFile('public/license/composer.LICENSES', JSON.stringify({ dependencies: report.dependencies }, null, 2) + '\n');
+}
+
 // Generate Composer and npm production/development license reports in public/license/
 gulp.task('update-licenses', async function() {
     await fs.mkdir('public/license', { recursive: true });
 
     return Promise.all([
-        execAsync('composer licenses --format=json --no-dev > public/license/composer.LICENSES'),
+        writeComposerDistributionLicenses(),
         execAsync('npx license-report --only=prod --output=json --fields=name --fields=author --fields=homepage --fields=installedVersion --fields=licenseType > public/license/npm-prod.LICENSES'),
         execAsync('npx license-report --only=dev --output=json --fields=name --fields=author --fields=homepage --fields=installedVersion --fields=licenseType > public/license/npm-dev.LICENSES'),
-        fs.copyFile('LICENSE', 'public/license/LICENSE')
+        fs.copyFile('tools/deployment/epro-distribution-notice.txt', 'public/license/LICENSE')
     ]);
 });
 
@@ -603,14 +615,26 @@ gulp.task('compress', async function() {
         '!.git/**'
     ];
 
+    const distributionNotice = await fs.readFile('tools/deployment/epro-distribution-notice.txt');
+    // Preserve the source checkout's historical LICENSE; substitute the product
+    // notice only in distributable archives. Native packaging stages it separately.
+    const distributionSources = () => gulp.src(sources, { base: '.', encoding: false })
+        .pipe(new Transform({
+            objectMode: true,
+            transform(file, encoding, callback) {
+                if (file.relative === 'LICENSE') file.contents = distributionNotice;
+                callback(null, file);
+            }
+        }));
+
     await pipeline(
-        gulp.src(sources, { base: '.', encoding: false }),
+        distributionSources(),
         tar('opensourcepos.tar'),
         gulp.dest('dist')
     );
 
     await pipeline(
-        gulp.src(sources, { base: '.', encoding: false }),
+        distributionSources(),
         zip('opensourcepos.zip'),
         gulp.dest('dist')
     );

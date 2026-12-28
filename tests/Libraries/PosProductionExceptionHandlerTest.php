@@ -31,7 +31,7 @@ final class PosProductionExceptionHandlerTest extends CIUnitTestCase
         return new Response(config(App::class));
     }
 
-    public function testProductionHtmlUsesActualSafeErrorTemplatesAndStatus(): void
+    public function testProductionHtmlUsesActualSafeErrorTemplatesAndStatusWithoutUpstreamAttribution(): void
     {
         $handler = new PosProductionExceptionHandler($this->createMock(ExceptionHandlerInterface::class), APPPATH . 'Views/errors');
         $prepare = new ReflectionMethod(PosProductionExceptionHandler::class, 'prepareResponse');
@@ -40,8 +40,8 @@ final class PosProductionExceptionHandlerTest extends CIUnitTestCase
             $this->assertSame($status, $response->getStatusCode());
             $this->assertStringContainsString('text/html', $response->getHeaderLine('Content-Type'));
             $this->assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'));
-            $this->assertStringContainsString('Open Source Point of Sale', $response->getBody());
-            $this->assertStringContainsString('href="https://opensourcepos.org"', $response->getBody());
+            $this->assertStringNotContainsString('Open Source Point of Sale', $response->getBody());
+            $this->assertStringNotContainsString('href="https://opensourcepos.org"', $response->getBody());
             $this->assertStringNotContainsString('Stack trace', $response->getBody());
             if ($status === 404) {
                 $this->assertStringContainsString('<p class="code" dir="ltr">404</p>', $response->getBody());
@@ -76,7 +76,7 @@ final class PosProductionExceptionHandlerTest extends CIUnitTestCase
         $response = $prepare->invoke($handler, $this->request('text/html'), $this->response(), 404);
         $this->assertSame(404, $response->getStatusCode());
         $this->assertStringContainsString('<h1>404</h1>', $response->getBody());
-        $this->assertStringContainsString('Open Source Point of Sale', $response->getBody());
+        $this->assertStringNotContainsString('Open Source Point of Sale', $response->getBody());
         $this->assertStringNotContainsString('nonexistent-error-fixture', $response->getBody());
     }
 

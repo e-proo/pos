@@ -76,7 +76,7 @@ class Config extends Secure_Controller
     }
 
     /**
-     * This function loads all the licenses starting with the first one being OSPOS one
+     * Loads the product distribution notice and independent third-party licenses.
      */
     private function _licenses(): array
     {
@@ -86,12 +86,12 @@ class Config extends Secure_Controller
         $npmDev = false;
         $license = [];
 
-        $license[$i]['title'] = 'Open Source Point of Sale ' . config('App')->application_version;
+        $license[$i]['title'] = 'epro POS';
 
         if (file_exists('license/LICENSE')) {
             $license[$i]['text'] = file_get_contents('license/LICENSE', false, null, 0, 3000);
         } else {
-            $license[$i]['text'] = 'LICENSE file must be in OSPOS license directory. You are not allowed to use OSPOS application until the distribution copy of LICENSE file is present.';
+            $license[$i]['text'] = 'Product distribution notice unavailable. See the independent third-party notices below.';
         }
 
         $dir = new DirectoryIterator('license');    // Read all the files in the dir license

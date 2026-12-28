@@ -164,12 +164,6 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
         </div>
     </main>
 
-    <footer class="d-flex justify-content-center flex-shrink-0 text-center" dir="ltr">
-        <div class="footer container-fluid bg-body rounded shadow p-3 mb-md-4 mx-md-3">
-            <a href="https://opensourcepos.org" target="_blank" rel="noopener noreferrer">Open Source Point of Sale</a>
-        </div>
-    </footer>
-
     <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
         <!-- inject:login:debug:js -->
         <!-- endinject -->

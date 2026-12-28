@@ -659,20 +659,16 @@ class HomeTest extends CIUnitTestCase
         $this->post('/home/logout');
     }
 
-    public function testGetIndex_RendersOriginalVisibleFooterSignature(): void
+    public function testGetIndex_DoesNotRenderUpstreamAttribution(): void
     {
         $this->loginAs(1);
         $response = $this->get('/home');
         $response->assertStatus(200);
 
         $html = (string) $response->response()->getBody();
-        $this->assertMatchesRegularExpression('/<div id="footer" dir="ltr" role="contentinfo">/', $html);
-        $this->assertStringContainsString('© 2010 - ' . date('Y'), $html);
-        $this->assertStringContainsString('href="https://opensourcepos.org"', $html);
-        $identity = \App\Libraries\PosReleaseIdentity::display(FCPATH, config('App')->application_version, config(OSPOS::class)->commit_sha1);
-        $this->assertStringContainsString(esc($identity['version']), $html);
-        $this->assertStringContainsString('https://github.com/opensourcepos/opensourcepos/commit/' . esc($identity['commit']), $html);
-        $this->assertStringContainsString(esc(substr($identity['commit'], 0, 6)), $html);
+        $this->assertStringNotContainsString('href="https://opensourcepos.org"', $html);
+        $this->assertStringNotContainsString('id="footer"', $html);
+        $this->assertStringNotContainsString('https://github.com/opensourcepos/opensourcepos/commit/', $html);
     }
 
     public function testGetIndex_RendersPostLogoutFormWithCsrfTokenWhenCsrfEnabled(): void
