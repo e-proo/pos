@@ -47,11 +47,13 @@ jobs:
             if($LASTEXITCODE -ne 0 -or $p.commercial_approved -or $p.publication_authorized){throw 'Local review plan failed.'}
             & $php $tool inspect $plan ('0'*64) $in $pubDir --synthetic-hosted-ci-fixture
             if($LASTEXITCODE -eq 0){throw 'Wrong independent review plan pin accepted.'}
+            $global:LASTEXITCODE=0
             $manifest=Join-Path $in 'application/manifest.json';$saved=[IO.File]::ReadAllBytes($manifest)
             try{
               [IO.File]::AppendAllText($manifest,' ')
               & $php $tool inspect $plan $p.plan_sha256 $in $pubDir --synthetic-hosted-ci-fixture
               if($LASTEXITCODE -eq 0){throw 'Tampered extracted candidate accepted.'}
+              $global:LASTEXITCODE=0
             }finally{[IO.File]::WriteAllBytes($manifest,$saved)}
             $common=@{PhpExe=$php;KeyDirectory=$keyDir;PublicDirectory=$pubDir;InputDirectory=$in;PlanFile=$plan;ExpectedPlanSha256=$p.plan_sha256;OutputDirectory=$out;ConfirmOwnerLocalInitialTestOnly=$true;FixturePassphrase=$pass}
             $denied=$false;try{$bad=$common.Clone();$bad.ConfirmOwnerLocalInitialTestOnly=$false;& ./tools/acceptance/provider-staging/Start-POSStableInitialSigning.ps1 @bad|Out-Null}catch{$denied=$true}
