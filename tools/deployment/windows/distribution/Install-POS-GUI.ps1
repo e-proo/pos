@@ -146,12 +146,13 @@ function ShowExistingDialog([switch]$Probe){
     $existingCenter=Button 'فتح مركز الصيانة الموثوق' $false;$existingCenter.Dock='Top';[void]$infoPage.Controls.Add($existingCenter)
     $removePage=NewPage;$removal.Controls.Add($removePage)
     [void]$removePage.Controls.Add((Label 'إزالة نسخة تجريبية فقط' 16 $green))
-    [void]$removePage.Controls.Add((Label 'لا تُستخدم هذه العملية لنسخة عميل أو بيانات محاسبية حقيقية. احفظ نسخة مشفرة ومفتاحها منفصلين قبل الإزالة.' 10 $muted))
+    [void]$removePage.Controls.Add((Label 'تخص هذه العملية نسخة مختبر فقط. احفظ النسخة المشفرة ومفتاحها خارج مجلد التركيب. يمكن استخدام قرص واحد؛ يوصى بقرص آخر للحماية من تلف القرص.' 10 $muted))
     $preview=Button 'معاينة الإزالة دون حذف' $false;$preview.Dock='Top';[void]$removePage.Controls.Add($preview)
     $planLabel=Label 'ابدأ بالفحص في التبويب الأول.' 11 $dark;[void]$removePage.Controls.Add($planLabel)
-    $backupFile=AddField $removePage 'النسخة المشفرة الخارجية (آخر نسخة موثقة)'
+    $saveRecovery=Button 'تجهيز نسخة الاسترداد ومفتاحها تلقائيًا' $true;$saveRecovery.Dock='Top';[void]$removePage.Controls.Add($saveRecovery)
+    $backupFile=AddField $removePage 'مسار النسخة المشفرة خارج مجلد التركيب'
     $pickBackup=Button 'اختيار النسخة…' $false;$pickBackup.Dock='Top';[void]$removePage.Controls.Add($pickBackup)
-    $keyFile=AddField $removePage 'مفتاح الاسترداد على وسيط منفصل'
+    $keyFile=AddField $removePage 'مفتاح الاسترداد في مجلد مستقل'
     $pickKey=Button 'اختيار المفتاح…' $false;$pickKey.Dock='Top';[void]$removePage.Controls.Add($pickKey)
     $typed=AddField $removePage 'اكتب اسم نسخة المختبر حرفيًا لتأكيدها'
     $discard=New-Object Windows.Forms.CheckBox;$discard.Text='أؤكد أنها بيانات تجريبية قابلة للحذف، بما فيها ما بعد آخر نسخة احتياطية.';$discard.AutoSize=$true;$discard.Dock='Top';$discard.Padding=[Windows.Forms.Padding]::new(6);[void]$removePage.Controls.Add($discard)
@@ -170,7 +171,7 @@ function ShowExistingDialog([switch]$Probe){
         $existingCenter.Enabled=$idle -and $null -ne $m.info -and $m.info.center_available
         $preview.Enabled=$idle -and $null -ne $m.info -and $m.info.lab_preview
         $hasPlan=$idle -and $null -ne $m.plan
-        foreach($c in @($backupFile,$keyFile,$pickBackup,$pickKey,$typed,$discard)){$c.Enabled=$hasPlan}
+        foreach($c in @($saveRecovery,$backupFile,$keyFile,$pickBackup,$pickKey,$typed,$discard)){$c.Enabled=$hasPlan}
         $remove.Enabled=$hasPlan -and $discard.Checked -and $typed.Text -ceq $m.plan.prefix -and $backupFile.Text.Trim().Length -gt 0 -and $keyFile.Text.Trim().Length -gt 0
         $d.UseWaitCursor=$m.busy
     }
@@ -186,6 +187,7 @@ function ShowExistingDialog([switch]$Probe){
                 'inspect'{Get-PosWizardExistingInspection @Params}
                 'center'{Start-PosWizardExistingCenter @Params}
                 'preview'{Get-PosWizardLabRemovalPreview @Params}
+                'recovery_copy'{Save-PosWizardLabRecoveryCopy @Params}
                 'remove'{Invoke-PosWizardLabRemoval @Params}
                 default{throw 'existing_invalid'}
             }
@@ -209,19 +211,26 @@ function ShowExistingDialog([switch]$Probe){
         if(-not $preview.Enabled){return}
         ResetExistingPlan;StartExisting 'preview' @{Bundle=$PSScriptRoot;Root=$m.info.root} 'جارٍ إعداد خطة قراءة فقط دون حذف أي ملف…'
     })
+    $saveRecovery.Add_Click({
+        if(-not $saveRecovery.Enabled){return}
+        $pick=New-Object Windows.Forms.FolderBrowserDialog;$pick.ShowNewFolderButton=$true;$pick.Description='اختر مجلدًا محليًا خارج تركيب المختبر. يمكن استخدام القرص نفسه.'
+        try{if($pick.ShowDialog($d) -eq 'OK'){
+            StartExisting 'recovery_copy' @{Bundle=$PSScriptRoot;Root=$m.plan.root;ExpectedRelease=$m.plan.release;ExpectedSequence=$m.plan.sequence;Destination=$pick.SelectedPath} 'جارٍ حفظ آخر نسخة موثقة ومفتاحها في مجلدين محميين والتحقق من التطابق…'
+        }}finally{$pick.Dispose()}
+    })
     $pickBackup.Add_Click({
         $pick=New-Object Windows.Forms.OpenFileDialog;$pick.CheckFileExists=$true;$pick.Filter='Encrypted backup (*.*)|*.*'
         try{if($pick.ShowDialog($d) -eq 'OK'){$backupFile.Text=$pick.FileName}}finally{$pick.Dispose()}
     })
     $pickKey.Add_Click({
-        $pick=New-Object Windows.Forms.OpenFileDialog;$pick.CheckFileExists=$true;$pick.Filter='Recovery key (*.bin)|*.bin'
+        $pick=New-Object Windows.Forms.OpenFileDialog;$pick.CheckFileExists=$true;$pick.Filter='Recovery key (*.*)|*.*'
         try{if($pick.ShowDialog($d) -eq 'OK'){$keyFile.Text=$pick.FileName}}finally{$pick.Dispose()}
     })
     foreach($c in @($backupFile,$keyFile,$typed)){$c.Add_TextChanged({RefreshExisting})}
     $discard.Add_CheckedChanged({RefreshExisting})
     $remove.Add_Click({
         if(-not $remove.Enabled){return}
-        $warning='ستُحذف بيانات نسخة المختبر '+$m.plan.prefix+' وخدماتها ومجلدها فقط بعد مطابقة النسخة الاحتياطية ومفتاحها. هذه العملية غير قابلة للتراجع من الواجهة. هل تعتمد حذف بيانات التجربة؟'
+        $warning='ستُحذف بيانات نسخة المختبر '+$m.plan.prefix+' وخدماتها ومجلدها فقط بعد مطابقة النسخة الاحتياطية ومفتاحها. هذه العملية غير قابلة للتراجع من الواجهة. إذا كانت نسخة الاسترداد ومفتاحها على القرص نفسه فهما لا يحميان من تلف القرص. هل تعتمد حذف بيانات التجربة؟'
         if([Windows.Forms.MessageBox]::Show($d,$warning,'تأكيد إزالة المختبر','YesNo','Warning','Button2','RightAlign,RtlReading') -ne 'Yes'){return}
         StartExisting 'remove' @{Bundle=$PSScriptRoot;Root=$m.plan.root;ExpectedRelease=$m.plan.release;ExpectedSequence=$m.plan.sequence;TypedPrefix=$typed.Text;BackupFile=$backupFile.Text.Trim();KeyFile=$keyFile.Text.Trim();ConfirmDiscardTrialData=$true} 'جارٍ التحقق من النسخ الخارجية ثم إزالة المختبر؛ لا تغلق النافذة.'
     })
@@ -249,10 +258,15 @@ function ShowExistingDialog([switch]$Probe){
                     $planLabel.Text=@(('النسخة المحددة: '+$r.prefix),('الخدمات: '+($r.services -join ' / ')),('المساحة المقدرة: '+[Math]::Round($r.estimated_bytes/1MB,1)+' MB'),'ستبقى Visual C++ والخدمات الأخرى.') -join [Environment]::NewLine
                     $statusExisting.Text='المعاينة جاهزة. لم يتم حذف أي ملف.'
                 }
+                'recovery_copy'{
+                    if($r.state -cne 'lab_recovery_copy_verified' -or $r.external_backup_verified -ne $true -or $r.changes_made -ne $false){throw 'backup_copy_failed'}
+                    $backupFile.Text=$r.backup_file;$keyFile.Text=$r.key_file
+                    $statusExisting.Text='حُفظت النسخة المشفرة ومفتاحها في مجلدين منفصلين محميين. لم يُحذف شيء.'
+                }
                 'remove'{
                     if($r.state -cne 'lab_removed' -or $r.external_backup_verified -ne $true){throw 'lab_removal_unconfirmed'}
                     $m.removed=$true;$m.info=$null;ResetExistingPlan
-                    $planLabel.Text='تمت إزالة نسخة المختبر المؤهلة، وبقيت النسخة الخارجية والمفتاح خارج قرص التثبيت.'
+                    $planLabel.Text='تمت إزالة نسخة المختبر المؤهلة، وبقيت النسخة والمفتاح خارج مجلد التركيب.'
                     $statusExisting.Text='اكتملت الإزالة المؤكدة لهذه النسخة فقط.'
                 }
             }
@@ -267,7 +281,7 @@ function ShowExistingDialog([switch]$Probe){
         RefreshExisting
         if($Probe){
             $d.Show();[Windows.Forms.Application]::DoEvents();ResizeExisting
-            if($tabs.TabPages.Count -ne 2 -or $remove.Enabled -or $existingCenter.Enabled -or $preview.Enabled -or $m.busy){throw 'existing_dialog_safety'}
+            if($tabs.TabPages.Count -ne 2 -or $remove.Enabled -or $existingCenter.Enabled -or $preview.Enabled -or $saveRecovery.Enabled -or $m.busy){throw 'existing_dialog_safety'}
             foreach($i in 0..1){$tabs.SelectedIndex=$i;ResizeExisting;$d.PerformLayout();[Windows.Forms.Application]::DoEvents()}
             if($overview.HorizontalScroll.Visible -or $removal.HorizontalScroll.Visible){throw 'existing_dialog_layout'}
             return

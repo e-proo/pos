@@ -91,14 +91,31 @@ try{
             Check (-not $ci.lab_eligible) 'commercial descriptor never eligible for lab removal'
             Deny {& $mod {param($i) Assert-PosWizardExternalBackup $i 'missing' 'missing'} $identity} 'backup_unverified'
             & $mod {
-                $install=[pscustomobject]@{number=0;bus='NVMe'}
-                $archive=[pscustomobject]@{number=1;bus='USB'}
-                $key=[pscustomobject]@{number=2;bus='USB'}
-                Assert-PosWizardIndependentDisks $install $archive $key
+                Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'C:\POSRecovery\Archive\copy.pos' 'C:\POSRecovery\Key\backup.key'
+                Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'D:\POSRecovery\Archive\copy.pos' 'D:\POSRecovery\Key\backup.key'
             }
-            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=2;bus='USB'})}} 'backup_separate_media'
-            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=1;bus='USB'}) ([pscustomobject]@{number=1;bus='USB'})}} 'backup_separate_media'
-            Deny {& $mod {Assert-PosWizardIndependentDisks ([pscustomobject]@{number=0;bus='NVMe'}) ([pscustomobject]@{number=1;bus='File Backed Virtual'}) ([pscustomobject]@{number=2;bus='USB'})}} 'backup_separate_media'
+            Check $true 'same-disk or second-disk paths pass logical separation (physical disaster recovery remains advisory)'
+            Deny {& $mod {Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'C:\POSLabTest\backups\copy.pos' 'D:\Key\backup.key'}} 'backup_outside_install'
+            Deny {& $mod {Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'D:\Archive\copy.pos' 'c:\poslabtest\key\backup.key'}} 'backup_outside_install'
+            Deny {& $mod {Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'D:\Recover\copy.pos' 'D:\Recover\backup.key'}} 'backup_outside_install'
+            Deny {& $mod {Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'D:\Recover\copy.pos' 'D:\Recover\copy.pos'}} 'backup_outside_install'
+            Deny {& $mod {Assert-PosWizardRecoveryPaths 'C:\POSLabTest' 'D:\Archive\copy.pos:stream' 'D:\Key\backup.key'}} 'backup_outside_install'
+            $backupDir=Join-Path $labRoot 'backups';$keyDir=Join-Path $labRoot 'config\admin'
+            [void](New-Item -ItemType Directory -Path $backupDir,$keyDir -Force)
+            $archive=Join-Path $backupDir 'synthetic.posbackup';$key=Join-Path $keyDir 'backup.key'
+            Put $archive 'synthetic archive fixture only; never a customer backup'
+            [IO.File]::WriteAllBytes($key,[byte[]](0..31))
+            $archiveSha=(Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+            $keySha=(Get-FileHash -LiteralPath $key).Hash
+            Put (Join-Path $control 'last-backup.json') (@{backup=$archive;sha256=$archiveSha;created_utc='2026-12-28T00:00:00Z';integrity_verified=$true}|ConvertTo-Json)
+            Deny {& $mod {param($i,$r) Copy-PosWizardLabRecovery $i $r} $identity $labRoot} 'backup_outside_install'
+            $copied=& $mod {param($i,$dst) Copy-PosWizardLabRecovery $i $dst} $identity $base
+            Check ($copied.state -ceq 'lab_recovery_copy_verified' -and $copied.external_backup_verified -eq $true -and $copied.changes_made -eq $false) 'one local disk protected recovery pair auto-copied and verified'
+            Check ((Get-FileHash -LiteralPath $archive).Hash -ieq $archiveSha -and (Get-FileHash -LiteralPath $key).Hash -ieq $keySha -and (Get-FileHash -LiteralPath $copied.backup_file).Hash -ieq $archiveSha -and (Get-FileHash -LiteralPath $copied.key_file).Hash -ieq $keySha) 'source and copied bytes preserved; no deletion'
+            Check ((Split-Path -Parent $copied.backup_file) -ine (Split-Path -Parent $copied.key_file)) 'archive and key are stored in different directories'
+            Deny {& $mod {param($i,$a,$k) Assert-PosWizardExternalBackup $i $a $k} $identity $archive $copied.key_file} 'backup_outside_install'
+            [IO.File]::WriteAllBytes($copied.key_file,[byte[]](31..0))
+            Deny {& $mod {param($i,$a,$k) Assert-PosWizardExternalBackup $i $a $k} $identity $copied.backup_file $copied.key_file} 'backup_unverified'
             Check (-not (Test-Path -LiteralPath (Join-Path $control 'lab-removal.json'))) 'external media check is read-only'
             $removeTool=Join-Path $repo 'tools/deployment/windows/Remove-PosLab.ps1'
             $deniedRelease=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix -ExpectedRelease $descriptor.release -ExpectedSequence 2|Out-Null}catch{$deniedRelease=$_.Exception.Message -match 'Installation differs from exact preview'}

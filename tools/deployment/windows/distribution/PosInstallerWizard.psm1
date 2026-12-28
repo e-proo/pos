@@ -194,23 +194,17 @@ function Get-PosWizardLabRemovalPreview([string]$Bundle,[string]$Root){
 # Drive letters can be aliases or different partitions of the same disk.
 # Require distinct Windows storage disk identities; never infer physical
 # independence from a path or from a second drive letter alone.
-function Get-PosWizardMediaDisk([string]$DriveRoot){
-    if($DriveRoot -cnotmatch '^[A-Za-z]:\\$'){throw 'backup_separate_media'}
+# Lab deletion is distinct from protection against failure of a physical disk.
+# The matching archive and key must survive deletion of the exact lab tree.
+function Assert-PosWizardRecoveryPaths([string]$InstallRoot,[string]$BackupFile,[string]$KeyFile){
     try{
-        $parts=@(Get-Partition -DriveLetter $DriveRoot.Substring(0,1) -ErrorAction Stop)
-        if($parts.Count -ne 1){throw 'backup_separate_media'}
-        $disks=@(Get-Disk -Number $parts[0].DiskNumber -ErrorAction Stop)
-        if($disks.Count -ne 1 -or $disks[0].Number -ne $parts[0].DiskNumber){throw 'backup_separate_media'}
-        [pscustomobject]@{number=[int]$disks[0].Number;bus=[string]$disks[0].BusType}
-    }catch{throw 'backup_separate_media'}
-}
-function Assert-PosWizardIndependentDisks([object]$InstallDisk,[object]$BackupDisk,[object]$KeyDisk){
-    if(-not $InstallDisk -or -not $BackupDisk -or -not $KeyDisk -or @(@($InstallDisk.number,$BackupDisk.number,$KeyDisk.number)|Select-Object -Unique).Count -ne 3){throw 'backup_separate_media'}
-    # File-backed virtual/unknown/Storage Spaces media cannot be verified as
-    # independently recoverable here. Support-only rather than guessing.
-    foreach($disk in @($BackupDisk,$KeyDisk)){
-        if(-not $disk.bus -or $disk.bus -match 'virtual|unknown|spaces|raid'){throw 'backup_separate_media'}
-    }
+        $root=[IO.Path]::GetFullPath($InstallRoot).TrimEnd([char]'\')+'\'
+        $paths=@([IO.Path]::GetFullPath($BackupFile),[IO.Path]::GetFullPath($KeyFile))
+        foreach($p in $paths){
+            if($p -cnotmatch '^[A-Za-z]:\\[^:]+$' -or $p.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){throw 'backup_outside_install'}
+        }
+        if($paths[0] -ieq $paths[1] -or [IO.Path]::GetDirectoryName($paths[0]) -ieq [IO.Path]::GetDirectoryName($paths[1])){throw 'backup_outside_install'}
+    }catch{throw 'backup_outside_install'}
 }
 function Assert-PosWizardExternalBackup([object]$I,[string]$BackupFile,[string]$KeyFile){
     try{
@@ -220,15 +214,62 @@ function Assert-PosWizardExternalBackup([object]$I,[string]$BackupFile,[string]$
         if($last.integrity_verified -isnot [bool] -or -not $last.integrity_verified -or [string]$last.sha256 -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'backup_unverified'}
         $archive=Assert-PosWizardFile $BackupFile ([long]1TB)
         $key=Assert-PosWizardFile $KeyFile 32
-        $drive=[IO.Path]::GetPathRoot($I.root);$ad=[IO.Path]::GetPathRoot($archive.FullName);$kd=[IO.Path]::GetPathRoot($key.FullName)
-        if($ad -ieq $drive -or $kd -ieq $drive -or $ad -ieq $kd -or $ad -notmatch '^[A-Za-z]:\\$' -or $kd -notmatch '^[A-Za-z]:\\$'){throw 'backup_separate_media'}
-        foreach($d in @($ad,$kd)){if([IO.DriveInfo]::new($d).DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'backup_separate_media'}}
-        Assert-PosWizardIndependentDisks (Get-PosWizardMediaDisk $drive) (Get-PosWizardMediaDisk $ad) (Get-PosWizardMediaDisk $kd)
+        Assert-PosWizardRecoveryPaths $I.root $archive.FullName $key.FullName
+        foreach($d in @([IO.Path]::GetPathRoot($archive.FullName),[IO.Path]::GetPathRoot($key.FullName))){
+            if([IO.DriveInfo]::new($d).DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'backup_outside_install'}
+        }
         $original=Assert-PosWizardFile (Join-Path $I.root 'config\admin\backup.key') 32
         Assert-PosWizardOwned $original.FullName
         if($original.Length -ne 32 -or $key.Length -ne 32 -or (Get-FileHash -LiteralPath $key.FullName -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $original.FullName -Algorithm SHA256).Hash -or (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash -ine $last.sha256){throw 'backup_unverified'}
         [pscustomobject]@{verified=$true;created_utc=[DateTimeOffset]::Parse([string]$last.created_utc).UtcDateTime.ToString('o')}
-    }catch{if($_.Exception.Message -ceq 'backup_separate_media'){throw};throw 'backup_unverified'}
+    }catch{if($_.Exception.Message -ceq 'backup_outside_install'){throw};throw 'backup_unverified'}
+}
+# Save one verified recovery pair to a new protected folder on any local disk.
+# This prepares recovery only; it never modifies or deletes the installation.
+function Copy-PosWizardLabRecovery([object]$Plan,[string]$Destination){
+    try{
+        $record=Assert-PosWizardFile (Join-Path $Plan.root 'control\last-backup.json') 65536
+        Assert-PosWizardOwned $record.FullName
+        $last=[IO.File]::ReadAllText($record.FullName)|ConvertFrom-Json
+        if($last.integrity_verified -isnot [bool] -or -not $last.integrity_verified -or [string]$last.sha256 -cnotmatch '^[a-fA-F0-9]{64}$'){throw 'backup_unverified'}
+        $archive=Assert-PosWizardFile ([string]$last.backup) ([long]1TB)
+        $sourceRoot=(Join-Path $Plan.root 'backups').TrimEnd([char]'\')+'\'
+        if(-not $archive.FullName.StartsWith($sourceRoot,[StringComparison]::OrdinalIgnoreCase) -or (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash -ine $last.sha256){throw 'backup_unverified'}
+        $original=Assert-PosWizardFile (Join-Path $Plan.root 'config\admin\backup.key') 32
+        Assert-PosWizardOwned $original.FullName
+        if($original.Length -ne 32){throw 'backup_unverified'}
+    }catch{throw 'backup_unverified'}
+    $dest=Get-Item -LiteralPath $Destination -Force
+    if(-not $dest.PSIsContainer -or $dest.FullName -cnotmatch '^[A-Za-z]:\\' -or [IO.DriveInfo]::new([IO.Path]::GetPathRoot($dest.FullName)).DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'backup_outside_install'}
+    $parent=$dest
+    while($parent){if($parent.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'backup_outside_install'};$parent=$parent.Parent}
+    $folder=Join-Path $dest.FullName ('POS-Recovery-'+$Plan.prefix+'-'+[guid]::NewGuid().ToString('N').Substring(0,10))
+    $backupDir=Join-Path $folder 'Archive';$keyDir=Join-Path $folder 'Key'
+    $backupFile=Join-Path $backupDir $archive.Name;$keyFile=Join-Path $keyDir 'backup.key'
+    Assert-PosWizardRecoveryPaths $Plan.root $backupFile $keyFile
+    if(Test-Path -LiteralPath $folder){throw 'backup_outside_install'}
+    try{
+        $acl=New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true,$false)
+        foreach($sid in @('S-1-5-18','S-1-5-32-544')){
+            $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+            $acl.AddAccessRule($rule)
+        }
+        [void][IO.Directory]::CreateDirectory($folder,$acl)
+        Assert-PosWizardOwned $folder -Directory
+        [void][IO.Directory]::CreateDirectory($backupDir);[void][IO.Directory]::CreateDirectory($keyDir)
+        Assert-PosWizardOwned $backupDir -Directory;Assert-PosWizardOwned $keyDir -Directory
+        Copy-Item -LiteralPath $archive.FullName -Destination $backupFile
+        Copy-Item -LiteralPath $original.FullName -Destination $keyFile
+        Assert-PosWizardOwned $backupFile;Assert-PosWizardOwned $keyFile
+        [void](Assert-PosWizardExternalBackup $Plan $backupFile $keyFile)
+    }catch{throw 'backup_copy_failed'}
+    [pscustomobject]@{state='lab_recovery_copy_verified';backup_file=$backupFile;key_file=$keyFile;recovery_directory=$folder;external_backup_verified=$true;changes_made=$false}
+}
+function Save-PosWizardLabRecoveryCopy([string]$Bundle,[string]$Root,[string]$ExpectedRelease,[long]$ExpectedSequence,[string]$Destination){
+    $plan=Get-PosWizardLabRemovalPreview $Bundle $Root
+    if($plan.release -cne $ExpectedRelease -or $plan.sequence -ne $ExpectedSequence){throw 'existing_changed'}
+    Copy-PosWizardLabRecovery $plan $Destination
 }
 function Invoke-PosWizardLabRemoval([string]$Bundle,[string]$Root,[string]$ExpectedRelease,[long]$ExpectedSequence,[string]$TypedPrefix,[string]$BackupFile,[string]$KeyFile,[switch]$ConfirmDiscardTrialData){
     # Not a commercial uninstall. Fresh preview and exact typed identity are
@@ -250,7 +291,8 @@ function Get-PosWizardError([string]$Code){
         '^existing_changed$'{'تغيرت هوية التركيب منذ الفحص. أعد الفحص قبل أي إجراء.';break}
         '^lab_removal_denied$'{'الإزالة متاحة فقط لنسخة مختبر POSLab مكتملة ومعزولة؛ لا توجد إزالة تلقائية لنسخة عميل.';break}
         '^lab_confirmation_required$'{'يلزم تأكيد صريح لحذف بيانات التجربة وكتابة اسم النسخة.';break}
-        '^backup_separate_media$'{'اختر النسخة المشفرة ومفتاحها من وسيطين منفصلين خارج قرص التثبيت.';break}
+        '^backup_outside_install$'{'اختر نسخة مشفرة ومفتاحًا في مجلدين مختلفين خارج مجلد التركيب؛ يمكن استخدام القرص نفسه.';break}
+         '^backup_copy_failed$'{'تعذر تجهيز نسخة ومفتاح محميين. اختر مجلدًا محليًا آخر أو حدد نسخة ومفتاحًا صحيحين يدويًا. لم تبدأ الإزالة.';break}
         '^backup_unverified$'{'تعذر مطابقة النسخة المشفرة ومفتاح الاسترداد مع آخر نسخة موثقة. لم تبدأ الإزالة.';break}
         '^lab_removal_unconfirmed$'{'لم يتم تأكيد الإزالة. احفظ ملفاتك الخارجية وراجع الدعم؛ لا تكرر الحذف يدويًا.';break}
         '^prepared_profile_invalid$|^preflight_invalid$'{'تعذر تأكيد بيانات الحزمة أو نتيجة الفحص. أعد فحص الحزمة من مصدر معتمد.';break}
@@ -268,4 +310,4 @@ function Get-PosWizardError([string]$Code){
         default{'تعذرت العملية بأمان. لا تحذف الملفات أو تعِد التثبيت فوق أي مسار موجود؛ راجع الدعم وسجل التثبيت الخاص.'}
     }
 }
-Export-ModuleMember -Function Get-PosWizardDelivery,Test-PosWizardTrust,Test-PosWizardDestination,New-PosWizardSecurePassword,Invoke-PosWizardInstall,Get-PosWizardError,Get-PosWizardExistingInspection,Start-PosWizardExistingCenter,Get-PosWizardLabRemovalPreview,Invoke-PosWizardLabRemoval
+Export-ModuleMember -Function Get-PosWizardDelivery,Test-PosWizardTrust,Test-PosWizardDestination,New-PosWizardSecurePassword,Invoke-PosWizardInstall,Get-PosWizardError,Get-PosWizardExistingInspection,Start-PosWizardExistingCenter,Get-PosWizardLabRemovalPreview,Save-PosWizardLabRecoveryCopy,Invoke-PosWizardLabRemoval
