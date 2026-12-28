@@ -36,7 +36,7 @@ function Assert-Path([string]$Path,[bool]$Existing){
     if($drive.DriveType -notin @([IO.DriveType]::Fixed,[IO.DriveType]::Removable)){throw 'Network recovery media are not accepted.'}
     $parent=Get-Item -LiteralPath $(if($Existing){$Path}else{Split-Path -Parent $Path}) -Force
     while($parent){
-        if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath (Join-Path $parent.FullName '.git')) -or (Test-Path -LiteralPath (Join-Path $parent.FullName 'control\installed.json'))){throw 'Unsafe directory or linked/repository/POS ancestor.'}
+        if($parent -isnot [IO.DirectoryInfo] -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath (Join-Path $parent.FullName '.git')) -or (Test-Path -LiteralPath (Join-Path $parent.FullName 'control\installed.json'))){throw 'Unsafe directory or linked/repository/POS ancestor.'}
         $parent=$parent.Parent
     }
 }
@@ -183,7 +183,9 @@ try{
     [IO.File]::Move($final,$rootOut)
     [IO.File]::WriteAllText((Join-Path $public 'root-sha.txt'),$pin+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
     $summary=[ordered]@{state=if($FixturePassphrase){'synthetic_stable_root_verified'}else{'owner_stable_root_custody_ready'};commercial_approved=$false;root_signed=$true;root_sha256=$pin;root_payload_sha256=$ExpectedRootPayloadSha256;preparation_receipt_sha256=$ExpectedPreparationSha256;root_threshold=2;root_key_count=3;single_signer_rejected=$true;public_key_ids=$ids;encrypted_recovery_pairs_verified=8;offline_copy_verified=(-not [bool]$FixturePassphrase);fixture_only=[bool]$FixturePassphrase;expires_at=$m.expires_at;publication_authorized=$false}
-    [IO.File]::WriteAllText((Join-Path $public 'stable-root-public.json'),($summary|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+    $rootReceipt=Join-Path $public 'stable-root-public.json'
+    [IO.File]::WriteAllText($rootReceipt,($summary|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+    $summary['stable_root_receipt_sha256']=Hash $rootReceipt
     Remove-Item -LiteralPath $first -Force;Remove-Item -LiteralPath $stage -Force
     Write-Host 'Keep primary and independent protected recovery roles offline. Do not share any private PEM, passphrase or customer credentials. Root ready is NOT release approval.'
     $summary|ConvertTo-Json -Depth 5
