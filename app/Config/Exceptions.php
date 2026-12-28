@@ -2,6 +2,7 @@
 
 namespace Config;
 
+use App\Libraries\PosProductionExceptionHandler;
 use CodeIgniter\Config\BaseConfig;
 use CodeIgniter\Debug\ExceptionHandler;
 use CodeIgniter\Debug\ExceptionHandlerInterface;
@@ -107,7 +108,11 @@ class Exceptions extends BaseConfig
     {
         $ignoreArgs = filter_var(ini_get('zend.exception_ignore_args'), FILTER_VALIDATE_BOOLEAN);
 
-        return new ExceptionHandler($this->configurationForTrace($exception, ENVIRONMENT, $ignoreArgs));
+        $framework = new ExceptionHandler($this->configurationForTrace($exception, ENVIRONMENT, $ignoreArgs));
+
+        return ENVIRONMENT === 'production'
+            ? new PosProductionExceptionHandler($framework, $this->errorViewPath)
+            : $framework;
     }
 
     /**
@@ -135,7 +140,7 @@ class Exceptions extends BaseConfig
             }
         }
 
-        $configuration = clone $this;
+        $configuration                       = clone $this;
         $configuration->sensitiveDataInTrace = [];
 
         return $configuration;
