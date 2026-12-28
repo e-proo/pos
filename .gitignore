@@ -6,6 +6,8 @@ public/images/menubar/*
 !public/images/menubar/.gitkeep
 public/license/*
 !public/license/.gitkeep
+!public/license/elegant-circles/
+!public/license/elegant-circles/**
 app/Config/email.php
 npm-debug.log*
 .vscode

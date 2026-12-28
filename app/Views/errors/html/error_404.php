@@ -68,6 +68,9 @@ $homePath = '/' . ($basePath === '' ? '' : $basePath . '/') . $indexPage;
         <h1>الصفحة غير موجودة</h1>
         <p>قد يكون الرابط غير صحيح أو تغيّر عنوان الصفحة. ارجع إلى الشاشة الرئيسية واختر القسم من القائمة.</p>
         <a class="home" href="<?= esc($homePath, 'attr') ?>">العودة إلى الشاشة الرئيسية</a>
+        <footer dir="ltr" style="margin: 1.5rem auto 1rem; text-align: center;">
+            <a href="https://opensourcepos.org" target="_blank" rel="noopener noreferrer">Open Source Point of Sale</a>
+        </footer>
     </main>
 </body>
 </html>
