@@ -1,0 +1,49 @@
+name: POS Stable review input assembly TEST
+on:
+  push:
+    branches: [pos/development]
+    paths:
+      - 'tools/acceptance/provider-staging/Prepare-POSStableInitialReviewInput.ps1'
+      - '.github/workflows/pos-stable-review-input.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-input-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify exact members only, wrong pin rejection, original preserved
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP ('epro-review-input-'+[guid]::NewGuid().ToString('N'))
+          [void](New-Item -ItemType Directory -Path $base)
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          function Pinned([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+          function CreateZip([string]$path,[string[]]$names){
+            $zip=[IO.Compression.ZipFile]::Open($path,[IO.Compression.ZipArchiveMode]::Create)
+            try{foreach($name in $names){$e=$zip.CreateEntry($name);$w=[IO.StreamWriter]::new($e.Open(),[Text.UTF8Encoding]::new($false));try{$w.Write("synthetic:$name")}finally{$w.Dispose()}}}finally{$zip.Dispose()}
+          }
+          try {
+            $app=Join-Path $base 'app.zip';$mgr=Join-Path $base 'mgr.zip';$rt=Join-Path $base 'runtime.zip'
+            CreateZip $app @('release.zip','manifest.json','build-evidence.json','sbom.cdx.json','CANDIDATE-PUBLIC.json')
+            CreateZip $mgr @('release.zip','manifest.json','CANDIDATE-PUBLIC.json')
+            CreateZip $rt @('distribution/runtime/runtime-manifest.json','distribution/application/old.zip')
+            $manifest=Join-Path $base 'runtime-manifest.json';[IO.File]::WriteAllText($manifest,'synthetic:distribution/runtime/runtime-manifest.json',[Text.UTF8Encoding]::new($false))
+            $review=Join-Path $base 'review.json';$context=Join-Path $base 'context.json';[IO.File]::WriteAllText($review,'fixture only');[IO.File]::WriteAllText($context,'fixture only')
+            $out=Join-Path $base 'input'
+            $a=@{ApplicationArtifact=$app;ExpectedApplicationArtifactSha256=(Pinned $app);ManagerArtifact=$mgr;ExpectedManagerArtifactSha256=(Pinned $mgr);OriginalRuntimeZip=$rt;ExpectedOriginalRuntimeZipSha256=(Pinned $rt);ExpectedRuntimeManifestSha256=(Pinned $manifest);ReviewEvidence=$review;ExpectedReviewEvidenceSha256=(Pinned $review);InitialContext=$context;ExpectedContextSha256=(Pinned $context);OutputDirectory=$out}
+            $tool='tools/acceptance/provider-staging/Prepare-POSStableInitialReviewInput.ps1'
+            $bad=$a.Clone();$bad.ExpectedManagerArtifactSha256='0'*64;$denied=$false
+            try{& $tool @bad|Out-Null}catch{$denied=$true}
+            if(-not $denied -or (Test-Path -LiteralPath $out)){throw 'Bad pin accepted or output created'}
+            $r=& $tool @a|ConvertFrom-Json
+            if($r.state -cne 'stable_initial_review_inputs_prepared' -or $r.commercial_approved -or $r.installed -or $r.publication_authorized){throw 'Incorrect preparation receipt'}
+            $names=@(Get-ChildItem -LiteralPath (Join-Path $out 'application')|ForEach-Object Name|Sort-Object)
+            if(($names -join '|') -cne 'build-evidence.json|manifest.json|release.zip|sbom.cdx.json'){throw 'Unexpected app review members'}
+            if((Pinned (Join-Path $out 'application-artifact.zip')) -cne $a.ExpectedApplicationArtifactSha256 -or (Pinned (Join-Path $out 'manager-artifact.zip')) -cne $a.ExpectedManagerArtifactSha256 -or (Pinned (Join-Path $out 'runtime-manifest.json')) -cne $a.ExpectedRuntimeManifestSha256 -or (Pinned $rt) -cne $a.ExpectedOriginalRuntimeZipSha256){throw 'Original/output bytes differ'}
+            Write-Host 'PASS exact review ZIPs, optional public receipts not extracted, runtime manifest only, wrong pin denied; no signing or installation'
+          } finally {Remove-Item -LiteralPath $base -Recurse -Force}
