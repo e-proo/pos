@@ -82,7 +82,8 @@ final class PosInitialAdmin extends BaseCommand
             // transaction. Refresh them only after the new profile is durable.
             $settings = config(OSPOS::class);
             $settings->update_settings();
-            if (($settings->settings['language_code'] ?? null) !== 'ar-EG'
+            if (($settings->settings['company'] ?? null) !== 'epro POS'
+                || ($settings->settings['language_code'] ?? null) !== 'ar-EG'
                 || ($settings->settings['currency_code'] ?? null) !== 'YER'
                 || ($settings->settings['category_dropdown'] ?? null) !== '1') {
                 throw new RuntimeException('Fresh shop settings cache was not confirmed.');

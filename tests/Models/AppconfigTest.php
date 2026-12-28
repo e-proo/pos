@@ -78,9 +78,9 @@ class AppconfigTest extends CIUnitTestCase
     public function testInitializeFreshShopSettings_AppliesYemenDefaultsOnlyToUnconfiguredShop(): void
     {
         $appconfig = $this->appconfig();
-        $company = $appconfig->get_value('company');
         $taxDecimals = $appconfig->get_value('tax_decimals');
         $expected = [
+            'company'           => 'epro POS',
             'language'          => 'arabic',
             'language_code'     => 'ar-EG',
             'number_locale'     => 'en_US',
@@ -100,12 +100,12 @@ class AppconfigTest extends CIUnitTestCase
             foreach ($expected as $key => $value) {
                 $this->assertSame($value, $appconfig->get_value($key), $key);
             }
-            $this->assertSame($company, $appconfig->get_value('company'));
             $this->assertSame($taxDecimals, $appconfig->get_value('tax_decimals'));
             $this->assertFalse($appconfig->initializeFreshShopSettings(), 'Must refuse repeat initialization.');
         } finally {
             $appconfig->db->transRollback();
         }
+        $this->assertSame('Open Source Point of Sale', $appconfig->get_value('company'));
         $this->assertSame('en', $appconfig->get_value('language_code'));
         $this->assertSame('$', $appconfig->get_value('currency_symbol'));
     }
@@ -118,6 +118,7 @@ class AppconfigTest extends CIUnitTestCase
             $this->assertTrue($appconfig->db->table('app_config')->where('key', 'timezone')->update(['value' => 'Europe/London']));
             $this->assertFalse($appconfig->initializeFreshShopSettings());
             $this->assertSame('Europe/London', $appconfig->get_value('timezone'));
+            $this->assertSame('Open Source Point of Sale', $appconfig->get_value('company'));
             $this->assertSame('en', $appconfig->get_value('language_code'));
             $this->assertSame('$', $appconfig->get_value('currency_symbol'));
             $this->assertSame('', $appconfig->get_value('category_dropdown'));

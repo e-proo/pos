@@ -119,6 +119,7 @@ class Appconfig extends Model
     public function initializeFreshShopSettings(): bool
     {
         $defaults = [
+            'company'           => ['Open Source Point of Sale', 'epro POS'],
             'language'          => ['english', 'arabic'],
             'language_code'     => ['en', 'ar-EG'],
             'number_locale'     => ['en_US', 'en_US'],

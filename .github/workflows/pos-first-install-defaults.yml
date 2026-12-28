@@ -54,9 +54,15 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
+          # Match the real installer: production mode strictly allows only local hosts.
+          sed -i "s/^app\.allowedHostnames=''/app.allowedHostnames='localhost,127.0.0.1,localhost:8091,127.0.0.1:8091'/" .env
+          printf "app.baseURL='http://127.0.0.1:8091/'\n" >> .env
           key="$(openssl rand -hex 32)"
+          echo "::add-mask::$key"
           sed -i "s/^throttle\.key=''/throttle.key='$key'/" .env
-          echo "ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          encryption="$(openssl rand -hex 32)"
+          echo "::add-mask::$encryption"
+          printf 'ENCRYPTION_KEY=%s\n' "$encryption" >> "$GITHUB_ENV"
       - name: Run actual first-install CLI and verify one-time refusal
         shell: bash
         env:
@@ -78,13 +84,13 @@ jobs:
           php spark migrate -n App
           php spark env:provision
           initialize pos_ci_fresh
-          sql pos_ci_fresh "SELECT \`key\`, \`value\` FROM ospos_app_config WHERE \`key\` IN ('language','language_code','number_locale','currency_symbol','currency_code','currency_decimals','cash_decimals','timezone','dateformat','country_codes','category_dropdown') ORDER BY \`key\`" > "$RUNNER_TEMP/pos-fresh-settings.tsv"
+          sql pos_ci_fresh "SELECT \`key\`, \`value\` FROM ospos_app_config WHERE \`key\` IN ('company','language','language_code','number_locale','currency_symbol','currency_code','currency_decimals','cash_decimals','timezone','dateformat','country_codes','category_dropdown') ORDER BY \`key\`" > "$RUNNER_TEMP/pos-fresh-settings.tsv"
           python - "$RUNNER_TEMP/pos-fresh-settings.tsv" <<'PY'
           from pathlib import Path
           import sys
           actual = dict(row.split("\t", 1) for row in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines())
           expected = {
-              "language": "arabic", "language_code": "ar-EG", "number_locale": "en_US",
+              "company": "epro POS", "language": "arabic", "language_code": "ar-EG", "number_locale": "en_US",
               "currency_symbol": "ر.ي", "currency_code": "YER", "currency_decimals": "0",
               "cash_decimals": "0", "timezone": "Asia/Aden", "dateformat": "Y-m-d",
               "country_codes": "YE", "category_dropdown": "1"
@@ -130,6 +136,7 @@ jobs:
           test "$hash_before" = "$(sql pos_ci_custom "SELECT password FROM ospos_employees WHERE username='admin'")"
           test "$(sql pos_ci_custom "SELECT \`value\` FROM ospos_app_config WHERE \`key\`='currency_code'")" = USD
           test "$(sql pos_ci_custom "SELECT \`value\` FROM ospos_app_config WHERE \`key\`='language_code'")" = en
+          test "$(sql pos_ci_custom "SELECT \`value\` FROM ospos_app_config WHERE \`key\`='company'")" = 'Open Source Point of Sale'
           test "$(sql pos_ci_custom "SELECT \`value\` FROM ospos_app_config WHERE \`key\`='category_dropdown'")" = ''
           test "$(sql pos_ci_custom "SELECT COUNT(*) FROM ospos_attribute_links WHERE definition_id=-1")" = 0
           echo 'PASS: existing customized settings and original credential remain unchanged.'
