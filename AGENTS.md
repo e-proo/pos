@@ -345,3 +345,16 @@ No changes to `composer.json` are needed — `App\Plugins\{Name}\Tests\*` resolv
 - **Fail loudly on malformed CSV rows and preserve original line numbers**: Never silently drop CSV data rows whose column count does not match `$headers` — record them in the import's failure list (`$rowIndex + 2` for 1-based CSV line numbers after the header) so the transaction rolls back instead of reporting false success, and retain original row indices (`$csvRows[$rowIndex]`) across skipped blank/malformed lines so caller error messages report accurate file line numbers.
 - **Preserve newlines in HTML passed to Dompdf**: Pass rendered HTML directly to `$dompdf->loadHtml($html)` without stripping `\n` or `\r`, so `<pre>` blocks, `white-space: pre-line` styles, and multi-line comments in PDFs retain their line breaks.
 - **Prevent Server-Side Request Forgery (SSRF)**: Limit alphanumeric regex validation (`/^[a-z0-9]+$/i`) strictly to a single subdomain/datacenter label interpolated within a fixed, trusted host template (e.g. Mailchimp datacenter suffixes in `https://{$dc}.api.mailchimp.com/...`). Full outbound URLs or configurable hosts must be validated against an explicit destination allowlist rather than that regex.
+
+## Engineering decisions and verification
+
+For nontrivial changes use [Principal Software Engineer](.agents/skills/principal-software-engineer/SKILL.md) to trace affected callers and invariants, then select relevant backend, database, application security and reliability guidance. Use [Product UX Architect](.agents/skills/product-ux-architect/SKILL.md) for visible behavior. Keep this file and applicable project rules authoritative. No personal plugin installation is required.
+
+For financial changes verify allocations, balances, stock or shift effects as applicable. Include a model failure without a SQL error and a retry after posting. Follow the existing POS impact planner and test rules. Never use customer data or a live installation for acceptance.
+
+Apply [Engineering Quality Gate](.agents/skills/engineering-quality-gate/SKILL.md) to the final diff. Record the revision, checks, failures and untested risks. The Engineering checks workflow validates structure and lists review areas on development pushes and pull requests. It does not replace the project test suites or authorize a release. To reproduce locally, run from the repository root with a full base commit in BASE_SHA.
+
+```bash
+python3 -B .agents/skills/engineering-quality-gate/scripts/test_gate.py
+python3 -B .agents/skills/engineering-quality-gate/scripts/gate.py --project pos --base "$BASE_SHA"
+```
