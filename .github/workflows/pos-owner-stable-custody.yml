@@ -1,0 +1,62 @@
+name: POS independent Stable custody (disposable fixture only)
+on:
+  push:
+    branches: [pos/development]
+    paths:
+      - 'tools/acceptance/provider-staging/owner-stable-root.mjs'
+      - 'tools/acceptance/provider-staging/owner-stable-root.test.mjs'
+      - 'tools/acceptance/provider-staging/Start-POSStableCustody.ps1'
+      - 'tools/acceptance/provider-staging/Complete-POSStableRoot.ps1'
+      - '.github/workflows/pos-owner-stable-custody.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stable-custody-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium, zip
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Public role validation and root blueprint
+        shell: powershell
+        run: |
+          node --test tools/acceptance/provider-staging/owner-stable-root.test.mjs
+          if($LASTEXITCODE -ne 0){throw 'Public Stable root tests failed.'}
+      - name: Actual Windows encrypted custody and verified disposable recovery (no upload)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP ('pos-stable-custody-fixture-'+[guid]::NewGuid().ToString('N'))
+          [void](New-Item -ItemType Directory -Path $base)
+          try{
+            $php=(Get-Command php.exe -ErrorAction Stop).Source
+            $keyDir=Join-Path $base 'custody';$pubDir=Join-Path $base 'public';$recovery=Join-Path $base 'recovery'
+            $pass=ConvertTo-SecureString 'disposable-hosted-stable-fixture-only-000' -AsPlainText -Force
+            $result=(& ./tools/acceptance/provider-staging/Start-POSStableCustody.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -ConfirmStableOfflineCustody -FixturePassphrase $pass | Out-String)|ConvertFrom-Json
+            if($result.state -cne 'owner_stable_custody_prepared' -or $result.commercial_approved -or $result.root_signed -or $result.offline_copy_verified -or $result.encrypted_keypairs_verified -ne 8 -or (Test-Path -LiteralPath (Join-Path $pubDir 'root.json'))){throw 'Unsigned preparation boundary violated.'}
+            if(@($result.public_key_ids.PSObject.Properties.Value|Sort-Object -Unique).Count -ne 8){throw 'Expected eight distinct role identities.'}
+            $common=@{PhpExe=$php;KeyDirectory=$keyDir;PublicDirectory=$pubDir;RecoveryDirectory=$recovery;ExpectedPreparationSha256=$result.preparation_receipt_sha256;ExpectedRootPayloadSha256=$result.root_payload_sha256;ConfirmIndependentRecoveryStorage=$true;ConfirmStableRootOnly=$true;FixturePassphrase=$pass}
+            $denied=$false;try{$bad=$common.Clone();$bad.ExpectedPreparationSha256='0'*64;& ./tools/acceptance/provider-staging/Complete-POSStableRoot.ps1 @bad|Out-Null}catch{$denied=$true}
+            if(-not $denied -or (Test-Path -LiteralPath $recovery) -or (Test-Path -LiteralPath (Join-Path $pubDir 'root.json'))){throw 'Wrong independent preparation pin not denied cleanly.'}
+            $denied=$false;try{$bad=$common.Clone();$bad.ConfirmIndependentRecoveryStorage=$false;& ./tools/acceptance/provider-staging/Complete-POSStableRoot.ps1 @bad|Out-Null}catch{$denied=$true}
+            if(-not $denied -or (Test-Path -LiteralPath $recovery)){throw 'Missing recovery confirmation not denied.'}
+            $proof=(& ./tools/acceptance/provider-staging/Complete-POSStableRoot.ps1 @common|Out-String)|ConvertFrom-Json
+            if($proof.state -cne 'synthetic_stable_root_verified' -or $proof.commercial_approved -or $proof.publication_authorized -or -not $proof.fixture_only -or $proof.offline_copy_verified -or $proof.encrypted_recovery_pairs_verified -ne 8 -or -not $proof.single_signer_rejected -or $proof.root_threshold -ne 2 -or $proof.root_key_count -ne 3){throw 'Stable synthetic custody proof incomplete.'}
+            if((Get-FileHash -LiteralPath (Join-Path $pubDir 'root.json')).Hash -ine $proof.root_sha256){throw 'Signed public root digest mismatch.'}
+            $envRoot=Get-Content -LiteralPath (Join-Path $pubDir 'root.json') -Raw|ConvertFrom-Json
+            if(@($envRoot.signatures).Count -ne 2){throw 'First stable root must bind two distinct signers.'}
+            foreach($role in @('root-a','root-b','root-c','catalog','package','reviewer','owner','app-publisher')){
+              $a=Join-Path $keyDir "$role\private.pem";$b=Join-Path $recovery "$role\private.pem"
+              if(-not ([IO.File]::ReadAllText($a).StartsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----')) -or (Get-FileHash -LiteralPath $a).Hash -ine (Get-FileHash -LiteralPath $b).Hash){throw 'Encrypted independent recovery copy differs.'}
+            }
+            if(@(Get-ChildItem -LiteralPath $pubDir -Recurse -File|Select-String -SimpleMatch 'PRIVATE KEY').Count){throw 'Unexpected private output.'}
+            Write-Host 'PASS Stable custody: eight distinct encrypted roles, verified recovery challenges, 2-of-3 signatures, no publication authority or actual recovery-media claim from CI.'
+          } finally {if(Test-Path -LiteralPath $base){Remove-Item -LiteralPath $base -Recurse -Force}}
