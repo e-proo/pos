@@ -167,13 +167,18 @@ function Get-SafeTreePlan {
     }
     [pscustomobject]@{junctions=$junctions.ToArray();bytes=$bytes}
 }
+# A legacy lab may legitimately have no scheduled backup task. Under strict
+# mode, property enumeration on an empty array is invalid; enumerate items.
+function Get-PosLabScheduledTaskNames([object[]]$Tasks){
+    foreach($task in $Tasks){$task.TaskName}
+}
 $services = @(Get-OwnedServices)
 $tasks = @(Get-OwnedBackupTask)
 $hasShortcut = Test-OwnedShortcut
 $hasCenter = Test-OwnedCenterShortcut
 $tree = Get-SafeTreePlan
 if (-not $ConfirmRemoveLab) {
-    [pscustomobject]@{state='plan_only';root=$root;services=$services;scheduled_tasks=@($tasks.TaskName);desktop_shortcut=$hasShortcut;maintenance_shortcut=$hasCenter;estimated_bytes=$tree.bytes;shared_vc_runtime_retained=$true;data_will_be_deleted=$false} | ConvertTo-Json -Depth 4
+    [pscustomobject]@{state='plan_only';root=$root;services=$services;scheduled_tasks=@(Get-PosLabScheduledTaskNames -Tasks $tasks);desktop_shortcut=$hasShortcut;maintenance_shortcut=$hasCenter;estimated_bytes=$tree.bytes;shared_vc_runtime_retained=$true;data_will_be_deleted=$false} | ConvertTo-Json -Depth 4
     return
 }
 if ((Get-Location).ProviderPath.StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase) -or (Get-Location).ProviderPath -ieq $root) { throw 'Change to a directory outside the lab before removing it.' }

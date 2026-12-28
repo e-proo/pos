@@ -118,6 +118,16 @@ try{
             Deny {& $mod {param($i,$a,$k) Assert-PosWizardExternalBackup $i $a $k} $identity $copied.backup_file $copied.key_file} 'backup_unverified'
             Check (-not (Test-Path -LiteralPath (Join-Path $control 'lab-removal.json'))) 'external media check is read-only'
             $removeTool=Join-Path $repo 'tools/deployment/windows/Remove-PosLab.ps1'
+            # Reproduce the actual legacy no-scheduled-task preview under module strict mode.
+            $parseTokens=$null;$parseErrors=$null
+            $removeAst=[Management.Automation.Language.Parser]::ParseFile($removeTool,[ref]$parseTokens,[ref]$parseErrors)
+            Check (@($parseErrors).Count -eq 0) 'removal tool parses'
+            $taskFn=@($removeAst.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-PosLabScheduledTaskNames'},$true))
+            Check ($taskFn.Count -eq 1) 'exact task projection function exists'
+            . ([scriptblock]::Create($taskFn[0].Extent.Text))
+            Check (@(Get-PosLabScheduledTaskNames -Tasks @()).Count -eq 0) 'strict-mode legacy empty task inventory returns empty array'
+            $projected=@(Get-PosLabScheduledTaskNames -Tasks @([pscustomobject]@{TaskName='POSLabFixture-FullBackup'}))
+            Check ($projected.Count -eq 1 -and $projected[0] -ceq 'POSLabFixture-FullBackup') 'owned scheduled task is still projected exactly'
             $deniedRelease=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix -ExpectedRelease $descriptor.release -ExpectedSequence 2|Out-Null}catch{$deniedRelease=$_.Exception.Message -match 'Installation differs from exact preview'}
             Check ($deniedRelease -and (Test-Path -LiteralPath $installed)) 'changed sequence denied before service operations'
             $deniedPair=$false;try{& $removeTool -InstallRoot $labRoot -ExpectedServicePrefix $labPrefix -ExpectedRelease $descriptor.release|Out-Null}catch{$deniedPair=$_.Exception.Message -match 'Both exact preview release'}
