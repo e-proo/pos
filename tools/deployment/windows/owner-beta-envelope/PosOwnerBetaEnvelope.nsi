@@ -4,18 +4,18 @@ SetCompressor /SOLID lzma
 SilentInstall normal
 ShowInstDetails nevershow
 AutoCloseWindow true
-Name "POS Beta - اختبار المالك فقط"
-Caption "مثبت POS التجريبي للمالك فقط"
+Name "epro POS Beta - اختبار المالك فقط"
+Caption "مثبت epro POS التجريبي للمالك فقط"
 BrandingText "نسخة غير تجارية | اختبار المالك فقط"
 Page instfiles
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\Arabic.nlf"
 Icon "pos-brand.ico"
 VIProductVersion "${POS_PRODUCT_VERSION}"
-VIAddVersionKey /LANG=1025 "ProductName" "نظام نقاط البيع | POS"
-VIAddVersionKey /LANG=1025 "FileDescription" "مثبت POS التجريبي للمالك فقط"
+VIAddVersionKey /LANG=1025 "ProductName" "epro POS"
+VIAddVersionKey /LANG=1025 "FileDescription" "مثبت epro POS التجريبي للمالك فقط"
 VIAddVersionKey /LANG=1025 "FileVersion" "${POS_PRODUCT_VERSION}"
 VIAddVersionKey /LANG=1025 "ProductVersion" "${POS_PRODUCT_VERSION}"
-VIAddVersionKey /LANG=1025 "OriginalFilename" "POS-Installer-Beta.exe"
+VIAddVersionKey /LANG=1025 "OriginalFilename" "epro-POS-Installer-Beta.exe"
 !ifndef POS_UNSIGNED_OWNER_BETA
   !error "Build-only candidate. No distribution or signing authority."
 !endif

@@ -76,7 +76,7 @@ catch{if($LayoutProbe){throw};[void][Windows.Forms.MessageBox]::Show('حزمة �
 $lab=[bool]$delivery.lab_only
 $u=@{page=0;busy=$false;worker=$null;async=$null;password=$null;trust=$null;pins=$null;dest=$null;params=$null;complete=$false;result=$null;locked=$false;step='';mode='';advanced=$false;failed=$false}
 $form=New-Object Windows.Forms.Form
-$form.Text='معالج تثبيت نظام نقاط البيع';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true;$form.StartPosition='CenterScreen';$form.Font=[Drawing.Font]::new('Segoe UI',11);$form.AutoScaleMode='Dpi';$form.BackColor=$paper
+$form.Text='معالج تثبيت epro POS';$form.RightToLeft='Yes';$form.RightToLeftLayout=$true;$form.StartPosition='CenterScreen';$form.Font=[Drawing.Font]::new('Segoe UI',11);$form.AutoScaleMode='Dpi';$form.BackColor=$paper
 $primary=[Windows.Forms.Screen]::PrimaryScreen;$screen=if($primary){$primary.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
 $brandIcon=$null
 foreach($iconPath in @((Join-Path $PSScriptRoot 'pos-brand.ico'),(Join-Path $PSScriptRoot 'deployment\windows\pos-brand.ico'),(Join-Path (Split-Path -Parent $PSScriptRoot) 'pos-brand.ico'))){
@@ -97,7 +97,7 @@ $outer=New-Object Windows.Forms.TableLayoutPanel;$outer.Dock='Fill';$outer.Colum
 [void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$outer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'))
 $outer.Padding=[Windows.Forms.Padding]::new(16);$form.Controls.Add($outer)
 $header=New-Object Windows.Forms.FlowLayoutPanel;$header.Dock='Fill';$header.AutoSize=$true;$header.FlowDirection='TopDown';$header.WrapContents=$false
-$title=Label 'نظام نقاط البيع | POS' 20 $green;[void]$header.Controls.Add($title)
+$title=Label 'epro POS | نظام نقاط البيع' 20 $green;[void]$header.Controls.Add($title)
 $subtitle=Label $(if($lab){'مختبر تجريبي فقط | لا تستخدم هذه الحزمة في المحل'}else{'تثبيت محلي مستقل | إدارة وصيانة من سطح المكتب'}) 11 $muted;[void]$header.Controls.Add($subtitle)
 $counter=Label '١ من ٣ • التحقق من الحزمة' 12 $green;[void]$header.Controls.Add($counter)
 $outer.Controls.Add($header,0,0)

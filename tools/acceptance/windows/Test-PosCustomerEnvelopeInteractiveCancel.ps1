@@ -58,7 +58,7 @@ try{
         foreach($q in Descendants $process.Id){
             if($q.Name -ieq 'powershell.exe' -and $q.CommandLine -match '\\payload\\Install-POS-GUI\.ps1"' -and $q.CommandLine -match '-PreparedInventoryPath' -and $q.CommandLine -notmatch '-LayoutProbe'){
                 $p=Get-Process -Id $q.ProcessId -ErrorAction SilentlyContinue
-                if($p -and $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -ceq 'معالج تثبيت نظام نقاط البيع'){$gui=$p;$guiId=$p.Id;$command=$q.CommandLine;break}
+                if($p -and $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -ceq 'معالج تثبيت epro POS'){$gui=$p;$guiId=$p.Id;$command=$q.CommandLine;break}
             }
         }
         if(-not $gui){Start-Sleep -Milliseconds 700}

@@ -730,7 +730,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         if((Test-Path -LiteralPath $brand -PathType Leaf) -and -not((Get-Item -LiteralPath $brand -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $brand -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){
             try{$brandIcon=[Drawing.Icon]::new($brand);$form.Icon=$brandIcon}catch{if($brandIcon){$brandIcon.Dispose();$brandIcon=$null}}
         }
-        $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
+        $form.Text=if($instance){'إدارة وصيانة epro POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة epro POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
         $form.BackColor=[Drawing.Color]::FromArgb(241,245,243)
         $screen=[Windows.Forms.Screen]::PrimaryScreen;$area=if($screen){$screen.WorkingArea}else{[Drawing.Rectangle]::new(0,0,1024,768)}
@@ -745,7 +745,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $label.AutoSize=$true;$label.Dock='Top';$label.Padding=[Windows.Forms.Padding]::new(4,6,4,6);$label.RightToLeft='Yes';$label.TextAlign='MiddleLeft';$label
         }
         $green=[Drawing.Color]::FromArgb(15,100,76);$dark=[Drawing.Color]::FromArgb(27,51,43);$muted=[Drawing.Color]::FromArgb(77,99,91);$warning=[Drawing.Color]::FromArgb(133,75,20);$disabled=[Drawing.Color]::FromArgb(230,235,232)
-        [void]$layout.Controls.Add((Label 'مركز الصيانة والتحديث' 20 $green))
+        [void]$layout.Controls.Add((Label 'مركز صيانة وتحديث epro POS' 20 $green))
         $identityHeader=Label $(if($instance){'النسخة: '+$instance.name+'  |  المنفذ: '+$instance.http_port}else{'نظام نقاط البيع المحلي'}) 10 $muted
         [void]$layout.Controls.Add($identityHeader)
         # The global banner and timeline remain visible for all operations;

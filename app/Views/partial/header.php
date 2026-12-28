@@ -119,7 +119,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
                         <span class="icon-bar"></span>
                     </button>
 
-                    <a class="navbar-brand hidden-sm" href="<?= site_url() ?>">OSPOS</a>
+                    <a class="navbar-brand hidden-sm" href="<?= site_url() ?>"><?= esc($config['company']) ?></a>
                 </div>
 
                 <div class="navbar-collapse collapse">

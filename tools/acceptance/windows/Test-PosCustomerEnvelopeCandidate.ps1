@@ -50,6 +50,8 @@ try{
     $r=& (Join-Path $deployment 'New-PosCustomerEnvelopeCandidate.ps1') @argsBuild|ConvertFrom-Json
     $out=$argsBuild.OutputDirectory;$exe=Join-Path $out 'POS-Customer-UNSIGNED.exe';$receipt=Join-Path $out 'candidate.json'
     Check ($r.state -ceq 'unsigned_customer_envelope_candidate' -and $r.domain -ceq 'stable' -and -not $r.commercial_approved -and -not $r.windows_signing_completed -and -not $r.published -and -not $r.actual_machine_verified) 'build reports unsigned and unapproved'
+    $metadata=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+    Check ($metadata.ProductName -ceq 'epro POS' -and $metadata.FileDescription -ceq 'مثبت epro POS' -and $metadata.FileVersion -ceq $r.product_version) 'epro POS brand and verified product version embedded'
     $binary=[IO.File]::ReadAllBytes($exe)
     $actualHash=Hash $exe;$signatureStatus=(Get-AuthenticodeSignature -LiteralPath $exe).Status
     $stored=[IO.File]::ReadAllText($receipt)|ConvertFrom-Json

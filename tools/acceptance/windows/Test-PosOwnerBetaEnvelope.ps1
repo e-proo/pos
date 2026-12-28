@@ -55,7 +55,7 @@ try{
     $exe=Join-Path $buildArgs.OutputDirectory 'POS-Owner-Beta-UNSIGNED.exe'
     Check ($r.state -ceq 'unsigned_owner_beta_envelope_candidate' -and $r.owner_test_only -eq $true -and $r.domain -ceq 'beta' -and -not $r.commercial_approved -and (Get-AuthenticodeSignature -LiteralPath $exe).Status -eq 'NotSigned') 'builder still outputs only unsigned draft'
     $metadata=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-    Check ($metadata.ProductName -ceq 'نظام نقاط البيع | POS' -and $metadata.FileDescription -ceq 'مثبت POS التجريبي للمالك فقط' -and $metadata.FileVersion -ceq $r.product_version) 'Arabic product metadata and numeric release version embedded'
+    Check ($metadata.ProductName -ceq 'epro POS' -and $metadata.FileDescription -ceq 'مثبت epro POS التجريبي للمالك فقط' -and $metadata.FileVersion -ceq $r.product_version) 'Arabic product metadata and numeric release version embedded'
     Check ((Hash (Join-Path $beta.path 'payload\pos-brand.ico')) -ceq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0' -and $r.brand_icon_sha256 -ceq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0') 'same exact shop icon in reviewed payload and executable build'
     Add-Type -AssemblyName System.Drawing
     $ico=[Drawing.Icon]::ExtractAssociatedIcon($exe);try{Check ($null -ne $ico -and $ico.Handle -ne [IntPtr]::Zero) 'EXE has an extractable icon'}finally{if($ico){$ico.Dispose()}}
@@ -81,7 +81,7 @@ try{
         foreach($q in Descendants $process.Id){
             if($q.Name -ieq 'powershell.exe' -and $q.CommandLine -match '\\payload\\Install-POS-GUI\.ps1"' -and $q.CommandLine -match '-PreparedInventoryPath' -and $q.CommandLine -notmatch '-LayoutProbe'){
                 $p=Get-Process -Id $q.ProcessId -ErrorAction SilentlyContinue
-                if($p -and $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -ceq 'معالج تثبيت نظام نقاط البيع'){$gui=$p;$guiId=$p.Id;$command=$q.CommandLine;break}
+                if($p -and $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -ceq 'معالج تثبيت epro POS'){$gui=$p;$guiId=$p.Id;$command=$q.CommandLine;break}
             }
         }
         if(-not $gui){Start-Sleep -Milliseconds 700}
