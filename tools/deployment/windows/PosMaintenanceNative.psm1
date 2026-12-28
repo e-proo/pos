@@ -721,11 +721,15 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     $lease=[IO.File]::Open((Join-Path $InstallRoot 'control\.center-window.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-    $form=$null;$timer=$null
+    $form=$null;$timer=$null;$brandIcon=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
         $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;gatewayDenied=$false;recoveryPlan=$null;recoveryExpected=''}
         $form=New-Object Windows.Forms.Form
+        $brand=Join-Path $InstallRoot 'config\branding\pos.ico'
+        if((Test-Path -LiteralPath $brand -PathType Leaf) -and -not((Get-Item -LiteralPath $brand -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $brand -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){
+            try{$brandIcon=[Drawing.Icon]::new($brand);$form.Icon=$brandIcon}catch{if($brandIcon){$brandIcon.Dispose();$brandIcon=$null}}
+        }
         $form.Text=if($instance){'إدارة وصيانة POS | '+$instance.name+' : '+$instance.http_port}else{'إدارة وصيانة POS'};$form.RightToLeft='Yes';$form.RightToLeftLayout=$true
         $form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',11)
         $form.BackColor=[Drawing.Color]::FromArgb(241,245,243)
@@ -1185,7 +1189,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 if($choice -eq 'Cancel'){return}
                 if($choice -eq 'Yes'){StartCenter 'RotateCredential' @{} 'جارٍ تجديد اعتماد الجهاز…';return}
             }
-            $d=New-Object Windows.Forms.Form;$d.Text='تسجيل الجهاز';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Width=530;$d.Height=260;$d.Font=$form.Font
+            $d=New-Object Windows.Forms.Form;$d.Text='تسجيل الجهاز';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Width=530;$d.Height=260;$d.Font=$form.Font;if($brandIcon){$d.Icon=$brandIcon}
             $t=New-Object Windows.Forms.TableLayoutPanel;$t.Dock='Fill';$t.ColumnCount=1;$t.Padding=[Windows.Forms.Padding]::new(12);$d.Controls.Add($t)
             [void]$t.Controls.Add((Label 'عنوان HTTPS المعتمد من الدعم' 11 $dark));$origin=New-Object Windows.Forms.TextBox;$origin.Dock='Top';$origin.RightToLeft='No';[void]$t.Controls.Add($origin)
             [void]$t.Controls.Add((Label 'رمز التفعيل لمرة واحدة' 11 $dark));$code=New-Object Windows.Forms.TextBox;$code.Dock='Top';$code.UseSystemPasswordChar=$true;$code.MaxLength=64;$code.RightToLeft='No';[void]$t.Controls.Add($code)
@@ -1372,7 +1376,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }else{$form.Close();return $probeResult}
         }
         if(-not $LayoutProbe){$timer.Start();[void]$form.ShowDialog()}
-    }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};$lease.Dispose()}
+    }finally{if($timer){$timer.Stop();$timer.Dispose()};if($form){$form.Dispose()};if($brandIcon){$brandIcon.Dispose()};$lease.Dispose()}
     if($u.restartRequested){
         try{Start-PosCenterReplacement $InstallRoot $Launcher}
         catch{

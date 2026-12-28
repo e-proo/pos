@@ -65,6 +65,16 @@ function Native([string]$Exe,[string[]]$Arg,[string]$InputText='', [string]$Cwd=
     Invoke-PosNative -Exe $Exe -Arguments $Arg -InputText $InputText -WorkingDirectory $Cwd -TimeoutSeconds $Timeout -LogFile $log -AllowFailure:$AllowFailure
 }
 function Grant-Pos([string]$Path,[string]$Account,[string]$Rights){ [void](Native "$env:SystemRoot\System32\icacls.exe" @($Path,'/grant:r',("{0}:{1}" -f $Account,$Rights))) }
+function New-PosDesktopBrand([string]$App,[string]$Root){
+    $brandSource=Join-Path $app 'public\images\favicon.ico';$brandPath=$null
+    if((Test-Path -LiteralPath $brandSource -PathType Leaf) -and (Get-FileHash -LiteralPath $brandSource -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){
+        $brandDir=Join-Path $root 'config\branding';[void](New-Item -ItemType Directory -Path $brandDir)
+        $brandPath=Join-Path $brandDir 'pos.ico';Copy-Item -LiteralPath $brandSource -Destination $brandPath
+        if((Get-FileHash -LiteralPath $brandPath -Algorithm SHA256).Hash -ine '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){throw 'Public branding icon integrity failed.'}
+        Grant-Pos $brandPath '*S-1-5-32-545' '(R)'
+    }
+    $brandPath
+}
 function LocalSql([string]$Client,[string]$Options,[string]$Sql,[switch]$AllowFailure){ Native $Client @("--defaults-file=$Options",'--batch','--skip-column-names','--connect-timeout=5') $Sql '' 30 -AllowFailure:$AllowFailure }
 function Assert-PosService([string]$Name,[string]$Executable,[string]$Configuration,[bool]$RequireConfigInImage){
     $service=Get-CimInstance Win32_Service -Filter "Name='$Name'"
@@ -237,9 +247,16 @@ $v=PHP_VERSION_ID;$ok=($v>=80236&&$v<80300)||($v>=80337&&$v<80400)||($v>=80428&&
     foreach($name in @('PosRelease.php','pos-release.php','PosDatabaseSnapshot.php','pos-backup.php','PosDatabaseLogicalFingerprint.php','pos-db-fingerprint.php','PosMariaRuntimeConfiguration.php','pos-maria-runtime-config.php','PosUpdateJournal.php','PosWindowsConfig.php','pos-windows-config.php','PosLanCertificate.php','pos-lan-cert.php','PosWindowsLanConfig.php','pos-lan-config.php','pos-lan-probe.php','PosFullBackup.php','pos-full-backup.php','PosCandidateDatabase.php','pos-candidate.php','pos-update-journal.php','PosUpdateTrust.php','PosUpdateTrustStore.php','PosApplicationPackage.php','PosApplicationPlan.php','pos-application-plan.php','pos-application-package.php','PosManagerRelease.php','PosManagerControl.php','pos-manager.php','PosRuntimePackage.php','PosRuntimePlan.php','pos-runtime-package.php','PosRuntimeControl.php','pos-runtime-control.php','PosVcRuntimeControl.php','pos-vc-runtime-control.php')){Copy-Item -LiteralPath (Join-Path $manager $name) -Destination (Join-Path $management $name)}
     foreach($name in @('PosVcRuntime.psm1','Get-PosWindowsStatus.ps1','Invoke-PosRelease.ps1','Test-PosWindows.ps1','PosNative.psm1','PosRuntimeNative.psm1','PosMariaRuntimeNative.psm1','Prepare-PosLanCertificate.ps1','Enable-PosLanHttps.ps1','Disable-PosLanHttps.ps1','PosLanNative.psm1','PosMaintenanceNative.psm1','Invoke-PosFullBackup.ps1','Register-PosBackupSchedule.ps1','Update-PosWindows.ps1','Update-PosApplication.ps1','Invoke-PosMaintenance.ps1','Initialize-PosMaintenance.ps1','PosLanUpdateNative.psm1','Export-PosRecoveryKey.ps1','Remove-PosLab.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path (Join-Path $management 'windows') $name)}
     $step='initialize new protected recovery key';[void](Native $php @('-c',$phpIni,(Join-Path $manager 'pos-full-backup.php'),'key',(Join-Path $root 'config\admin\backup.key')))
+    # Public branding only: the verified signed app contains this exact icon.
+    # Permit ordinary desktop users read access to the icon alone, never
+    # the installation root, private configuration, databases or keys.
+    $step='prepare public desktop branding'
+    $brandPath=New-PosDesktopBrand $app $root
     $step='persist accepted local installation and enable automatic startup';PrivateWrite $statePath (@{format=1;state='ready_local_only';release=$release;sequence=$verified.sequence;database=$database;apache_service=$webService;mariadb_service=$dbService;url=$url;installed_utc=[DateTime]::UtcNow.ToString('o');runtime_manifest_sha256=$runtime.manifest_sha256}|ConvertTo-Json -Depth 4)
     foreach($service in @($dbService,$webService)){[void](Native $sc @('failure',$service,'reset=','86400','actions=','restart/5000/restart/15000/none/0'));[void](Native $sc @('failureflag',$service,'1'));Set-Service -Name $service -StartupType Automatic}
-    PrivateWrite $shortcut ("[InternetShortcut]`r`nURL=$url`r`n");$ready=$true
+    $shortcutText="[InternetShortcut]`r`nURL=$url`r`n"
+    if($brandPath){$shortcutText+="IconFile=$brandPath`r`nIconIndex=0`r`n"}
+    PrivateWrite $shortcut $shortcutText;$ready=$true
     [pscustomobject]@{state='ready_local_only';url=$url;apache=$webService;database=$dbService;install_root=$root;lan_enabled=$false}|ConvertTo-Json
 }catch{
     # Only services this execution created can be stopped/disabled. Preserve all new files for diagnosis; never delete databases or unrelated services.

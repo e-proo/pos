@@ -43,6 +43,8 @@ try{
     $shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($tmp)
     $link.TargetPath=$ps;$link.Arguments=$launchArgs
     $link.Description='إدارة وصيانة نظام نقاط البيع';$link.WorkingDirectory=$env:SystemRoot
+    $brand=Join-Path $i.root 'config\branding\pos.ico'
+    if((Test-Path -LiteralPath $brand -PathType Leaf) -and -not((Get-Item -LiteralPath $brand -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $brand -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){$link.IconLocation="$brand,0"}
     $link.Save()
     # MS-SHLLINK ShellLinkHeader: LinkFlags at offset 20; SLDF_RUNAS_USER=0x2000.
     # Use the native shell elevation flag instead of a long nested -Command argument.

@@ -128,7 +128,9 @@ $shortcut = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]:
 function Test-OwnedShortcut {
     if (-not (Test-Path -LiteralPath $shortcut)) { return $false }
     $file = Get-Item -LiteralPath $shortcut -Force
-    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.PSIsContainer -or [IO.File]::ReadAllText($shortcut).Trim() -cne ("[InternetShortcut]"+[Environment]::NewLine+"URL="+$state.url)) {
+    $legacy="[InternetShortcut]`r`nURL=$($state.url)"
+    $icon=Join-Path $root 'config\branding\pos.ico';$branded="$legacy`r`nIconFile=$icon`r`nIconIndex=0"
+    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or $file.PSIsContainer -or [IO.File]::ReadAllText($shortcut).Trim() -cnotin @($legacy,$branded)) {
         throw 'Shortcut is not the one created by this installation.'
     }
     return $true
