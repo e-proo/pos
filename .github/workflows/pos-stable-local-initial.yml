@@ -1,0 +1,64 @@
+name: POS local Stable initial candidate signing (fixture only)
+on:
+  push:
+    branches: [pos/development]
+    paths:
+      - 'tools/deployment/PosStableInitialReview.php'
+      - 'tools/deployment/pos-stable-initial-review.php'
+      - 'tools/acceptance/provider-staging/Start-POSStableInitialSigning.ps1'
+      - 'tools/acceptance/pos-stable-initial-fixture.php'
+      - '.github/workflows/pos-stable-local-initial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  initial-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium, zip
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Actual disposable custody and offline initial candidate proof
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP ('pos-initial-fixture-'+[guid]::NewGuid().ToString('N'))
+          [void](New-Item -ItemType Directory -Path $base)
+          try{
+            $php=(Get-Command php.exe -ErrorAction Stop).Source
+            foreach($script in @('tools/deployment/PosStableInitialReview.php','tools/deployment/pos-stable-initial-review.php','tools/acceptance/pos-stable-initial-fixture.php')){& $php -l $script;if($LASTEXITCODE -ne 0){throw 'PHP syntax check failed.'}}
+            $keyDir=Join-Path $base 'custody';$pubDir=Join-Path $base 'public';$recovery=Join-Path $base 'recovery'
+            $pass=ConvertTo-SecureString 'disposable-hosted-stable-fixture-only-000' -AsPlainText -Force
+            $cust=(& ./tools/acceptance/provider-staging/Start-POSStableCustody.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -ConfirmStableOfflineCustody -FixturePassphrase $pass | Out-String)|ConvertFrom-Json
+            $root=(& ./tools/acceptance/provider-staging/Complete-POSStableRoot.ps1 -PhpExe $php -KeyDirectory $keyDir -PublicDirectory $pubDir -RecoveryDirectory $recovery -ExpectedPreparationSha256 $cust.preparation_receipt_sha256 -ExpectedRootPayloadSha256 $cust.root_payload_sha256 -ConfirmIndependentRecoveryStorage -ConfirmStableRootOnly -FixturePassphrase $pass|Out-String)|ConvertFrom-Json
+            $e=(& $php tools/acceptance/pos-stable-initial-fixture.php $base|Out-String)|ConvertFrom-Json
+            if($LASTEXITCODE -ne 0){throw 'Unsigned candidates fixture failed.'}
+            $in=Join-Path $base 'input';$out=Join-Path $base 'signed'
+            $review=Join-Path $base 'review';[void](New-Item -ItemType Directory -Path $review)
+            $plan=Join-Path $review 'plan.json';$tool='tools/deployment/pos-stable-initial-review.php'
+            $p=(& $php $tool prepare $in $pubDir $root.root_sha256 $root.stable_root_receipt_sha256 $e.evidence_sha256 $plan --synthetic-hosted-ci-fixture|Out-String)|ConvertFrom-Json
+            if($LASTEXITCODE -ne 0 -or $p.commercial_approved -or $p.publication_authorized){throw 'Local review plan failed.'}
+            & $php $tool inspect $plan ('0'*64) $in $pubDir --synthetic-hosted-ci-fixture
+            if($LASTEXITCODE -eq 0){throw 'Wrong independent review plan pin accepted.'}
+            $manifest=Join-Path $in 'application/manifest.json';$saved=[IO.File]::ReadAllBytes($manifest)
+            try{
+              [IO.File]::AppendAllText($manifest,' ')
+              & $php $tool inspect $plan $p.plan_sha256 $in $pubDir --synthetic-hosted-ci-fixture
+              if($LASTEXITCODE -eq 0){throw 'Tampered extracted candidate accepted.'}
+            }finally{[IO.File]::WriteAllBytes($manifest,$saved)}
+            $common=@{PhpExe=$php;KeyDirectory=$keyDir;PublicDirectory=$pubDir;InputDirectory=$in;PlanFile=$plan;ExpectedPlanSha256=$p.plan_sha256;OutputDirectory=$out;ConfirmOwnerLocalInitialTestOnly=$true;FixturePassphrase=$pass}
+            $denied=$false;try{$bad=$common.Clone();$bad.ConfirmOwnerLocalInitialTestOnly=$false;& ./tools/acceptance/provider-staging/Start-POSStableInitialSigning.ps1 @bad|Out-Null}catch{$denied=$true}
+            if(-not $denied -or (Test-Path -LiteralPath $out)){throw 'Absent owner test authority accepted.'}
+            $proof=(& ./tools/acceptance/provider-staging/Start-POSStableInitialSigning.ps1 @common|Out-String)|ConvertFrom-Json
+            if($proof.state -cne 'owner_stable_initial_candidate_signed' -or -not $proof.fixture_only -or $proof.commercial_approved -or $proof.publication_authorized -or $proof.installed -or $proof.actual_machine_verified -or $proof.manager.manager_sequence -ne 1 -or $proof.manager.domain -cne 'stable' -or -not $proof.manager.payload_verified){throw 'Signed candidate proof failed.'}
+            if((Get-FileHash (Join-Path $out 'application/release.zip')).Hash -ine $proof.application_archive_sha256 -or (Get-FileHash (Join-Path $out 'manager-1/release.zip')).Hash -ine $proof.manager.archive_sha256){throw 'Signed candidate changed payload bytes.'}
+            if(@(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.pem'|Select-String -SimpleMatch 'PRIVATE KEY').Count){throw 'Unexpected private output.'}
+            Write-Host 'PASS exact disposable owner-local Stable initial candidate, independent pin and tamper refusal, no publication or physical acceptance.'
+          } finally {if(Test-Path -LiteralPath $base){Remove-Item -LiteralPath $base -Recurse -Force}}
