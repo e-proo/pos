@@ -1,0 +1,35 @@
+name: POS supervised local delivery decision (signature fixture only)
+on:
+  push:
+    branches: [pos/development]
+    paths:
+      - 'tools/deployment/PosStableDeliveryDecision.php'
+      - 'tools/deployment/pos-stable-delivery-decision.php'
+      - 'tools/acceptance/provider-staging/Start-POSStableDeliveryDecision.ps1'
+      - 'tools/acceptance/pos-stable-delivery-decision.php'
+      - '.github/workflows/pos-stable-delivery-decision.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delivery-record-fixture:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium, zip
+          coverage: none
+      - name: Synthetic local record signature boundary and helper syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $php=(Get-Command php.exe -ErrorAction Stop).Source
+          foreach($script in @('tools/deployment/PosStableDeliveryDecision.php','tools/deployment/pos-stable-delivery-decision.php','tools/acceptance/pos-stable-delivery-decision.php')){& $php -l $script;if($LASTEXITCODE -ne 0){throw 'PHP syntax check failed.'}}
+          $tokens=$null;$errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) 'tools/acceptance/provider-staging/Start-POSStableDeliveryDecision.ps1'),[ref]$tokens,[ref]$errors)
+          if(@($errors).Count){throw ($errors|Out-String)}
+          & $php tools/acceptance/pos-stable-delivery-decision.php
+          if($LASTEXITCODE -ne 0){throw 'Signature boundary fixture failed.'}
