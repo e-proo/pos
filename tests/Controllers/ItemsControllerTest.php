@@ -2170,6 +2170,82 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertSame(['success' => false], json_decode($response->getJSON(), true));
     }
 
+    public function testGetSuggestCategory_OffersPreparedAndTypedCategories(): void
+    {
+        $db = Config::connect($this->DBGroup);
+        $categorySetting = $db->table('app_config')->where('key', 'category_dropdown')->get()->getRowArray();
+        $this->assertNotNull($categorySetting);
+        $attribute = model(Attribute::class, false, $db);
+        $itemsBefore = $db->table('items')->countAllResults();
+
+        $this->assertTrue($attribute->seedInitialProductCategories());
+        $this->assertSame($itemsBefore, $db->table('items')->countAllResults());
+        $prepared = $attribute->getDefinitionValues(CATEGORY_DEFINITION_ID);
+        $this->assertContains('الألبان والبيض', $prepared);
+        $this->assertContains('القرطاسية', $prepared);
+
+        $customRegistryLabel = 'تصنيف قائم ' . bin2hex(random_bytes(4));
+        $this->assertTrue($db->table('attribute_values')->insert(['attribute_value' => $customRegistryLabel]));
+        $this->assertTrue($db->table('attribute_links')->insert([
+            'attribute_id' => $db->insertID(),
+            'definition_id' => CATEGORY_DEFINITION_ID,
+            'item_id' => null,
+            'sale_id' => null,
+            'receiving_id' => null
+        ]));
+        $linksBefore = $db->table('attribute_links')->where('definition_id', CATEGORY_DEFINITION_ID)->countAllResults();
+        $this->assertTrue($attribute->seedInitialProductCategories());
+        $this->assertSame($linksBefore, $db->table('attribute_links')->where('definition_id', CATEGORY_DEFINITION_ID)->countAllResults());
+        $this->assertContains($customRegistryLabel, $attribute->getDefinitionValues(CATEGORY_DEFINITION_ID));
+
+        try {
+            $this->assertTrue($db->table('app_config')->where('key', 'category_dropdown')->update(['value' => '1']));
+            config(OSPOS::class)->update_settings();
+            $this->loginAsItemsEmployee($this->createItemsEmployee());
+
+            $selected = $this->baseItemPostData();
+            $selected['category'] = 'الألبان والبيض';
+            $saved = $this->post('/items/save', $selected);
+            $saved->assertStatus(200);
+            $selectedResult = json_decode($saved->getJSON(), true);
+            $this->assertTrue($selectedResult['success']);
+            $this->assertSame($selected['category'], $this->item->getInfo((int) $selectedResult['id'])->category);
+
+            $typed = $this->baseItemPostData();
+            $typed['category'] = 'تصنيف خاص ' . bin2hex(random_bytes(4));
+            $saved = $this->post('/items/save', $typed);
+            $saved->assertStatus(200);
+            $typedResult = json_decode($saved->getJSON(), true);
+            $this->assertTrue($typedResult['success']);
+            $this->assertSame($typed['category'], $this->item->getInfo((int) $typedResult['id'])->category);
+
+            $suggestions = $this->get('/items/suggestCategory?term=');
+            $suggestions->assertStatus(200);
+            $labels = array_column(json_decode($suggestions->getJSON(), true), 'label');
+            $this->assertContains($customRegistryLabel, $labels);
+            $this->assertContains($typed['category'], $labels);
+            $this->assertSame(1, count(array_keys($labels, $selected['category'], true)));
+
+            $search = $this->get('/items/suggestCategory?term=' . rawurlencode('القرطاس'));
+            $search->assertStatus(200);
+            $searchedLabels = array_column(json_decode($search->getJSON(), true), 'label');
+            $this->assertContains('القرطاسية', $searchedLabels);
+            $this->assertNotContains('الألبان والبيض', $searchedLabels);
+
+            $form = $this->get('/items/view/' . $typedResult['id']);
+            $form->assertStatus(200);
+            $this->assertMatchesRegularExpression('/<input\b[^>]*\bname=["\x27]category["\x27]/u', $form->getBody());
+            $this->assertStringContainsString('id="category-options"', $form->getBody());
+            $this->assertStringContainsString($typed['category'], $form->getBody());
+
+            $invalid = $this->get('/items/suggestCategory?term%5B%5D=x');
+            $invalid->assertStatus(400);
+        } finally {
+            $db->table('app_config')->where('key', 'category_dropdown')->update(['value' => $categorySetting['value']]);
+            config(OSPOS::class)->update_settings();
+        }
+    }
+
     public function testGetView_ConfiguresImageRemovalAsPost(): void
     {
         $this->loginAsItemsEmployee($this->createItemsEmployee());

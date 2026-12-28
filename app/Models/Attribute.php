@@ -318,6 +318,78 @@ class Attribute extends Model
         return $attribute_values;
     }
 
+    /**
+     * Called only by the guarded fresh-install command in its transaction.
+     * Keep the existing category registry and any shared attribute values intact.
+     */
+    public function seedInitialProductCategories(): bool
+    {
+        $definition = $this->db->table('attribute_definitions')->where('definition_id', CATEGORY_DEFINITION_ID)->get()->getRowArray();
+
+        if ($definition === null) {
+            if (!$this->db->table('attribute_definitions')->insert([
+                'definition_id' => CATEGORY_DEFINITION_ID,
+                'definition_name' => 'ospos_category',
+                'definition_type' => DROPDOWN,
+                'definition_flags' => 0,
+                'deleted' => 0
+            ])) {
+                return false;
+            }
+        } elseif ($definition['definition_name'] !== 'ospos_category' || $definition['definition_type'] !== DROPDOWN || (int) $definition['deleted'] !== 0) {
+            return false;
+        }
+
+        $categories = [
+            'الأرز والحبوب والبقوليات',
+            'الدقيق والسكر والملح',
+            'الزيوت والبهارات والتوابل',
+            'الألبان والبيض',
+            'المعلبات والأغذية الجاهزة',
+            'الشاي والقهوة',
+            'المياه والمشروبات',
+            'الخبز والمخبوزات',
+            'الحلويات والتسالي',
+            'الخضروات والفواكه',
+            'اللحوم والأغذية المجمدة',
+            'المنظفات',
+            'العناية الشخصية',
+            'مستلزمات الأطفال',
+            'المستلزمات المنزلية والورقيات',
+            'القرطاسية',
+            'أخرى'
+        ];
+
+        foreach ($categories as $category) {
+            $value = $this->db->table('attribute_values')->select('attribute_id')->where('attribute_value', $category)->orderBy('attribute_id')->get(1)->getRowArray();
+            if ($value === null) {
+                if (!$this->db->table('attribute_values')->insert(['attribute_value' => $category])) {
+                    return false;
+                }
+                $attributeId = (int) $this->db->insertID();
+            } else {
+                $attributeId = (int) $value['attribute_id'];
+            }
+            if ($attributeId <= 0) {
+                return false;
+            }
+
+            $link = [
+                'definition_id' => CATEGORY_DEFINITION_ID,
+                'attribute_id' => $attributeId,
+                'item_id' => null,
+                'sale_id' => null,
+                'receiving_id' => null
+            ];
+            if ($this->db->table('attribute_links')->where($link)->countAllResults() === 0
+                && !$this->db->table('attribute_links')->insert($link)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function to_array(array $results, string $key, string $value = ''): array
     {
         return array_column(array_map(function ($result) use ($key, $value) {

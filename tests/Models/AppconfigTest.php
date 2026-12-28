@@ -74,4 +74,55 @@ class AppconfigTest extends CIUnitTestCase
         $this->assertSame('single-value', $appconfig->get_value($key));
         $this->assertSame('single-value', config(OSPOS::class)->settings[$key]);
     }
+
+    public function testInitializeFreshShopSettings_AppliesYemenDefaultsOnlyToUnconfiguredShop(): void
+    {
+        $appconfig = $this->appconfig();
+        $company = $appconfig->get_value('company');
+        $taxDecimals = $appconfig->get_value('tax_decimals');
+        $expected = [
+            'language'          => 'arabic',
+            'language_code'     => 'ar-EG',
+            'number_locale'     => 'en_US',
+            'currency_symbol'   => 'ر.ي',
+            'currency_code'     => 'YER',
+            'currency_decimals' => '0',
+            'cash_decimals'     => '0',
+            'timezone'          => 'Asia/Aden',
+            'dateformat'        => 'Y-m-d',
+            'country_codes'     => 'YE',
+            'category_dropdown' => '1',
+        ];
+
+        $this->assertTrue($appconfig->db->transBegin());
+        try {
+            $this->assertTrue($appconfig->initializeFreshShopSettings());
+            foreach ($expected as $key => $value) {
+                $this->assertSame($value, $appconfig->get_value($key), $key);
+            }
+            $this->assertSame($company, $appconfig->get_value('company'));
+            $this->assertSame($taxDecimals, $appconfig->get_value('tax_decimals'));
+            $this->assertFalse($appconfig->initializeFreshShopSettings(), 'Must refuse repeat initialization.');
+        } finally {
+            $appconfig->db->transRollback();
+        }
+        $this->assertSame('en', $appconfig->get_value('language_code'));
+        $this->assertSame('$', $appconfig->get_value('currency_symbol'));
+    }
+
+    public function testInitializeFreshShopSettings_RejectsCustomizedSettingsWithoutChangingOtherRows(): void
+    {
+        $appconfig = $this->appconfig();
+        $this->assertTrue($appconfig->db->transBegin());
+        try {
+            $this->assertTrue($appconfig->db->table('app_config')->where('key', 'timezone')->update(['value' => 'Europe/London']));
+            $this->assertFalse($appconfig->initializeFreshShopSettings());
+            $this->assertSame('Europe/London', $appconfig->get_value('timezone'));
+            $this->assertSame('en', $appconfig->get_value('language_code'));
+            $this->assertSame('$', $appconfig->get_value('currency_symbol'));
+            $this->assertSame('', $appconfig->get_value('category_dropdown'));
+        } finally {
+            $appconfig->db->transRollback();
+        }
+    }
 }

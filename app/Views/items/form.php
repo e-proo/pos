@@ -1,8 +1,6 @@
 <?php
 /**
  * @var object $item_info
- * @var array $categories
- * @var int $selected_category
  * @var bool $standard_item_locked
  * @var bool $item_kit_disabled
  * @var int $allow_temp_item
@@ -72,18 +70,18 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             <div class="col-xs-8">
                 <div class="input-group">
                     <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-tag"></span></span>
-                    <?php
-                    if ($config['category_dropdown']) {
-                        echo form_dropdown('category', esc($categories), $selected_category, ['class' => 'form-control']);
-                    } else {
-                        echo form_input([
-                            'name'  => 'category',
-                            'id'    => 'category',
-                            'class' => 'form-control input-sm',
-                            'value' => $item_info->category
-                        ]);
-                    }
-                    ?>
+                    <?= form_input([
+                        'name'  => 'category',
+                        'id'    => 'category',
+                        'class' => 'form-control input-sm',
+                        'value' => $item_info->category,
+                        'autocomplete' => 'off'
+                    ]) ?>
+                    <span class="input-group-btn">
+                        <button type="button" id="category-options" class="btn btn-default btn-sm" aria-label="<?= esc(lang('Items.category'), 'attr') ?>" title="<?= esc(lang('Items.category'), 'attr') ?>">
+                            <span class="glyphicon glyphicon-chevron-down" aria-hidden="true"></span>
+                        </button>
+                    </span>
                 </div>
             </div>
         </div>
@@ -516,10 +514,23 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             focus: fill_low_sell_value
         });
 
-        $('#category').autocomplete({
+        const categoryInput = $('#category');
+        categoryInput.autocomplete({
             source: "<?= 'items/suggestCategory' ?>",
             delay: 10,
+            minLength: 0,
             appendTo: '.modal-content'
+        });
+        categoryInput.on('focus', function() {
+            if (categoryInput.val() === '') {
+                categoryInput.autocomplete('search', '');
+            }
+        });
+        $('#category-options').on('click', function() {
+            categoryInput.trigger('focus');
+            if (categoryInput.val() !== '') {
+                categoryInput.autocomplete('search', '');
+            }
         });
 
         $('a.fileinput-exists').click(function() {

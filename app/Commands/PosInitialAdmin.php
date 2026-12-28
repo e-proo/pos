@@ -4,20 +4,23 @@ declare(strict_types=1);
 
 namespace App\Commands;
 
+use App\Models\Appconfig;
+use App\Models\Attribute;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Config\Database;
+use Config\OSPOS;
 use RuntimeException;
 use Throwable;
 
 /**
- * One-time credential provisioning for a newly migrated, offline installation.
+ * One-time credential and shop-default provisioning for a newly migrated, offline installation.
  */
 final class PosInitialAdmin extends BaseCommand
 {
     protected $group       = 'Environment';
     protected $name        = 'pos:initial-admin';
-    protected $description = 'Replaces the seeded admin password on an explicitly selected empty installation; reads the new password from stdin.';
+    protected $description = 'Initializes the seeded administrator and shop defaults on an explicitly selected empty installation; reads the new password from stdin.';
 
     public function run(array $params): int
     {
@@ -52,16 +55,37 @@ final class PosInitialAdmin extends BaseCommand
                 throw new RuntimeException('Administrator was already initialized; use the normal password-change workflow.');
             }
             $hash = password_hash($password, PASSWORD_DEFAULT);
-            $db->transException(true)->transStart();
-            $updated = $db->table('employees')->where(['person_id' => 1, 'username' => 'admin', 'deleted' => 0, 'hash_version' => 2, 'password' => $current['password']])->update(['password' => $hash, 'hash_version' => 2]);
-            if (!$updated || $db->affectedRows() !== 1) {
-                $db->transRollback();
-
-                throw new RuntimeException('Administrator credential changed concurrently; initialization stopped.');
+            $db->transException(true);
+            if (!$db->transBegin()) {
+                throw new RuntimeException('Fresh installation transaction could not start.');
             }
-            $db->transComplete();
-            if (!$db->transStatus()) {
-                throw new RuntimeException('Administrator initialization failed.');
+            try {
+                $updated = $db->table('employees')->where(['person_id' => 1, 'username' => 'admin', 'deleted' => 0, 'hash_version' => 2, 'password' => $current['password']])->update(['password' => $hash, 'hash_version' => 2]);
+                if (!$updated || $db->affectedRows() !== 1) {
+                    throw new RuntimeException('Administrator credential changed concurrently; initialization stopped.');
+                }
+                if (!model(Appconfig::class, false, $db)->initializeFreshShopSettings()) {
+                    throw new RuntimeException('Fresh shop defaults were not initialized.');
+                }
+                if (!model(Attribute::class, false, $db)->seedInitialProductCategories()) {
+                    throw new RuntimeException('Fresh product categories were not initialized.');
+                }
+                if (!$db->transStatus() || !$db->transCommit()) {
+                    throw new RuntimeException('Fresh administrator and shop initialization failed.');
+                }
+            } catch (Throwable $error) {
+                $db->transRollback();
+                throw $error;
+            }
+
+            // The CLI can have cached the original seeded settings before the
+            // transaction. Refresh them only after the new profile is durable.
+            $settings = config(OSPOS::class);
+            $settings->update_settings();
+            if (($settings->settings['language_code'] ?? null) !== 'ar-EG'
+                || ($settings->settings['currency_code'] ?? null) !== 'YER'
+                || ($settings->settings['category_dropdown'] ?? null) !== '1') {
+                throw new RuntimeException('Fresh shop settings cache was not confirmed.');
             }
             $password = '';
             CLI::write('POS initial administrator initialized.', 'green');

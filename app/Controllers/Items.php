@@ -423,7 +423,28 @@ class Items extends Secure_Controller
      */
     public function getSuggestCategory(): ResponseInterface
     {
-        $suggestions = $this->item->get_category_suggestions($this->request->getGet('term'));
+        $term = $this->request->getGet('term');
+        if (!is_string($term) && $term !== null) {
+            return $this->response->setStatusCode(400)->setJSON([]);
+        }
+
+        $search = $term ?? '';
+        $suggestions = [];
+        if ((bool) ($this->config['category_dropdown'] ?? false)) {
+            foreach ($this->attribute->getDefinitionValues(CATEGORY_DEFINITION_ID) as $category) {
+                if (is_string($category) && $category !== '' && ($search === '' || mb_stripos($category, $search, 0, 'UTF-8') !== false)) {
+                    $suggestions[mb_strtolower($category, 'UTF-8')] = ['label' => $category];
+                }
+            }
+        }
+
+        foreach ($this->item->get_category_suggestions($search) as $suggestion) {
+            $key = mb_strtolower($suggestion['label'], 'UTF-8');
+            $suggestions[$key] ??= $suggestion;
+        }
+
+        $suggestions = array_values($suggestions);
+        usort($suggestions, static fn (array $first, array $second): int => strnatcasecmp($first['label'], $second['label']));
 
         return $this->response->setJSON($suggestions);
     }
@@ -533,17 +554,6 @@ class Items extends Secure_Controller
 
         $use_destination_based_tax = (bool)$this->config['use_destination_based_tax'];
         $data['include_hsn'] = $this->config['include_hsn'] === '1';
-        $data['category_dropdown'] = $this->config['category_dropdown'];
-
-        if ($data['category_dropdown'] === '1') {
-            $categories = ['' => lang('Items.none')];
-            $categoryOptions = $this->attribute->getDefinitionValues(CATEGORY_DEFINITION_ID);
-            $categoryOptions = array_combine($categoryOptions, $categoryOptions);    // Overwrite indexes with values for saving in items table instead of attributes
-            $data['categories'] = array_merge($categories, $categoryOptions);
-
-            $data['selected_category'] = $item_info->category;
-        }
-
         if ($item_id === NEW_ENTRY) {
             $data['default_tax_1_rate'] = $this->config['default_tax_1_rate'];
             $data['default_tax_2_rate'] = $this->config['default_tax_2_rate'];

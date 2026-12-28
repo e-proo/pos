@@ -112,6 +112,55 @@ class Appconfig extends Model
     }
 
     /**
+     * Initialize only untouched, freshly migrated shop settings.
+     * The guarded initial-install command owns the transaction and refreshes
+     * settings after commit, so partial writes never become visible.
+     */
+    public function initializeFreshShopSettings(): bool
+    {
+        $defaults = [
+            'language'          => ['english', 'arabic'],
+            'language_code'     => ['en', 'ar-EG'],
+            'number_locale'     => ['en_US', 'en_US'],
+            'currency_symbol'   => ['$', 'ر.ي'],
+            'currency_code'     => ['', 'YER'],
+            'currency_decimals' => ['2', '0'],
+            'cash_decimals'     => ['2', '0'],
+            'timezone'          => ['America/New_York', 'Asia/Aden'],
+            'dateformat'        => ['m/d/Y', 'Y-m-d'],
+            'country_codes'     => ['us', 'YE'],
+            'category_dropdown' => ['', '1'],
+        ];
+
+        // An explicitly selected but previously configured empty database
+        // must not be silently reset. Verify every default before any write.
+        foreach ($defaults as $key => [$original, $value]) {
+            $row = $this->db->table('app_config')->getWhere(['key' => $key], 1)->getRow();
+            if ($row === null || (string) $row->value !== $original) {
+                return false;
+            }
+        }
+
+        foreach ($defaults as $key => [$original, $value]) {
+            if ($original === $value) {
+                continue;
+            }
+            $updated = $this->db->table('app_config')->where(['key' => $key, 'value' => $original])->update(['value' => $value]);
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                return false;
+            }
+        }
+
+        foreach ($defaults as $key => [$original, $value]) {
+            if ($this->get_value($key) !== $value) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Deletes a row from the Appconfig table given the name of the setting to delete.
      *
      * @param ?string $id The field name to be deleted in the Appconfig table.

@@ -1358,7 +1358,10 @@ class Item extends Model
         $builder = $this->db->table('items');
         $builder->distinct();
         $builder->select('category');
-        $builder->like('category', $search);
+        if ($search !== '') {
+            $builder->like('category', $search);
+        }
+        $builder->where('category !=', '');
         $builder->where('deleted', 0);
         $builder->orderBy('category', 'asc');
 
