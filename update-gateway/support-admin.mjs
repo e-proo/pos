@@ -186,8 +186,10 @@ by('hideCode').onclick=clearCode;by('copyCode').onclick=async()=>{try{await navi
 async function revoke(d){if(busy||d.customer_id!==selected)return;if(!await confirmAction({title:'إلغاء وصول الجهاز',description:'سيُمنع هذا الجهاز من تنزيل التحديثات. سيواصل العمل والبيع محليًا، ولن تُحذف البيانات. يتطلب استعادة الوصول اعتمادًا جديدًا.',target:d.id,expected:'REVOKE '+d.id,label:'إلغاء الوصول',danger:true}))return;if(d.customer_id!==selected)return;setBusy(true);try{await api('revoke',{device:d.id});tell('تم إلغاء الوصول.');}catch(e){tell(e.message,true);return;}finally{setBusy(false);}refresh(customerPage,emptyPage(devicePage.search));}
 `;
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
-export function supportAdminAsset(path,ownerUI=false){
- const assets={'/admin':[html.replace('__OWNER_OPTION__',ownerUI===true?'<option value="owner">إدارة العملاء (المالك)</option>':''),'text/html; charset=utf-8'],'/admin/app.js':[js,'text/javascript; charset=utf-8'],'/admin/style.css':[css+filterStyles+actionStyles,'text/css; charset=utf-8']};
+export function supportAdminAsset(path,ownerUI=false,stableEnrollment=false){
+ if(stableEnrollment===true&&ownerUI!==false)return null;
+ const page=stableEnrollment===true?html.replace("بيئة تجريبية خاصة، لا وصول إلى المبيعات أو الأرصدة.","تسجيل Stable خاص لجهاز واحد؛ النشر غير مفعّل.").replace('class="badge">Beta','class="badge">Stable'):html;
+ const assets={'/admin':[page.replace('__OWNER_OPTION__',ownerUI===true?'<option value="owner">إدارة العملاء (المالك)</option>':''),'text/html; charset=utf-8'],'/admin/app.js':[js,'text/javascript; charset=utf-8'],'/admin/style.css':[css+filterStyles+actionStyles,'text/css; charset=utf-8']};
  const a=Object.hasOwn(assets,path)?assets[path]:null;
  if(!a)return null;
  return new Response(a[0],{headers:{'Content-Type':a[1],'Cache-Control':'no-store','Content-Security-Policy':csp,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()'}});
