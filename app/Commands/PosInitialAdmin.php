@@ -59,6 +59,7 @@ final class PosInitialAdmin extends BaseCommand
             if (!$db->transBegin()) {
                 throw new RuntimeException('Fresh installation transaction could not start.');
             }
+
             try {
                 $updated = $db->table('employees')->where(['person_id' => 1, 'username' => 'admin', 'deleted' => 0, 'hash_version' => 2, 'password' => $current['password']])->update(['password' => $hash, 'hash_version' => 2]);
                 if (!$updated || $db->affectedRows() !== 1) {
@@ -75,6 +76,7 @@ final class PosInitialAdmin extends BaseCommand
                 }
             } catch (Throwable $error) {
                 $db->transRollback();
+
                 throw $error;
             }
 
