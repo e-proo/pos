@@ -428,7 +428,7 @@ class Items extends Secure_Controller
             return $this->response->setStatusCode(400)->setJSON([]);
         }
 
-        $search = $term ?? '';
+        $search      = $term ?? '';
         $suggestions = [];
         if ((bool) ($this->config['category_dropdown'] ?? false)) {
             foreach ($this->attribute->getDefinitionValues(CATEGORY_DEFINITION_ID) as $category) {

@@ -71,11 +71,11 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 <div class="input-group">
                     <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-tag"></span></span>
                     <?= form_input([
-                        'name'  => 'category',
-                        'id'    => 'category',
-                        'class' => 'form-control input-sm',
-                        'value' => $item_info->category,
-                        'autocomplete' => 'off'
+                        'name'         => 'category',
+                        'id'           => 'category',
+                        'class'        => 'form-control input-sm',
+                        'value'        => $item_info->category,
+                        'autocomplete' => 'off',
                     ]) ?>
                     <span class="input-group-btn">
                         <button type="button" id="category-options" class="btn btn-default btn-sm" aria-label="<?= esc(lang('Items.category'), 'attr') ?>" title="<?= esc(lang('Items.category'), 'attr') ?>">
@@ -101,7 +101,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                         'type'    => 'radio',
                         'id'      => 'stock_type',
                         'value'   => 0,
-                        'checked' => $item_info->stock_type == HAS_STOCK
+                        'checked' => (int) $item_info->stock_type === HAS_STOCK,
                     ]) ?> <?= lang('Items.stock') ?>
                 </label>
                 <label class="radio-inline">
@@ -110,7 +110,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                         'type'    => 'radio',
                         'id'      => 'stock_type',
                         'value'   => 1,
-                        'checked' => $item_info->stock_type == HAS_NO_STOCK
+                        'checked' => (int) $item_info->stock_type === HAS_NO_STOCK,
                     ]) ?><?= lang('Items.nonstock') ?>
                 </label>
             </div>
@@ -126,7 +126,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                         'type'    => 'radio',
                         'id'      => 'item_type',
                         'value'   => 0,
-                        'checked' => $item_info->item_type == ITEM
+                        'checked' => (int) $item_info->item_type === ITEM,
                     ];
 
                     if ($standard_item_locked) {
@@ -482,6 +482,9 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             !$(this).val() && $(this).val('');
         });
 
+        // A hidden barcode dialog is also present on the items page. Attach menus
+        // to the content that owns this form, not the first modal on the page.
+        const itemModalContent = $('#item_form').closest('.modal-content');
         const fill_tax_category_value = function(event, ui) {
             event.preventDefault();
             $("input[name='tax_category_id']").val(ui.item.value);
@@ -493,7 +496,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             minChars: 0,
             delay: 15,
             cacheLength: 1,
-            appendTo: '.modal-content',
+            appendTo: itemModalContent.length ? itemModalContent : null,
             select: fill_tax_category_value,
             focus: fill_tax_category_value
         });
@@ -509,28 +512,29 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             minChars: 0,
             delay: 15,
             cacheLength: 1,
-            appendTo: '.modal-content',
+            appendTo: itemModalContent.length ? itemModalContent : null,
             select: fill_low_sell_value,
             focus: fill_low_sell_value
         });
 
         const categoryInput = $('#category');
+        let openingCategoryOptions = false;
         categoryInput.autocomplete({
             source: "<?= 'items/suggestCategory' ?>",
             delay: 10,
             minLength: 0,
-            appendTo: '.modal-content'
-        });
+            appendTo: itemModalContent.length ? itemModalContent : null
+        }).autocomplete('widget').addClass('pos-category-suggestions');
         categoryInput.on('focus', function() {
-            if (categoryInput.val() === '') {
+            if (!openingCategoryOptions && categoryInput.val() === '') {
                 categoryInput.autocomplete('search', '');
             }
         });
         $('#category-options').on('click', function() {
+            openingCategoryOptions = true;
             categoryInput.trigger('focus');
-            if (categoryInput.val() !== '') {
-                categoryInput.autocomplete('search', '');
-            }
+            openingCategoryOptions = false;
+            categoryInput.autocomplete('search', '');
         });
 
         $('a.fileinput-exists').click(function() {

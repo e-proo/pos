@@ -172,11 +172,12 @@
 <script type="text/javascript">
     // Validation and submit handling
     $(document).ready(function() {
+        const itemModalContent = $('#item_form').closest('.modal-content');
         $('#category').autocomplete({
             source: "<?= 'items/suggestCategory' ?>",
-            appendTo: '.modal-content',
+            appendTo: itemModalContent.length ? itemModalContent : null,
             delay: 10
-        });
+        }).autocomplete('widget').addClass('pos-category-suggestions');
 
         let confirm_message = false;
         $('#tax_percent_name_2, #tax_name_2').prop('disabled', true),

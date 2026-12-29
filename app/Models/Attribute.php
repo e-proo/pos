@@ -328,11 +328,11 @@ class Attribute extends Model
 
         if ($definition === null) {
             if (!$this->db->table('attribute_definitions')->insert([
-                'definition_id' => CATEGORY_DEFINITION_ID,
-                'definition_name' => 'ospos_category',
-                'definition_type' => DROPDOWN,
+                'definition_id'    => CATEGORY_DEFINITION_ID,
+                'definition_name'  => 'ospos_category',
+                'definition_type'  => DROPDOWN,
                 'definition_flags' => 0,
-                'deleted' => 0
+                'deleted'          => 0,
             ])) {
                 return false;
             }
@@ -357,7 +357,7 @@ class Attribute extends Model
             'مستلزمات الأطفال',
             'المستلزمات المنزلية والورقيات',
             'القرطاسية',
-            'أخرى'
+            'أخرى',
         ];
 
         foreach ($categories as $category) {
@@ -376,10 +376,10 @@ class Attribute extends Model
 
             $link = [
                 'definition_id' => CATEGORY_DEFINITION_ID,
-                'attribute_id' => $attributeId,
-                'item_id' => null,
-                'sale_id' => null,
-                'receiving_id' => null
+                'attribute_id'  => $attributeId,
+                'item_id'       => null,
+                'sale_id'       => null,
+                'receiving_id'  => null,
             ];
             if ($this->db->table('attribute_links')->where($link)->countAllResults() === 0
                 && !$this->db->table('attribute_links')->insert($link)) {

@@ -49,3 +49,10 @@
     -moz-border-radius: 0px;
     background-image: none;
 }
+
+/* Keep category choices usable in a short mobile or cashier dialog. */
+.ui-autocomplete.pos-category-suggestions {
+    max-height: 40vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+}

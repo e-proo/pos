@@ -2186,6 +2186,16 @@ class ItemsControllerTest extends CIUnitTestCase
         $prepared = $attribute->getDefinitionValues(CATEGORY_DEFINITION_ID);
         $this->assertContains('الألبان والبيض', $prepared);
         $this->assertContains('القرطاسية', $prepared);
+        $defaultLabels = [
+            'الأرز والحبوب والبقوليات', 'الدقيق والسكر والملح', 'الزيوت والبهارات والتوابل',
+            'الألبان والبيض', 'المعلبات والأغذية الجاهزة', 'الشاي والقهوة', 'المياه والمشروبات',
+            'الخبز والمخبوزات', 'الحلويات والتسالي', 'الخضروات والفواكه', 'اللحوم والأغذية المجمدة',
+            'المنظفات', 'العناية الشخصية', 'مستلزمات الأطفال', 'المستلزمات المنزلية والورقيات',
+            'القرطاسية', 'أخرى',
+        ];
+        foreach ($defaultLabels as $label) {
+            $this->assertContains($label, $prepared);
+        }
 
         $customRegistryLabel = 'تصنيف قائم ' . bin2hex(random_bytes(4));
         $this->assertTrue($db->table('attribute_values')->insert(['attribute_value' => $customRegistryLabel]));
@@ -2225,6 +2235,9 @@ class ItemsControllerTest extends CIUnitTestCase
             $suggestions = $this->get('/items/suggestCategory?term=');
             $suggestions->assertStatus(200);
             $labels = array_column(json_decode($suggestions->getJSON(), true), 'label');
+            foreach ($defaultLabels as $label) {
+                $this->assertSame(1, count(array_keys($labels, $label, true)));
+            }
             $this->assertContains($customRegistryLabel, $labels);
             $this->assertContains($typed['category'], $labels);
             $this->assertSame(1, count(array_keys($labels, $selected['category'], true)));
