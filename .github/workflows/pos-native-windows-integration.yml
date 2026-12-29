@@ -39,6 +39,8 @@ on:
       - 'tools/acceptance/pos-app-build-audit.mjs'
       - 'tools/acceptance/pos-native-recovery.ps1'
       - 'tools/acceptance/pos-native-schedule.ps1'
+      - 'tools/acceptance/pos-native-media.ps1'
+      - 'tools/acceptance/pos-native-media.php'
       - 'tools/acceptance/pos-native-uninstall.ps1'
       - 'tools/acceptance/pos-native-existing-apache.ps1'
       - 'tools/acceptance/pos-full-backup.php'
