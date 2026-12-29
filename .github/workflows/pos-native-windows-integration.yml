@@ -243,6 +243,11 @@ jobs:
           if($hostProof.acceptance_certificate -or $hostProof.browser_rendering_verified -or @($hostProof.services|Where-Object{-not $_.running -or -not $_.automatic}).Count -or @($hostProof.anonymous_login_measurements|Where-Object{$_.http -ne 200 -or -not $_.pos_login_marker}).Count -or @($hostProof.anonymous_login_measurements).Count -ne 3){throw 'Field host read-only diagnostic failed in hosted lab.'}
           [IO.File]::WriteAllText((Join-Path $lab 'pos56-field-host-lab.json'),[string]$hostReport,(New-Object Text.UTF8Encoding($false)))
           Write-Host 'PASS read-only host diagnostic; actual hosted login timing and services, NOT physical field acceptance.'
+      - name: Native persistent logo smoke over HTTP and loopback-only LAN TLS fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/acceptance/pos-native-media.ps1 -Root ('C:\POSLab'+$env:GITHUB_RUN_ID)
       - name: Stage two signed independent application packages under one Beta trust root
         shell: powershell
         run: |

@@ -54,7 +54,7 @@ if (isset($error_message)) {
     <div id="receipt_header">
         <?php if ($safeLogoName != '') { ?>
             <div id="company_name">
-                <img id="image" src="<?= base_url('uploads/' . esc($safeLogoName, 'url')) ?>" alt="company_logo">
+                <img id="image" src="<?= esc(site_url('login/logo'), 'attr') ?>" alt="company_logo">
             </div>
         <?php } ?>
 

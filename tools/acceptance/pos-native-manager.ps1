@@ -160,6 +160,18 @@ $backup=Get-Content -LiteralPath (Join-Path $root 'control\last-backup.json') -R
 if(-not $backup.integrity_verified){throw 'Manager backup did not verify.'}
 & $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime '03:00'|Out-Null
 $taskName="$prefix-Apache-FullBackup";$task=Get-ScheduledTask -TaskName $taskName
+# Existing R7 launcher passes an explicit, strictly parsed schedule spec via DailyTime.
+$weekly=& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime 'weekly:04:15:Monday'|ConvertFrom-Json
+if(-not $weekly.enabled -or $weekly.mode -cne 'weekly' -or $weekly.time -cne '04:15' -or ($weekly.days -join ',') -cne 'Monday'){throw 'Weekly schedule readback differs.'}
+$custom=& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime 'custom:05:25:Sunday,Wednesday,Friday'|ConvertFrom-Json
+if(-not $custom.enabled -or $custom.mode -cne 'custom' -or $custom.time -cne '05:25' -or ($custom.days -join ',') -cne 'Sunday,Wednesday,Friday'){throw 'Custom schedule readback differs.'}
+$paused=& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmMaintenanceWindow -DailyTime 'disable'|ConvertFrom-Json
+if($paused.enabled -or -not $paused.configured -or $paused.next_run_utc){throw 'Disable did not preserve the existing schedule safely.'}
+$daily=& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime 'daily:03:00'|ConvertFrom-Json
+if(-not $daily.enabled -or $daily.mode -cne 'daily' -or $daily.time -cne '03:00' -or -not $daily.next_run_utc){throw 'Daily schedule restore readback differs.'}
+$task=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+Write-Host 'PASS actual native weekly/custom/disabled/daily schedule via unchanged R7 launcher.'
+
 if($task.Actions.Arguments -notlike "*$launcher*"){throw 'Scheduled task does not use fixed bootstrap.'}
 $started=[DateTime]::Now.AddSeconds(-2)
 Start-ScheduledTask -TaskName $taskName

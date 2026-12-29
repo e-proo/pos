@@ -53,7 +53,7 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
         <div class="container-login container-fluid d-flex flex-column flex-md-row bg-body shadow rounded m-3 p-4 p-md-0">
             <div class="box-logo d-flex flex-column justify-content-center align-items-center border-end border-secondary-subtle px-4 pb-3 p-md-4">
                 <?php if ($safeLogoName !== ''): ?>
-                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($safeLogoName, 'url')) ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
+                    <img class="logo w-100" src="<?= esc(site_url('login/logo'), 'attr') ?>" alt="<?= esc(trim(lang('Common.logo') . ' ' . $storeName), 'attr') ?>">
                 <?php else: ?>
                     <img class="logo pos-store-logo" src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>"
                          width="144" height="144" alt="">

@@ -86,7 +86,7 @@ if (isset($error_message)) {
 
         <div id="logo">
             <?php if ($safeLogoName != '') { ?>
-                <img id="image" src="<?= base_url('uploads/' . esc($safeLogoName, 'url')) ?>" alt="company_logo">
+                <img id="image" src="<?= esc(site_url('login/logo'), 'attr') ?>" alt="company_logo">
             <?php } ?>
             <div>&nbsp;</div>
             <?php if ($config['receipt_show_company_name']) { ?>

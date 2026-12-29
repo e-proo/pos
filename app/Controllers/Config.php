@@ -2,12 +2,12 @@
 
 namespace App\Controllers;
 
-use App\Libraries\SafeMedia;
-
 use App\Libraries\Barcode_lib;
-use App\Libraries\Receiving_lib;
-use App\Libraries\Sale_lib;
+use App\Libraries\OnlineBackupMediaLock;
 use App\Libraries\ReceiptPrint;
+use App\Libraries\Receiving_lib;
+use App\Libraries\SafeMedia;
+use App\Libraries\Sale_lib;
 use App\Libraries\Tax_lib;
 use App\Models\Appconfig;
 use App\Models\Attribute;
@@ -241,7 +241,7 @@ class Config extends Secure_Controller
         $data['barcode_fonts'] = $this->barcode_lib->listfonts('fonts');
         $logoName = SafeMedia::logoName((string)$this->config['company_logo']);
         $data['logo_exists'] = $logoName !== '';
-        $data['logo_src'] = $logoName !== '' ? base_url('uploads/' . rawurlencode($logoName)) : '';
+        $data['logo_src']                 = $logoName !== '' ? site_url('login/logo') : '';
         $data['line_sequence_options'] = $this->sale_lib->get_line_sequence_options();
         $data['register_mode_options'] = $this->sale_lib->get_register_mode_options();
         $data['invoice_type_options'] = $this->sale_lib->get_invoice_type_options();
@@ -379,6 +379,23 @@ class Config extends Secure_Controller
      * @noinspection PhpUnused
      */
     public function postSaveInfo(): ResponseInterface
+    {
+        $upload        = $this->request->getFile('company_logo');
+        $requiresLease = $upload !== null && $upload->getError() !== UPLOAD_ERR_NO_FILE;
+        if ($requiresLease && !OnlineBackupMediaLock::acquire($this->db)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Common.backup_media_busy')]);
+        }
+
+        try {
+            return $this->saveInfoWithMediaLease();
+        } finally {
+            if ($requiresLease) {
+                OnlineBackupMediaLock::release($this->db);
+            }
+        }
+    }
+
+    private function saveInfoWithMediaLease(): ResponseInterface
     {
         $upload_data = $this->upload_logo();
         $upload_success = empty($upload_data['error']);

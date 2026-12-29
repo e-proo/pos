@@ -369,7 +369,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                     <div class="fileinput-new thumbnail" style="width: 100px; height: 100px;"></div>
                     <div class="fileinput-preview fileinput-exists thumbnail" style="max-width: 100px; max-height: 100px;">
                         <img data-src="holder.js/100%x100%" alt="<?= lang('Items.image') ?>"
-                            src="<?= $image_path ?>"
+                            src="<?= esc($image_path, 'attr') ?>"
                             style="max-height: 100%; max-width: 100%;">
                     </div>
                     <div>

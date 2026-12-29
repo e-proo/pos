@@ -176,6 +176,26 @@ final class PosUpdateTrustStore
         return self::operate($directory,$anchor,$now,static fn(array $old):array=>['state'=>$old['state']]);
     }
 
+    /**
+     * Read-only historical payload observation for an already installed app.
+     * Old package expiry does not prevent local recovery. This never advances
+     * the observation, authorizes a new package or accepts a different root.
+     */
+    public static function hasObservedApplication(string $directory,string $anchor,int $sequence,string $digest,int $now): bool
+    {
+        if ($sequence < 1 || !preg_match('/\A[a-f0-9]{64}\z/D',$digest)) self::fail('Invalid historical application identity.');
+        $result=self::operate($directory,$anchor,$now,static function(array $current)use($directory,$sequence,$digest):array{
+            for($n=1;$n<=$current['number'];$n++){
+                // The whole hash chain and checkpoint were validated under this same lock.
+                $record=PosUpdateTrust::decodeCanonical(PosUpdateTrust::read($directory.DIRECTORY_SEPARATOR.self::name($n),self::MAX_RECORD),self::MAX_RECORD);
+                $seen=$record['state']['observed']['application']??null;
+                if(($seen['sequence']??null)===$sequence&&($seen['sha256']??null)===$digest)return ['state'=>$current['state'],'observed'=>true];
+            }
+            return ['state'=>$current['state'],'observed'=>false];
+        });
+        return $result['observed'];
+    }
+
     /** Verify the signed application envelope and compatibility without accepting payload bytes. */
     public static function previewApplication(string $directory,string $anchor,string $catalog,string $package,array $installed,int $now): array
     {

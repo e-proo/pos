@@ -496,7 +496,7 @@ function getItemDataRow(object $item, array $definitionNames, array $taxPercents
         $path = \App\Libraries\SafeMedia::resolve(FCPATH . 'uploads/item_pics', (string)$item->pic_filename, true);
         if ($path !== null) {
             $name = rawurlencode(basename($path));
-            $image = '<a class="rollover" href="' . esc(base_url('uploads/item_pics/' . $name), 'attr')
+            $image = '<a class="rollover" href="' . esc(site_url('items/picImage/' . $name), 'attr')
                 . '"><img alt="Image thumbnail" src="' . esc(site_url('items/PicThumb/' . $name), 'attr') . '"></a>';
         }
     }

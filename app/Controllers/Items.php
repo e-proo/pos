@@ -2,13 +2,13 @@
 
 namespace App\Controllers;
 
-use App\Libraries\SafeMedia;
-use App\Libraries\SafeCsvUpload;
-
 use App\Libraries\Barcode_lib;
-use App\Libraries\Item_lib;
-use App\Libraries\GridDocument;
 use App\Libraries\FxRetailMath;
+use App\Libraries\GridDocument;
+use App\Libraries\Item_lib;
+use App\Libraries\OnlineBackupMediaLock;
+use App\Libraries\SafeCsvUpload;
+use App\Libraries\SafeMedia;
 use App\Models\Attribute;
 use App\Models\FxRetail;
 use App\Models\PurchaseFxRate;
@@ -352,6 +352,19 @@ class Items extends Secure_Controller
         return $taxPercentsByItemId;
     }
 
+    public function getPicImage(string $picFilename): ResponseInterface
+    {
+        $name = rawurldecode($picFilename);
+        if (!SafeMedia::validReference($name)) {
+            return $this->response->setStatusCode(400);
+        }
+        $image = SafeMedia::readRaster(FCPATH . 'uploads/item_pics', $name);
+
+        return $image === null ? $this->response->setStatusCode(404)
+            : $this->response->setContentType($image['mime'])->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('Cache-Control', 'private, no-store')->setBody($image['bytes']);
+    }
+
     /**
      * AJAX function. Processes thumbnail of image. Called via tabular_helper
      * @noinspection PhpUnused
@@ -621,7 +634,7 @@ class Items extends Secure_Controller
 
         $data['logo_exists'] = $item_info->pic_filename !== null;
         $image = SafeMedia::resolve(FCPATH . 'uploads/item_pics', (string)$item_info->pic_filename, true);
-        $data['image_path'] = $image === null ? '' : base_url('uploads/item_pics/' . rawurlencode(basename($image)));
+        $data['image_path']  = $image === null ? '' : site_url('items/picImage/' . rawurlencode(basename($image)));
 
         $stock_locations = $this->stock_location->getUndeletedAll()->getResultArray();
 
@@ -945,6 +958,23 @@ class Items extends Secure_Controller
      * @throws ReflectionException
      */
     public function postSave(int $itemId = NEW_ENTRY): ResponseInterface
+    {
+        $upload        = $this->request->getFile('items_image');
+        $requiresLease = $upload !== null && $upload->getError() !== UPLOAD_ERR_NO_FILE;
+        if ($requiresLease && !OnlineBackupMediaLock::acquire($this->db)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Common.backup_media_busy'), 'id' => $itemId]);
+        }
+
+        try {
+            return $this->saveItemWithMediaLease($itemId);
+        } finally {
+            if ($requiresLease) {
+                OnlineBackupMediaLock::release($this->db);
+            }
+        }
+    }
+
+    private function saveItemWithMediaLease(int $itemId): ResponseInterface
     {
         $validationError = $this->validateItemFields($itemId);
 

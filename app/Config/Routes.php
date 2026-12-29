@@ -8,6 +8,7 @@ $routes->setAutoRoute(false);
 
 $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
+$routes->get('login/logo', 'Login::getLogo');
 $routes->post('login', 'Login::index');
 $routes->post('migrate', 'Login::migrate');
 $routes->get('cash_drawers', 'Cash_drawers::getIndex');

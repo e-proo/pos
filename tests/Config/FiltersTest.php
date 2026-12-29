@@ -59,7 +59,7 @@ class FiltersTest extends CIUnitTestCase
         $defaultProperties = (new ReflectionClass(Filters::class))->getDefaultProperties();
         $before = $defaultProperties['globals']['before'];
 
-        $this->assertSame(['login', 'migrate', 'plugins/whatsapp/webhook'], $before['isLoggedIn']['except']);
+        $this->assertSame(['login', 'login/logo', 'migrate', 'plugins/whatsapp/webhook'], $before['isLoggedIn']['except']);
         $this->assertSame(['plugins/whatsapp/webhook'], $before['csrf']['except']);
     }
 

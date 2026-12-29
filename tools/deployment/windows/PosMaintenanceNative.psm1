@@ -61,6 +61,113 @@ function Assert-PosGatewayPath([string]$Path){
         if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')){throw 'Gateway credentials require Administrators/SYSTEM-only ACL.'}
     }
 }
+# Backward-compatible transport through the fixed R7 ScheduleBackup action.
+# A plain HH:mm remains legacy create-only. Explicit forms never evaluate text.
+function ConvertTo-PosBackupSchedule([string]$Value){
+    $days=@('Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday')
+    $timePattern='(?:[01][0-9]|2[0-3]):[0-5][0-9]'
+    if($Value -ceq 'disable'){return [pscustomobject]@{mode='disable';time='';days=@();replace=$true}}
+    if($Value -cmatch ('^'+$timePattern+'$')){return [pscustomobject]@{mode='daily';time=$Value;days=@();replace=$false}}
+    if($Value -cmatch ('^daily:('+$timePattern+')$')){return [pscustomobject]@{mode='daily';time=$Matches[1];days=@();replace=$true}}
+    if($Value -cmatch ('^(weekly|custom):('+$timePattern+'):([A-Za-z,]+)$')){
+        $mode=$Matches[1];$time=$Matches[2];$selected=@($Matches[3].Split(','))
+        if(@($selected|Where-Object{$_ -cnotin $days}).Count -or @($selected|Select-Object -Unique).Count -ne $selected.Count -or ($mode -ceq 'weekly' -and $selected.Count -ne 1) -or ($mode -ceq 'custom' -and ($selected.Count -lt 2 -or $selected.Count -gt 7))){throw 'Invalid backup schedule weekdays.'}
+        return [pscustomobject]@{mode=$mode;time=$time;days=@($days|Where-Object{$_ -cin $selected});replace=$true}
+    }
+    throw 'Invalid backup schedule specification.'
+}
+function Get-PosBackupTaskDefinition([object]$I){
+    $script=Join-Path $I.root 'management\windows\Invoke-PosFullBackup.ps1';$backupAction=''
+    $descriptor=Join-Path $I.root 'control\update-trust.json'
+    if(Test-Path -LiteralPath $descriptor){
+        Assert-PosGatewayPath $descriptor
+        $d=[IO.File]::ReadAllText($descriptor)|ConvertFrom-Json
+        if($d.PSObject.Properties['manager_release']){$script=Join-Path $I.root 'bootstrap\windows\Invoke-PosMaintenance.ps1';$backupAction=' -Action Backup'}
+    }
+    Assert-PosGatewayPath $script
+    [pscustomobject]@{name=$I.state.apache_service+'-FullBackup';execute="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe";arguments=('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$script+'" -InstallRoot "'+$I.root+'"'+$backupAction+' -Scheduled')}
+}
+function Get-PosBackupOwnedTask([object]$Definition){
+    $tasks=@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object{$_.TaskName -ceq $Definition.name})
+    if(-not $tasks.Count){return $null}
+    if($tasks.Count -ne 1){throw 'Ambiguous scheduled backup task.'}
+    $task=$tasks[0];$actions=@($task.Actions)
+    if($task.TaskPath -cne '\' -or $actions.Count -ne 1 -or -not $actions[0].PSObject.Properties['Execute'] -or -not $actions[0].PSObject.Properties['Arguments'] -or $actions[0].Execute -ine $Definition.execute -or $actions[0].Arguments -cne $Definition.arguments -or ($actions[0].PSObject.Properties['WorkingDirectory'] -and $actions[0].WorkingDirectory) -or $task.Principal.UserId -notin @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18') -or [string]$task.Principal.RunLevel -ne 'Highest' -or [string]$task.Settings.MultipleInstances -ne 'IgnoreNew'){
+        throw 'Existing scheduled task is not the approved POS backup. Do not overwrite it.'
+    }
+    $task
+}
+function Get-PosBackupTaskPattern([object]$Task){
+    $triggers=@($Task.Triggers)
+    if($triggers.Count -ne 1){throw 'Unsupported existing backup trigger.'}
+    $trigger=$triggers[0];$kind=[string]$trigger.CimClass.CimClassName
+    $time=([DateTime]::Parse([string]$trigger.StartBoundary,[Globalization.CultureInfo]::InvariantCulture)).ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+    if($kind -ceq 'MSFT_TaskDailyTrigger' -and $trigger.DaysInterval -eq 1){return [pscustomobject]@{mode='daily';time=$time;days=@()}}
+    if($kind -ceq 'MSFT_TaskWeeklyTrigger' -and $trigger.WeeksInterval -eq 1){
+        $mask=[int]$trigger.DaysOfWeek
+        if($mask -lt 1 -or $mask -gt 127){throw 'Invalid existing weekly backup trigger.'}
+        $days=@('Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday');$selected=@(for($n=0;$n -lt 7;$n++){if($mask -band (1 -shl $n)){$days[$n]}})
+        return [pscustomobject]@{mode=$(if($selected.Count -eq 1){'weekly'}else{'custom'});time=$time;days=$selected}
+    }
+    throw 'Unsupported existing backup trigger.'
+}
+function Get-PosBackupScheduleStatus([object]$I){
+    $definition=Get-PosBackupTaskDefinition $I
+    $task=Get-PosBackupOwnedTask $definition
+    $result=[ordered]@{state='backup_schedule_status';configured=$false;enabled=$false;mode='';time='';days=@();next_run_utc=$null;last_run_utc=$null;last_outcome='not_run'}
+    if(-not $task){return [pscustomobject]$result}
+    $pattern=Get-PosBackupTaskPattern $task;$info=Get-ScheduledTaskInfo -TaskName $definition.name -TaskPath '\'
+    # Scheduler properties are separate reads; never interpret Ready/0 alone as a verified backup.
+    $again=Get-PosBackupOwnedTask $definition
+    if(-not $again){throw 'Scheduled backup changed during inspection.'}
+    $result.configured=$true;$result.enabled=[bool]$again.Settings.Enabled
+    $result.mode=$pattern.mode;$result.time=$pattern.time;$result.days=@($pattern.days)
+    if($result.enabled -and $info.NextRunTime -gt [DateTime]::Now.AddMinutes(-1)){$result.next_run_utc=$info.NextRunTime.ToUniversalTime().ToString('o')}
+    if($info.LastRunTime.Year -ge 2000){
+        $result.last_run_utc=$info.LastRunTime.ToUniversalTime().ToString('o');$result.last_outcome='unconfirmed'
+        if([string]$task.State -in @('Running','Queued') -or [string]$again.State -in @('Running','Queued')){$result.last_outcome='running'}
+        else{
+            try{
+                $path=Join-Path $I.root 'control\last-scheduled-backup.json';Assert-PosGatewayPath $path
+                $file=Get-Item -LiteralPath $path -Force
+                if($file.PSIsContainer -or $file.Length -gt 1024){throw 'Invalid schedule receipt.'}
+                $receipt=[IO.File]::ReadAllText($path)|ConvertFrom-Json
+                $start=[DateTimeOffset]::Parse([string]$receipt.started_utc);$end=[DateTimeOffset]::Parse([string]$receipt.completed_utc)
+                if($receipt.format -eq 1 -and $receipt.state -cin @('verified','deferred_open_shift','deferred_busy','failed') -and $end -ge $start -and $start.UtcDateTime -ge $info.LastRunTime.ToUniversalTime().AddSeconds(-3) -and $start.UtcDateTime -le $info.LastRunTime.ToUniversalTime().AddMinutes(2) -and $end.UtcDateTime -le [DateTime]::UtcNow.AddSeconds(3)){$result.last_outcome=if($receipt.state -ceq 'verified' -and $info.LastTaskResult -ne 0){'unconfirmed'}else{[string]$receipt.state}}
+            }catch{}
+        }
+    }
+    [pscustomobject]$result
+}
+function Write-PosScheduledBackupReceipt([string]$Root,[DateTime]$Started,[ValidateSet('verified','deferred_open_shift','deferred_busy','failed')][string]$State){
+    $control=Join-Path $Root 'control';Assert-PosGatewayPath $control
+    $path=Join-Path $control 'last-scheduled-backup.json';$tmp=Join-Path $control ('.schedule-'+[guid]::NewGuid().ToString('N'))
+    try{
+        Write-PosLanRecord $tmp @{format=1;started_utc=$Started.ToUniversalTime().ToString('o');completed_utc=[DateTime]::UtcNow.ToString('o');state=$State};Assert-PosGatewayPath $tmp
+        if(Test-Path -LiteralPath $path){Assert-PosGatewayPath $path;[IO.File]::Replace($tmp,$path,[NullString]::Value)}else{[IO.File]::Move($tmp,$path)}
+    }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
+}
+Export-ModuleMember -Function ConvertTo-PosBackupSchedule,Get-PosBackupTaskDefinition,Get-PosBackupOwnedTask,Get-PosBackupTaskPattern,Get-PosBackupScheduleStatus,Write-PosScheduledBackupReceipt
+function Test-PosOnlineBackupSupported([object]$I,[string]$Manager){
+    $release=Join-Path (Join-Path $I.root 'releases') $I.state.release
+    $marker=Join-Path $release 'app\Config\PosOnlineBackupContract.json'
+    if(-not(Test-Path -LiteralPath $marker -PathType Leaf) -or -not(Test-Path -LiteralPath (Join-Path $release '.pos-package-envelope.json') -PathType Leaf)){return $false}
+    # The app can read these inputs, but only administrators/SYSTEM may
+    # mutate them. The PHP verifier additionally checks the journal, signed
+    # manifest and exact protocol files. Never execute application PHP as admin.
+    $writeMask=[Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
+    foreach($path in @($release,(Join-Path $release 'app'),(Join-Path $release 'app\Config'),(Join-Path $release 'app\Controllers'),(Join-Path $release 'app\Libraries'),(Join-Path $release '.pos-package-envelope.json'),(Join-Path $release '.pos-file-manifest.json'),$marker,(Join-Path $release 'app\Controllers\Items.php'),(Join-Path $release 'app\Controllers\Config.php'),(Join-Path $release 'app\Libraries\SafeMedia.php'),(Join-Path $release 'app\Libraries\OnlineBackupMediaLock.php'),(Split-Path -Parent $I.env_file),$I.env_file)){
+        $item=Get-Item -LiteralPath $path -Force
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Online backup protected path is a link.'}
+        foreach($rule in (Get-Acl -LiteralPath $item.FullName).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+            if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544') -and ($rule.FileSystemRights -band $writeMask)){throw 'Online backup contract path is writable by the application.'}
+        }
+    }
+    $proof=(Invoke-PosNative -Exe $I.php -Arguments @('-c',$I.php_ini,(Join-Path $Manager 'pos-full-backup.php'),'online-contract',$I.root) -TimeoutSeconds 30).Output|ConvertFrom-Json
+    if($proof.supported -isnot [bool] -or -not $proof.supported){throw 'Online backup contract not confirmed.'}
+    $true
+}
+Export-ModuleMember -Function Test-PosOnlineBackupSupported
 # Persistent, bounded, administrator-only diagnostic records. Never serialize raw
 # exceptions, command arguments, URLs, paths, credentials or financial data.
 function Get-PosCenterSupportCode([Exception]$ErrorObject){
@@ -105,7 +212,7 @@ function Get-PosCenterSupportDirectory([string]$Root,[switch]$Create){
 }
 function Write-PosCenterSupportEvent([string]$Root,[string]$Id,[string]$Operation,[string]$State,[string]$Code){
     try{
-        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
+        if($Id -cnotmatch '^[a-f0-9]{32}$' -or $Operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup','ScheduleBackup') -or $State -cnotin @('started','done','failed','cancelled','attention') -or $Code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){return $false}
         $dir=Get-PosCenterSupportDirectory $Root -Create
         $time=[DateTime]::UtcNow
         $name=$time.ToString('yyyyMMddHHmmssfffffff',[Globalization.CultureInfo]::InvariantCulture)+'-'+[guid]::NewGuid().ToString('N')+'.json'
@@ -130,7 +237,7 @@ function Read-PosCenterSupportEvents([string]$Root,[ValidateRange(1,256)][int]$L
         foreach($f in @(Get-ChildItem -LiteralPath $dir -File -Force|Where-Object{$_.Name -cmatch '^[0-9]{21}-[a-f0-9]{32}\.json$' -and $_.Length -ge 40 -and $_.Length -le 1024}|Sort-Object Name -Descending|Select-Object -First $Limit)){
             try{
                 Assert-PosGatewayPath $f.FullName;$v=[IO.File]::ReadAllText($f.FullName)|ConvertFrom-Json
-                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
+                if($v.format -ne 1 -or $v.operation_id -cnotmatch '^[a-f0-9]{32}$' -or $v.time_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$' -or $v.operation -cnotin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup','ScheduleBackup') -or $v.state -cnotin @('started','done','failed','cancelled','attention') -or $v.code -cnotin @('none','archive_range_length','archive_digest','archive_interrupted','archive_size','delivery_inventory','delivery_copy','native_php_failed','native_timeout','gateway_access_denied','gateway_authorization','compatibility','capacity','permission','pending','network','open_shift','unknown_failure','start_failed','unconfirmed_result','not_connected','aborted','restart_required')){continue}
                 [pscustomobject]@{format=1;time_utc=[string]$v.time_utc;operation_id=[string]$v.operation_id;operation=[string]$v.operation;state=[string]$v.state;code=[string]$v.code}
             }catch{}
         }
@@ -724,7 +831,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
     $form=$null;$timer=$null;$brandIcon=$null
     try{
         [Windows.Forms.Application]::EnableVisualStyles()
-        $u=@{worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;gatewayDenied=$false;recoveryPlan=$null;recoveryExpected=''}
+        $u=@{onlineBackup=$false;schedule=$null;worker=$null;async=$null;stop=$null;cancelled=$false;action='';status=$null;offer=$null;delivery=$null;verify=$null;error='';last_result='';last_success='';busy=$false;offers=@();restartRequested=$false;timeline=@();timelineAction='';timelinePage='';timelineDetails='';timelineText='';updateDetails='افحص التحديثات أو استورد حزمة موقعة لعرض معلوماتها هنا.';timelineExpected='';timelineExisting=@();timelineStarted=[DateTimeOffset]::MinValue;timelineNextRead=[DateTimeOffset]::MinValue;supportId='';lastAttempt='';supportLogHealthy=$true;gatewayDenied=$false;recoveryPlan=$null;recoveryExpected=''}
         $form=New-Object Windows.Forms.Form
         $brand=Join-Path $InstallRoot 'config\branding\pos.ico'
         if((Test-Path -LiteralPath $brand -PathType Leaf) -and -not((Get-Item -LiteralPath $brand -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $brand -Algorithm SHA256).Hash -ieq '0defc05d61a8f26bf19493656bf33be727daa52a74184aebc979cf44367902b0'){
@@ -779,7 +886,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         [void]$updatePage.body.Controls.Add($selector)
         [void]$backupPage.body.Controls.Add((Label 'النسخ الاحتياطي للبيانات' 14 $green))
         $backupState=Label 'آخر نسخة موثقة: جارٍ الفحص…' 11 $dark;[void]$backupPage.body.Controls.Add($backupState)
-        [void]$backupPage.body.Controls.Add((Label 'أغلق الورديات قبل النسخ. احفظ النسخة المشفرة ومفتاح الاسترداد في مكانين منفصلين.' 10 $muted))
+        $scheduleState=Label 'النسخ التلقائي: جارٍ الفحص…' 11 $dark;$scheduleState.BackColor=[Drawing.Color]::FromArgb(247,250,248);$scheduleState.Padding=[Windows.Forms.Padding]::new(8);[void]$backupPage.body.Controls.Add($scheduleState)
+        [void]$backupPage.body.Controls.Add((Label 'احفظ النسخة المشفرة ومفتاح الاسترداد في مكانين منفصلين. النسخ أثناء البيع متاح مع الإصدار المتوافق.' 10 $muted))
         $backupGuide=Label 'جارٍ التحقق من حالة الورديات…' 11 $dark;$backupGuide.BackColor=[Drawing.Color]::FromArgb(247,250,248);$backupGuide.Padding=[Windows.Forms.Padding]::new(8);[void]$backupPage.body.Controls.Add($backupGuide)
         [void]$devicePage.body.Controls.Add((Label 'تسجيل هذا الجهاز' 14 $green))
         $deviceState=Label 'حالة التسجيل: جارٍ الفحص…' 11 $dark;[void]$devicePage.body.Controls.Add($deviceState)
@@ -804,7 +912,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         $refresh=Button $systemRow 'تحديث حالة النظام' $false
         $check=Button $row 'فحص التحديثات' $true;$import=Button $row 'استيراد حزمة محلية (USB)' $false;$download=Button $row 'تنزيل / استئناف' $false
         $apply=Button $row 'تثبيت التحديث' $true;$cancel=Button $row 'إيقاف التنزيل' $false
-        $backupButton=Button $backupRow 'إنشاء نسخة احتياطية' $true;$enroll=Button $deviceRow 'تسجيل / تجديد الجهاز' $true;$support=Button $supportRow 'حفظ تقرير الدعم' $true
+        $backupButton=Button $backupRow 'نسخ الآن' $true;$scheduleButton=Button $backupRow 'إدارة الجدولة' $false;$enroll=Button $deviceRow 'تسجيل / تجديد الجهاز' $true;$support=Button $supportRow 'حفظ تقرير الدعم' $true
         $rows=@($systemRow,$row,$backupRow,$deviceRow,$supportRow)
         $detailHeading=Label 'آخر إجراء أو إجراء جارٍ — التفاصيل ومراحل العمل' 11 $muted;[void]$layout.Controls.Add($detailHeading)
         $detail=New-Object Windows.Forms.RichTextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Dock='Top';$detail.Height=134;$detail.RightToLeft='Yes';$detail.DetectUrls=$false
@@ -814,6 +922,23 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             # Legacy native WinForms/GDI renders LRI/PDI as visible glyphs on
             # some Windows versions. Use the older invisible LTR mark.
             return ([string][char]0x200e)+$Text+([string][char]0x200e)
+        }
+        function RenderBackupSchedule{
+            try{$installation=Get-PosMaintenanceInstall $InstallRoot -AllowPendingUpdate -AllowRuntimePending;$u.onlineBackup=Test-PosOnlineBackupSupported $installation (Split-Path -Parent $PSScriptRoot)}catch{$u.onlineBackup=$false;$installation=$null}
+            try{
+                if(-not $installation){throw 'Installation status not confirmed.'}
+                $u.schedule=Get-PosBackupScheduleStatus $installation
+                $sc=$u.schedule
+                $names=@{Sunday='الأحد';Monday='الاثنين';Tuesday='الثلاثاء';Wednesday='الأربعاء';Thursday='الخميس';Friday='الجمعة';Saturday='السبت'}
+                $period=switch($sc.mode){'daily'{'يوميًا'} 'weekly'{'أسبوعيًا'} 'custom'{'مخصص'} default{''}}
+                $days=@($sc.days|ForEach-Object{$names[$_]}) -join '، '
+                $next=if($sc.next_run_utc){Ltr (([DateTimeOffset]::Parse($sc.next_run_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'غير مجدول'}
+                $run=if($sc.last_run_utc){Ltr (([DateTimeOffset]::Parse($sc.last_run_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))}else{'لم يُنفذ بعد'}
+                $outcome=switch($sc.last_outcome){'verified'{'نسخة مشفرة متحققة'} 'deferred_open_shift'{'مؤجل — النسخة القديمة تتطلب إغلاق الوردية'} 'deferred_busy'{'مؤجل — عملية أخرى جارية'} 'failed'{'تعذر النسخ؛ راجع الدعم'} 'running'{'جارٍ التنفيذ'} 'unconfirmed'{'النتيجة غير مؤكدة'} default{''}}
+                $plan=if($sc.enabled){"$period $days — $(Ltr $sc.time)"}else{'متوقف'}
+                $scheduleState.Text="النسخ التلقائي: $plan`r`nالموعد القادم: $next`r`nآخر محاولة: $run $outcome"
+                $scheduleState.ForeColor=if($sc.last_outcome -in @('failed','deferred_open_shift','deferred_busy','unconfirmed')){$warning}else{$dark}
+            }catch{$u.schedule=$null;$scheduleState.Text='تعذر تأكيد الجدولة الحالية. حدّث الحالة أو راجع الدعم.';$scheduleState.ForeColor=$warning}
         }
         function RenderStatus{
             $r=$u.status;if(-not $r){return}
@@ -831,13 +956,14 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $healthState.BackColor=if($services -ceq 'تعمل'){[Drawing.Color]::FromArgb(230,245,237)}else{[Drawing.Color]::FromArgb(255,243,226)}
             $status.Text="$identityLine`r`nإصدار التطبيق: $(Ltr $app)     |     مدير الصيانة: $(Ltr ([string]$r.manager))`r`nقناة التحديث: $channel`r`nبيئة التشغيل: $rt"
             $lastTimes.Text="آخر نسخة احتياطية: $backup     |     آخر فحص مؤكد: $last"
+            RenderBackupSchedule
         }
         function SetStatusUnknown{
-            $u.status=$null
+            $u.status=$null;$u.onlineBackup=$false
             $healthState.Text='حالة الخدمات والورديات غير مؤكدة — حدّث الحالة مجددًا.'
             $healthState.ForeColor=$warning;$healthState.BackColor=[Drawing.Color]::FromArgb(255,243,226)
             $status.Text=$initialStatus+"`r`n"+'الإصدار وبيئة التشغيل: لم يتم التأكد من الحالة الحالية.'
-            $backupState.Text='آخر نسخة موثقة: تعذر التحقق من الحالة الحالية'
+            $backupState.Text='آخر نسخة موثقة: تعذر التحقق من الحالة الحالية';$u.schedule=$null;$scheduleState.Text='تعذر التحقق من الجدولة التلقائية.'
             $deviceState.Text='حالة التسجيل: تعذر التحقق'
             $lastTimes.Text='آخر نسخة وآخر فحص مؤكد: تعذر التحقق'
         }
@@ -846,7 +972,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $f=(Get-PosCenterSupportSnapshot $InstallRoot).last_failure
                 if(-not $f){$supportState.Text='آخر عطل مسجل: لا يوجد عطل محفوظ.';$supportState.ForeColor=$muted;return}
                 $operation=switch -CaseSensitive ($f.operation){
-                    'CenterStatus'{'قراءة الحالة'} 'Check'{'فحص التحديثات'} 'Download'{'التنزيل'} 'Import'{'الاستيراد'} 'Backup'{'النسخ الاحتياطي'} 'Enroll'{'تسجيل الجهاز'} 'RotateCredential'{'تجديد الاعتماد'} 'ManagerUpdate'{'تحديث مدير الصيانة'} default{'الصيانة أو الاسترداد'}
+                    'CenterStatus'{'قراءة الحالة'} 'Check'{'فحص التحديثات'} 'Download'{'التنزيل'} 'Import'{'الاستيراد'} 'Backup'{'النسخ الاحتياطي'} 'ScheduleBackup'{'جدولة النسخ'} 'Enroll'{'تسجيل الجهاز'} 'RotateCredential'{'تجديد الاعتماد'} 'ManagerUpdate'{'تحديث مدير الصيانة'} default{'الصيانة أو الاسترداد'}
                 }
                 $when=Ltr (([DateTimeOffset]::Parse([string]$f.time_utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))
                 $reason=switch -CaseSensitive ([string]$f.code){
@@ -925,7 +1051,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $normal=$ready -and $u.recoveryPlan.mode -ceq 'none'
             $check.Enabled=$normal;$import.Enabled=$normal;$refresh.Enabled=$ready;$support.Enabled=$ready;$selector.Enabled=$normal
             $enroll.Enabled=$normal
-            $backupButton.Enabled=$normal -and $null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0
+            $backupButton.Enabled=$normal -and ($u.onlineBackup -or ($null -ne $u.status.open_shifts -and $u.status.open_shifts -eq 0))
+            $scheduleButton.Enabled=$normal -and $null -ne $u.schedule
             $verifiedDelivery=VerifiedDelivery $u.verify $u.delivery
             $download.Enabled=$normal -and $null -ne $u.offer -and $u.offer.compatible -and (CapacityReady $u.offer) -and -not $verifiedDelivery
             $apply.Text=if($u.recoveryPlan.action){'استكمال الاسترداد'}else{'تثبيت التحديث'}
@@ -952,7 +1079,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 elseif(-not $closed){'الحزمة جاهزة. أغلق جميع الورديات ثم حدّث الحالة قبل التثبيت.'}
                 else{'الحزمة جاهزة. الخطوة التالية: مراجعة وتأكيد التثبيت.'}
             }elseif($u.gatewayDenied){'صلاحية التحديث غير متاحة. تواصل مع الدعم أو استورد حزمة USB موقعة.'}elseif($u.offer -and -not(CapacityReady $u.offer)){'حرّر مساحة التخزين ثم أعد الفحص.'}elseif($u.offer -and $u.offer.compatible){'الخطوة التالية: تنزيل الحزمة أو استئنافها؛ لا يتغير النظام المحلي.'}elseif(-not $u.status.gateway_configured){'الجهاز غير مسجل للتحديث عبر الإنترنت. يمكنك استيراد حزمة USB موقعة.'}else{'الخطوة التالية: فحص التحديثات أو استيراد حزمة محلية موقعة.'}
-            $backupGuide.Text=if($unavailable){$unavailable}elseif(-not $closed){'أغلق الورديات ثم حدّث الحالة لإتاحة إنشاء النسخة.'}else{'جاهز للنسخ المشفر بعد تأكيدك.'}
+            $backupGuide.Text=if($unavailable){$unavailable}elseif($u.onlineBackup){'جاهز للنسخ المشفر دون إغلاق الورديات أو إيقاف البيع. قد يؤجل النسخ عند تعارض عملية أخرى.'}elseif(-not $closed){'النسخة الحالية تحتاج تحديثًا لدعم النسخ أثناء البيع؛ أغلق الورديات للنسخ بالنمط القديم.'}else{'جاهز للنسخ المشفر بالنمط القديم بعد تأكيدك.'}
             $deviceGuide.Text=if($unavailable){$unavailable}elseif($u.gatewayDenied){'آخر فحص لم يقبل صلاحية التحديث. راجع الدعم لاستعادة الوصول؛ البيع المحلي مستمر.'}elseif($u.status.gateway_configured){'الاعتماد محفوظ محليًا؛ افحص التحديثات للتحقق من الوصول.'}else{'استخدم عنوان التحديث ورمز التفعيل من الدعم للتسجيل؛ لا يلزم للبيع المحلي.'}
             $updateGuide.ForeColor=if($unavailable -or $u.gatewayDenied -or ($u.delivery -and -not $VerifiedManager -and -not $closed)){$warning}else{$dark}
             $backupGuide.ForeColor=if($unavailable -or -not $closed){$warning}else{$dark}
@@ -981,7 +1108,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         function BeginCenterTimeline([string]$Action,[string]$Message){
             if($Action -ceq 'CenterStatus'){return}
-            $u.timeline=@();$u.timelineAction=$Action;$u.timelinePage=switch($Action){'Backup'{'النسخ الاحتياطي'} 'Enroll'{'الجهاز'} 'RotateCredential'{'الجهاز'} default{'التحديثات'}};$u.timelineDetails='';$u.timelineText='';$u.timelineExpected=''
+            $u.timeline=@();$u.timelineAction=$Action;$u.timelinePage=switch($Action){'Backup'{'النسخ الاحتياطي'} 'ScheduleBackup'{'النسخ الاحتياطي'} 'Enroll'{'الجهاز'} 'RotateCredential'{'الجهاز'} default{'التحديثات'}};$u.timelineDetails='';$u.timelineText='';$u.timelineExpected=''
             if($u.verify -and $u.verify.PSObject.Properties['id']){$u.timelineExpected=[string]$u.verify.id}
             $u.timelineStarted=[DateTimeOffset]::UtcNow;$u.timelineNextRead=$u.timelineStarted
             $u.timelineExisting=@()
@@ -1003,7 +1130,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         }
         function StartCenter([string]$Action,[hashtable]$Parameters,[string]$Message){
             if($u.busy){return}
-            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup')){throw 'Unsupported desktop action.'}
+            if($Action -notin @('CenterStatus','Check','Download','Import','Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate','Enroll','RotateCredential','Backup','ScheduleBackup')){throw 'Unsupported desktop action.'}
             $u.supportId=[guid]::NewGuid().ToString('N');$u.lastAttempt=$Action
             if(-not(Write-PosCenterSupportEvent $InstallRoot $u.supportId $Action 'started' 'none')){$u.supportLogHealthy=$false}
             $u.busy=$true;$u.cancelled=$false;$u.stop=$null;$u.action=$Action;$banner.Text=$Message;BeginCenterTimeline $Action $Message;RefreshControls
@@ -1042,7 +1169,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             }catch{if($LayoutProbe){Write-Host ('CENTER background failure: '+$action+' id='+$_.FullyQualifiedErrorId)};$failureCode=Get-PosCenterSupportCode $_.Exception;$failure=Get-PosCenterActionErrorText $_.Exception.Message $failureCode}
             finally{if($u.stop){try{$u.worker.EndStop($u.stop)}catch{};$u.stop=$null};$u.worker.Dispose();$u.worker=$null;$u.async=$null;$u.busy=$false}
             if($u.cancelled){if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'cancelled' 'none')){$u.supportLogHealthy=$false};$u.cancelled=$false;$u.delivery=$null;$u.verify=$null;$banner.Text='توقف التنزيل. اختر تنزيل / استئناف للمتابعة.';FinishCenterTimeline $banner.Text 'warning';RefreshControls;return}
-            if($failure){if($failureCode -ceq 'gateway_access_denied'){Set-PosCenterGatewayDenial $u;$selector.Items.Clear();$selector.Visible=$false;$deviceState.Text='الجهاز مسجل محليًا — صلاحية التحديث غير متاحة';$u.updateDetails=$failure};if($action -ceq 'CenterStatus'){SetStatusUnknown};if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
+            if($failure){if($failureCode -ceq 'gateway_access_denied'){Set-PosCenterGatewayDenial $u;$selector.Items.Clear();$selector.Visible=$false;$deviceState.Text='الجهاز مسجل محليًا — صلاحية التحديث غير متاحة';$u.updateDetails=$failure};if($action -ceq 'CenterStatus'){SetStatusUnknown};if($action -ceq 'ScheduleBackup'){RenderBackupSchedule};if(-not(Write-PosCenterSupportEvent $InstallRoot $supportId $action 'failed' $failureCode)){$u.supportLogHealthy=$false};$u.error=$failure;$banner.Text=$failure;if($action -in @('Apply','RuntimeApply','RuntimeRecover','RecoverManager','ResumeLan','ManagerUpdate')){$u.delivery=$null;$u.verify=$null;$u.status=$null};FinishCenterTimeline $failure 'error';RefreshControls;return}
             $u.error='';$u.last_result=$action
             $recordState='attention';$recordCode='unconfirmed_result'
             $rs=if($result -and $result.PSObject.Properties['state']){[string]$result.state}else{''}
@@ -1056,6 +1183,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 'ResumeLan'{$rs -ceq 'lan_restored' -and $result.PSObject.Properties['certificate_unchanged'] -and $result.certificate_unchanged -eq $true -and -not(Test-Path -LiteralPath (Join-Path $InstallRoot 'control\update-lan-continuation.json'))}
                 {$_ -in @('Apply','RuntimeApply','RuntimeRecover')}{$rs -cin @('application_update_complete','committed')}
                 'Backup'{$result -and $result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'}
+                'ScheduleBackup'{$rs -ceq 'backup_schedule_status' -and $result.PSObject.Properties['enabled'] -and $result.enabled -is [bool]}
                 'Enroll'{$rs -cin @('enrolled','already_enrolled')}
                 'RotateCredential'{$rs -ceq 'rotated'}
                 default{$false}
@@ -1130,7 +1258,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $detail.Text=$banner.Text
                     StartCenter 'CenterStatus' @{} 'جارٍ التأكد من حالة النظام بعد التحديث…'
                 }
-                'Backup'{if($ack){$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}else{$banner.Text='لم يتم تأكيد النسخة الاحتياطية. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text}}
+                'Backup'{if($rs -ceq 'deferred_busy'){$banner.Text='تأجل النسخ لأن عملية أخرى قيد التنفيذ. حاول بعد قليل؛ البيع مستمر.';$detail.Text=$banner.Text}elseif($ack){$detail.Text='تم إنشاء النسخة الاحتياطية المشفرة والتحقق منها.';StartCenter 'CenterStatus' @{} 'جارٍ تأكيد حالة النسخ الاحتياطي…'}else{$banner.Text='لم يتم تأكيد النسخة الاحتياطية. حدّث الحالة واحفظ تقرير الدعم.';$detail.Text=$banner.Text}}
+                'ScheduleBackup'{RenderBackupSchedule;$banner.Text=if($ack -and $u.schedule){'تم تأكيد إعداد الجدولة.'}else{'تعذر تأكيد إعداد الجدولة. حدّث الحالة.'};$detail.Text=$banner.Text}
                 'RotateCredential'{if($ack){$u.gatewayDenied=$false;$detail.Text='تم تجديد اعتماد الجهاز بأمان.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تجديد الاعتماد؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
                 'Enroll'{if($ack){$u.gatewayDenied=$false;$banner.Text='تم تسجيل الجهاز. يمكنك فحص التحديثات.';StartCenter 'CenterStatus' @{} 'جارٍ تحديث حالة التسجيل…'}else{$banner.Text='لم يتم تأكيد تسجيل الجهاز؛ حدّث الحالة قبل المحاولة.';$detail.Text=$banner.Text}}
             }
@@ -1141,6 +1270,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     {$_ -cin @('Download','Import')}{if($ack){$outcomeKind='done';$outcomeText='الحزمة جاهزة بعد التحقق؛ لم يتغير التثبيت المحلي.'}}
                     {$_ -cin @('Apply','RuntimeApply','RuntimeRecover')}{if($result.state -cin @('application_update_complete','committed')){$outcomeKind='done';$outcomeText='اكتملت عملية التحديث وتأكيد النتيجة.'}elseif($result.state -ceq 'aborted'){$outcomeText='تمت استعادة الإصدار السابق.'}elseif($result.state -ceq 'restart_required'){$outcomeText='يلزم إعادة تشغيل Windows يدويًا لاستكمال الاسترداد.'}}
                     'Backup'{if($result.PSObject.Properties['sha256'] -and [string]$result.sha256 -cmatch '^[a-f0-9]{64}$'){$outcomeKind='done';$outcomeText='تم إنشاء النسخة المشفرة والتحقق منها.'}}
+                    'ScheduleBackup'{if($ack -and $u.schedule){$outcomeKind='done';$outcomeText='تم تأكيد إعداد الجدولة.'}}
                     'Enroll'{if($ack){$outcomeKind='done';$outcomeText='تم تسجيل الجهاز بنجاح.'}}
                     'RotateCredential'{if($ack){$outcomeKind='done';$outcomeText='تم تجديد اعتماد الجهاز بنجاح.'}}
                 }
@@ -1180,7 +1310,54 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
         })
         $backupButton.Add_Click({
             if(-not $backupButton.Enabled){return}
-            if([Windows.Forms.MessageBox]::Show($form,'سيتم إنشاء نسخة مشفرة مع توقف مؤقت للبيع. هل تعتمد النسخ الآن؟','تأكيد النسخ الاحتياطي','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'Backup' @{ConfirmMaintenance=$true} 'جارٍ إنشاء نسخة احتياطية مشفرة…'}
+            $message=if($u.onlineBackup){'سيتم إنشاء نسخة مشفرة دون إغلاق الوردية أو توقف البيع. قد يتأجل النسخ إذا كان رفع صورة أو صيانة قيد التنفيذ. هل تعتمد النسخ الآن؟'}else{'سيتم إنشاء نسخة مشفرة مع توقف مؤقت للبيع. هل تعتمد النسخ الآن؟'}
+            if([Windows.Forms.MessageBox]::Show($form,$message,'تأكيد النسخ الاحتياطي','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'Backup' @{ConfirmMaintenance=$true} 'جارٍ إنشاء نسخة احتياطية مشفرة…'}
+        })
+        $scheduleButton.Add_Click({
+            if(-not $scheduleButton.Enabled){return}
+            $d=New-Object Windows.Forms.Form;$d.Text='جدولة النسخ الاحتياطي';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Width=560;$d.Height=[Math]::Min(610,$area.Height-30);$d.Font=$form.Font;$d.AutoScroll=$true;if($brandIcon){$d.Icon=$brandIcon}
+            $t=New-Object Windows.Forms.TableLayoutPanel;$t.Dock='Top';$t.AutoSize=$true;$t.ColumnCount=1;$t.Padding=[Windows.Forms.Padding]::new(15);$d.Controls.Add($t)
+            [void]$t.Controls.Add((Label 'متى ينشئ النظام النسخ تلقائيًا؟' 14 $green))
+            $mode=New-Object Windows.Forms.ComboBox;$mode.Dock='Top';$mode.DropDownStyle='DropDownList'
+            [void]$mode.Items.AddRange(@('متوقفة','يوميًا','أسبوعيًا (يوم واحد)','مخصص (عدة أيام)'));[void]$t.Controls.Add($mode)
+            $timeLabel=Label 'وقت النسخ (حسب توقيت Windows)' 11 $dark;[void]$t.Controls.Add($timeLabel)
+            $at=New-Object Windows.Forms.DateTimePicker;$at.Dock='Top';$at.Format='Custom';$at.CustomFormat='HH:mm';$at.ShowUpDown=$true;$at.Value=[DateTime]::Today.AddHours(3);[void]$t.Controls.Add($at)
+            $daysLabel=Label 'أيام التنفيذ' 11 $dark;[void]$t.Controls.Add($daysLabel)
+            $week=New-Object Windows.Forms.CheckedListBox;$week.Dock='Top';$week.Height=175;$week.CheckOnClick=$true
+            [void]$week.Items.AddRange(@('الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'));[void]$t.Controls.Add($week)
+            $dayIds=@('Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday')
+            [void]$t.Controls.Add((Label $(if($u.onlineBackup){'النسخ التلقائي لا يغلق الورديات ولا يوقف البيع. إذا فات الموعد عند إيقاف الجهاز، يحاول Windows عند توفره؛ وقد يؤجَّل عند تعارض عملية أخرى.'}else{'اختر موعدًا خارج ساعات البيع. النسخة الحالية تحتاج تحديثًا لدعم النسخ أثناء البيع؛ بالنمط القديم يؤجل النسخ عند وجود وردية مفتوحة.'}) 10 $muted))
+            $confirm=New-Object Windows.Forms.CheckBox;$confirm.Text='لدي نسخة مستقلة ومحميّة من مفتاح الاسترداد، وأوافق على نافذة الصيانة المحددة.';$confirm.Dock='Top';$confirm.AutoSize=$true
+            $confirm.MaximumSize=[Drawing.Size]::new(480,0);[void]$t.Controls.Add($confirm)
+            $dialogRow=ActionRow $t;$save=Button $dialogRow 'حفظ الجدولة' $true;$cancelDialog=Button $dialogRow 'إلغاء' $false;$cancelDialog.DialogResult='Cancel';$d.CancelButton=$cancelDialog
+            $dialogError=Label '' 10 $warning;[void]$t.Controls.Add($dialogError)
+            $schedule=$u.schedule
+            $mode.SelectedIndex=if(-not $schedule.enabled){0}elseif($schedule.mode -ceq 'daily'){1}elseif($schedule.mode -ceq 'weekly'){2}else{3}
+            if($schedule.time){$at.Value=[DateTime]::Today.Add([TimeSpan]::ParseExact($schedule.time,'hh\:mm',[Globalization.CultureInfo]::InvariantCulture))}
+            for($n=0;$n -lt 7;$n++){if($dayIds[$n] -cin @($schedule.days)){$week.SetItemChecked($n,$true)}}
+            function RefreshScheduleDialog{
+                $at.Visible=$mode.SelectedIndex -ne 0;$timeLabel.Visible=$at.Visible;$week.Visible=$mode.SelectedIndex -in @(2,3);$daysLabel.Visible=$week.Visible;$confirm.Visible=$mode.SelectedIndex -ne 0
+                $save.Text=if($mode.SelectedIndex -eq 0){'إيقاف الجدولة'}else{'حفظ الجدولة'}
+            }
+            $mode.Add_SelectedIndexChanged({$dialogError.Text='';RefreshScheduleDialog});RefreshScheduleDialog
+            $specification=@{value=''}
+            $save.Add_Click({
+                $choice=$mode.SelectedIndex;$selected=@(foreach($index in $week.CheckedIndices){$dayIds[$index]})
+                if($choice -ne 0 -and -not $confirm.Checked){$dialogError.Text='أكد حماية مفتاح الاسترداد وموعد الصيانة أولًا.';return}
+                if(($choice -eq 2 -and $selected.Count -ne 1) -or ($choice -eq 3 -and $selected.Count -lt 2)){$dialogError.Text=if($choice -eq 2){'اختر يومًا واحدًا للجدولة الأسبوعية.'}else{'اختر يومين أو أكثر للجدولة المخصصة.'};return}
+                $clock=$at.Value.ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+                $specification.value=switch($choice){0{'disable'} 1{'daily:'+$clock} 2{'weekly:'+$clock+':'+($selected -join ',')} 3{'custom:'+$clock+':'+($selected -join ',')}}
+                try{[void](ConvertTo-PosBackupSchedule $specification.value)}catch{$dialogError.Text='الجدولة غير صالحة.';return}
+                $d.DialogResult='OK';$d.Close()
+            })
+            try{
+                if($d.ShowDialog($form) -eq 'OK'){
+                    $description=if($specification.value -ceq 'disable'){'هل تريد إيقاف النسخ التلقائي؟ تبقى النسخ السابقة والنسخ اليدوي متاحين.'}elseif($u.onlineBackup){'هل تعتمد موعد النسخ التلقائي دون إغلاق الورديات أو إيقاف البيع؟'}else{'هل تعتمد موعد النسخ التلقائي بالنمط القديم؟ قد يتوقف البيع مؤقتًا بعد إغلاق كل الورديات.'}
+                    if([Windows.Forms.MessageBox]::Show($form,$description,'تأكيد الجدولة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){
+                        StartCenter 'ScheduleBackup' @{DailyTime=$specification.value;ConfirmMaintenanceWindow=$true;ConfirmOfflineRecoveryKey=($specification.value -cne 'disable')} 'جارٍ تحديث جدول النسخ الاحتياطي…'
+                    }
+                }
+            }finally{$d.Dispose()}
         })
         $refresh.Add_Click({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
         $enroll.Add_Click({
@@ -1255,15 +1432,18 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $overflow=@($buttons|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($_.Parent.ClientSize.Width+2) -or $_.Top -lt 0 -or $_.Bottom -gt ($_.Parent.ClientSize.Height+2)}).Count
                     $minHeight=($buttons|Measure-Object Height -Minimum).Minimum
                     Write-Host "CENTER: width=$width scale=$factor panel=$($row.ClientSize.Width)x$($row.ClientSize.Height) buttons=$($buttons.Count) minHeight=$minHeight overflow=$overflow"
-                    if(-not $form.RightToLeftLayout -or $buttons.Count -ne 9 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
+                    if(-not $form.RightToLeftLayout -or $buttons.Count -ne 10 -or $row.ClientSize.Width -gt ($width-46) -or $overflow -or @($buttons|Where-Object{$_.Height -lt (44*$factor-2)}).Count){throw "Maintenance center layout failed at width $width scale $factor."}
                     if($apply.Enabled -or $download.Enabled){throw 'Unverified update controls must be disabled.'}
                     if($apply.BackColor -ne $disabled -or $download.BackColor -ne $disabled){throw 'Disabled action styling is misleading.'}
-                    if($tabs.TabPages.Count -ne 5 -or $row.Controls.Count -ne 5 -or $systemRow.Controls.Count -ne 1 -or $backupRow.Controls.Count -ne 1 -or $deviceRow.Controls.Count -ne 1 -or $supportRow.Controls.Count -ne 1 -or $check.Parent -ne $row -or $backupButton.Parent -ne $backupRow -or $enroll.Parent -ne $deviceRow -or $support.Parent -ne $supportRow -or $status.Parent -ne $overviewPage.body -or $status.TextAlign -ne 'MiddleLeft'){throw 'Independent Arabic workspaces or mirrored status missing.'}
+                    if($tabs.TabPages.Count -ne 5 -or $row.Controls.Count -ne 5 -or $systemRow.Controls.Count -ne 1 -or $backupRow.Controls.Count -ne 2 -or $deviceRow.Controls.Count -ne 1 -or $supportRow.Controls.Count -ne 1 -or $check.Parent -ne $row -or $backupButton.Parent -ne $backupRow -or $enroll.Parent -ne $deviceRow -or $support.Parent -ne $supportRow -or $status.Parent -ne $overviewPage.body -or $status.TextAlign -ne 'MiddleLeft'){throw 'Independent Arabic workspaces or mirrored status missing.'}
                     $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false;workspaces=5}
                 }
             }
             $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
             RefreshControls;if($apply.Enabled -or $backupButton.Enabled -or $backupGuide.Text -notmatch 'أغلق الورديات'){throw 'Open shifts did not disable destructive maintenance controls with explanation.'}
+            $u.onlineBackup=$true;RefreshControls
+            if(-not $backupButton.Enabled -or $apply.Enabled -or $backupGuide.Text -notmatch 'دون إغلاق الورديات'){throw 'Compatible online backup should remain available without bypassing update gates.'}
+            $u.onlineBackup=$false
             $u.verify=[pscustomobject]@{state='verified_download';active=$false;delivery=$u.delivery;package_type='manager';payload_verified=$true}
             RefreshControls;if(-not $apply.Enabled -or $backupButton.Enabled -or $updateGuide.Text -notmatch 'لا يتوقف البيع'){throw 'Independent verified manager update should not block an open sales shift.'}
             $u.status.pending=$true;RefreshControls;if($apply.Enabled -or $check.Enabled -or $import.Enabled -or $download.Enabled -or $enroll.Enabled){throw 'Unknown pending maintenance must block new operations.'}

@@ -77,7 +77,7 @@ class Filters extends BaseFilters
     public array $globals = [
         'before' => [
             'honeypot',
-            'isLoggedIn' => ['except' => ['login', 'migrate', 'plugins/whatsapp/webhook']],
+            'isLoggedIn' => ['except' => ['login', 'login/logo', 'migrate', 'plugins/whatsapp/webhook']],
             'csrf' => ['except' => ['plugins/whatsapp/webhook']],
             'invalidchars',
         ],

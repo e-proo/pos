@@ -22,7 +22,7 @@ export async function verifyStableEnrollment({db,bucket,...input}){
   check(row?.pilot_id===identity.pilot_id&&row.origin===identity.origin&&row.marker_sha===digest&&row.stable_root_pin===identity.stable_root_pin&&row.delivery_pin===identity.delivery_pin&&row.customer_ref===identity.customer_ref);
   // Even a privileged accidental publication in this enrollment-only DB is
   // fail-closed. Changing the schema or opening distribution is a separate reviewed change.
-  check(!(await s.one('SELECT 1 FROM releases LIMIT 1'))&&!(await s.one('SELECT 1 FROM publisher_accounts LIMIT 1')));
+  check(!(await s.one('SELECT 1 FROM releases LIMIT 1'))&&!(await s.one('SELECT 1 FROM publisher_accounts LIMIT 1'))&&!(await s.one('SELECT 1 FROM publisher_policy LIMIT 1')));
   const obj=await bucket.get(stableMarkerKey());
   check(obj?.size===new TextEncoder().encode(marker).length&&obj.checksums?.sha256);
   check([...new Uint8Array(obj.checksums.sha256)].map(b=>b.toString(16).padStart(2,'0')).join('')===digest);

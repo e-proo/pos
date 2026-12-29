@@ -57,8 +57,111 @@ final class PosFullBackup
         if(!is_array($state)||!is_string($state['release']??null)||!preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?-[a-f0-9]{40}\z/D',$state['release'])||!is_string($state['database']??null)||!preg_match('/\Apos_[a-z0-9_]{1,55}\z/D',$state['database']))self::fail('Invalid installed generation.');
         if(file_exists($root.'/control/lan-pending.json'))self::fail('Unfinished LAN maintenance; do not back up a partially switched configuration.');return $state;
     }
-    /** Caller has stopped writes and captured a validated database-only dump. */
-    public static function capture(string $installation,string $snapshot,string $output,string $keyPath):array{
+    /** Recognize only an actually observed signed application with the exact online-media contract. */
+    public static function onlineContract(string $installation): bool
+    {
+        $root=realpath($installation)?:self::fail('Installation unavailable.');
+        $state=self::installed($root);$base=$root.'/releases/'.$state['release'];
+        $contract='app/Config/PosOnlineBackupContract.json';
+        // Old installed applications retain the previous, closed-shift backup path.
+        if(!is_file($base.'/'.$contract)||!is_file($base.'/.pos-package-envelope.json'))return false;
+        require_once __DIR__.'/PosUpdateTrustStore.php';
+        $marker=self::file($base,$contract);
+        if(file_get_contents($marker)!=="{\"format\":1,\"protocol\":\"mariadb-advisory-lock-v1\",\"lock_prefix\":\"epro_pos_media_v1_\"}\n")self::fail('Unknown online backup application contract.');
+        $d=json_decode(PosUpdateTrust::read(self::file($root,'control/update-trust.json'),65536),true,16,JSON_THROW_ON_ERROR);
+        $packageRaw=PosUpdateTrust::read(self::file($base,'.pos-package-envelope.json'));$package=PosUpdateTrust::payload($packageRaw);
+        if(($package['release_id']??null)!==$state['release']||($package['sequence']??null)!==$state['sequence']||($package['domain']??null)!==($d['domain']??null)||!PosUpdateTrustStore::hasObservedApplication($root.'/control/update-trust',$d['anchor_sha256'],$state['sequence'],hash('sha256',$packageRaw),time()))self::fail('Active online backup application identity not verified.');
+        $manifestPath=self::file($base,'.pos-file-manifest.json');PosRelease::boundApplicationSize($manifestPath,$package);
+        $manifest=json_decode(PosUpdateTrust::read($manifestPath,16*1024*1024),true,32,JSON_THROW_ON_ERROR);
+        foreach([$contract,'app/Libraries/OnlineBackupMediaLock.php','app/Controllers/Items.php','app/Controllers/Config.php','app/Libraries/SafeMedia.php'] as $path){
+            $file=self::file($base,$path);$entry=$manifest['files'][$path]??null;
+            if(!is_array($entry)||$entry['bytes']!==filesize($file)||!hash_equals($entry['sha256'],self::sha($file)))self::fail('Online backup contract file differs from signed inventory.');
+        }
+        return true;
+    }
+
+    private static function onlineDb(string $env,string $database): mysqli
+    {
+        // Read only canonical native runtime credentials. Never print credentials,
+        // connection errors or the contents of the environment in a receipt.
+        $keys=['hostname','port','database','username','password','dbdriver'];$values=[];
+        foreach(preg_split('/\r\n|\r|\n/',file_get_contents($env)) as $line){
+            if(!preg_match('/^\s*database\.default\.([a-zA-Z]+)\s*=\s*(.*?)\s*$/D',$line,$m))continue;
+            $key=strtolower($m[1]);if(!in_array($key,$keys,true))continue;
+            if(isset($values[$key]))self::fail('Duplicate native database setting.');
+            $value=$m[2];if(preg_match('/\A\x27([^\x27]*)\x27\z/D',$value,$quoted))$value=$quoted[1];$values[$key]=$value;
+        }
+        if(count($values)!==count($keys)||$values['hostname']!=='127.0.0.1'||$values['database']!==$database||$values['dbdriver']!=='MySQLi'||!preg_match('/\A(?:pos_app|pos_run_[a-f0-9]{12})\z/D',$values['username'])||!preg_match('/\A[a-f0-9]{64}\z/D',$values['password'])||!preg_match('/\A\d{4,5}\z/D',$values['port'])||(int)$values['port']<1024||(int)$values['port']>65535)self::fail('Expected restricted native local database configuration.');
+        try{
+            $db=mysqli_init();$db->options(MYSQLI_OPT_CONNECT_TIMEOUT,7);$db->real_connect('127.0.0.1',$values['username'],$values['password'],$database,(int)$values['port']);$db->set_charset('utf8mb4');
+            // The service runtime account cannot change permanent schema. Deny
+            // unreviewed elevated roles or grants rather than assuming that.
+            $allowed=['SELECT','INSERT','UPDATE','DELETE','CREATE TEMPORARY TABLES','LOCK TABLES','SHOW VIEW','EXECUTE'];
+            $seen=[];
+            foreach($db->query('SHOW GRANTS') as $row){
+                $grant=array_values($row)[0];
+                if(str_contains($grant,'WITH GRANT OPTION'))self::fail('Unexpected runtime grant.');
+                if(str_starts_with($grant,'GRANT USAGE ON *.* TO '))continue;
+                if(!preg_match('/\AGRANT ([A-Z, ]+) ON `([^`]+)`\.\* TO /D',$grant,$m)||str_replace('\\_','_',$m[2])!==$database)self::fail('Unexpected runtime grant.');
+                foreach(explode(', ',$m[1]) as $privilege){if(!in_array($privilege,$allowed,true))self::fail('Unexpected runtime privilege.');$seen[]=$privilege;}
+            }
+            foreach(['SELECT','INSERT','UPDATE','DELETE'] as $required)if(!in_array($required,$seen,true))self::fail('Runtime database grants unavailable.');
+            return $db;
+        }catch(Throwable){if(isset($db)&&$db instanceof mysqli)try{$db->close();}catch(Throwable){}self::fail('Restricted backup database connection or grants not verified.');}
+    }
+
+    private static function assertTransactionalTables(mysqli $db): void
+    {
+        $row=$db->query("SELECT COUNT(*) AS tables_found,COALESCE(SUM(ENGINE IS NULL OR ENGINE <> 'InnoDB'),0) AS unsupported FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'")->fetch_assoc();
+        if((int)$row['tables_found']<1||(int)$row['unsupported']!==0)self::fail('Online backup requires an entirely transactional InnoDB database.');
+        $r=$db->query('SELECT COUNT(*) AS n FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()')->fetch_assoc();
+        if((int)$r['n']!==0)self::fail('Unreviewed persistent database routines prevent online backup.');
+    }
+
+    /**
+     * The database lease blocks only media mutation and app migration, not sales.
+     * The native caller holds the protected update-operation lock for the entire
+     * operation. The database dump uses the existing single-transaction primitive.
+     */
+    public static function captureOnline(string $installation,string $dump,string $clientOptions,string $work,string $output,string $keyPath): array
+    {
+        $root=realpath($installation)?:self::fail('Installation unavailable.');
+        $state=self::installed($root);
+        if(!self::onlineContract($root))self::fail('Compatible signed application required for online backup.');
+        $env=self::file($root,'config/app/.env');$envHash=self::sha($env);
+        $installedHash=self::sha(self::file($root,'control/installed.json'));$database=$state['database'];
+        $db=self::onlineDb($env,$database);$locks=['epro_pos_media_v1_'.md5($database),'ospos_migrations_'.md5($database)];
+        $stage=null;$connection=$db->thread_id;
+        try{
+            // The names are derived from the validated installed database, not from input SQL.
+            foreach($locks as $name){
+                $row=$db->query("SELECT GET_LOCK('$name',0) AS acquired")->fetch_assoc();
+                if((int)$row['acquired']!==1)return ['state'=>'deferred_busy','integrity_verified'=>false];
+            }
+            self::assertTransactionalTables($db);
+            $assertLease=static function()use($db,$locks,$connection,$env,$envHash,$root,$installedHash):void{
+                if($db->thread_id!==$connection||!hash_equals($envHash,self::sha($env))||!hash_equals($installedHash,self::sha(self::file($root,'control/installed.json'))))self::fail('Online backup identity changed.');
+                foreach($locks as $name){
+                    $row=$db->query("SELECT IS_USED_LOCK('$name') = CONNECTION_ID() AS held")->fetch_assoc();
+                    if((int)$row['held']!==1)self::fail('Online backup lease lost.');
+                }
+                self::assertTransactionalTables($db);
+            };
+            $assertLease();
+            $stage=$work.'/database-snapshots';if(!mkdir($stage,0700))self::fail('Cannot create private online snapshot.');
+            $snapshot=PosDatabaseSnapshot::capture($dump,$clientOptions,$database,$stage,self::RETENTION_RESERVE);
+            $assertLease();
+            $result=self::capture($root,$snapshot['snapshot'],$output,$keyPath,$assertLease);
+            return $result+['state'=>'online_backup_verified','scope'=>'full_transactional_online','sales_interrupted'=>false];
+        }finally{
+            // Closing the nonpersistent connection releases both named leases,
+            // even if the dump or verification throws. Never close any shift.
+            try{$db->close();}catch(Throwable){}
+            if($stage!==null)self::removeTree($stage);
+        }
+    }
+    /** Caller holds closed maintenance, or provides the private online lease check. */
+    public static function capture(string $installation,string $snapshot,string $output,string $keyPath,?callable $onlineGuard=null):array{
         $root=realpath($installation)?:self::fail('Installation unavailable.');$out=realpath($output)?:self::fail('Private backup directory must already exist.');$snapshot=realpath($snapshot)?:self::fail('DB snapshot unavailable.');
         $key=self::key($keyPath);$state=self::installed($root);$db=PosDatabaseSnapshot::verify($snapshot);
         if($db['database']!==$state['database'])self::fail('DB snapshot belongs to another generation.');
@@ -86,6 +189,13 @@ final class PosFullBackup
         // backup. Active signed envelope/manifest and anchor descriptor are
         // encrypted evidence for an independent forward recovery procedure.
         if(count($files)>self::MAX_FILES)self::fail('Excessive backup file count.');ksort($files,SORT_STRING);
+        if($onlineGuard!==null){
+            // Bound the worst-case disk used by ZIP, encrypted and verification
+            // copies before writing any archive, leaving space for live sales.
+            $input=0;foreach($files as $file){$bytes=filesize($file);if($bytes===false||($input+=$bytes)>self::MAX_BYTES)self::fail('Online backup size limit exceeded.');}
+            self::requireSpace($out,self::RETENTION_RESERVE+4*$input+128*1024*1024);
+            $onlineGuard();
+        }
         $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(8));$tmp=$out.'/.backup-'.$id;$target=$out.'/'.$id.'.posbackup';if(!mkdir($tmp,0700))self::fail('Cannot create private backup staging.');
         $zip=new ZipArchive();$open=false;
         try{
@@ -95,6 +205,7 @@ final class PosFullBackup
             if(!$zip->addFromString('backup-manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES))||!$zip->close())self::fail('Cannot finalize backup.');$open=false;
             self::encrypt($tmp.'/payload.zip',$tmp.'/encrypted.posbackup',$key);
             self::decrypt($tmp.'/encrypted.posbackup',$tmp.'/check.zip',$key);$verified=self::inspect($tmp.'/check.zip',null);
+            if($onlineGuard!==null)$onlineGuard();
             if(file_exists($target)||!rename($tmp.'/encrypted.posbackup',$target))self::fail('Cannot publish encrypted complete backup.');
             return ['backup'=>$target,'sha256'=>self::sha($target),'database'=>$verified['database'],'release'=>$verified['release'],'files'=>count($verified['files']),'encrypted'=>true,'integrity_verified'=>true,'restore_verified'=>false];
         }finally{if($open)$zip->close();foreach(['payload.zip','encrypted.posbackup','check.zip'] as $p)if(is_file($tmp.'/'.$p))@unlink($tmp.'/'.$p);@rmdir($tmp);sodium_memzero($key);}

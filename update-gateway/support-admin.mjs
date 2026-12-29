@@ -187,8 +187,8 @@ async function revoke(d){if(busy||d.customer_id!==selected)return;if(!await conf
 `;
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
 export function supportAdminAsset(path,ownerUI=false,stableEnrollment=false){
- if(stableEnrollment===true&&ownerUI!==false)return null;
- const page=stableEnrollment===true?html.replace("بيئة تجريبية خاصة، لا وصول إلى المبيعات أو الأرصدة.","تسجيل Stable خاص لجهاز واحد؛ النشر غير مفعّل.").replace('class="badge">Beta','class="badge">Stable'):html;
+ if((stableEnrollment===true||stableEnrollment==='private-pilot')&&ownerUI!==false)return null;
+ const page=stableEnrollment==='private-pilot'?html.replace('بيئة تجريبية خاصة، لا وصول إلى المبيعات أو الأرصدة.','تحديثات خاصة لجهاز Stable واحد ومختبر Beta معزول؛ لا نشر عام.').replace('class="badge">Beta','class="badge">Private Pilot'):stableEnrollment===true?html.replace("بيئة تجريبية خاصة، لا وصول إلى المبيعات أو الأرصدة.","تسجيل Stable خاص لجهاز واحد؛ النشر غير مفعّل.").replace('class="badge">Beta','class="badge">Stable'):html;
  const assets={'/admin':[page.replace('__OWNER_OPTION__',ownerUI===true?'<option value="owner">إدارة العملاء (المالك)</option>':''),'text/html; charset=utf-8'],'/admin/app.js':[js,'text/javascript; charset=utf-8'],'/admin/style.css':[css+filterStyles+actionStyles,'text/css; charset=utf-8']};
  const a=Object.hasOwn(assets,path)?assets[path]:null;
  if(!a)return null;

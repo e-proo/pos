@@ -4,6 +4,7 @@
 // are still needed (including batch atomicity and NULL/numeric binding).
 import {verifyStagingBindings,selectStagingRoute} from './provider-staging.mjs';
 const BRAND=Symbol('staging-d1');
+const PILOT_BRAND=Symbol('private-pilot-d1');
 const ACCOUNT=/^[a-f0-9]{32}$/;
 const DATABASE=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const TOKEN=/^[A-Za-z0-9_-]{20,256}$/;
@@ -23,15 +24,10 @@ async function readResponse(response){
   const bytes=new Uint8Array(total);let offset=0;for(const p of parts){bytes.set(p,offset);offset+=p.length;}
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail();}
 }
-export class ProviderStagingD1 {
+class ProviderD1Transport {
   #url;#token;#fetch;#statements=new WeakMap();
-  static async open({mode,accountId,databaseId,token,stageId,origin,betaRootPin,routeMode,workersDevAccount,bucket,fetchImpl=fetch}){
-    try{selectStagingRoute(stageId,origin,routeMode,workersDevAccount);}catch{fail();}
-    const candidate=new ProviderStagingD1(BRAND,{mode,accountId,databaseId,token,fetchImpl});
-    try{await verifyStagingBindings({db:candidate,bucket,stageId,origin,betaRootPin});return candidate;}catch{fail();}
-  }
   constructor(brand,{mode,accountId,databaseId,token,fetchImpl=fetch}={}){
-    if(brand!==BRAND||mode!=='provider-staging'||!ACCOUNT.test(accountId)||!DATABASE.test(databaseId)||!TOKEN.test(token)||typeof fetchImpl!=='function')fail();
+    if(!((brand===BRAND&&mode==='provider-staging')||(brand===PILOT_BRAND&&mode==='supervised-private-pilot'))||!ACCOUNT.test(accountId)||!DATABASE.test(databaseId)||!TOKEN.test(token)||typeof fetchImpl!=='function')fail();
     this.#url='https://api.cloudflare.com/client/v4/accounts/'+accountId+'/d1/database/'+databaseId+'/query';
     this.#token=token;this.#fetch=fetchImpl;
   }
@@ -62,5 +58,22 @@ export class ProviderStagingD1 {
         return {results:r.results,meta:{changes:r.meta.changes,served_by_primary:true}};
       });
     }catch{fail();}
+  }
+}
+
+export class ProviderStagingD1 extends ProviderD1Transport {
+  static async open({mode,accountId,databaseId,token,stageId,origin,betaRootPin,routeMode,workersDevAccount,bucket,fetchImpl=fetch}){
+    try{selectStagingRoute(stageId,origin,routeMode,workersDevAccount);}catch{fail();}
+    const candidate=new ProviderStagingD1(BRAND,{mode,accountId,databaseId,token,fetchImpl});
+    try{await verifyStagingBindings({db:candidate,bucket,stageId,origin,betaRootPin});return candidate;}catch{fail();}
+  }
+}
+export class ProviderPrivatePilotD1 extends ProviderD1Transport {
+  static async open({mode,accountId,databaseId,token,fetchImpl=fetch,bucket,...input}){
+    if(mode!=='supervised-private-pilot')fail();
+    const {verifyPrivatePilotBindings,privatePilotIdentity}=await import('./provider-private-pilot.mjs');
+    try{privatePilotIdentity(input);}catch{fail();}
+    const candidate=new ProviderPrivatePilotD1(PILOT_BRAND,{mode,accountId,databaseId,token,fetchImpl});
+    try{await verifyPrivatePilotBindings({db:candidate,bucket,...input});return candidate;}catch{fail();}
   }
 }

@@ -57,7 +57,7 @@ export async function renderStagingIdentityPlan(value,pins){
     marker:{key:'pos-staging/identity.json',content:marker,sha256:marker_sha,only_if_absent:true}
   };
 }
-export async function loadStagingBundle(path){
+async function loadReviewedBundle(path,{betaAcceptance=false,allowExtension=true}={}){
   const root=await folder(path),names=(await readdir(root)).sort();
   requireTrue(names.includes('catalog.json'));
   const catalog=await regular(join(root,'catalog.json'),1024*1024);
@@ -70,16 +70,22 @@ export async function loadStagingBundle(path){
     const roles=[['build-evidence.json','sbom.cdx.json'],['runtime-acceptance.json'],['manager-acceptance.json']];
     const attached=roles.filter(files=>files.every(f=>inventory.includes(f)));
     requireTrue(attached.length===1);
-    const extension=inventory.includes('extension.json')&&inventory.includes('prior-catalog.json');
-    const expected=[...base,...attached[0],...(extension?['extension.json','prior-catalog.json']:[])].sort();
+    const extension=allowExtension&&inventory.includes('extension.json')&&inventory.includes('prior-catalog.json');
+    const expected=[...base,...attached[0],...(extension?['extension.json','prior-catalog.json']:[]),...(betaAcceptance?['beta-proof.json']:[])].sort();
     requireTrue(inventory.join(',')===expected.join(','));
     const files={};
     for(const file of expected){const max=file.endsWith('.zip')?512*1024*1024:16*1024*1024;const bytes=await regular(join(dir,file),max);total+=bytes.length;requireTrue(total<=768*1024*1024);files[file]=bytes;}
     entries.push({ci:files['ci.json'],decision:files['decision.json'],artifact:files['artifact.zip'],package:files['package.json'],manifest:files['manifest.json'],archive:files['release.zip'],
       ...(files['build-evidence.json']?{buildEvidence:files['build-evidence.json'],sbom:files['sbom.cdx.json']}:files['runtime-acceptance.json']?{runtimeAcceptance:files['runtime-acceptance.json']}:{managerAcceptance:files['manager-acceptance.json']}),
+      ...(betaAcceptance?{beta:files['beta-proof.json']}:{}),
       ...(extension?{extension:files['extension.json'],priorCatalog:files['prior-catalog.json'],priorCount:dirs.length}:{})});
   }
   return {catalog,entries};
+}
+export async function loadStagingBundle(path){return loadReviewedBundle(path);}
+export async function loadPrivatePilotBundle(path,channel){
+  requireTrue(channel==='beta'||channel==='stable');
+  return loadReviewedBundle(path,{betaAcceptance:channel==='stable',allowExtension:false});
 }
 export function parseAction(args){
   // CONFIG_JSON PUBLIC_KEYS_DIR ACTION [args] --confirm-staging

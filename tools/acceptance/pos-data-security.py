@@ -12,6 +12,7 @@ import json
 import re
 import secrets
 from pathlib import Path
+from html import unescape
 from urllib.error import HTTPError
 from urllib.parse import urlencode, quote, urlsplit
 from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPRedirectHandler
@@ -149,6 +150,21 @@ h.check(logo["success"],"valid company logo accepted")
 logo_name=h.db("SELECT value FROM T_app_config WHERE `key`='company_logo'")[0][0]
 status,body=response("uploads/"+logo_name)
 h.check(status==200 and body.startswith(b"\x89PNG") and marker not in body,"company logo re-encoded and served safely")
+anonymous=build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
+with anonymous.open(h.base+"/login",timeout=25) as page:
+    login_page=unescape(page.read().decode("utf-8"))
+h.check("/login/logo" in login_page and "/uploads/"+logo_name not in login_page,
+        "anonymous sign-in uses application logo route, not persistent static mapping")
+with anonymous.open(h.base+"/login/logo",timeout=25) as media:
+    h.check(media.status==200 and media.headers.get_content_type()=="image/png"
+            and media.headers.get("X-Content-Type-Options")=="nosniff"
+            and "no-store" in media.headers.get("Cache-Control","")
+            and media.read()==body,"current configured raster logo available without session")
+with anonymous.open(h.base+"/login/logo?name=outside.php",timeout=25) as media:
+    h.check(media.status==200 and media.read()==body,"logo request cannot select a different file")
+h.check(response("login/logo/other.png",anonymous)[0] in (302,403,404),
+        "anonymous logo route has no filename parameter")
+h.check("/login/logo" in unescape(h.request("config")),"settings logo preview uses application route")
 invalid_logo=multipart("config/saveInfo",{**logo_fields,"company":"Unexpected change"},"company_logo","active.svg",b"<svg/>","image/svg+xml")
 h.check(not invalid_logo["success"] and h.db("SELECT value FROM T_app_config WHERE `key`='company'")==[["Security Fixture Shop"]],
         "invalid logo leaves store settings unchanged")
@@ -170,9 +186,17 @@ second=h.db(f"SELECT pic_filename FROM T_items WHERE item_id={item}")[0][0]
 h.check(first!=second and (test_dir/first).is_file(),"second upload does not overwrite first image")
 status,body=response("items/PicThumb/"+second)
 h.check(status==200 and body.startswith(b"\x89PNG"),"verified item thumbnail served")
-for unsafe in ("%2e%2e%2f.env","%2a.png","pos-canary.php.jpg"):
-    status,_=response("items/PicThumb/"+unsafe)
-    h.check(status in (400,403,404),"unsafe thumbnail request rejected "+unsafe)
+with admin[0].open(h.base+"/items/picImage/"+second,timeout=25) as media:
+    h.check(media.status==200 and media.headers.get_content_type()=="image/png"
+            and media.headers.get("X-Content-Type-Options")=="nosniff"
+            and "no-store" in media.headers.get("Cache-Control","")
+            and media.read()==(test_dir/second).read_bytes(),"authorized full item image served without static mapping")
+h.check("/items/picImage/"+second in unescape(h.request("items/view/"+str(item))),"item editor uses verified full-image route")
+h.check(response("items/picImage/"+second,anonymous)[0] in (301,302,401,403),"full item image requires session")
+for unsafe in ("%2e%2e%2f.env","%2a.png","pos-canary.php.jpg","active.svg","missing.png"):
+    for route in ("items/PicThumb/","items/picImage/"):
+        status,_=response(route+unsafe)
+        h.check(status in (400,403,404),"unsafe or missing raster request rejected "+route+unsafe)
 
 # Legacy CSV image reference cannot become a path or wildcard.
 header=next(csv.reader(io.StringIO(h.request("items/generateCsvFile").lstrip("\ufeff"))))
@@ -214,7 +238,7 @@ h.check("4321" in admin_suggestions.replace(",",""),"authorized admin cost sugge
 cashier_browser=browser("media_cashier",password)
 suggest=h.request("sales/itemSearch?term=2000000000155")
 h.check("Security Media Item" in suggest and "4321" not in suggest.replace(",",""),"cashier search retains item but hides cost")
-for path in ("items","reports","customers/receivables","sales/manage","config"):
+for path in ("items","items/picImage/"+second,"reports","customers/receivables","sales/manage","config"):
     status,body=response(path)
     h.check(status in (401,403,404) or b"no_access" in body or b"no access" in body.lower(),
             "cashier cannot directly access "+path,status)
@@ -230,6 +254,8 @@ q={"search":"Security Media Item","start_date":"2010-01-01","end_date":day,"stoc
    "limit":"10","offset":"0","sort":"items.item_id","order":"asc"}
 status,body=response("items/search?"+urlencode(q))
 h.check(status==200 and json.loads(body)["total"]==1,"ordinary inventory search")
+h.check("/items/picImage/"+second in unescape(json.loads(body)["rows"][0]["item_pic"]),
+        "inventory image rollover uses verified full-image route")
 q["search"]="no-result-' OR 1=1 --"
 q["sort"]="items.item_id DESC, (SELECT 1)"
 q["order"]="RANDOM"

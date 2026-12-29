@@ -169,6 +169,7 @@ $routes->get('(?i:items/negativeStock)', 'Items::getNegativeStock');
 $routes->get('(?i:items/negativeStockHistory)/(:segment)/(:segment)', 'Items::getNegativeStockHistory/$1/$2');
 $routes->get('(?i:items/search)', 'Items::getSearch');
 $routes->get('(?i:items/picThumb)/(:segment)', 'Items::getPicThumb/$1');
+$routes->get('(?i:items/picImage)/(:segment)', 'Items::getPicImage/$1');
 $routes->get('(?i:items/suggest)', 'Items::getSuggest');
 $routes->get('(?i:items/suggestLowSell)', 'Items::getSuggestLowSell');
 $routes->get('(?i:items/suggestKits)', 'Items::getSuggestKits');

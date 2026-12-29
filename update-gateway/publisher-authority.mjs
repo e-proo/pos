@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { sha256,keyFor,random,SqlStore } from './core.mjs';
 import {verifyStagingBindings} from './provider-staging.mjs';
 const STAGING_AUTHORITY=Symbol('provider-staging-authority');
+const PILOT_AUTHORITY=Symbol('private-pilot-authority');
 const exec=promisify(execFile), verifier=fileURLToPath(new URL('../tools/deployment/pos-verify-publication.php',import.meta.url));
 const hex=/^[a-f0-9]{64}$/, id=/^[a-zA-Z0-9_-]{1,100}$/;
 const check=(v,m='publisher operation denied')=>{if(!v)throw Error(m);};
@@ -22,8 +23,20 @@ const publicPin=async value=>{
   check(key.asymmetricKeyType==='rsa'&&[3072,4096].includes(key.asymmetricKeyDetails?.modulusLength)&&text.replace(/\r\n?/g,'\n').trim()===pem.trim(),'canonical RSA review key required');
   return sha256(pem);
 };
+// Root metadata is inspected ONLY to prove no key identity is shared across
+// the two pinned domains or their independent reviewer/owner. PHP performs
+// the actual threshold/signature/expiry verification for every bundle.
+async function rootKeyPins(root,domain){
+  const envelope=JSON.parse(asBytes(root).toString('utf8'));
+  check(typeof envelope.payload==='string'&&envelope.payload.length<=1024*1024,'invalid pinned root');
+  const bytes=Buffer.from(envelope.payload,'base64');check(bytes.toString('base64')===envelope.payload,'root payload not canonical');
+  const md=JSON.parse(bytes.toString('utf8'));
+  check(md.kind==='root'&&md.domain===domain&&Array.isArray(md.keys)&&md.keys.length>0&&md.keys.length<=32,'wrong root domain or inventory');
+  const pins=await Promise.all(md.keys.map(async k=>{check(k&&typeof k.pem==='string'&&await publicPin(Buffer.from(k.pem))===k.id,'root public key differs');return k.id;}));
+  check(new Set(pins).size===pins.length,'duplicate root public key');return pins;
+}
 export class PublisherAuthority {
-  #staging=false;#identity=null;#closed=false;
+  #staging=false;#pilot=false;#identity=null;#pilotMetadata=null;#closed=false;
   static async openProviderStaging({provider,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000)}) {
     check(provider?.mode==='provider-staging'&&await sha256(asBytes(betaRoot))===provider.betaRootPin,'independent staging Beta root required');
     const [{ProviderStagingR2},{ProviderStagingD1}]=await Promise.all([import('./provider-r2-admin.mjs'),import('./provider-d1-admin.mjs')]);
@@ -37,31 +50,62 @@ export class PublisherAuthority {
       return authority;
     }catch{bucket.close();throw Error('staging authority not confirmed');}
   }
+  static async openProviderPrivatePilot({provider,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000)}){
+    check(provider?.mode==='supervised-private-pilot','dedicated private pilot authority required');
+    const {pilotId,origin,stableRootPin,deliveryPin,customerRef,account,betaRootPin,reviewPin,ownerPin}=provider;
+    const input={pilotId,origin,stableRootPin,deliveryPin,customerRef,account,betaRootPin,reviewPin,ownerPin};
+    const {privatePilotIdentity}=await import('./provider-private-pilot.mjs');
+    const metadata=privatePilotIdentity(input);
+    check(await sha256(asBytes(betaRoot))===betaRootPin&&await sha256(asBytes(stableRoot))===stableRootPin&&await publicPin(reviewPem)===reviewPin&&await publicPin(ownerPem)===ownerPin,'private pilot authority pins differ');
+    const keys=[reviewPin,ownerPin,...await rootKeyPins(betaRoot,'beta'),...await rootKeyPins(stableRoot,'stable')];
+    check(new Set(keys).size===keys.length,'Beta, Stable, reviewer and owner key identities must be independent');
+    const [{ProviderPrivatePilotR2},{ProviderPrivatePilotD1}]=await Promise.all([import('./provider-r2-admin.mjs'),import('./provider-d1-admin.mjs')]);
+    const bucket=await ProviderPrivatePilotR2.open(provider);
+    try{
+      const db=await ProviderPrivatePilotD1.open({...provider,bucket}),store=new SqlStore(db);
+      const authority=new PublisherAuthority({store,bucket,php,reviewPem,ownerPem,betaRoot,stableRoot,now,mode:'supervised-private-pilot'},PILOT_AUTHORITY);
+      authority.#identity=Object.freeze({db,bucket,...input});authority.#pilotMetadata=Object.freeze(metadata);
+      return authority;
+    }catch{bucket.close();throw Error('private pilot authority not confirmed');}
+  }
   constructor({store,bucket,php='php',reviewPem,ownerPem,betaRoot,stableRoot,now=()=>Math.floor(Date.now()/1000),mode},brand) {
-    check(mode==='isolated-test'||(mode==='provider-staging'&&brand===STAGING_AUTHORITY),'publisher disabled outside isolated TEST');
-    this.#staging=mode==='provider-staging';
+    check(mode==='isolated-test'||(mode==='provider-staging'&&brand===STAGING_AUTHORITY)||(mode==='supervised-private-pilot'&&brand===PILOT_AUTHORITY),'publisher disabled outside reviewed provider modes or isolated TEST');
+    this.#staging=mode==='provider-staging';this.#pilot=mode==='supervised-private-pilot';
     this.store=store;this.bucket=bucket;this.php=php;this.now=now;
     this.reviewPem=asBytes(reviewPem);this.ownerPem=asBytes(ownerPem);
     this.roots={beta:asBytes(betaRoot),stable:asBytes(stableRoot)};
   }
-  close(){if(this.#staging){this.#closed=true;this.bucket.close();}}
-  async account(token,role) {
+  close(){if(this.#staging||this.#pilot){this.#closed=true;this.bucket.close();}}
+  async account(token,role,channel) {
     if(this.#staging){check(!this.#closed&&this.#identity,'staging authority closed');await verifyStagingBindings(this.#identity);}
+    if(this.#pilot){check(!this.#closed&&this.#identity,'private pilot authority closed');await (await import('./provider-private-pilot.mjs')).verifyPrivatePilotBindings(this.#identity);}
     check(typeof token==='string'&&hex.test(token));
     const hash=await sha256(token),a=await this.store.one('SELECT id,credential_hash FROM publisher_accounts WHERE credential_hash=? AND role=? AND active=1 AND expires>?',hash,role,this.now());
-    check(a&&(!this.#staging||a.id.startsWith('stg-')));return a;
+    check(a&&(!this.#staging||a.id.startsWith('stg-')));
+    if(this.#pilot){
+      const m=/^pilot-(beta|stable)-(builder|approver|publisher)-[a-z0-9_-]{1,40}$/.exec(a.id);
+      check(m&&m[2]===role&&(!channel||m[1]===channel),'channel-specific publisher role required');
+      return {...a,channel:m[1]};
+    }
+    return a;
+  }
+  async #requirePilotRelease(actor,release){
+    if(this.#pilot){
+      const r=await this.store.one("SELECT channel FROM releases WHERE id=? AND visibility='private'",release);
+      check(r?.channel===actor.channel,'publisher release outside channel');
+    }
   }
   // Read-only exact lookup for uncertain provider responses. No listing,
   // customer IDs or credentials are returned. A caller must hold its
   // independent staging role, and both pinned resources are reattested.
-  async inspect(token,role,kind,value) {
-    check(this.#staging&&typeof value==='string'&&['builder','approver','publisher'].includes(role)&&((kind==='release'&&id.test(value))||(kind==='catalog'&&hex.test(value))),'staging inspection requires exact release/catalog and role');
-    await this.account(token,role);
+  async inspect(token,role,kind,value,expectedChannel) {
+    check((this.#staging||this.#pilot)&&typeof value==='string'&&['builder','approver','publisher'].includes(role)&&((kind==='release'&&id.test(value))||(kind==='catalog'&&hex.test(value))),'staging inspection requires exact release/catalog and role');
+    const actor=await this.account(token,role,expectedChannel),channel=this.#pilot?actor.channel:'beta';
     const match=kind==='release'?'r.id=?':'r.catalog_sha=?';
     const rows=await this.store.all(`SELECT r.id AS release,r.version,r.state,r.record_digest AS digest,r.catalog_sha,r.expires,
-      CASE WHEN r.state='published' AND EXISTS(SELECT 1 FROM channel_heads h WHERE h.release_id=r.id AND h.channel='beta' AND h.visibility='private') THEN 1 ELSE 0 END AS current_head, s.record_digest AS seal
+      CASE WHEN r.state='published' AND EXISTS(SELECT 1 FROM channel_heads h WHERE h.release_id=r.id AND h.channel=r.channel AND h.visibility='private') THEN 1 ELSE 0 END AS current_head, s.record_digest AS seal
       FROM releases r LEFT JOIN release_seals s ON s.release_id=r.id
-      WHERE r.channel='beta' AND r.visibility='private' AND ${match}`,value);
+      WHERE r.channel=? AND r.visibility='private' AND ${match}`,channel,value);
     check(rows.length<=1,'ambiguous staging release; inspect provider transaction');
     if(!rows.length)return {state:'not_found',commercial:false};
     const r=rows[0];
@@ -105,7 +149,7 @@ export class PublisherAuthority {
   }
   async draft(token,channel,bundle) {
     check(!this.#staging||channel==='beta','staging private Beta only');
-    const actor=await this.account(token,'builder'),t=this.now();
+    const actor=await this.account(token,'builder',channel),t=this.now();
     // Every byte of every entry is independently reviewed. A signed catalog
     // alone is never sufficient to add an extra package to distribution.
     const bundles=bundle.entries??[bundle];
@@ -120,11 +164,28 @@ export class PublisherAuthority {
     const scopeKey=x=>JSON.stringify([x.mode,[...x.customers].sort()]);
     const visibility=first.package.visibility;
     check(!this.#staging||(visibility==='private'&&scope.customers.every(id=>id.startsWith('stg-'))),'staging private synthetic scope required');
+    if(this.#pilot){
+      const i=this.#pilotMetadata,expected=channel==='beta'?i.beta_customer_ref:i.customer_ref;
+      check(['beta','stable'].includes(channel)&&visibility==='private'&&scope.mode==='pilot'&&scope.customers.length===1&&scope.customers[0]===expected&&verified.every(v=>!v.files.extension),'exact private channel pilot scope required');
+    }
     check(signed.packages.length===verified.length,'incomplete aggregate catalog');
     for(let i=0;i<verified.length;i++){
       const v=verified[i].result,p=v.package,e=signed.packages[i];
       check(v.catalog_sha256===catalogSha&&v.catalog.version===signed.version&&p.visibility===visibility&&scopeKey(v.rollout)===scopeKey(scope),'mixed catalog scope or visibility');
       check(e.package_type===p.package_type&&e.sequence===p.sequence&&e.release_id===p.release_id&&e.envelope_sha256===v.envelope_sha256,'missing, duplicate or misordered reviewed entry');
+    }
+    const betaMatches=[];
+    if(channel==='stable'){
+      for(const {result:v,files} of verified){
+        const p=v.package;
+        check(v.beta&&files.beta&&v.beta_sha256===await sha256(files.beta),'missing Beta acceptance');
+        const extra=this.#pilot?" AND r.expires>? AND a.scope='pilot' AND EXISTS(SELECT 1 FROM release_pilot pp WHERE pp.release_id=r.id AND pp.customer_id=?)":"";
+        const params=[p.package_type,p.release_id,p.sequence,await sha256(files['release.zip']),await sha256(files['manifest.json']),await sha256(files.ci),await sha256(files.artifact),v.beta.accepted_at];
+        if(this.#pilot)params.push(t,this.#pilotMetadata.beta_customer_ref);
+        const match=await this.store.one(`SELECT a.release_id FROM release_authority a JOIN releases r ON r.id=a.release_id JOIN channel_heads h ON h.release_id=r.id
+          WHERE r.channel='beta' AND r.visibility='private' AND r.state='published' AND a.package_type=? AND a.package_release_id=? AND a.package_sequence=? AND a.archive_sha=? AND a.manifest_sha=? AND a.ci_sha=? AND a.artifact_sha=? AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=a.release_id AND l.kind='authority_publish' AND l.at<=?)${extra} ORDER BY r.version DESC LIMIT 1`,...params);
+        check(match,'exact Beta build has not been published');betaMatches.push(match.release_id);
+      }
     }
     const release=random(),entries=[], catalogObject=await this.put(catalog);
     let expires=signed.expires_at;
@@ -132,14 +193,7 @@ export class PublisherAuthority {
       const {result:v,files}=verified[i],p=v.package,storage={};
       expires=Math.min(expires,p.expires_at);
       for(const [name,bytes] of Object.entries(files))storage[name]=name==='catalog'?catalogObject:await this.put(bytes);
-      let beta=null,parent=null;
-      if(channel==='stable'){
-        check(v.beta&&storage.beta&&v.beta_sha256===storage.beta.sha,'missing Beta acceptance');
-        const match=await this.store.one(`SELECT a.release_id FROM release_authority a JOIN releases r ON r.id=a.release_id JOIN channel_heads h ON h.release_id=r.id
-          WHERE r.channel='beta' AND r.state='published' AND a.package_type=? AND a.package_release_id=? AND a.package_sequence=? AND a.archive_sha=? AND a.manifest_sha=? AND a.ci_sha=? AND a.artifact_sha=? AND EXISTS(SELECT 1 FROM audit l WHERE l.release_id=a.release_id AND l.kind='authority_publish' AND l.at<=?) ORDER BY r.version DESC LIMIT 1`,
-          p.package_type,p.release_id,p.sequence,storage['release.zip'].sha,storage['manifest.json'].sha,storage.ci.sha,storage.artifact.sha,v.beta.accepted_at);
-        check(match,'exact Beta build has not been published');beta=match.release_id;
-      }
+      const beta=betaMatches[i]??null;let parent=null;
       if(files.extension){
         check(v.scope_expansion_sha256===storage.extension.sha&&v.prior_catalog_sha256===storage.priorCatalog.sha,'expansion proof differs');
         const prior=await this.store.one(`SELECT a.release_id FROM release_authority a JOIN releases r ON r.id=a.release_id JOIN channel_heads h ON h.release_id=r.id WHERE r.channel=? AND r.visibility=? AND r.state='published' AND a.scope='pilot' AND a.package_type=? AND a.package_sequence=? AND a.decision_sha=? AND r.catalog_sha=?`,channel,p.visibility,p.package_type,p.sequence,storage.decision.sha,storage.priorCatalog.sha);
@@ -162,15 +216,15 @@ export class PublisherAuthority {
     ]);
     return {release,digest};
   }
-  async approve(token,release,digest) {
-    check(id.test(release)&&hex.test(digest));const a=await this.account(token,'approver'),t=this.now(),s=this.store;
+  async approve(token,release,digest,expectedChannel) {
+    check(id.test(release)&&hex.test(digest));const a=await this.account(token,'approver',expectedChannel),t=this.now(),s=this.store;await this.#requirePilotRelease(a,release);
     const [r]=await s.db.batch([s.q(`UPDATE releases SET state='approved',approved_by=?,approved_digest=? WHERE id=? AND state='draft' AND created_by<>? AND record_digest=? AND expires>?
       AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=releases.id) AND EXISTS(SELECT 1 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='approver' AND active=1 AND expires>?)`,a.id,digest,release,a.id,digest,t,a.id,a.credential_hash,t),
       s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_approve',a.id,release)]);
     check(changes(r)===1,'approval denied');
   }
-  async publish(token,release) {
-    check(id.test(release));const a=await this.account(token,'publisher'),t=this.now(),s=this.store;
+  async publish(token,release,expectedChannel) {
+    check(id.test(release));const a=await this.account(token,'publisher',expectedChannel),t=this.now(),s=this.store;await this.#requirePilotRelease(a,release);
     const files=await s.files(release);
     const entries=await s.all('SELECT entry_index FROM release_authority WHERE release_id=? ORDER BY entry_index',release);
     check(entries.length>=1&&entries.length<=16&&files.length===1+3*entries.length&&entries.every((e,i)=>e.entry_index===i),'incomplete sealed publication');
@@ -193,8 +247,8 @@ export class PublisherAuthority {
       s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_publish',a.id,release)]);
     check(changes(r)===1,'publish denied');
   }
-  async withdraw(token,release) {
-    check(id.test(release));const a=await this.account(token,'publisher'),t=this.now(),s=this.store;
+  async withdraw(token,release,expectedChannel) {
+    check(id.test(release));const a=await this.account(token,'publisher',expectedChannel),t=this.now(),s=this.store;await this.#requirePilotRelease(a,release);
     const [r]=await s.db.batch([s.q(`UPDATE releases SET state='withdrawn' WHERE id=? AND state='published' AND EXISTS(SELECT 1 FROM release_authority WHERE release_id=releases.id)
       AND EXISTS(SELECT 1 FROM publisher_accounts WHERE id=? AND credential_hash=? AND role='publisher' AND active=1 AND expires>?)`,release,a.id,a.credential_hash,t),
       s.q('INSERT INTO audit(at,kind,actor,release_id) SELECT ?,?,?,? WHERE changes()=1',t,'authority_withdraw',a.id,release)]);

@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
+import hashlib
 from urllib.parse import urlsplit
 from decimal import Decimal
 
@@ -54,7 +56,67 @@ drawer_act("open", {"drawer_id":drawer,"opening_cash":"0"})
 page = h.post("sales/add", {"item":barcode}, h.request("sales"))
 form = h.fdata(page, "buttons_form")
 form.update({"checkout_amount":"200","checkout_method":"cash","checkout_intent":"pay"})
-h.post("sales/complete", form, page)
+# In the first rehearsal the same real sale runs while the online backup
+# holds its media lease. The cash shift remains open for manual + SYSTEM
+# scheduled backups; the existing runtime acceptance totals are unchanged.
+backup_process = None
+if mode == "before":
+    powershell = str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+    launcher = str(root / "bootstrap/windows/Invoke-PosMaintenance.ps1")
+    service_names = [state["apache_service"], state["mariadb_service"]]
+
+    def service_pids():
+        command = "Get-CimInstance Win32_Service|Where-Object {$_.Name -in @(" + ",".join("'" + n + "'" for n in service_names) + ")}|Sort-Object Name|Select-Object Name,ProcessId|ConvertTo-Json -Compress"
+        return json.loads(subprocess.check_output([powershell, "-NoProfile", "-NonInteractive", "-Command", command], encoding="utf-8"))
+
+    before_pids = service_pids()
+    backup_process = subprocess.Popen([powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", launcher,
+                                       "-InstallRoot", str(root), "-Action", "Backup", "-ConfirmMaintenance"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    lease = "epro_pos_media_v1_" + hashlib.md5(database.encode("ascii")).hexdigest()
+    try:
+        for _ in range(300):
+            if db("SELECT IS_USED_LOCK('" + lease + "')")[0][0] != "NULL":
+                break
+            assert backup_process.poll() is None, "Backup ended before obtaining live lease."
+            time.sleep(.05)
+        else:
+            raise AssertionError("No online media lease observed.")
+        assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
+        h.post("sales/complete", form, page)
+        out, err = backup_process.communicate(timeout=600)
+        assert backup_process.returncode == 0 and (receipt := json.loads(out[out.index("{"):]))["state"] == "online_backup_verified", err
+        assert receipt["integrity_verified"] and not receipt["sales_interrupted"]
+        assert service_pids() == before_pids, "Manual online backup changed service PID."
+        assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
+        # Actual enrolled SYSTEM task uses the same fixed manager and writes
+        # a separate receipt, not a previously created manual backup.
+        previous = json.loads((root / "control/last-backup.json").read_text(encoding="utf-8"))["sha256"]
+        task = state["apache_service"] + "-FullBackup"
+        subprocess.check_call([powershell, "-NoProfile", "-NonInteractive", "-Command", "Start-ScheduledTask -TaskName '" + task + "' -TaskPath '\\'"])
+        for _ in range(300):
+            time.sleep(.5)
+            task_state = subprocess.check_output([powershell, "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-ScheduledTask -TaskName '" + task + "').State"], encoding="utf-8").strip()
+            if task_state != "Ready":
+                continue
+            latest = json.loads((root / "control/last-backup.json").read_text(encoding="utf-8"))
+            if latest["sha256"] == previous:
+                continue
+            scheduled = json.loads((root / "control/last-scheduled-backup.json").read_text(encoding="utf-8"))
+            if scheduled["state"] == "verified" and scheduled["completed_utc"] >= latest["created_utc"]:
+                break
+        else:
+            raise AssertionError("Scheduled open-shift backup not verified.")
+        assert latest["scope"] == "full_transactional_online" and service_pids() == before_pids
+        assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
+        print("PASS real POS sale while manual online backup active, scheduled SYSTEM backup with open shift, unchanged service PIDs.")
+    finally:
+        if backup_process.poll() is None:
+            backup_process.kill()
+            backup_process.communicate()
+else:
+    h.post("sales/complete", form, page)
 assert db("SELECT COUNT(*) FROM T_sales") == [[str(expected + 1)]]
 assert Decimal(db("SELECT SUM(payment_amount-cash_refund) FROM T_sales_payments")[0][0]) == Decimal(200 * (expected + 1))
 assert Decimal(db("SELECT q.quantity FROM T_items i JOIN T_item_quantities q USING(item_id) WHERE i.item_number='"+barcode+"'")[0][0]) == Decimal(4 - expected)

@@ -2,8 +2,9 @@
 
 namespace App\Controllers;
 
-use App\Libraries\MY_Migration;
 use App\Filters\Throttle;
+use App\Libraries\MY_Migration;
+use App\Libraries\SafeMedia;
 use App\Models\Employee;
 use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -141,6 +142,19 @@ class Login extends BaseController
         }
 
         return redirect()->to('home');
+    }
+
+    public function getLogo(): ResponseInterface
+    {
+        // The public sign-in page needs only the configured store logo. Never
+        // take a filename or filesystem path from the request.
+        $name  = (string) (config(OSPOS::class)->settings['company_logo'] ?? '');
+        $image = SafeMedia::readRaster(FCPATH . 'uploads', $name);
+        $this->response->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('X-Content-Type-Options', 'nosniff');
+
+        return $image === null ? $this->response->setStatusCode(404)
+            : $this->response->setContentType($image['mime'])->setBody($image['bytes']);
     }
 
     public function migrate(): ResponseInterface
