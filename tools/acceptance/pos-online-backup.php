@@ -61,6 +61,17 @@ try{
         $denied=false;try{PosFullBackup::captureOnline($root,$dump,$options,$private,$output,$key);}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'grant_policy');}
         expect($denied&&glob($output.'/*.posbackup')===[],$label);
     };
+    // The actual MariaDB Windows ZIP initializes these built-in PUBLIC
+    // grants even when the restricted POS account itself has no extra
+    // grant. Reproduce both defaults on Linux CI as well; never regard
+    // them as covering the active POS schema or satisfying its grants.
+    $vendor='SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, EVENT, TRIGGER, DELETE HISTORY, SHOW CREATE ROUTINE';
+    $db->query("GRANT $vendor ON `test`.* TO PUBLIC");
+    $db->query("GRANT $vendor ON `test\\_%`.* TO PUBLIC");
+    $db->query("GRANT ALTER ROUTINE ON `test`.* TO PUBLIC");$policyDenied('unexpected PUBLIC privilege refused');$db->query("REVOKE ALTER ROUTINE ON `test`.* FROM PUBLIC");
+    $db->query("GRANT SELECT ON `mysql`.* TO PUBLIC");$policyDenied('unexpected PUBLIC schema refused');$db->query("REVOKE SELECT ON `mysql`.* FROM PUBLIC");
+    $db->query("GRANT SELECT ON `$schema`.* TO PUBLIC");$policyDenied('PUBLIC grant on active POS schema refused');$db->query("REVOKE SELECT ON `$schema`.* FROM PUBLIC");
+    $db->query("GRANT SELECT ON `test`.* TO $account");$policyDenied('unexpected direct test-schema grant refused');$db->query("REVOKE SELECT ON `test`.* FROM $account");
     $db->query("GRANT CREATE ON `$schema`.* TO $account");$policyDenied('permanent DDL grant refused');$db->query("REVOKE CREATE ON `$schema`.* FROM $account");
     $db->query("GRANT SELECT ON `mysql`.* TO $account");$policyDenied('cross-schema grant refused');$db->query("REVOKE SELECT ON `mysql`.* FROM $account");
     $db->query("GRANT SELECT ON `$database`.* TO $account");$policyDenied('unescaped wildcard schema grant refused');$db->query("REVOKE SELECT ON `$database`.* FROM $account");
@@ -113,6 +124,12 @@ WRITER);
     expect($db->query("SELECT IS_FREE_LOCK('$lock') AS free")->fetch_assoc()['free']==1,'media lease released after backup');
 }finally{
     if(is_resource($process)){proc_terminate($process);proc_close($process);}
+    // A dedicated disposable DB only; remove the synthetic/default
+    // PUBLIC fixtures so rerunning this isolated test has no residue.
+    try{$db->query("REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC");}catch(mysqli_sql_exception){}
+    try{$db->query("REVOKE ALL PRIVILEGES ON `test\\_%`.* FROM PUBLIC");}catch(mysqli_sql_exception){}
+    try{$db->query("REVOKE SELECT ON `mysql`.* FROM PUBLIC");}catch(mysqli_sql_exception){}
+    try{$db->query("REVOKE SELECT ON `$schema`.* FROM PUBLIC");}catch(mysqli_sql_exception){}
     $db->query("DROP DATABASE IF EXISTS `$restored`");$db->query("DROP DATABASE IF EXISTS `$database`");$db->query("DROP USER IF EXISTS '$username'@'127.0.0.1'");
     removeOnline($work);
 }

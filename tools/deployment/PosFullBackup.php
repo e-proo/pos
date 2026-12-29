@@ -135,6 +135,19 @@ final class PosFullBackup
         foreach($grants as $grant){
             if(!is_string($grant)||preg_match('/\bWITH\s+(?:GRANT|ADMIN)\s+OPTION\b/i',$grant))self::fail('Unexpected grant.');
             if(preg_match('/\AGRANT USAGE ON \*\.\* TO '.$account.'(?: IDENTIFIED (?:BY PASSWORD|VIA) .+)?\z/D',$grant))continue;
+            // MariaDB's Windows ZIP bootstrap includes a built-in PUBLIC
+            // role with legacy privileges restricted to test and test\_%
+            // schemas. They can never match a validated pos_* schema and
+            // do not count toward this runtime's own required privileges.
+            // Recognize only these two exact vendor scopes and their
+            // documented default privilege ceiling; reject every other
+            // PUBLIC grant, and never add/rewrite any grant during backup.
+            if(preg_match('/\AGRANT ([A-Z, ]+) ON `([^`]+)`\.\* TO PUBLIC\z/D',$grant,$public)){
+                $vendor=['SELECT','INSERT','UPDATE','DELETE','CREATE','DROP','REFERENCES','INDEX','ALTER','CREATE TEMPORARY TABLES','LOCK TABLES','CREATE VIEW','SHOW VIEW','CREATE ROUTINE','EVENT','TRIGGER','DELETE HISTORY','SHOW CREATE ROUTINE'];
+                if(!in_array($public[2],['test','test\\_%'],true))self::fail('Unexpected PUBLIC scope.');
+                foreach(explode(', ',$public[1]) as $privilege)if(!in_array($privilege,$vendor,true))self::fail('Unexpected PUBLIC privilege.');
+                continue;
+            }
             if(!preg_match('/\AGRANT ([A-Z, ]+) ON `([^`]+)`\.\* TO '.$account.'\z/D',$grant,$m)||$m[2]!==str_replace('_','\\_',$database))self::fail('Unexpected grant scope.');
             foreach(explode(', ',$m[1]) as $privilege){
                 if(!in_array($privilege,$allowed,true))self::fail('Unexpected privilege.');

@@ -44,14 +44,20 @@ try{
     Run-ScheduleFixture 'backup-open';$fixtureOpened=$true
     if((Get-PosOpenShiftCount $i) -ne 1){throw 'Expected real open fixture shift.'}
     $servicesBefore=ServiceIdentity
-    # Execute the actual installed task under SYSTEM with an open cash shift.
-
+    # Prove that the Windows scheduler clock starts the real SYSTEM task,
+    # without manually starting it, while the cash shift remains open.
+    $clockNow=[DateTime]::Now
+    if($clockNow.AddMinutes(3).Date -ne $clockNow.Date){Start-Sleep -Seconds ([int][Math]::Ceiling(($clockNow.Date.AddDays(1)-$clockNow).TotalSeconds)+1);$clockNow=[DateTime]::Now}
+    $due=$clockNow.Date.AddHours($clockNow.Hour).AddMinutes($clockNow.Minute+3)
+    $time=$due.ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+    $schedule=& $register -InstallRoot $Root -DailyTime ("daily:"+$time) -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow 3>$null|Out-String|ConvertFrom-Json
+    if(-not $schedule.enabled -or $schedule.time -cne $time -or $schedule.mode -cne 'daily'){throw 'Automatic clock trigger registration differs.'}
     $task=Get-ScheduledTask -TaskName $taskName
-    if($task.Principal.UserId -notin @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18')){throw 'Scheduled backup does not run under SYSTEM.'}
-    $started=[DateTime]::Now.AddSeconds(-2)
-    Start-ScheduledTask -TaskName $taskName
-    $ok=$false;$confirmed='';$lastState='unknown';$lastResult=-1
-    for($n=0;$n -lt 120;$n++){
+    $next=Get-ScheduledTaskInfo -TaskName $taskName
+    if($task.Principal.UserId -notin @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18') -or -not $task.Settings.StartWhenAvailable -or $next.NextRunTime -lt $due.AddSeconds(-2) -or $next.NextRunTime -gt $due.AddSeconds(2)){throw 'Scheduler principal, next run, or catch-up setting differs.'}
+    $started=$due.AddSeconds(-3)
+    $ok=$false;$confirmed='';$lastState='unknown';$lastResult=-1;$failureSeen=$false
+    while([DateTime]::Now -lt $due.AddMinutes(6)){
         Start-Sleep -Seconds 2
         # Scheduler State and LastTaskResult are separate, non-atomic reads.
         # 0x41301 (267009) means running, not a terminal failure. Require two
@@ -60,6 +66,13 @@ try{
         $info=Get-ScheduledTaskInfo -TaskName $taskName
         $lastState=(Get-ScheduledTask -TaskName $taskName).State
         $lastResult=$info.LastTaskResult
+        if($firstState -eq 'Ready' -and $lastState -eq 'Ready' -and $info.LastRunTime -ge $started -and $lastResult -ne 0){
+            # Two consecutive terminal non-zero reads prevent waiting for
+            # minutes after a genuine failed run, while tolerating a race.
+            if($failureSeen){throw "Automatic scheduled backup failed (result $lastResult)."}
+            $failureSeen=$true;$confirmed='';continue
+        }
+        $failureSeen=$false
         if($firstState -ne 'Ready' -or $lastState -ne 'Ready' -or $info.LastRunTime -lt $started -or $lastResult -ne 0){$confirmed='';continue}
         try{$now=[IO.File]::ReadAllText($recent)|ConvertFrom-Json}catch{$confirmed='';continue}
         if($now.sha256 -eq $previous.sha256 -or -not $now.integrity_verified){$confirmed='';continue}
@@ -68,6 +81,7 @@ try{
         $ok=$true;break
     }
     if(-not $ok){throw "Scheduled backup did not publish a new verified snapshot (state $lastState, result $lastResult)."}
+    if([DateTimeOffset]::Parse([string]$now.created_utc).UtcDateTime -lt $due.ToUniversalTime().AddSeconds(-3)){throw 'Verified backup predates the scheduled clock trigger.'}
     if($now.scope -cne 'full_transactional_online'){throw 'Expected verified online transactional backup rather than closed-shift fallback.'}
     if((Get-PosOpenShiftCount $i) -ne 1 -or (ServiceIdentity) -cne $servicesBefore){throw 'Online backup stopped services or changed open shift.'}
     $schedule=Get-PosBackupScheduleStatus $i
@@ -75,8 +89,8 @@ try{
     Run-ScheduleFixture 'backup-close';$fixtureOpened=$false
     $status=& (Join-Path $management 'Get-PosWindowsStatus.ps1') -InstallRoot $Root|ConvertFrom-Json
     if($LASTEXITCODE -ne 0 -or -not $status.http_ready -or $status.backup_stale){throw 'Service or backup health failed after schedule.'}
-    [IO.File]::WriteAllText((Join-Path $Lab 'schedule-evidence.json'),(@{scheduled_task_system=$true;verified_new_encrypted_backup=$true;key_export_rehearsal=$true;http_healthy=$true;online_open_shift_preserved=$true;service_pids_preserved=$true;schedule_patterns_verified=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-    Write-Host 'PASS native SYSTEM scheduled task: open shift and service PIDs preserved; verified encrypted online backup, schedule patterns, separate fixture key copy and healthy POS.'
+    [IO.File]::WriteAllText((Join-Path $Lab 'schedule-evidence.json'),(@{scheduled_task_system=$true;verified_new_encrypted_backup=$true;key_export_rehearsal=$true;http_healthy=$true;online_open_shift_preserved=$true;service_pids_preserved=$true;schedule_patterns_verified=$true;clock_triggered=$true;manual_start_used=$false;catch_up_configured=$true;missed_run_after_shutdown_verified=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    Write-Host 'PASS native clock-fired SYSTEM scheduled task: open shift and service PIDs preserved; verified encrypted online backup, schedule patterns, separate fixture key copy and healthy POS.'
 }finally{
     if($fixtureOpened){try{if((Get-PosOpenShiftCount $i) -eq 1){Run-ScheduleFixture 'backup-close'}}catch{Write-Warning 'Fixture shift cleanup failed; isolated runner will end.'}}
     if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
