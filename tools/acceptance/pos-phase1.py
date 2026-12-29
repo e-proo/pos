@@ -36,7 +36,7 @@ class LocalRedirect(HTTPRedirectHandler):
 http = build_opener(HTTPCookieProcessor(cookie), LocalRedirect())
 
 def check(ok, label, evidence=None):
-    print(("PASS " if ok else "FAIL ") + label + (" " + repr(evidence) if evidence is not None else ""), flush=True)
+    print(("PASS " if ok else "FAIL ") + label + (" " + ascii(evidence) if evidence is not None else ""), flush=True)
     if not ok:
         raise AssertionError(label)
 
