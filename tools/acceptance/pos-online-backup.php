@@ -17,11 +17,11 @@ function pubOnline(OpenSSLAsymmetricKey $k):string{return openssl_pkey_get_detai
 $schemas=$db->query("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('mysql','information_schema','performance_schema','sys')")->num_rows;
 expect($schemas===0,'empty disposable DB server');
 $work=sys_get_temp_dir().'/pos-online-backup-test-'.bin2hex(random_bytes(8));mkdir($work,0700);
-$database='pos_online_'.bin2hex(random_bytes(6));$restored=$database.'_restore';
+$suffix=bin2hex(random_bytes(6));$database='pos_candidate_'.$suffix;$username='pos_run_'.$suffix;$schema=str_replace('_','\\_',$database);$restored=$database.'_restore';
 $password=bin2hex(random_bytes(32));$process=null;$writer=null;
 try{
-    $db->query("CREATE DATABASE `$database`");$db->query("CREATE USER 'pos_app'@'127.0.0.1' IDENTIFIED BY '$password'");
-    $db->query("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES, LOCK TABLES, SHOW VIEW, EXECUTE ON `$database`.* TO 'pos_app'@'127.0.0.1'");
+    $db->query("CREATE DATABASE `$database`");$db->query("CREATE USER '$username'@'127.0.0.1' IDENTIFIED BY '$password'");
+    $db->query("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES, LOCK TABLES, SHOW VIEW, EXECUTE ON `$schema`.* TO '$username'@'127.0.0.1'");
     $db->select_db($database);
     $db->query('CREATE TABLE shifts (id INT PRIMARY KEY, closed_at DATETIME NULL) ENGINE=InnoDB');
     $db->query('INSERT INTO shifts VALUES(1,NULL)');
@@ -47,12 +47,25 @@ try{
     PosRelease::stageBoundApplication($root.'/releases',$artifact['archive'],$artifact['manifest'],$p,$package);
     putOnline($root.'/control/update-trust.json',json_encode(['domain'=>'beta','anchor_sha256'=>$anchor],JSON_THROW_ON_ERROR));
     putOnline($root.'/control/installed.json',json_encode(['release'=>$p['release_id'],'sequence'=>2,'database'=>$database],JSON_THROW_ON_ERROR));
-    putOnline($root.'/config/app/.env',"database.default.hostname='127.0.0.1'\ndatabase.default.port=$port\ndatabase.default.database='$database'\ndatabase.default.username='pos_app'\ndatabase.default.password='$password'\ndatabase.default.DBDriver='MySQLi'\n");
+    putOnline($root.'/config/app/.env',"database.default.hostname='127.0.0.1'\ndatabase.default.port=$port\ndatabase.default.database='$database'\ndatabase.default.username='$username'\ndatabase.default.password='$password'\ndatabase.default.DBDriver='MySQLi'\n");
     $options=$root.'/config/admin/root-client.ini';putOnline($options,"[client]\nprotocol=tcp\nhost=127.0.0.1\nport=$port\nuser=root\n");
     foreach(['config/apache/httpd.conf','config/php/php.ini','config/db/my.ini','trust/release-public.pem','management/fixture','media/item.jpg','writable/uploads/template.csv'] as $path)putOnline($root.'/'.$path,'fixture:'.$path);
     $key=$root.'/config/admin/backup.key';PosFullBackup::generateKey($key);$output=$root.'/backups';mkdir($output);$private=$root.'/control/work';mkdir($private);
     expect(PosFullBackup::onlineContract($root),'signed current app and historical observation bind online contract');
-    $lease=new mysqli('127.0.0.1','pos_app',$password,$database,(int)$port);$lock='epro_pos_media_v1_'.md5($database);$lease->query("SELECT GET_LOCK('$lock',0)");
+    // Actual server grant-policy failures, with exact candidate credentials.
+    // Every case must fail before creating an archive. The canonical grant is
+    // restored afterward; never expand grants for a deployed device.
+    $extra='SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES, LOCK TABLES, SHOW VIEW, EXECUTE';
+    $account="'$username'@'127.0.0.1'";
+    $policyDenied=static function(string $label)use($root,$dump,$options,$private,$output,$key):void{
+        $denied=false;try{PosFullBackup::captureOnline($root,$dump,$options,$private,$output,$key);}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'grant_policy');}
+        expect($denied&&glob($output.'/*.posbackup')===[],$label);
+    };
+    $db->query("GRANT CREATE ON `$schema`.* TO $account");$policyDenied('permanent DDL grant refused');$db->query("REVOKE CREATE ON `$schema`.* FROM $account");
+    $db->query("GRANT SELECT ON `mysql`.* TO $account");$policyDenied('cross-schema grant refused');$db->query("REVOKE SELECT ON `mysql`.* FROM $account");
+    $db->query("GRANT SELECT ON `$database`.* TO $account");$policyDenied('unescaped wildcard schema grant refused');$db->query("REVOKE SELECT ON `$database`.* FROM $account");
+    $db->query("REVOKE UPDATE ON `$schema`.* FROM $account");$policyDenied('missing required runtime grant refused');$db->query("GRANT $extra ON `$schema`.* TO $account");
+    $lease=new mysqli('127.0.0.1',$username,$password,$database,(int)$port);$lock='epro_pos_media_v1_'.md5($database);$lease->query("SELECT GET_LOCK('$lock',0)");
     $busy=PosFullBackup::captureOnline($root,$dump,$options,$private,$output,$key);
     expect($busy['state']==='deferred_busy'&&glob($output.'/*.posbackup')===[],'media writer lease defers backup without false success');
     $lease->close();
@@ -65,8 +78,8 @@ try{
     $writerScript=$work.'/writer.php';
     putOnline($writerScript,<<<'WRITER'
 <?php
-[$script,$port,$database,$password,$ready,$stop]=$argv;
-$db=new mysqli('127.0.0.1','pos_app',$password,$database,(int)$port);
+[$script,$port,$database,$username,$password,$ready,$stop]=$argv;
+$db=new mysqli('127.0.0.1',$username,$password,$database,(int)$port);
 $lock='epro_pos_media_v1_'.md5($database);
 for($tries=0;$tries<500;$tries++){if($db->query("SELECT IS_USED_LOCK('$lock') AS id")->fetch_assoc()['id']!==null)break;usleep(10000);}
 if($tries===500)exit(2);
@@ -82,7 +95,7 @@ WRITER);
     // Use the supplied PHP runner (not necessarily PHP_BINARY for extracted toolchains).
     $php=getenv('POS_ONLINE_BACKUP_TEST_PHP')?:PHP_BINARY;
     $ready=$work.'/writer.ready';$stop=$work.'/writer.stop';
-    $process=proc_open([$php,$writerScript,$port,$database,$password,$ready,$stop],[0=>['pipe','r'],1=>['file',$work.'/writer.out','wb'],2=>['file',$work.'/writer.err','wb']],$pipes);
+    $process=proc_open([$php,$writerScript,$port,$database,$username,$password,$ready,$stop],[0=>['pipe','r'],1=>['file',$work.'/writer.out','wb'],2=>['file',$work.'/writer.err','wb']],$pipes);
     fclose($pipes[0]);
     $backup=PosFullBackup::captureOnline($root,$dump,$options,$private,$output,$key);
     file_put_contents($stop,'stop');$exit=proc_close($process);$process=null;
@@ -100,6 +113,7 @@ WRITER);
     expect($db->query("SELECT IS_FREE_LOCK('$lock') AS free")->fetch_assoc()['free']==1,'media lease released after backup');
 }finally{
     if(is_resource($process)){proc_terminate($process);proc_close($process);}
-    $db->query("DROP DATABASE IF EXISTS `$restored`");$db->query("DROP DATABASE IF EXISTS `$database`");$db->query("DROP USER IF EXISTS 'pos_app'@'127.0.0.1'");
+    $db->query("DROP DATABASE IF EXISTS `$restored`");$db->query("DROP DATABASE IF EXISTS `$database`");$db->query("DROP USER IF EXISTS '$username'@'127.0.0.1'");
     removeOnline($work);
 }
+

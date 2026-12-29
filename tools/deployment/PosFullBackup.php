@@ -92,22 +92,56 @@ final class PosFullBackup
             $value=$m[2];if(preg_match('/\A\x27([^\x27]*)\x27\z/D',$value,$quoted))$value=$quoted[1];$values[$key]=$value;
         }
         if(count($values)!==count($keys)||$values['hostname']!=='127.0.0.1'||$values['database']!==$database||$values['dbdriver']!=='MySQLi'||!preg_match('/\A(?:pos_app|pos_run_[a-f0-9]{12})\z/D',$values['username'])||!preg_match('/\A[a-f0-9]{64}\z/D',$values['password'])||!preg_match('/\A\d{4,5}\z/D',$values['port'])||(int)$values['port']<1024||(int)$values['port']>65535)self::fail('Expected restricted native local database configuration.');
+        $stage='driver';
         try{
-            $db=mysqli_init();$db->options(MYSQLI_OPT_CONNECT_TIMEOUT,7);$db->real_connect('127.0.0.1',$values['username'],$values['password'],$database,(int)$values['port']);$db->set_charset('utf8mb4');
-            // The service runtime account cannot change permanent schema. Deny
-            // unreviewed elevated roles or grants rather than assuming that.
-            $allowed=['SELECT','INSERT','UPDATE','DELETE','CREATE TEMPORARY TABLES','LOCK TABLES','SHOW VIEW','EXECUTE'];
-            $seen=[];
-            foreach($db->query('SHOW GRANTS') as $row){
-                $grant=array_values($row)[0];
-                if(str_contains($grant,'WITH GRANT OPTION'))self::fail('Unexpected runtime grant.');
-                if(str_starts_with($grant,'GRANT USAGE ON *.* TO '))continue;
-                if(!preg_match('/\AGRANT ([A-Z, ]+) ON `([^`]+)`\.\* TO /D',$grant,$m)||str_replace('\\_','_',$m[2])!==$database)self::fail('Unexpected runtime grant.');
-                foreach(explode(', ',$m[1]) as $privilege){if(!in_array($privilege,$allowed,true))self::fail('Unexpected runtime privilege.');$seen[]=$privilege;}
-            }
-            foreach(['SELECT','INSERT','UPDATE','DELETE'] as $required)if(!in_array($required,$seen,true))self::fail('Runtime database grants unavailable.');
+            // Do not inherit a platform's mysqli report-mode setting. Every
+            // failed driver operation must raise an error, never a false result.
+            mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+            $db=mysqli_init();
+            if(!$db instanceof mysqli)self::fail('Database driver unavailable.');
+            $stage='connect';
+            if(!$db->options(MYSQLI_OPT_CONNECT_TIMEOUT,7)||!$db->real_connect('127.0.0.1',$values['username'],$values['password'],$database,(int)$values['port']))self::fail('Database connection failed.');
+            $stage='charset';
+            if(!$db->set_charset('utf8mb4'))self::fail('Database charset failed.');
+            $stage='identity';
+            $identity=$db->query('SELECT CURRENT_USER() AS account, DATABASE() AS schema_name, CURRENT_ROLE() AS active_role')->fetch_assoc();
+            if($identity['account']!==$values['username'].'@127.0.0.1'||$identity['schema_name']!==$database||$identity['active_role']!==null)self::fail('Unexpected effective runtime identity.');
+            // Match only schema-wide grants for this exact restricted account.
+            // Underscores in schema grants are SQL wildcards unless escaped.
+            // Neither broader grant patterns nor additional privileges/roles
+            // are accepted just because the active database is accessible.
+            $stage='grant_query';
+            $db->query('SET SESSION sql_quote_show_create=1');
+            $grants=$db->query('SHOW GRANTS');
+            $stage='grant_policy';
+            self::assertOnlineGrants(array_map(static fn($row)=>array_values($row)[0],$grants->fetch_all(MYSQLI_ASSOC)),$database,$values['username']);
             return $db;
-        }catch(Throwable){if(isset($db)&&$db instanceof mysqli)try{$db->close();}catch(Throwable){}self::fail('Restricted backup database connection or grants not verified.');}
+        }catch(Throwable $error){
+            if(isset($db)&&$db instanceof mysqli)try{$db->close();}catch(Throwable){}
+            // The stage and numeric database error code are safe to report;
+            // raw SQL errors/SHOW GRANTS can expose credentials or hashes.
+            $code=$error instanceof mysqli_sql_exception?' (database error '.(int)$error->getCode().')':'';
+            self::fail('Restricted backup database verification failed at '.$stage.$code.'.');
+        }
+    }
+
+    private static function assertOnlineGrants(array $grants,string $database,string $username): void
+    {
+        $allowed=['SELECT','INSERT','UPDATE','DELETE','CREATE TEMPORARY TABLES','LOCK TABLES','SHOW VIEW','EXECUTE'];
+        $seen=[];
+        $account="(?:'".preg_quote($username,'/')."'@'127\\.0\\.0\\.1'|`".preg_quote($username,'/')."`@`127\\.0\\.0\\.1`)";
+        // Recognize the account/authentication suffix without logging or
+        // interpreting its password hash. No grant/admin option is permitted.
+        foreach($grants as $grant){
+            if(!is_string($grant)||preg_match('/\bWITH\s+(?:GRANT|ADMIN)\s+OPTION\b/i',$grant))self::fail('Unexpected grant.');
+            if(preg_match('/\AGRANT USAGE ON \*\.\* TO '.$account.'(?: IDENTIFIED (?:BY PASSWORD|VIA) .+)?\z/D',$grant))continue;
+            if(!preg_match('/\AGRANT ([A-Z, ]+) ON `([^`]+)`\.\* TO '.$account.'\z/D',$grant,$m)||$m[2]!==str_replace('_','\\_',$database))self::fail('Unexpected grant scope.');
+            foreach(explode(', ',$m[1]) as $privilege){
+                if(!in_array($privilege,$allowed,true))self::fail('Unexpected privilege.');
+                $seen[]=$privilege;
+            }
+        }
+        foreach(['SELECT','INSERT','UPDATE','DELETE'] as $required)if(!in_array($required,$seen,true))self::fail('Runtime privileges unavailable.');
     }
 
     private static function assertTransactionalTables(mysqli $db): void

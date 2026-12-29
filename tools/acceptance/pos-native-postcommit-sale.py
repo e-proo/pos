@@ -18,8 +18,8 @@ assert urlsplit(url).hostname == "127.0.0.1" and urlsplit(url).port == 18091
 assert re.fullmatch(r"pos_candidate_[a-f0-9]{12}", database)
 state = json.loads((root / "control" / "installed.json").read_text(encoding="utf-8"))
 mode = sys.argv[1] if len(sys.argv) > 1 else "sale"
-assert mode in ("open", "close", "sale")
-assert state["sequence"] == (4 if mode == "sale" else 2) and state["database"] == database
+assert mode in ("open", "close", "sale", "backup-open", "backup-close")
+assert state["sequence"] == (4 if mode in ("sale", "backup-open", "backup-close") else 2) and state["database"] == database
 os.environ["POS_URL"] = url
 spec = importlib.util.spec_from_file_location("phase1", Path(__file__).with_name("pos-phase1.py"))
 h = importlib.util.module_from_spec(spec)
@@ -33,7 +33,7 @@ def db(q):
     return [line.split("\t") for line in subprocess.check_output(command, encoding="utf-8").splitlines()]
 h.db = db
 assert db("SELECT DATABASE()") == [[database]]
-assert db("SELECT COUNT(*) FROM T_sales") == [["0"]]
+assert db("SELECT COUNT(*) FROM T_sales") == [["1" if mode in ("backup-open", "backup-close") else "0"]]
 loc = db("SELECT location_id FROM T_stock_locations WHERE deleted=0")[0][0]
 login = h.request("login")
 auth = h.post("login", {"username": "admin", "password": "Fixture-Admin-Only-2026!"}, login)
@@ -54,6 +54,20 @@ if mode == "close":
     drawer_act("close", {"shift_id":sid,"version":version,"counted_cash":"0","counted_bank":"0","counted_check":"0"})
     assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["0"]]
     print("PASS fixture shift closed before maintenance.")
+    sys.exit(0)
+if mode == "backup-open":
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["0"]]
+    drawer = db("SELECT id FROM T_pos_cash_drawers")[0][0]
+    drawer_act("open", {"drawer_id":drawer,"opening_cash":"0"})
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["1"]]
+    print("PASS real open fixture shift before scheduled online backup.")
+    sys.exit(0)
+if mode == "backup-close":
+    sid, version = db("SELECT id,version FROM T_pos_cash_shifts WHERE closed_at IS NULL")[0]
+    drawer_act("close", {"shift_id":sid,"version":version,"counted_cash":"0","counted_bank":"0","counted_check":"0"})
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE closed_at IS NULL") == [["0"]]
+    assert db("SELECT COUNT(*) FROM T_sales") == [["1"]]
+    print("PASS fixture shift independently closed after online backup.")
     sys.exit(0)
 drawer = db("SELECT id FROM T_pos_cash_drawers")[0][0]
 drawer_act("open", {"drawer_id":drawer,"opening_cash":"0"})

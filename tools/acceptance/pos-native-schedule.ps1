@@ -7,6 +7,17 @@ if($Root -cnotmatch '^C:\\POSLab[0-9]+$' -or $env:GITHUB_ACTIONS -ne 'true' -or 
 $state=[IO.File]::ReadAllText((Join-Path $Root 'control\installed.json'))|ConvertFrom-Json
 if($state.sequence -ne 4 -or $state.release -notmatch '^3\.4\.5-beta-lab-4-'){throw 'Expected healthy signed application generation 4.'}
 $management=Join-Path $Root 'management\windows';$taskName=$state.apache_service+'-FullBackup'
+Import-Module (Join-Path $management 'PosMaintenanceNative.psm1') -Force -WarningAction SilentlyContinue
+$i=Get-PosMaintenanceInstall $Root
+function Run-ScheduleFixture([string]$Mode){
+    $env:POS49_FIXTURE_ROOT=$Root;$env:POS49_FIXTURE_HTTP=$state.url;$env:POS49_FIXTURE_DB=$state.database
+    try{& python (Join-Path $PSScriptRoot 'pos-native-postcommit-sale.py') $Mode;if($LASTEXITCODE -ne 0){throw "Schedule UI fixture $Mode failed."}}
+    finally{Remove-Item Env:POS49_FIXTURE_ROOT,Env:POS49_FIXTURE_HTTP,Env:POS49_FIXTURE_DB -ErrorAction SilentlyContinue}
+}
+function ServiceIdentity{
+    @(Get-CimInstance Win32_Service|Where-Object{$_.Name -in @($state.apache_service,$state.mariadb_service)}|Sort-Object Name|Select-Object Name,State,ProcessId)|ConvertTo-Json -Compress
+}
+$fixtureOpened=$false
 $recent=Join-Path $Root 'control\last-backup.json';$previous=[IO.File]::ReadAllText($recent)|ConvertFrom-Json
 $copyDir=Join-Path $env:RUNNER_TEMP ('pos-key-test-'+[Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $copyDir)
@@ -18,8 +29,23 @@ try{
     if($LASTEXITCODE -ne 0){throw 'Could not protect fixture key destination.'}
     $keyResult=& (Join-Path $management 'Export-PosRecoveryKey.ps1') -InstallRoot $Root -ProtectedOfflineDirectory $copyDir -ConfirmProtectedOfflineMedia|ConvertFrom-Json
     if(-not $keyResult.verified){throw 'Synthetic independent key export failed.'}
-    # Register the actual installed task and trigger it under SYSTEM.
-    & (Join-Path $management 'Register-PosBackupSchedule.ps1') -InstallRoot $Root -DailyTime '03:00' -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow|Out-Null
+    # Verify actual daily, weekly, custom, disable and re-enable triggers.
+    $register=Join-Path $management 'Register-PosBackupSchedule.ps1'
+    $future=[DateTime]::Now.AddHours(2).ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+    foreach($spec in @($future,"weekly:${future}:Monday","custom:${future}:Monday,Wednesday,Friday",'disable',"daily:$future")){
+        $schedule=& $register -InstallRoot $Root -DailyTime $spec -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow 3>$null|Out-String|ConvertFrom-Json
+        if($spec -ceq 'disable'){if($schedule.enabled){throw 'Actual schedule disable failed.'}}
+        else{
+            $parsed=ConvertTo-PosBackupSchedule $spec
+            if(-not $schedule.enabled -or $schedule.mode -cne $parsed.mode -or $schedule.time -cne $parsed.time -or ($schedule.days -join ',') -cne ($parsed.days -join ',')){throw 'Actual schedule pattern differs.'}
+        }
+    }
+    Write-Host 'PASS native daily, weekly, custom, disable and re-enable schedule patterns.'
+    Run-ScheduleFixture 'backup-open';$fixtureOpened=$true
+    if((Get-PosOpenShiftCount $i) -ne 1){throw 'Expected real open fixture shift.'}
+    $servicesBefore=ServiceIdentity
+    # Execute the actual installed task under SYSTEM with an open cash shift.
+
     $task=Get-ScheduledTask -TaskName $taskName
     if($task.Principal.UserId -notin @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18')){throw 'Scheduled backup does not run under SYSTEM.'}
     $started=[DateTime]::Now.AddSeconds(-2)
@@ -42,11 +68,17 @@ try{
         $ok=$true;break
     }
     if(-not $ok){throw "Scheduled backup did not publish a new verified snapshot (state $lastState, result $lastResult)."}
+    if($now.scope -cne 'full_transactional_online'){throw 'Expected verified online transactional backup rather than closed-shift fallback.'}
+    if((Get-PosOpenShiftCount $i) -ne 1 -or (ServiceIdentity) -cne $servicesBefore){throw 'Online backup stopped services or changed open shift.'}
+    $schedule=Get-PosBackupScheduleStatus $i
+    if($schedule.last_outcome -cne 'verified'){throw 'Scheduled status did not report verified receipt.'}
+    Run-ScheduleFixture 'backup-close';$fixtureOpened=$false
     $status=& (Join-Path $management 'Get-PosWindowsStatus.ps1') -InstallRoot $Root|ConvertFrom-Json
     if($LASTEXITCODE -ne 0 -or -not $status.http_ready -or $status.backup_stale){throw 'Service or backup health failed after schedule.'}
-    [IO.File]::WriteAllText((Join-Path $Lab 'schedule-evidence.json'),(@{scheduled_task_system=$true;verified_new_encrypted_backup=$true;key_export_rehearsal=$true;http_healthy=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-    Write-Host 'PASS native SYSTEM scheduled task: new verified encrypted backup, separate fixture key copy, healthy POS.'
+    [IO.File]::WriteAllText((Join-Path $Lab 'schedule-evidence.json'),(@{scheduled_task_system=$true;verified_new_encrypted_backup=$true;key_export_rehearsal=$true;http_healthy=$true;online_open_shift_preserved=$true;service_pids_preserved=$true;schedule_patterns_verified=$true}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    Write-Host 'PASS native SYSTEM scheduled task: open shift and service PIDs preserved; verified encrypted online backup, schedule patterns, separate fixture key copy and healthy POS.'
 }finally{
+    if($fixtureOpened){try{if((Get-PosOpenShiftCount $i) -eq 1){Run-ScheduleFixture 'backup-close'}}catch{Write-Warning 'Fixture shift cleanup failed; isolated runner will end.'}}
     if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
     if(Test-Path -LiteralPath $copyDir){Remove-Item -LiteralPath $copyDir -Recurse -Force}
 }

@@ -29,7 +29,7 @@ try{
         }else{
             $action=New-ScheduledTaskAction -Execute $definition.execute -Argument $definition.arguments
             $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
-            Register-ScheduledTask -TaskName $definition.name -TaskPath '\' -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Description 'POS encrypted full backup; defer if shifts are open; never auto restore.'|Out-Null
+            Register-ScheduledTask -TaskName $definition.name -TaskPath '\' -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Description 'POS encrypted full backup; online when compatible, otherwise defer during open shifts; never auto restore.'|Out-Null
         }
     }
     $status=Get-PosBackupScheduleStatus $i
