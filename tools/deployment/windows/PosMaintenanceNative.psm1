@@ -1313,31 +1313,58 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
             $message=if($u.onlineBackup){'سيتم إنشاء نسخة مشفرة دون إغلاق الوردية أو توقف البيع. قد يتأجل النسخ إذا كان رفع صورة أو صيانة قيد التنفيذ. هل تعتمد النسخ الآن؟'}else{'سيتم إنشاء نسخة مشفرة مع توقف مؤقت للبيع. هل تعتمد النسخ الآن؟'}
             if([Windows.Forms.MessageBox]::Show($form,$message,'تأكيد النسخ الاحتياطي','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){StartCenter 'Backup' @{ConfirmMaintenance=$true} 'جارٍ إنشاء نسخة احتياطية مشفرة…'}
         })
-        $scheduleButton.Add_Click({
-            if(-not $scheduleButton.Enabled){return}
-            $d=New-Object Windows.Forms.Form;$d.Text='جدولة النسخ الاحتياطي';$d.RightToLeft='Yes';$d.RightToLeftLayout=$true;$d.StartPosition='CenterParent';$d.Width=560;$d.Height=[Math]::Min(610,$area.Height-30);$d.Font=$form.Font;$d.AutoScroll=$true;if($brandIcon){$d.Icon=$brandIcon}
-            $t=New-Object Windows.Forms.TableLayoutPanel;$t.Dock='Top';$t.AutoSize=$true;$t.ColumnCount=1;$t.Padding=[Windows.Forms.Padding]::new(15);$d.Controls.Add($t)
-            [void]$t.Controls.Add((Label 'متى ينشئ النظام النسخ تلقائيًا؟' 14 $green))
-            $mode=New-Object Windows.Forms.ComboBox;$mode.Dock='Top';$mode.DropDownStyle='DropDownList'
+        function ShowScheduleDialog([switch]$Probe){
+            # Do not mirror the scroll host: WinForms RTL + unconstrained
+            # AutoSize can make the preferred content wider than its viewport.
+            # Mirror each Arabic control; keep the clock itself explicitly LTR.
+            $d=New-Object Windows.Forms.Form;$d.Text='جدولة النسخ الاحتياطي';$d.StartPosition='CenterParent';$d.AutoScaleMode='Dpi';$d.Font=if($Probe){[Drawing.Font]::new('Segoe UI',11)}else{$form.Font}
+            $d.RightToLeft='No';$d.RightToLeftLayout=$false;$d.BackColor=$form.BackColor
+            $d.Width=[Math]::Min(700,$area.Width-28);$d.Height=[Math]::Min(660,$area.Height-30)
+            $d.MinimumSize=[Drawing.Size]::new([Math]::Min(420,$area.Width-16),[Math]::Min(330,$area.Height-16));if($brandIcon){$d.Icon=$brandIcon}
+            $scroll=New-Object Windows.Forms.Panel;$scroll.Dock='Fill';$scroll.AutoScroll=$true;$scroll.BackColor=[Drawing.Color]::White;$d.Controls.Add($scroll)
+            $t=New-Object Windows.Forms.TableLayoutPanel;$t.Dock='Top';$t.AutoSize=$true;$t.AutoSizeMode='GrowAndShrink';$t.ColumnCount=1
+            [void]$t.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100));$t.Padding=[Windows.Forms.Padding]::new(18);$scroll.Controls.Add($t)
+            [void]$t.Controls.Add((Label 'جدولة النسخ التلقائي' 16 $green))
+            [void]$t.Controls.Add((Label 'التكرار' 11 $dark))
+            $mode=New-Object Windows.Forms.ComboBox;$mode.Dock='Top';$mode.RightToLeft='Yes';$mode.DropDownStyle='DropDownList';$mode.Margin=[Windows.Forms.Padding]::new(4,3,4,10)
             [void]$mode.Items.AddRange(@('متوقفة','يوميًا','أسبوعيًا (يوم واحد)','مخصص (عدة أيام)'));[void]$t.Controls.Add($mode)
             $timeLabel=Label 'وقت النسخ (حسب توقيت Windows)' 11 $dark;[void]$t.Controls.Add($timeLabel)
-            $at=New-Object Windows.Forms.DateTimePicker;$at.Dock='Top';$at.Format='Custom';$at.CustomFormat='HH:mm';$at.ShowUpDown=$true;$at.Value=[DateTime]::Today.AddHours(3);[void]$t.Controls.Add($at)
+            $at=New-Object Windows.Forms.DateTimePicker;$at.Anchor='Right';$at.Width=180;$at.RightToLeft='No';$at.Format='Custom';$at.CustomFormat='HH:mm';$at.ShowUpDown=$true;$at.Value=[DateTime]::Today.AddHours(3);$at.Margin=[Windows.Forms.Padding]::new(4,3,4,10);[void]$t.Controls.Add($at)
             $daysLabel=Label 'أيام التنفيذ' 11 $dark;[void]$t.Controls.Add($daysLabel)
-            $week=New-Object Windows.Forms.CheckedListBox;$week.Dock='Top';$week.Height=175;$week.CheckOnClick=$true
+            $week=New-Object Windows.Forms.CheckedListBox;$week.Dock='Top';$week.Height=160;$week.RightToLeft='Yes';$week.CheckOnClick=$true;$week.Margin=[Windows.Forms.Padding]::new(4,3,4,8)
             [void]$week.Items.AddRange(@('الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'));[void]$t.Controls.Add($week)
             $dayIds=@('Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday')
-            [void]$t.Controls.Add((Label $(if($u.onlineBackup){'النسخ التلقائي لا يغلق الورديات ولا يوقف البيع. إذا فات الموعد عند إيقاف الجهاز، يحاول Windows عند توفره؛ وقد يؤجَّل عند تعارض عملية أخرى.'}else{'اختر موعدًا خارج ساعات البيع. النسخة الحالية تحتاج تحديثًا لدعم النسخ أثناء البيع؛ بالنمط القديم يؤجل النسخ عند وجود وردية مفتوحة.'}) 10 $muted))
-            $confirm=New-Object Windows.Forms.CheckBox;$confirm.Text='لدي نسخة مستقلة ومحميّة من مفتاح الاسترداد، وأوافق على نافذة الصيانة المحددة.';$confirm.Dock='Top';$confirm.AutoSize=$true
-            $confirm.MaximumSize=[Drawing.Size]::new(480,0);[void]$t.Controls.Add($confirm)
-            $dialogRow=ActionRow $t;$save=Button $dialogRow 'حفظ الجدولة' $true;$cancelDialog=Button $dialogRow 'إلغاء' $false;$cancelDialog.DialogResult='Cancel';$d.CancelButton=$cancelDialog
+            $note=Label $(if($u.onlineBackup -or $Probe){'يُنشئ النظام نسخة مشفرة دون إغلاق الورديات أو إيقاف البيع. إذا فات الموعد، يحاول Windows تنفيذ النسخ عند تشغيل الجهاز؛ وقد يؤجل عند انشغال النظام.'}else{'اختر موعدًا خارج ساعات البيع. النسخة الحالية تحتاج تحديثًا لدعم النسخ أثناء البيع؛ بالنمط القديم يؤجل النسخ عند وجود وردية مفتوحة.'}) 10 $muted;$note.BackColor=[Drawing.Color]::FromArgb(241,245,243);$note.Padding=[Windows.Forms.Padding]::new(10);[void]$t.Controls.Add($note)
+            $keyHint=Label 'احتفظ بنسخة مستقلة ومحميّة من مفتاح الاسترداد قبل تفعيل الجدولة.' 10 $muted;[void]$t.Controls.Add($keyHint)
+            $confirm=New-Object Windows.Forms.CheckBox;$confirm.Text='أؤكد حماية مفتاح الاسترداد واعتماد الموعد';$confirm.Dock='Top';$confirm.AutoSize=$true;$confirm.RightToLeft='Yes';$confirm.Margin=[Windows.Forms.Padding]::new(4,10,4,10);[void]$t.Controls.Add($confirm)
             $dialogError=Label '' 10 $warning;[void]$t.Controls.Add($dialogError)
-            $schedule=$u.schedule
+            $dialogRow=ActionRow $t;$save=Button $dialogRow 'حفظ الجدولة' $true;$cancelDialog=Button $dialogRow 'إلغاء' $false;$cancelDialog.DialogResult='Cancel';$d.CancelButton=$cancelDialog
+            $d.AcceptButton=$save
+            $sizeState=@{busy=$false}
+            function SizeScheduleDialog{
+                if($sizeState.busy){return};$sizeState.busy=$true
+                try{
+                $viewport=[Math]::Max(180,$scroll.ClientSize.Width-[Windows.Forms.SystemInformation]::VerticalScrollBarWidth-4)
+                $t.MinimumSize=[Drawing.Size]::Empty;$t.MaximumSize=[Drawing.Size]::new($viewport,0);$t.Width=$viewport
+                $cell=[Math]::Max(120,$viewport-$t.Padding.Horizontal)
+                foreach($control in @($t.Controls|Where-Object{$_ -is [Windows.Forms.Label] -or $_ -is [Windows.Forms.CheckBox]})){
+                    $control.MaximumSize=[Drawing.Size]::new([Math]::Max(80,$cell-$control.Margin.Horizontal),0)
+                }
+                $at.Width=[Math]::Min([Math]::Max(150,[int]($save.MinimumSize.Width*1.5)),$cell-$at.Margin.Horizontal)
+                $dialogRow.MinimumSize=[Drawing.Size]::Empty;$dialogRow.MaximumSize=[Drawing.Size]::new([Math]::Max(100,$cell-$dialogRow.Margin.Horizontal),0);$dialogRow.Width=$dialogRow.MaximumSize.Width
+                $t.PerformLayout();$dialogRow.PerformLayout();$scroll.PerformLayout()
+                }finally{$sizeState.busy=$false}
+            }
+            $scroll.Add_Resize({SizeScheduleDialog});$d.Add_Shown({RefreshScheduleDialog})
+            $schedule=if($Probe){[pscustomobject]@{enabled=$true;mode='daily';time='03:00';days=@()}}else{$u.schedule}
             $mode.SelectedIndex=if(-not $schedule.enabled){0}elseif($schedule.mode -ceq 'daily'){1}elseif($schedule.mode -ceq 'weekly'){2}else{3}
             if($schedule.time){$at.Value=[DateTime]::Today.Add([TimeSpan]::ParseExact($schedule.time,'hh\:mm',[Globalization.CultureInfo]::InvariantCulture))}
             for($n=0;$n -lt 7;$n++){if($dayIds[$n] -cin @($schedule.days)){$week.SetItemChecked($n,$true)}}
             function RefreshScheduleDialog{
-                $at.Visible=$mode.SelectedIndex -ne 0;$timeLabel.Visible=$at.Visible;$week.Visible=$mode.SelectedIndex -in @(2,3);$daysLabel.Visible=$week.Visible;$confirm.Visible=$mode.SelectedIndex -ne 0
+                $showTime=$mode.SelectedIndex -ne 0;$showDays=$mode.SelectedIndex -in @(2,3)
+                $at.Visible=$showTime;$timeLabel.Visible=$showTime;$week.Visible=$showDays;$daysLabel.Visible=$showDays;$confirm.Visible=$showTime;$keyHint.Visible=$showTime
                 $save.Text=if($mode.SelectedIndex -eq 0){'إيقاف الجدولة'}else{'حفظ الجدولة'}
+                SizeScheduleDialog
             }
             $mode.Add_SelectedIndexChanged({$dialogError.Text='';RefreshScheduleDialog});RefreshScheduleDialog
             $specification=@{value=''}
@@ -1351,6 +1378,27 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                 $d.DialogResult='OK';$d.Close()
             })
             try{
+                if($Probe){
+                    # Exercise the same dialog without scheduling anything.
+                    $d.StartPosition='Manual';$d.Show();[Windows.Forms.Application]::DoEvents()
+                    $tested=0
+                    foreach($factor in @(1,2)){
+                        if($factor -eq 2){$d.Scale([Drawing.SizeF]::new(2,2))}
+                        foreach($width in @(440,680)){
+                            $d.ClientSize=[Drawing.Size]::new([int]($width*$factor),[int](520*$factor))
+                            foreach($choice in @(0,1,2,3)){
+                                $mode.SelectedIndex=$choice;RefreshScheduleDialog;$d.PerformLayout();[Windows.Forms.Application]::DoEvents();SizeScheduleDialog
+                                $visible=@($t.Controls|Where-Object{$_.Visible})
+                                if($t.Width -gt $scroll.ClientSize.Width -or @($visible|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($t.ClientSize.Width+2)}).Count -or @($dialogRow.Controls|Where-Object{$_.Left -lt 0 -or $_.Right -gt ($dialogRow.ClientSize.Width+2)}).Count){throw "Schedule dialog horizontal overflow: width=$width scale=$factor mode=$choice"}
+                                if(($at.Visible -ne ($choice -ne 0)) -or ($week.Visible -ne ($choice -in @(2,3))) -or (($choice -ne 0) -and ($at.RightToLeft -ne 'No' -or $at.Value.ToString('HH:mm') -ne '03:00'))){throw 'Schedule dialog mode or clock visibility failed.'}
+                                if($save.Height -lt 44 -or $cancelDialog.Height -lt 44){throw 'Schedule action touch target too small.'}
+                                $tested++
+                            }
+                        }
+                    }
+                    Write-Host "PASS backup schedule dialog: $tested actual RTL layout/mode combinations; LTR clock, reachable actions, no horizontal overflow."
+                    return
+                }
                 if($d.ShowDialog($form) -eq 'OK'){
                     $description=if($specification.value -ceq 'disable'){'هل تريد إيقاف النسخ التلقائي؟ تبقى النسخ السابقة والنسخ اليدوي متاحين.'}elseif($u.onlineBackup){'هل تعتمد موعد النسخ التلقائي دون إغلاق الورديات أو إيقاف البيع؟'}else{'هل تعتمد موعد النسخ التلقائي بالنمط القديم؟ قد يتوقف البيع مؤقتًا بعد إغلاق كل الورديات.'}
                     if([Windows.Forms.MessageBox]::Show($form,$description,'تأكيد الجدولة','YesNo','Question','Button2','RightAlign,RtlReading') -eq 'Yes'){
@@ -1358,7 +1406,8 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     }
                 }
             }finally{$d.Dispose()}
-        })
+        }
+        $scheduleButton.Add_Click({if($scheduleButton.Enabled){ShowScheduleDialog}})
         $refresh.Add_Click({StartCenter 'CenterStatus' @{} 'جارٍ قراءة حالة النظام…'})
         $enroll.Add_Click({
             if($u.status.gateway_configured){
@@ -1439,6 +1488,7 @@ function Show-PosMaintenanceCenter([string]$InstallRoot,[string]$Launcher,[switc
                     $probes+=@{width=$width;scale=$factor;buttons=$buttons.Count;rtl=$true;horizontal_overflow=$false;workspaces=5}
                 }
             }
+            ShowScheduleDialog -Probe
             $u.status=[pscustomobject]@{gateway_configured=$true;pending=$false;open_shifts=2};$u.offer=[pscustomobject]@{compatible=$true};$u.delivery='verified-lab-delivery'
             RefreshControls;if($apply.Enabled -or $backupButton.Enabled -or $backupGuide.Text -notmatch 'أغلق الورديات'){throw 'Open shifts did not disable destructive maintenance controls with explanation.'}
             $u.onlineBackup=$true;RefreshControls
