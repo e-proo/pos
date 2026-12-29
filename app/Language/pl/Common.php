@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adres 1',
     'address_2'                      => 'Adres 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Trwa tworzenie kopii zapasowej. Spróbuj ponownie przesłać obraz za chwilę; sprzedaż może być kontynuowana.',
     'city'                           => 'Miasto',
     'clerk'                          => '',
     'close'                          => 'Zamknij',

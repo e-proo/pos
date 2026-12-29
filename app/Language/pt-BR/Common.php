@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Endereço',
     'address_2'                      => 'Complemento',
     'admin'                          => 'Administrador',
+    'backup_media_busy'              => 'O backup está em andamento. Tente enviar a imagem novamente em instantes; as vendas podem continuar.',
     'city'                           => 'Cidade',
     'clerk'                          => 'Funcionário',
     'close'                          => 'Fechar',

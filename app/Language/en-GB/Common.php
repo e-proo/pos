@@ -4,6 +4,7 @@ return [
     'address_1'                      => '',
     'address_2'                      => '',
     'admin'                          => '',
+    'backup_media_busy'              => 'Backup is in progress. Retry the image upload shortly; sales can continue.',
     'city'                           => '',
     'clerk'                          => '',
     'close'                          => '',

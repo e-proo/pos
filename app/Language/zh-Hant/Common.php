@@ -4,6 +4,7 @@ return [
     'address_1'                      => '地址 1',
     'address_2'                      => '地址 2',
     'admin'                          => '',
+    'backup_media_busy'              => '正在備份。請稍後重試上傳圖片；銷售可以繼續。',
     'city'                           => '城市',
     'clerk'                          => '',
     'close'                          => '關閉',

@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Alamat 1',
     'address_2'                      => 'Alamat 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Pencadangan sedang berlangsung. Coba unggah gambar lagi sebentar; penjualan dapat dilanjutkan.',
     'city'                           => 'Kota',
     'clerk'                          => '',
     'close'                          => 'Tutup',

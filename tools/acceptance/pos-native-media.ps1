@@ -6,7 +6,19 @@ if($env:GITHUB_ACTIONS -cne 'true' -or $Root -cne ('C:\POSLab'+$env:GITHUB_RUN_I
 foreach($module in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $Root "management\windows\$module")}
 $i=Get-PosMaintenanceInstall $Root
 if($i.state.url -cne 'http://127.0.0.1:18091/' -or (Get-PosOpenShiftCount $i) -ne 0){throw 'Unexpected fresh lab state.'}
-if(@(Get-NetTCPConnection -LocalPort 18092,18093 -State Listen -ErrorAction SilentlyContinue).Count){throw 'Fixture ports already occupied.'}
+# Reserve two distinct ephemeral loopback ports rather than assuming hosted CI owns fixed ports.
+$listeners=@()
+try{
+    foreach($n in 1..2){
+        $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        $listeners+=@($listener)
+        $listener.ExclusiveAddressUse=$true
+        $listener.Start()
+    }
+    $tlsPort=[int]$listeners[0].LocalEndpoint.Port
+    $httpPort=[int]$listeners[1].LocalEndpoint.Port
+}finally{foreach($listener in $listeners){$listener.Stop()}}
+if($tlsPort -eq $httpPort -or $tlsPort -eq 18091 -or $httpPort -eq 18091){throw 'Invalid fixture ports.'}
 $db=[string]$i.state.database
 $logo=Join-Path $Root 'media\pos-native-logo-fixture.png'
 $cache=Join-Path $Root 'writable\cache\settings'
@@ -19,7 +31,7 @@ $configHash=(Get-FileHash -LiteralPath $i.apache_config).Hash
 $envHash=(Get-FileHash -LiteralPath $i.env_file).Hash
 New-Item -ItemType Directory -Path $work|Out-Null
 $process=$null;$changed=$false
-function RunMedia([string]$Mode){Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$tool,$Mode,$rootPhp,$workPhp,[string]$i.state.release) -LogFile $i.log -TimeoutSeconds 120}
+function RunMedia([string]$Mode){Invoke-PosNative -Exe $i.php -Arguments @('-c',$i.php_ini,$tool,$Mode,$rootPhp,$workPhp,[string]$i.state.release,[string]$httpPort,[string]$tlsPort) -LogFile $i.log -TimeoutSeconds 120}
 try{
     RunMedia 'prepare'|Out-Null
     [void](Invoke-PosSql $i ('UPDATE ospos_app_config SET `value`="pos-native-logo-fixture.png"'+$condition+';') '' $db)
@@ -28,6 +40,7 @@ try{
     (RunMedia 'http').Output
     $conf=Join-Path $work 'httpd.conf'
     [void](Invoke-PosNative -Exe $i.httpd -Arguments @('-f',$conf,'-t') -LogFile $i.log)
+    if(@(Get-NetTCPConnection -LocalPort $httpPort,$tlsPort -State Listen -ErrorAction SilentlyContinue|Where-Object{$_ -and $_.State -eq 'Listen'}).Count){throw 'A reserved fixture port was acquired by another listener.'}
     $process=Start-Process -FilePath $i.httpd -ArgumentList @('-f',$conf) -PassThru -WindowStyle Hidden
     (RunMedia 'tls').Output
 }finally{

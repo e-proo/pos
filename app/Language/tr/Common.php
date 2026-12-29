@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adres 1',
     'address_2'                      => 'Adres 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Yedekleme sürüyor. Görseli kısa bir süre sonra tekrar yüklemeyi deneyin; satışlar devam edebilir.',
     'city'                           => 'Şehir',
     'clerk'                          => '',
     'close'                          => 'Kapat',

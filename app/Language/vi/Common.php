@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Địa chỉ 1',
     'address_2'                      => 'Địa chỉ 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Đang sao lưu. Hãy thử tải ảnh lên lại sau ít phút; việc bán hàng vẫn có thể tiếp tục.',
     'city'                           => 'Thành phố',
     'clerk'                          => '',
     'close'                          => 'Đóng',

@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Indirizzo 1',
     'address_2'                      => 'Indirizzo 2',
     'admin'                          => 'Amministratore',
+    'backup_media_busy'              => 'Backup in corso. Riprova a caricare l’immagine tra poco; le vendite possono continuare.',
     'city'                           => 'Città',
     'clerk'                          => 'Impiegato',
     'close'                          => 'Chiudere',

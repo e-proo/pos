@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adresse 1',
     'address_2'                      => 'Adresse 2',
     'admin'                          => 'Administrator',
+    'backup_media_busy'              => 'Die Datensicherung läuft. Versuchen Sie in Kürze erneut, das Bild hochzuladen; der Verkauf kann fortgesetzt werden.',
     'city'                           => 'Stadt',
     'clerk'                          => 'Angestellter',
     'close'                          => 'Schließen',

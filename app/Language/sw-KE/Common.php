@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Anwani 1',
     'address_2'                      => 'Anwani 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Hifadhi rudufu inaendelea. Jaribu kupakia picha tena baada ya muda mfupi; mauzo yanaweza kuendelea.',
     'city'                           => 'Jiji',
     'clerk'                          => '',
     'close'                          => 'Funga',

@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Dirección 1',
     'address_2'                      => 'Dirección 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Se está realizando una copia de seguridad. Intente cargar la imagen de nuevo en un momento; las ventas pueden continuar.',
     'city'                           => 'Ciudad',
     'clerk'                          => '',
     'close'                          => 'Cerrar',

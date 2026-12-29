@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Cím 1',
     'address_2'                      => 'Cím 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Biztonsági mentés folyamatban. Próbálja meg rövidesen újra feltölteni a képet; az értékesítés folytatódhat.',
     'city'                           => 'Város',
     'clerk'                          => '',
     'close'                          => 'Bezár',

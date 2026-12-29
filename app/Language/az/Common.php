@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Ünvan 1',
     'address_2'                      => 'Ünvan 2',
     'admin'                          => 'Administrator',
+    'backup_media_busy'              => 'Ehtiyat nüsxəsi yaradılır. Şəkli bir az sonra yenidən yükləyin; satışlar davam edə bilər.',
     'city'                           => 'Şəhər',
     'clerk'                          => 'Satıcı',
     'close'                          => 'Bağla',

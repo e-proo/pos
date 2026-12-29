@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adresa 1',
     'address_2'                      => 'Adresa 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Izrada sigurnosne kopije je u toku. Pokušajte ponovo učitati sliku za kratko vrijeme; prodaja se može nastaviti.',
     'city'                           => 'Grad',
     'clerk'                          => '',
     'close'                          => 'Zatvori',

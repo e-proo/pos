@@ -17,12 +17,15 @@ if (!preg_match('~^'.preg_quote($root, '~').'/control/media-lab-[a-f0-9]{32}$~D'
 }
 $logo = $root.'/media/pos-native-logo-fixture.png';
 $ca = $work.'/ca/ca.pem';
+$http = filter_var($argv[5] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1024, 'max_range' => 65535]]);
+$tls = filter_var($argv[6] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1024, 'max_range' => 65535]]);
+if ($http === false || $tls === false || $http === $tls || $http === 18091 || $tls === 18091) {
+    throw new RuntimeException('Expected two distinct disposable fixture ports.');
+}
 if ($argv[1] === 'prepare') {
     $release = $argv[4];
     $original = file_get_contents($root.'/config/app/.env');
     $ip = '192.168.77.2';
-    $http = 18093;
-    $tls = 18092;
     $conf = PosWindowsLanConfig::apache($root, $release, $http, $tls, $ip, 24, PosWindowsConfig::apacheLocal($root, $release, $http));
     $conf = str_replace(
         ["Listen $ip:$tls https\n", "<VirtualHost 127.0.0.1:$tls $ip:$tls>", 'Require ip 127.0.0.1 192.168.77.0/24',
@@ -55,7 +58,7 @@ if ($argv[1] === 'prepare') {
 if (!in_array($argv[1], ['http', 'tls'], true)) {
     throw new RuntimeException('Unknown media test phase.');
 }
-$base = $argv[1] === 'http' ? 'http://127.0.0.1:18091/' : 'https://127.0.0.1:18092/';
+$base = $argv[1] === 'http' ? 'http://127.0.0.1:18091/' : 'https://127.0.0.1:'.$tls.'/';
 function request(string $url, string $ca): array
 {
     $headers = [];

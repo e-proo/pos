@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adresa 1',
     'address_2'                      => 'Adresa 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Probíhá zálohování. Zkuste obrázek nahrát za chvíli znovu; prodej může pokračovat.',
     'city'                           => 'Město',
     'clerk'                          => '',
     'close'                          => 'Zavřít',

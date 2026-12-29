@@ -4,6 +4,7 @@ return [
     'address_1'                      => '',
     'address_2'                      => '',
     'admin'                          => '',
+    'backup_media_busy'              => 'Kasalukuyang gumagawa ng backup. Subukang i-upload muli ang larawan pagkalipas ng ilang sandali; maaaring magpatuloy ang pagbebenta.',
     'city'                           => '',
     'clerk'                          => '',
     'close'                          => '',

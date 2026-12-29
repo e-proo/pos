@@ -1,10 +1,10 @@
 <?php
 
 return [
-    'backup_media_busy'              => 'Backup is in progress. Retry the image upload shortly; sales can continue.',
     'address_1'                      => 'Address 1',
     'address_2'                      => 'Address 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Backup is in progress. Retry the image upload shortly; sales can continue.',
     'city'                           => 'City',
     'clerk'                          => '',
     'close'                          => 'Close',

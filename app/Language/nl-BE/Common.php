@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adres 1',
     'address_2'                      => 'Adres 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Er wordt een back-up gemaakt. Probeer de afbeelding straks opnieuw te uploaden; de verkoop kan doorgaan.',
     'city'                           => 'Stad',
     'clerk'                          => '',
     'close'                          => 'Sluit',

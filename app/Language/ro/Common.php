@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adresă 1',
     'address_2'                      => 'Adresă 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Se creează o copie de rezervă. Încercați să încărcați imaginea din nou în scurt timp; vânzările pot continua.',
     'city'                           => 'Oraș',
     'clerk'                          => '',
     'close'                          => 'Închide',

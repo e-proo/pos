@@ -4,6 +4,7 @@ return [
     'address_1'                      => 'Adress 1',
     'address_2'                      => 'Adress 2',
     'admin'                          => '',
+    'backup_media_busy'              => 'Säkerhetskopiering pågår. Försök ladda upp bilden igen om en stund; försäljningen kan fortsätta.',
     'city'                           => 'Stad',
     'clerk'                          => '',
     'close'                          => 'Stäng',
