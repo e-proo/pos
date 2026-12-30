@@ -33,10 +33,10 @@ final class PosWindowsLanConfig
         $maintenance="RewriteCond \"$root/config/apache/update-block.flag\" -f\nRewriteRule ^ - [R=503,L]\nErrorDocument 503 \"POS is in maintenance. Ask the administrator.\"\n";
         if(substr_count($local,$maintenance)!==1)self::fail('Missing canonical maintenance gate.');
         $local=str_replace($maintenance,'',$local);
-        $local=str_replace("Listen 127.0.0.1:$httpPort", "Listen 127.0.0.1:$httpPort\nListen 127.0.0.1:$tlsPort https\nListen $ip:$tlsPort https",$local);
+        $local=str_replace("Listen 127.0.0.1:$httpPort", "Listen 127.0.0.1:$httpPort\nListen 0.0.0.0:$tlsPort https",$local);
         $local=str_replace('LoadFile ',"LoadModule ssl_module modules/mod_ssl.so\nLoadModule alias_module modules/mod_alias.so\nLoadFile ",$local);
         $local=str_replace('Require local',"Require ip 127.0.0.1 $cidr",$local);
-        $local=str_replace('# POS loopback-only initial setup. HTTPS/LAN is a separate explicitly verified configuration.','# POS HTTPS: private LAN only; loopback HTTP redirects to loopback HTTPS.',$local);
+        $local=str_replace('# POS loopback-only initial setup. HTTPS/LAN is a separate explicitly verified configuration.','# POS HTTPS: network-independent IPv4 listener; only approved destination/host and private source are served.',$local);
         $escapedIp=str_replace('.','\\.',$ip);
         // Do not serve the application over HTTP. Keep the old local shortcut usable.
         return $local.<<<CONF
@@ -50,19 +50,36 @@ final class PosWindowsLanConfig
     RewriteRule ^ - [R=503,L]
     Redirect 302 / https://127.0.0.1:$tlsPort/
 </VirtualHost>
-<VirtualHost 127.0.0.1:$tlsPort $ip:$tlsPort>
+<VirtualHost 127.0.0.1:$tlsPort>
+    ServerName 127.0.0.1:$tlsPort
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCertificateFile "$root/config/tls/active/server.pem"
+    SSLCertificateKeyFile "$root/config/tls/active/server-key.pem"
+    RewriteEngine On
+    RewriteCond %{REMOTE_ADDR} !^127\\.0\\.0\\.1$
+    RewriteRule ^ - [F,L]
+    RewriteCond %{HTTP_HOST} !^127\\.0\\.0\\.1:$tlsPort$ [NC]
+    RewriteRule ^ - [F,L]
+    RewriteCond "$root/config/apache/update-block.flag" -f
+    RewriteRule ^ - [R=503,L]
+    ErrorDocument 503 "POS is in maintenance. Ask the administrator."
+</VirtualHost>
+<VirtualHost *:$tlsPort>
     ServerName $ip:$tlsPort
     SSLEngine on
     SSLProtocol -all +TLSv1.2 +TLSv1.3
     SSLCertificateFile "$root/config/tls/active/server.pem"
     SSLCertificateKeyFile "$root/config/tls/active/server-key.pem"
     RewriteEngine On
-    RewriteCond %{HTTP_HOST} !^(?:127\\.0\\.0\\.1|$escapedIp):$tlsPort$ [NC]
+    # The wildcard socket avoids startup failure when DHCP or Wi-Fi is absent.
+    # Never serve another interface/address, even with a forged allowed Host.
+    RewriteCond %{SERVER_ADDR} !^$escapedIp$
+    RewriteRule ^ - [F,L]
+    RewriteCond %{HTTP_HOST} !^$escapedIp:$tlsPort$ [NC]
     RewriteRule ^ - [F,L]
     RewriteCond "$root/config/apache/update-block.flag" -f
     RewriteRule ^ - [R=503,L]
-    # Before the marker exists only the cashier's loopback TLS probe can proceed.
-    RewriteCond %{REMOTE_ADDR} !^127\\.0\\.0\\.1$
     RewriteCond "$root/config/apache/lan-enabled.flag" !-f
     RewriteRule ^ - [R=503,L]
     ErrorDocument 503 "POS local network is not enabled. Ask the administrator."

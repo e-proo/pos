@@ -11,12 +11,14 @@ check(PosWindowsLanConfig::subnet('172.16.1.4',16)==='172.16.0.0/16','private /1
 foreach([['8.8.8.8',24],['127.0.0.1',24],['192.168.1.0',24],['192.168.1.255',24],['10.1.1.1',8],['192.168.1.1',32],['192.168.1.999',24]] as [$bad,$prefix])rejects(fn()=>PosWindowsLanConfig::subnet($bad,$prefix),'unsafe or unbounded subnet rejected: '.$bad.'/'.$prefix);
 $conf=PosWindowsLanConfig::apache($root,$release,8091,8443,$ip,24,$original);
 check(str_contains(PosWindowsLanConfig::apache($root,$release,8091,8443,$ip,24,str_replace("\n","\r\n",str_replace("\r\n","\n",$original))),'lan-enabled.flag'),'Windows CRLF original template accepted without ignoring substantive changes');
-check(str_contains($conf,'Listen 127.0.0.1:8091')&&str_contains($conf,'Listen 127.0.0.1:8443 https')&&str_contains($conf,'Listen 192.168.1.123:8443 https')&&!str_contains($conf,'Listen 0.0.0.0'),'only exact loopback and approved TLS listeners');
+check(str_contains($conf,'Listen 127.0.0.1:8091')&&str_contains($conf,'Listen 0.0.0.0:8443 https')&&!str_contains($conf,'Listen 192.168.1.123:8443')&&!str_contains($conf,'Listen 127.0.0.1:8443')&&preg_match_all('/^Listen /m',$conf)===2,'TLS startup is independent of the configured adapter address');
 check(!str_contains($conf,'Listen 192.168.1.123:8091')&&str_contains($conf,'Redirect 302 / https://127.0.0.1:8443/'),'no LAN plaintext; old local shortcut redirects');
-check(str_contains($conf,'SSLProtocol -all +TLSv1.2 +TLSv1.3'),'only modern TLS');
+check(str_contains($conf,'<VirtualHost 127.0.0.1:8443>')&&str_contains($conf,'<VirtualHost *:8443>'),'distinct loopback and LAN request policies on one independent TLS socket');
+check(substr_count($conf,'SSLProtocol -all +TLSv1.2 +TLSv1.3')===2,'only modern TLS in both virtual hosts');
 check(substr_count($conf,'Require ip 127.0.0.1 192.168.1.0/24')===3&&str_contains($conf,'Require all denied'),'application and upload boundaries restrict private subnet');
 check(str_contains($conf,'lan-enabled.flag')&&str_contains($conf,'RewriteRule ^ - [R=503,L]'),'LAN requests denied until trusted enable marker exists');
-check(str_contains($conf,'192\.168\.1\.123):8443$')&&str_contains($conf,'RewriteRule ^ - [F,L]'),'unapproved HTTPS host denied');
+check(str_contains($conf,'RewriteCond %{SERVER_ADDR} !^192\.168\.1\.123$')&&str_contains($conf,'RewriteCond %{HTTP_HOST} !^192\.168\.1\.123:8443$ [NC]'),'LAN rejects unapproved destination and Host independently');
+check(str_contains($conf,'RewriteCond %{REMOTE_ADDR} !^127\.0\.0\.1$')&&str_contains($conf,'RewriteCond %{HTTP_HOST} !^127\.0\.0\.1:8443$ [NC]'),'loopback virtual host rejects network source and forged Host');
 rejects(fn()=>PosWindowsLanConfig::apache($root,$release,8091,8091,$ip,24,$original),'conflicting TLS port rejected');
 rejects(fn()=>PosWindowsLanConfig::apache($root,$release,8091,8443,$ip,24,$original."\n# unknown change"),'modified original Apache config not overwritten');
 $env="CI_ENVIRONMENT=production\napp.baseURL='http://127.0.0.1:8091/'\napp.allowedHostnames='localhost,127.0.0.1:8091'\nFORCE_HTTPS=false\ndatabase.default.hostname='127.0.0.1'\ndatabase.default.password='fixture-secret'\nencryption.key='fixture-encryption'\nthrottle.key='fixture-throttle'\n";

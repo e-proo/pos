@@ -41,6 +41,9 @@ try{
     Stop-Service -Name $i.state.apache_service
     Replace-PosLanFile $newApache $i.apache_config;Replace-PosLanFile $newEnv $i.env_file
     [void](Invoke-PosNative -Exe $i.httpd -Arguments @('-f',$i.apache_config,'-t') -LogFile $i.log)
+    # Block the entire TLS port on Public/Domain before the wildcard listener starts.
+    # Private access is opened only after the closed-gate loopback probe.
+    [void](New-NetFirewallRule -Name $record.block_rule -DisplayName 'POS HTTPS block Public and Domain' -Direction Inbound -Action Block -Profile Public,Domain -Protocol TCP -LocalPort $HttpsPort -Program $i.httpd)
     Start-Service -Name $i.state.apache_service
     $step='verify actual loopback TLS and cookie protection without disabling validation'
     $probeArgs=@('-c',$i.php_ini,(Join-Path $manager 'pos-lan-probe.php'),($candidate.local_url+'login'),(Join-Path $certDir 'ca.pem'),$CaFingerprint)
@@ -51,11 +54,12 @@ try{
     $trusted=Invoke-WebRequest -UseBasicParsing -Uri ($candidate.local_url+'login') -TimeoutSec 10
     if($trusted.StatusCode -ne 200 -or $trusted.Content -notmatch 'login-form'){throw 'Current Windows user does not trust the verified local HTTPS login.'}
     $listeners=@(Get-NetTCPConnection -State Listen -LocalPort $HttpsPort)
-    if($listeners.Count -ne 2 -or @($listeners|Where-Object{$_.LocalAddress -notin @('127.0.0.1',$Ip)}).Count -or @($listeners|Where-Object{$_.LocalAddress -eq $Ip}).Count -ne 1){throw 'Unexpected HTTPS listening addresses.'}
+    if($listeners.Count -ne 1 -or $listeners[0].LocalAddress -cne '0.0.0.0'){throw 'Expected one IPv4 TLS listener independent of adapter state.'}
+    $owner=Get-Process -Id $listeners[0].OwningProcess -ErrorAction Stop
+    if($owner.Path -ine $i.httpd){throw 'Unexpected TLS listener owner.'}
     $localHttp=@(Get-NetTCPConnection -State Listen -LocalPort ([uri]$i.state.url).Port)
     if($localHttp.Count -ne 1 -or $localHttp[0].LocalAddress -ne '127.0.0.1'){throw 'HTTP must remain loopback-only.'}
     $step='add narrow private firewall rules while application LAN gate remains closed';[void](Get-PosLanInterface $Ip)
-    [void](New-NetFirewallRule -Name $record.block_rule -DisplayName 'POS HTTPS block Public and Domain' -Direction Inbound -Action Block -Profile Public,Domain -Protocol TCP -LocalPort $HttpsPort -LocalAddress $Ip -Program $i.httpd)
     [void](New-NetFirewallRule -Name $record.rule -DisplayName 'POS HTTPS private local subnet' -Direction Inbound -Action Allow -Profile Private -Protocol TCP -LocalPort $HttpsPort -LocalAddress $Ip -RemoteAddress $candidate.cidr -Program $i.httpd -InterfaceAlias $adapter.alias)
     $step='record accepted TLS then open LAN gate'
     Write-PosLanRecord $i.active $record

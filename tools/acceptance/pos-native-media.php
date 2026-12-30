@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Disposable native Windows CI only. Render the real LAN TLS template with
-// both listeners constrained to loopback: no physical network or OS CA changes.
+// with an intentionally absent approved LAN address and a closed fixture gate.
 require_once __DIR__.'/../deployment/PosWindowsLanConfig.php';
 
 if (PHP_SAPI !== 'cli' || getenv('GITHUB_ACTIONS') !== 'true' || PHP_OS_FAMILY !== 'Windows'
@@ -27,16 +27,17 @@ if ($argv[1] === 'prepare') {
     $original = file_get_contents($root.'/config/app/.env');
     $ip = '192.168.77.2';
     $conf = PosWindowsLanConfig::apache($root, $release, $http, $tls, $ip, 24, PosWindowsConfig::apacheLocal($root, $release, $http));
+    // Retain both real virtual hosts, the wildcard socket and all destination/source checks.
     $conf = str_replace(
-        ["Listen $ip:$tls https\n", "<VirtualHost 127.0.0.1:$tls $ip:$tls>", 'Require ip 127.0.0.1 192.168.77.0/24',
-            "$root/config/tls/active/", "$root/config/app", "$root/logs/apache/"],
-        ['', "<VirtualHost 127.0.0.1:$tls>", 'Require ip 127.0.0.1',
-            "$work/server/", "$work", "$work/"],
+        ["$root/config/tls/active/", "$root/config/app", "$root/logs/apache/",
+            "$root/config/apache/update-block.flag", "$root/config/apache/lan-enabled.flag"],
+        ["$work/server/", "$work", "$work/", "$work/update-block.flag", "$work/lan-enabled.flag"],
         $conf,
         $count
     );
-    if ($count !== 11 || preg_match_all('/^Listen 127\.0\.0\.1:\d+(?: https)?$/m', $conf) !== 2
-        || preg_match_all('/^Listen /m', $conf) !== 2) {
+    if ($count !== 12 || preg_match_all('/^Listen 127\.0\.0\.1:\d+$/m', $conf) !== 1
+        || preg_match_all('/^Listen 0\.0\.0\.0:\d+ https$/m', $conf) !== 1
+        || preg_match_all('/^Listen /m', $conf) !== 2 || is_file($work.'/lan-enabled.flag')) {
         throw new RuntimeException('Unexpected TLS configuration layout; refusing to start.');
     }
     $password = bin2hex(random_bytes(24));
@@ -59,11 +60,11 @@ if (!in_array($argv[1], ['http', 'tls'], true)) {
     throw new RuntimeException('Unknown media test phase.');
 }
 $base = $argv[1] === 'http' ? 'http://127.0.0.1:18091/' : 'https://127.0.0.1:'.$tls.'/';
-function request(string $url, string $ca): array
+function request(string $url, string $ca, array $extra = []): array
 {
     $headers = [];
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
+    curl_setopt_array($ch, $extra + [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 2,
         CURLOPT_TIMEOUT => 8, CURLOPT_PROXY => '', CURLOPT_CAINFO => $ca,
         CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
@@ -89,6 +90,37 @@ for ($attempt = 0; $attempt < 20; $attempt++) {
 }
 if ($status !== 200 || !str_contains(html_entity_decode($body), $base.'login/logo')) {
     throw new RuntimeException('Configured logo missing from native login page.');
+}
+if ($argv[1] === 'tls') {
+    // An absent approved address must not prevent the cashier from reaching
+    // the real TLS login. Host spoofing must not convert loopback to LAN.
+    [$status] = request($base.'login', $ca, [CURLOPT_HTTPHEADER => ['Host: 192.168.77.2:'.$tls]]);
+    if ($status !== 403) {
+        throw new RuntimeException('The loopback virtual host accepted a forged LAN Host.');
+    }
+    // Native runner's other assigned address is not the approved destination.
+    $unexpected = $argv[7] ?? '';
+    if (!filter_var($unexpected, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || in_array($unexpected, ['127.0.0.1', '192.168.77.2'], true)) {
+        throw new RuntimeException('Expected a distinct actual runner IPv4 for denial test.');
+    }
+    // CONNECT_TO keeps certificate verification and the approved Host, but
+    // connects to the actual unapproved interface. Must be denied by Apache.
+    [$status] = request('https://192.168.77.2:'.$tls.'/login', $ca, [CURLOPT_CONNECT_TO => ['192.168.77.2:'.$tls.':'.$unexpected.':'.$tls]]);
+    if ($status !== 403) {
+        throw new RuntimeException('The wildcard TLS virtual host did not prove denial on another destination: '.$status);
+    }
+    file_put_contents($work.'/update-block.flag', 'fixture');
+    try {
+        [$status] = request($base.'login', $ca);
+        if ($status !== 503) throw new RuntimeException('Local maintenance barrier regressed.');
+    } finally {
+        unlink($work.'/update-block.flag');
+    }
+    [$status, $headers] = request('http://127.0.0.1:'.$http.'/login', $ca);
+    if ($status !== 302 || ($headers['location'] ?? '') !== $base.'login') {
+        throw new RuntimeException('Original loopback shortcut no longer redirects to TLS.');
+    }
+    echo "PASS TLS starts with the approved LAN IP absent; forged Host, wrong destination and maintenance barrier denied.\n";
 }
 [$status, $headers, $body] = request($base.'login/logo?file=unrelated.png', $ca);
 if ($status !== 200 || strtolower(trim(explode(';', $headers['content-type'] ?? '')[0])) !== 'image/png'
