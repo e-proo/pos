@@ -208,24 +208,37 @@
     margin-block-end: 12px;
 }
 :is(.pos-form,.pos-form-fields) :is(a,button,input,select,textarea,summary):focus-visible { outline: 3px solid #2370c9; outline-offset: 2px; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-dialog { width: min(760px, calc(100vw - 16px)); max-width: calc(100vw - 16px); margin: 12px auto; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-content { border-radius: 16px; overflow: hidden; border-color: var(--pos-line, #d5e1db); }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-body { background: var(--pos-page, #f2f6f4); max-height: calc(100vh - 155px); padding: 12px; overflow-y: auto; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-header { background: var(--pos-deep, #103d31); color: #fff; padding: 12px 16px; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-header .close { color: #fff; opacity: 1; min-inline-size: 44px; min-block-size: 44px; margin-block: -10px; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer { background: #fff; border-block-start: 1px solid var(--pos-line, #d5e1db); padding: 10px 14px; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .bootstrap-dialog-footer-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn { margin: 0; min-height: 44px; padding: 8px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn-primary { background: var(--pos-brand, #12664c); border-color: var(--pos-brand, #12664c); color: #fff; }
-.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn-default { border-color: var(--pos-line, #d5e1db); color: var(--pos-deep, #103d31); background: #fff; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-dialog { width: min(760px, calc(100vw - 16px)); max-width: calc(100vw - 16px); margin: 12px auto; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-content { border-radius: 16px; overflow: hidden; border-color: var(--pos-line, #d5e1db); }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-body { background: var(--pos-page, #f2f6f4); max-height: calc(100vh - 155px); padding: 12px; overflow-y: auto; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-header { background: var(--pos-deep, #103d31); color: #fff; padding: 12px 16px; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-header .close { color: #fff; opacity: 1; min-inline-size: 44px; min-block-size: 44px; margin-block: -10px; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-footer { background: #fff; border-block-start: 1px solid var(--pos-line, #d5e1db); padding: 10px 14px; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .bootstrap-dialog-footer-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-footer .btn { margin: 0; min-height: 44px; padding: 8px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-footer .btn-primary { background: var(--pos-brand, #12664c); border-color: var(--pos-brand, #12664c); color: #fff; }
+.bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-footer .btn-default { border-color: var(--pos-line, #d5e1db); color: var(--pos-deep, #103d31); background: #fff; }
+/* Loading uses the same modal shell as a prepared form, while a busy
+   fragment can be measured without flashing legacy controls or receiving input. */
+.pos-dialog-preparing .pos-dialog-stage { display: grid; min-height: 136px; }
+.pos-dialog-preparing .pos-dialog-stage > * { grid-area: 1 / 1; min-width: 0; }
+.pos-dialog-preparing .pos-dialog-fragment { visibility: hidden; opacity: 0; pointer-events: none; }
+.pos-dialog-preparing .bootstrap-dialog-footer-buttons[inert] { opacity: .55; }
+.pos-dialog-status { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; align-content: start; padding: 32px 16px; color: var(--pos-muted, #456056); text-align: center; font-weight: 600; }
+.pos-dialog-status p { margin: 0; }
+.pos-dialog-status[role="alert"] { color: #9f261c; }
+.pos-dialog-status .pos-dialog-retry { min-height: 44px; border-radius: 9px; white-space: normal; }
+.pos-dialog-spinner { inline-size: 22px; block-size: 22px; border: 3px solid var(--pos-line, #d5e1db); border-block-start-color: var(--pos-brand, #12664c); border-radius: 50%; animation: pos-dialog-spin .8s linear infinite; }
+@keyframes pos-dialog-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pos-dialog-spinner { animation: none; } }
 @media (min-width: 600px) {
     .pos-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pos-form-card { padding: 16px; }
-    .bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-body { padding: 16px; }
+    .bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-body { padding: 16px; }
 }
 @media (max-width: 480px) {
     .pos-form-tabs.nav-tabs > li > a { flex-direction: column; gap: 4px; font-size: 13px; }
-    .bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn { flex: 1 1 100px; }
+    .bootstrap-dialog:is(.pos-dialog-managed, :has(.pos-form, .pos-form-legacy)) .modal-footer .btn { flex: 1 1 100px; }
 }
 }
 

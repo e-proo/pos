@@ -12,6 +12,7 @@
 
     const submit = function(button_id) {
         return function(dlog_ref) {
+            if (dlog_ref.getModal().hasClass('pos-dialog-preparing')) return false;
             const form = $('form', dlog_ref.$modalBody).first();
             const validator = form.data('validator');
             const submitted = validator && validator.formSubmitted;
@@ -96,11 +97,128 @@
             dialog_ref.updateButtons();
         };
 
+        // A modern write dialog owns one shell for loading, ready and failure.
+        // Keep the fragment inert and its actions disabled until the synchronous
+        // form system, fragment scripts and a paint have completed.
+        const open_prepared = function($link, options) {
+            const text = (key) => document.querySelector('meta[name="pos-dialog-' + key + '"]')?.content || '';
+            const stage = $('<div class="pos-dialog-stage"></div>');
+            const status = $('<div class="pos-dialog-status" role="status"></div>');
+            const fragment = $('<div class="pos-dialog-fragment" inert aria-hidden="true" aria-busy="true"></div>');
+            stage.append(status, fragment);
+            const original = options.buttons;
+            const cancel = {id: 'pos-dialog-wait-cancel', label: text('cancel'), cssClass: 'btn-default', action: (dialog) => dialog.close()};
+            const waiting = () => [cancel, ...original.map(button => $.extend({}, button, {enabled: false}))];
+            let dialog, pending, closed = false, generation = 0;
+
+            const close = () => {
+                closed = true;
+                ++generation;
+                pending?.abort();
+            };
+            const isCurrent = run => !closed && run === generation && dialog.isOpened();
+            const showFailure = (run) => {
+                if (!isCurrent(run)) return;
+                fragment.empty().attr({'inert': '', 'aria-hidden': 'true', 'aria-busy': 'false'});
+                dialog.setButtons(waiting());
+                dialog.getModalFooter().find('.bootstrap-dialog-footer-buttons').removeAttr('inert aria-disabled');
+                status.empty().attr('role', 'alert')
+                    .append($('<p></p>').text(text('failed')),
+                        $('<button type="button" class="btn btn-default pos-dialog-retry"></button>').text(text('retry')).on('click', load));
+                status.find('button').trigger('focus');
+            };
+            const load = () => {
+                const run = ++generation;
+                status.empty().attr('role', 'status')
+                    .append($('<span class="pos-dialog-spinner" aria-hidden="true"></span>'), $('<p></p>').text(text('loading')));
+                fragment.attr({'inert': '', 'aria-hidden': 'true', 'aria-busy': 'true'});
+                dialog.setButtons(waiting());
+                pending = $.get($link.attr('href') || $link.data('href'))
+                    .done(data => {
+                        if (!isCurrent(run)) return;
+                        try {
+                            // Never inject a redirected login or full error
+                            // document into a write dialog.
+                            if (typeof data !== 'string' || /^\s*<(?:!doctype|html)\b/i.test(data)) {
+                                showFailure(run);
+                                return;
+                            }
+                            const parsed = new DOMParser().parseFromString(data, 'text/html');
+                            if (!parsed.querySelector('form') || parsed.querySelector('#login-form') ||
+                                typeof window.PosFormSystem?.prepare !== 'function') {
+                                showFailure(run);
+                                return;
+                            }
+                            fragment.html(data);
+                            // Install real content buttons before the fragment's
+                            // document-ready handlers register their callbacks.
+                            dialog.setButtons(original.slice());
+                            add_content_buttons(dialog, fragment);
+                            const footer = dialog.getModalFooter().find('.bootstrap-dialog-footer-buttons');
+                            footer.attr({'inert': '', 'aria-disabled': 'true'});
+                            window.PosFormSystem.prepare(fragment[0]);
+                            // jQuery ready callbacks are asynchronous. Wait one
+                            // task and two frames before exposing the controls.
+                            setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+                                if (!isCurrent(run)) return;
+                                try {
+                                    window.PosFormSystem.prepare(fragment[0]);
+                                    status.remove();
+                                    fragment.removeAttr('inert aria-hidden aria-busy');
+                                    dialog.getModal().removeClass('pos-dialog-preparing');
+                                    footer.removeAttr('inert aria-disabled');
+                                    if (!dialog.getModal()[0].contains(document.activeElement)) dialog.getModal().trigger('focus');
+                                } catch (error) {
+                                    showFailure(run);
+                                }
+                            })), 0);
+                        } catch (error) {
+                            showFailure(run);
+                        }
+                    })
+                    .fail((request, reason) => {
+                        if (reason !== 'abort') showFailure(run);
+                    });
+            };
+            dialog = BootstrapDialog.show($.extend({}, options, {
+                title: $link.attr('title'),
+                cssClass: options.cssClass + ' pos-dialog-managed pos-dialog-preparing',
+                message: stage,
+                buttons: waiting(),
+                onhide: close
+            }));
+            const modal = dialog.getModal()[0];
+            // Cover implicit submit and BootstrapDialog's Enter hotkey without
+            // trapping keyboard users on a loader, retry or close control.
+            let heldEnter = false;
+            const blockPreparing = event => {
+                const preparing = modal.classList.contains('pos-dialog-preparing');
+                const blockedEnter = event.key === 'Enter' &&
+                    !event.target.closest('.pos-dialog-retry, #pos-dialog-wait-cancel, .bootstrap-dialog-close-button button');
+                if (preparing && event.type === 'keydown' && blockedEnter) heldEnter = true;
+                if ((preparing && (event.type === 'submit' || blockedEnter)) ||
+                    (event.type === 'keyup' && event.key === 'Enter' && heldEnter)) {
+                    if (event.type === 'keyup') heldEnter = false;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                }
+            };
+            modal.addEventListener('keydown', blockPreparing, true);
+            modal.addEventListener('keyup', blockPreparing, true);
+            modal.addEventListener('submit', blockPreparing, true);
+            load();
+        };
+
         $(selector).each(function(index, $element) {
 
             return $(selector).off('click').on('click', function(event) {
                 let $link = $(event.target);
                 $link = !$link.is("a, button") ? $link.parents("a, button") : $link ;
+                const options = buttons.call(this, event);
+                if (document.body.classList.contains('pos-modern') && options.buttons.some(button => button.id === 'submit' || button.id === 'new')) {
+                    open_prepared($link, options);
+                    return false;
+                }
                 let dialog_ref;
                 dialog_ref = BootstrapDialog.show($.extend({
                     title: $link.attr('title'),
@@ -112,7 +230,7 @@
                         });
                         return node;
                     })
-                }, buttons.call(this, event)));
+                }, options));
 
                 return false;
             });

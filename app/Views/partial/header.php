@@ -68,6 +68,10 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     <?php if ($modern): ?>
         <meta name="pos-form-required-message" content="<?= esc(lang('FormDesign.required_fields'), 'attr') ?>">
         <meta name="pos-form-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
+        <meta name="pos-dialog-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
+        <meta name="pos-dialog-loading" content="<?= esc(lang('FormDesign.dialog_loading'), 'attr') ?>">
+        <meta name="pos-dialog-failed" content="<?= esc(lang('FormDesign.dialog_failed'), 'attr') ?>">
+        <meta name="pos-dialog-retry" content="<?= esc(lang('FormDesign.dialog_retry'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-form-adoption.css'), 'attr') ?>">
         <script src="<?= esc(base_url('js/pos-form-adoption.js'), 'attr') ?>" defer></script>
     <?php endif; ?>

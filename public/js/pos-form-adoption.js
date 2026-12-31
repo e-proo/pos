@@ -167,6 +167,10 @@
         observer.observe(document.body, { childList: true, subtree: true });
     }
 
+    window.PosFormSystem = { prepare(root) {
+        if (root && document.body?.matches('.pos-modern, .pos-login')) scan(root);
+    } };
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', start, { once: true });
     } else {
