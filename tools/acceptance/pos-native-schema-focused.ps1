@@ -19,6 +19,13 @@ try{
     & $launcher -InstallRoot $root -Action Apply -PackageDirectory (Join-Path $delivery 'app-2') -ConfirmMaintenance|Out-Null
     $state=& $launcher -InstallRoot $root -Action Status|ConvertFrom-Json
     if($state.manager -cne '2.0.0' -or $state.application_sequence -ne 2){throw 'Focused baseline is not committed.'}
+    # The reused before-runtime sale also proves a real SYSTEM scheduled backup
+    # with an open shift. Provision its disposable task before that test, just
+    # as the full manager lab does; do not skip backup assertions.
+    $daily=& $launcher -InstallRoot $root -Action ScheduleBackup -ConfirmOfflineRecoveryKey -ConfirmMaintenanceWindow -DailyTime 'daily:03:00'|ConvertFrom-Json
+    if(-not $daily.enabled -or $daily.mode -cne 'daily' -or $daily.time -cne '03:00' -or -not $daily.next_run_utc){throw 'Focused disposable backup task readback differs.'}
+    $task=Get-ScheduledTask -TaskName "$prefix-Apache-FullBackup" -TaskPath '\'
+    if(-not $task -or $task.State -eq 'Disabled'){throw 'Focused disposable backup task not enrolled.'}
     # Create the same four actual baseline sales, without repeating already
     # accepted runtime upgrade/recovery tests. This is NOT their proof.
     $env:POS55_FIXTURE_ROOT=$root
