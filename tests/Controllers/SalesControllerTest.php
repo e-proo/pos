@@ -185,6 +185,28 @@ class SalesControllerTest extends CIUnitTestCase
         $this->assertFalse($result['success']);
     }
 
+    public function testGetItemSearch_OriginalCostRequiresConfiguredColumnAndActorGrant(): void
+    {
+        $itemId = $this->createTestItem();
+        $this->db->table('items')->where('item_id', $itemId)->update(['name' => 'Source Cost Fixture']);
+        model('FxRetail')->source($itemId, 'SAR', '2.5', 'Verified purchase fixture', 'fixed', '1', 1);
+        $this->db->table('app_config')->where('key', 'suggestions_second_column')->update(['value' => 'cost_price']);
+        config(OSPOS::class)->update_settings();
+        $this->loginAs($this->createCashierEmployee());
+        $denied = $this->get('/sales/itemSearch?term=Source%20Cost%20Fixture');
+        $denied->assertStatus(200);
+        self::assertStringNotContainsString('SAR', $denied->getJSON());
+        $this->loginAs($this->createReportsSalesEmployee());
+        $allowed = $this->get('/sales/itemSearch?term=Source%20Cost%20Fixture');
+        $allowed->assertStatus(200);
+        self::assertStringContainsString('2.5 SAR', $allowed->getJSON());
+        $this->db->table('app_config')->where('key', 'suggestions_second_column')->update(['value' => '']);
+        config(OSPOS::class)->update_settings();
+        $disabled = $this->get('/sales/itemSearch?term=Source%20Cost%20Fixture');
+        $disabled->assertStatus(200);
+        self::assertStringNotContainsString('SAR', $disabled->getJSON());
+    }
+
     public function testCashierWithoutReportsSalesCannotGetSearch(): void
     {
         $cashierId = $this->createCashierEmployee();

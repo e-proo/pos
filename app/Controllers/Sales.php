@@ -11,6 +11,7 @@ use App\Libraries\ReceivableDueDate;
 use App\Libraries\RegisterCheckout;
 use App\Libraries\Sale_lib;
 use App\Libraries\SaleDocumentPrint;
+use App\Libraries\SaleSourceCost;
 use App\Libraries\SaleTenderPolicy;
 use App\Libraries\Tax_lib;
 use App\Libraries\Token_lib;
@@ -308,19 +309,35 @@ class Sales extends Secure_Controller
                 $suggestions[] = $receipt;
             }
         }
-        $actor = (int)$this->session->get('person_id');
-        $canReadCost = $this->employee->has_module_grant('items', $actor)
-            || $this->employee->has_module_grant('receivings', $actor)
-            || $this->employee->has_grant('reports_sales', $actor);
+        // The existing configured cost column is replaced by a currency-labelled
+        // display reference, not by a different accounting price.
         $suggestions = array_merge($suggestions, $this->item->get_search_suggestions(
-            $search ?? '', ['search_custom' => false, 'is_deleted' => false], true, includeCost: $canReadCost
+            $search ?? '',
+            ['search_custom' => false, 'is_deleted' => false],
+            true,
+            includeCost: false,
         ));
         if ($this->sale_lib->get_mode() !== 'return') {
             $suggestions = model(ItemUnitProfile::class)->suggestions($suggestions, $search ?? '');
+            if ($this->canDisplaySourceCost()) {
+                $suggestions = (new SaleSourceCost())->suggestions($suggestions);
+            }
         }
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
+    }
+
+    private function canDisplaySourceCost(): bool
+    {
+        if (!SaleSourceCost::enabled($this->config)) {
+            return false;
+        }
+        $actor = (int) $this->session->get('person_id');
+
+        return $this->employee->has_module_grant('items', $actor)
+            || $this->employee->has_module_grant('receivings', $actor)
+            || $this->employee->has_grant('reports_sales', $actor);
     }
 
     public function suggest_search(): ResponseInterface
@@ -2055,7 +2072,11 @@ class Sales extends Secure_Controller
         $customer_info = $this->_load_customer_data($this->sale_lib->get_customer(), $data, true);
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();
-        $data['mode'] = $this->sale_lib->get_mode();
+        $data['mode']  = $this->sale_lib->get_mode();
+        if ($data['mode'] !== 'return' && $this->canDisplaySourceCost()) {
+            $data['source_cost_labels'] = (new SaleSourceCost())->cart($data['cart']);
+        }
+
         $data['modes']['sale'] = lang('SalesCheckout.new_sale');
         if ($data['mode'] !== 'sale_invoice') {
             unset($data['modes']['sale_invoice']);

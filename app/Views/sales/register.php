@@ -230,6 +230,12 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                                     <br>
                                     <?php if ($item['stock_type'] == '0'): echo '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']';
                                     endif; ?>
+                                    <?php if (isset($source_cost_labels[$line])): ?>
+                                        <small class="pos-sale-cost-reference" data-pos-source-cost>
+                                            <?= esc(lang($source_cost_labels[$line]['label'])) ?>:
+                                            <bdi><?= esc($source_cost_labels[$line]['amount']) ?> <?= esc($source_cost_labels[$line]['currency']) ?></bdi>
+                                        </small>
+                                    <?php endif ?>
                                 </td>
                             <?php } ?>
 

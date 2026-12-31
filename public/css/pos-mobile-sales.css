@@ -102,3 +102,17 @@
 .pos-linked-return-sums dd { text-align: end; font-variant-numeric: tabular-nums; }
 #return-channel, #return-reference, #finish_sale_button { min-height: 44px; }
 .pos-linked-return-confirm { display: block; min-height: 44px; margin-bottom: .5rem; }
+
+.pos-sale-cart .pos-sale-cost-reference {
+    display: block;
+    margin-block-start: 4px;
+    color: var(--pos-sale-muted, #456056);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.pos-sale-cart .pos-sale-cost-reference bdi {
+    color: var(--pos-sale-ink, #142f27);
+    font-weight: 700;
+}

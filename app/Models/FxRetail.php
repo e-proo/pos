@@ -96,6 +96,85 @@ final class FxRetail extends Model
     }
 
     /**
+     * Item-level display references only; no rate lookup, purchase document
+     * metadata, catalogue writes, or historical sales changes.
+     */
+    public function saleDisplayData(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $items = array_column($this->db->table('items')
+            ->select('item_id,cost_price,pack_name,qty_per_pack,low_sell_item_id,item_type,stock_type')
+            ->where('deleted', 0)->whereIn('item_id', $ids)->get()->getResultArray(), null, 'item_id');
+        if ($items === [] || !$this->db->tableExists('fx_retail_sources')
+                          || !$this->db->tableExists('fx_retail_attention')
+                          || !$this->db->tableExists('purchase_currency_invoice_lines')
+                          || !$this->db->tableExists('quick_invoice_line_reversals')) {
+            return $items;
+        }
+
+        $sources = $this->db->table('fx_retail_sources s')
+            ->select('s.*,a.item_id AS pending_item,l.invoice_id,l.item_id AS anchor_item,h.status AS document_status,h.currency_code AS document_currency,qr.invoice_line_id AS reversed_anchor')
+            ->join('fx_retail_attention a', 'a.item_id = s.item_id', 'left')
+            ->join('purchase_currency_invoice_lines l', 'l.line_id = s.source_invoice_line_id', 'left')
+            ->join('purchase_currency_invoices h', 'h.invoice_id = l.invoice_id', 'left')
+            ->join('quick_invoice_line_reversals qr', 'qr.invoice_line_id = l.quick_invoice_line_id', 'left')
+            ->whereIn('s.item_id', array_keys($items))->get()->getResultArray();
+
+        // Reconcile aggregate invoice sources against active original-currency lines.
+        // This rejects an anchor that was voided/reversed or whose other invoice
+        // lines changed, without exposing any purchase invoice metadata.
+        $invoiceIds = array_values(array_unique(array_filter(array_column($sources, 'invoice_id'))));
+        $aggregates = [];
+        if ($invoiceIds !== []) {
+            $lines = $this->db->table('purchase_currency_invoice_lines l')
+                ->select('l.invoice_id,l.item_id')->selectSum('l.base_quantity', 'base_quantity')
+                ->selectSum('l.original_line_total', 'original_line_total')
+                ->join('quick_invoice_line_reversals qr', 'qr.invoice_line_id = l.quick_invoice_line_id', 'left')
+                ->whereIn('l.invoice_id', $invoiceIds)->whereIn('l.item_id', array_keys($items))
+                ->where('qr.invoice_line_id', null)->groupBy(['l.invoice_id', 'l.item_id'])->get()->getResultArray();
+
+            foreach ($lines as $line) {
+                $aggregates[$line['invoice_id'] . ':' . $line['item_id']] = $line;
+            }
+        }
+
+        foreach ($sources as $source) {
+            $id   = (int) $source['item_id'];
+            $item = $items[$id];
+            // Legacy linked multi-packs and changed source units cannot be safely
+            // inferred as equivalent. Use the existing accounting cost instead.
+            if ($source['pending_item'] !== null || $source['margin_kind'] === 'manual'
+                                                 || !in_array($source['currency_code'], ['YER', 'SAR', 'USD'], true)
+                                                 || $source['source_reference'] === '' || bccomp($source['source_cost'], '0', 8) <= 0
+                                                 || (int) $item['item_type'] !== ITEM || (int) $item['stock_type'] !== HAS_STOCK
+                                                 || bccomp($item['qty_per_pack'], '1', 3) !== 0
+                                                 || !in_array((int) $item['low_sell_item_id'], [0, $id], true)
+                                                 || $source['source_unit_label'] !== (string) $item['pack_name']
+                                                 || bccomp($source['source_unit_qty'], $item['qty_per_pack'], 3) !== 0) {
+                continue;
+            }
+            if ($source['source_invoice_line_id'] !== null) {
+                $aggregate = $aggregates[$source['invoice_id'] . ':' . $id] ?? null;
+                if ($source['document_status'] !== 'posted' || $source['document_currency'] !== $source['currency_code']
+                                                            || (int) $source['anchor_item'] !== $id || $source['reversed_anchor'] !== null
+                                                            || $aggregate === null || bccomp($aggregate['base_quantity'], '0', 3) <= 0
+                                                            || bccomp(self::sellingCost($aggregate['original_line_total'], $aggregate['base_quantity'], $source['source_unit_qty']), $source['source_cost'], 8) !== 0) {
+                    continue;
+                }
+            }
+            $items[$id]['original_currency'] = $source['currency_code'];
+            $items[$id]['original_cost']     = $source['source_cost'];
+            $items[$id]['original_unit_qty'] = $source['source_unit_qty'];
+        }
+
+        return $items;
+    }
+
+    /**
      * Use the same source row as the existing repricing queue, never a second item price.
      * Non-card sources (including invoice anchors and manual policies) stay read-only here.
      */
