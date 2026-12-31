@@ -479,6 +479,11 @@ class Config extends Secure_Controller
             return $this->response->setJSON(['success' => false, 'message' => lang('Config.gcaptcha_secret_key_required')]);
         }
 
+        $showPurchaseCost = $this->request->getPost('sales_show_purchase_cost');
+        if ($showPurchaseCost !== null && !in_array($showPurchaseCost, ['0', '1'], true)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('SalesSourceCost.show_purchase_cost_invalid')]);
+        }
+
         $batchSaveData = [
             'theme'                             => $this->request->getPost('theme'),
             'login_form'                        => $this->request->getPost('login_form'),
@@ -507,6 +512,10 @@ class Config extends Secure_Controller
             'include_hsn'                       => $this->request->getPost('include_hsn') != null,
             'category_dropdown'                 => $this->request->getPost('category_dropdown') != null
         ];
+
+        if ($showPurchaseCost !== null) {
+            $batchSaveData['sales_show_purchase_cost'] = $showPurchaseCost;
+        }
 
         $this->module->set_show_office_group($this->request->getPost('show_office_group') != null);
 

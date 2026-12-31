@@ -1,4 +1,7 @@
 <?php
+
+use App\Libraries\SaleSourceCost;
+
 /**
  * @var array $themes
  * @var array $image_allowed_types
@@ -356,6 +359,23 @@
                             'class="form-control input-sm"'
                         ) ?>
                     </div>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('SalesSourceCost.show_purchase_cost'), 'sales_show_purchase_cost', ['class' => 'control-label col-xs-12 col-sm-2']) ?>
+                <div class="col-xs-12 col-sm-10">
+                    <div class="row">
+                        <div class="col-xs-12 col-sm-4">
+                            <?= form_dropdown(
+                                'sales_show_purchase_cost',
+                                ['1' => lang('SalesSourceCost.show_purchase_cost_on'), '0' => lang('SalesSourceCost.show_purchase_cost_off')],
+                                SaleSourceCost::cartEnabled($config) ? '1' : '0',
+                                ['class' => 'form-control input-sm', 'id' => 'sales_show_purchase_cost', 'aria-describedby' => 'sales_show_purchase_cost_help'],
+                            ) ?>
+                        </div>
+                    </div>
+                    <p class="help-block" id="sales_show_purchase_cost_help"><?= esc(lang('SalesSourceCost.show_purchase_cost_help')) ?></p>
                 </div>
             </div>
 

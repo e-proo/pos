@@ -21,6 +21,18 @@ final class SaleSourceCostTest extends CIUnitTestCase
         self::assertSame('YER', SaleSourceCost::quote($row, '5')['currency']);
     }
 
+    public function testCartVisibilityExplicitPreferenceOverridesOnlyLegacyCartVisibility(): void
+    {
+        $suggestions = ['suggestions_second_column' => 'cost_price'];
+        $this->assertTrue(SaleSourceCost::cartEnabled($suggestions));
+        $this->assertFalse(SaleSourceCost::cartEnabled([]));
+        $this->assertTrue(SaleSourceCost::cartEnabled(['sales_show_purchase_cost' => '1']));
+        $this->assertFalse(SaleSourceCost::cartEnabled($suggestions + ['sales_show_purchase_cost' => '0']));
+        $this->assertFalse(SaleSourceCost::cartEnabled($suggestions + ['sales_show_purchase_cost' => 'invalid']));
+        $this->assertTrue(SaleSourceCost::enabled($suggestions + ['sales_show_purchase_cost' => '0']));
+        $this->assertFalse(SaleSourceCost::enabled(['sales_show_purchase_cost' => '1']));
+    }
+
     public function testQuote_FallsBackOnlyToRecordedAccountingCost(): void
     {
         self::assertSame(['amount' => '7500', 'currency' => 'YER', 'label' => 'SalesSourceCost.accounting'], SaleSourceCost::quote(['cost_price' => '250.0000'], '30'));

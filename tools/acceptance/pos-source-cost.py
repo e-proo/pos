@@ -20,11 +20,15 @@ locale = fdata(page, 'locale_config_form')
 locale.update(language='ar-EG:arabic', number_locale='en_US', currency_code='YER', currency_symbol='ر.ي', currency_decimals='0', quantity_decimals='0', tax_decimals='2', cash_decimals='0', timezone='Asia/Aden')
 locale.pop('date_or_time_format', None)
 json_ok(post('config/saveLocale',locale,page),'Arabic and YER display')
-def set_cost(enabled):
+def set_cost(enabled, cart=None):
     page = request('config')
     fields = fdata(page,'general_config_form')
     fields.update(suggestions_first_column='name', suggestions_second_column='cost_price' if enabled else '', suggestions_third_column='')
-    json_ok(post('config/saveGeneral',fields,page),'configured cost column '+str(enabled))
+    if cart is None:
+        fields.pop('sales_show_purchase_cost', None) # old client: preserve the stored preference, including absence
+    else:
+        fields['sales_show_purchase_cost'] = '1' if cart else '0'
+    json_ok(post('config/saveGeneral',fields,page),f'configured search cost {enabled}, cart {cart}')
 set_cost(True)
 loc = int(db('SELECT location_id FROM T_stock_locations WHERE deleted=0')[0][0])
 def item(name, code, cost, qty, factor, base_unit, label, source=None):
@@ -80,6 +84,8 @@ with sync_playwright() as pw:
     for width in (1280,768,390,360):
         pg.set_viewport_size({'width':width,'height':900})
         check(cost.evaluate('el=>el.scrollWidth<=el.clientWidth+2'),f'{width}px cost line fits')
+    if os.getenv('POS_SOURCE_COST_DESKTOP_SCREENSHOT'):
+        pg.set_viewport_size({'width':1280,'height':900});cost.scroll_into_view_if_needed();pg.screenshot(path=os.environ['POS_SOURCE_COST_DESKTOP_SCREENSHOT'])
     pg.set_viewport_size({'width':390,'height':900})
     if os.getenv('POS_SOURCE_COST_SCREENSHOT'):
         cost.scroll_into_view_if_needed();pg.screenshot(path=os.environ['POS_SOURCE_COST_SCREENSHOT'])
@@ -101,7 +107,15 @@ set_cost(False)
 check(not any('SAR' in row.get('label','') for row in suggestions('SC-WATER-PACK')), 'disabled cost column sends no source cost')
 page=post('sales/add',{'item':'SC-WATER-PACK'},request('sales'))
 check('SC-WATER' in page and 'data-pos-source-cost' not in page and '75 SAR' not in page,'disabled cost column hides source on a populated cart')
-set_cost(True)
+set_cost(False, True)
+check(not any('SAR' in row.get('label','') for row in suggestions('SC-WATER-PACK')), 'independent cart enabled does not expose search cost')
+page=request('sales')
+check('SC-WATER' in page and 'data-pos-source-cost' in page and '75 SAR' in page,'independent cart enabled shows original selected unit cost')
+set_cost(True, False)
+check(any('75 SAR' in row.get('label','') for row in suggestions('SC-WATER-PACK')), 'independent cart disabled preserves authorized search cost')
+page=request('sales')
+check('SC-WATER' in page and 'data-pos-source-cost' not in page and '75 SAR' not in page,'independent cart disabled hides populated cart cost')
+set_cost(True, True)
 fields=fdata(request('employees/view'),'employee_form')
 fields.update(first_name='Test',last_name='Cashier',email='',username='sc_cashier',password='source-test-1234',repeat_password='source-test-1234',language='ar-EG:arabic',grant_home='home',grant_sales='sales',grant_sales_stock='sales_stock')
 json_ok(post('employees/save',fields,request('employees/view')),'cashier fixture')

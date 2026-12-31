@@ -319,7 +319,7 @@ class Sales extends Secure_Controller
         ));
         if ($this->sale_lib->get_mode() !== 'return') {
             $suggestions = model(ItemUnitProfile::class)->suggestions($suggestions, $search ?? '');
-            if ($this->canDisplaySourceCost()) {
+            if (SaleSourceCost::enabled($this->config) && $this->canDisplaySourceCost()) {
                 $suggestions = (new SaleSourceCost())->suggestions($suggestions);
             }
         }
@@ -330,9 +330,6 @@ class Sales extends Secure_Controller
 
     private function canDisplaySourceCost(): bool
     {
-        if (!SaleSourceCost::enabled($this->config)) {
-            return false;
-        }
         $actor = (int) $this->session->get('person_id');
 
         return $this->employee->has_module_grant('items', $actor)
@@ -2073,7 +2070,7 @@ class Sales extends Secure_Controller
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();
         $data['mode']  = $this->sale_lib->get_mode();
-        if ($data['mode'] !== 'return' && $this->canDisplaySourceCost()) {
+        if ($data['mode'] !== 'return' && SaleSourceCost::cartEnabled($this->config) && $this->canDisplaySourceCost()) {
             $data['source_cost_labels'] = (new SaleSourceCost())->cart($data['cart']);
         }
 

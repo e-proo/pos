@@ -20,6 +20,15 @@ final class SaleSourceCost
         return false;
     }
 
+    public static function cartEnabled(array $config): bool
+    {
+        if (array_key_exists('sales_show_purchase_cost', $config)) {
+            return in_array($config['sales_show_purchase_cost'], ['1', 1, true], true);
+        }
+
+        return self::enabled($config);
+    }
+
     public function suggestions(array $suggestions): array
     {
         $selections = [];

@@ -364,6 +364,32 @@ class ConfigControllerTest extends CIUnitTestCase
         ], $overrides);
     }
 
+    public function testSaveGeneralPurchaseCostPreferenceIsExplicitAndOldClientPreservesIt(): void
+    {
+        $this->resetSession();
+        $appconfig = model(\App\Models\Appconfig::class);
+        $key       = 'sales_show_purchase_cost';
+        $original  = $appconfig->get_value($key, '0');
+
+        try {
+            foreach (['1', '0'] as $value) {
+                $response = $this->post('/config/saveGeneral', $this->baseGeneralPayload([$key => $value]));
+                $response->assertStatus(200);
+                $this->assertTrue(json_decode($response->getJSON(), true)['success']);
+                $this->assertSame($value, $appconfig->get_value($key));
+            }
+
+            $response = $this->post('/config/saveGeneral', $this->baseGeneralPayload(['suggestions_second_column' => 'cost_price']));
+            $this->assertTrue(json_decode($response->getJSON(), true)['success']);
+            $this->assertSame('0', $appconfig->get_value($key));
+            $response = $this->post('/config/saveGeneral', $this->baseGeneralPayload([$key => 'invalid']));
+            $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+            $this->assertSame('0', $appconfig->get_value($key));
+        } finally {
+            $this->assertTrue($appconfig->batch_save([$key => $original]));
+        }
+    }
+
     public function testSaveGeneral_RejectsCaptchaWithoutSiteKeyBeforeSavingAnySetting(): void
     {
         $this->resetSession();
