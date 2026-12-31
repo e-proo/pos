@@ -45,7 +45,10 @@ function makePackage(int $seq,string $migration,int $from,int $to):void{
 }
 $view=$source.'/app/Views/login.php';$original=file_get_contents($view);
 $index=$source.'/public/index.php';$originalIndex=file_get_contents($index);
-$newSchema=20261225010000;
+// Keep the disposable migration strictly above the measured application ledger.
+$schemaTime=DateTimeImmutable::createFromFormat('!YmdHis',(string)$schema,new DateTimeZone('UTC'));
+if($schemaTime===false||$schemaTime->format('YmdHis')!==(string)$schema)throw new RuntimeException('Fixture schema is not a valid migration timestamp.');
+$newSchema=(int)$schemaTime->modify('+1 second')->format('YmdHis');
 if($schema>=$newSchema)throw new RuntimeException('Fixture migration timestamp must be newer than existing ledger.');
 $migration=$source.'/app/Database/Migrations/'.$newSchema.'_Pos49LabOnly.php';
 try{
