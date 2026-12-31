@@ -18,12 +18,13 @@ $due = bcsub($checkout_terms['cash_total'], $checkout_terms['paid'], $checkout_t
      data-pay-label="<?= esc(lang('SalesCheckout.pay'), 'attr') ?>"
      data-credit-label="<?= esc(lang('SalesCheckout.pay_credit'), 'attr') ?>"
      data-invalid-label="<?= esc(lang('SalesCheckout.invalid_amount'), 'attr') ?>"
+     data-modern="<?= !empty($modernRegister) ? '1' : '0' ?>"
      data-change-label="<?= esc(lang('SalesCheckout.change'), 'attr') ?>"
      data-balance-label="<?= esc(lang('Sales.amount_due'), 'attr') ?>"
      data-currency="<?= esc($config['currency_symbol'] ?? '', 'attr') ?>">
-    <div class="pos-checkout-method"<?= !$checkout_bank_enabled && !$checkout_check_enabled ? ' hidden' : '' ?>>
+    <div class="pos-checkout-method"<?= empty($modernRegister) && !$checkout_bank_enabled && !$checkout_check_enabled ? ' hidden' : '' ?>>
         <label for="checkout-method"><?= esc(lang('Sales.payment')) ?></label>
-        <select form="buttons_form" name="checkout_method" id="checkout-method" class="form-control">
+        <select form="buttons_form" name="checkout_method" id="checkout-method" class="form-control<?= !empty($modernRegister) ? ' pos-sale-method-source' : '' ?>"<?= !empty($modernRegister) ? ' tabindex="-1" aria-hidden="true"' : '' ?>>
             <option value="cash"><?= esc(lang('Sales.cash')) ?></option>
             <?php if ($checkout_bank_enabled): ?>
                 <option value="bank"><?= esc(lang('SalesCheckout.bank_transfer')) ?></option>
@@ -32,13 +33,23 @@ $due = bcsub($checkout_terms['cash_total'], $checkout_terms['paid'], $checkout_t
                 <option value="check"><?= esc(lang('Sales.check')) ?></option>
             <?php endif ?>
         </select>
+        <?php if (!empty($modernRegister)): ?>
+            <div class="pos-sale-payment-choices">
+                <button type="button" class="btn btn-default" data-pos-checkout-method="cash" aria-pressed="true"><span class="glyphicon glyphicon-usd" aria-hidden="true"></span> <?= esc(lang('Sales.cash')) ?></button>
+                <?php if ($checkout_bank_enabled): ?><button type="button" class="btn btn-default" data-pos-checkout-method="bank" aria-pressed="false"><span class="glyphicon glyphicon-credit-card" aria-hidden="true"></span> <?= esc(lang('SalesWorkspace.transfer')) ?></button><?php endif ?>
+                <?php if ($checkout_check_enabled): ?><button type="button" class="btn btn-default" data-pos-checkout-method="check" aria-pressed="false"><?= esc(lang('Sales.check')) ?></button><?php endif ?>
+                <button type="button" class="btn btn-default" data-pos-checkout-more="1" aria-expanded="false"><span class="glyphicon glyphicon-option-horizontal" aria-hidden="true"></span> <?= esc(lang('SalesWorkspace.more')) ?></button>
+            </div>
+        <?php endif ?>
     </div>
     <label for="checkout-amount" id="checkout-amount-label"><?= esc(lang('SalesCheckout.amount_entered')) ?></label>
+    <?php if (!empty($modernRegister)): ?><div class="pos-sale-cash-row"><?php endif ?>
     <input form="buttons_form" name="checkout_amount" id="checkout-amount" class="form-control"
            type="text" dir="ltr" inputmode="decimal" autocomplete="off" maxlength="20"
            placeholder="<?= esc(lang('SalesCheckout.exact'), 'attr') ?>" aria-describedby="checkout-cash-help checkout-feedback">
-    <small id="checkout-cash-help"><?= esc(lang('SalesCheckout.cash_default')) ?></small>
+    <?php if (!empty($modernRegister)): ?><button type="button" class="btn pos-sale-exact" id="pos-checkout-exact"><?= esc(lang('SalesWorkspace.exact')) ?></button></div><?php endif ?>
     <div id="checkout-feedback" role="status" aria-live="polite"></div>
+    <small id="checkout-cash-help"><?= esc(lang('SalesCheckout.cash_default')) ?></small>
     <?php if ($checkout_terms['paid'] === bcadd('0', '0', $checkout_terms['scale']) && bccomp($due, '0', $checkout_terms['scale']) > 0): ?>
         <button type="button" class="btn btn-link" id="checkout-full-credit"><?= esc(lang('SalesCheckout.full_credit')) ?></button>
     <?php endif ?>
@@ -56,7 +67,7 @@ $due = bcsub($checkout_terms['cash_total'], $checkout_terms['paid'], $checkout_t
         <?php endif ?>
     </div>
     <p id="checkout-short-note" hidden><?= esc(lang('SalesCheckout.short_payment')) ?></p>
-    <button type="submit" form="buttons_form" class="btn btn-success pos-checkout-desktop" data-checkout-submit>
+    <?php if (empty($modernRegister)): ?><button type="submit" form="buttons_form" class="btn btn-success pos-checkout-desktop" data-checkout-submit>
         <span><?= esc(lang('SalesCheckout.pay')) ?></span>
-    </button>
+    </button><?php endif ?>
 </div>

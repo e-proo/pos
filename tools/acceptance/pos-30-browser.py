@@ -83,7 +83,7 @@ with sync_playwright() as playwright:
         p.locator(".pos-sale-line").first.wait_for()
         check(name in p.locator(".pos-sale-line").first.inner_text(),"barcode adds actual item to mobile cart")
         check(p.locator(".pos-sale-quick-amount").inner_text().strip()!="","mobile total stays visible with cart")
-        p.locator("#pos-sale-item-shortcut").click()
+        p.locator("#item").press("F2")
         check(p.locator("#item").evaluate("(field)=>document.activeElement===field"),"mobile item shortcut focuses scan field")
         p.locator("#pos-sale-payment-shortcut").click()
         check(p.locator("#checkout-amount").evaluate("(el)=>el===document.activeElement"),"payment shortcut moves focus to actual controls")

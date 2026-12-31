@@ -1,9 +1,13 @@
-<?= view('partial/header') ?>
+<?php
 
-<?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || request()->getGet('debug') == 'true') : ?>
-    <?= \App\Libraries\BuiltAssetTags::render('config-debug') ?>
+use App\Libraries\BuiltAssetTags;
+
+?><?= view('partial/header') ?>
+
+<?php if (ENVIRONMENT === 'development' || get_cookie('debug') === 'true' || request()->getGet('debug') === 'true') : ?>
+    <?= BuiltAssetTags::render('config-debug') ?>
 <?php else : ?>
-    <?= \App\Libraries\BuiltAssetTags::render('config-prod') ?>
+    <?= BuiltAssetTags::render('config-prod') ?>
 <?php endif; ?>
 
 <script type="text/javascript">

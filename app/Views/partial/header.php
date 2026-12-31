@@ -1,18 +1,23 @@
 <?php
 /**
- * @var object $user_info
- * @var array $allowed_modules
- * @var CodeIgniter\HTTP\IncomingRequest $request
- * @var array $config
+ * @var object          $user_info
+ * @var array           $allowed_modules
+ * @var IncomingRequest $request
+ * @var array           $config
  */
 
+use App\Libraries\BuiltAssetTags;
+use App\Libraries\PrintFontPolicy;
+use App\Libraries\TableExportPolicy;
+use CodeIgniter\HTTP\IncomingRequest;
 use Config\Services;
 
-$request = Services::request();
-$modern = env('POS_MODERN_UI', 'on') !== 'off';
-$locale = current_language_code();
-$rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
-$printFont = \App\Libraries\PrintFontPolicy::selected($config);
+$request      = Services::request();
+$modern       = env('POS_MODERN_UI', 'on') !== 'off';
+$salesLayout  = $modern && !empty($salesLayout);
+$locale       = current_language_code();
+$rtl          = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$printFont    = PrintFontPolicy::selected($config);
 $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
 ?>
 
@@ -26,14 +31,14 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     <meta name="robots" content="noindex, nofollow">
     <?= view('partial/app_icon') ?>
     <?php $theme = (empty($config['theme']) ? 'flatly' : esc($config['theme'])); ?>
-    <link rel="stylesheet" href="resources/bootswatch/<?= "$theme" ?>/bootstrap.min.css">
+    <link rel="stylesheet" href="resources/bootswatch/<?= "{$theme}" ?>/bootstrap.min.css">
 
-    <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
-        <?= \App\Libraries\BuiltAssetTags::render('header-debug-css') ?>
-        <?= \App\Libraries\BuiltAssetTags::render('header-debug-js') ?>
+    <?php if (ENVIRONMENT === 'development' || get_cookie('debug') === 'true' || $request->getGet('debug') === 'true') : ?>
+        <?= BuiltAssetTags::render('header-debug-css') ?>
+        <?= BuiltAssetTags::render('header-debug-js') ?>
     <?php else : ?>
-        <?= \App\Libraries\BuiltAssetTags::render('header-prod-css') ?>
-        <?= \App\Libraries\BuiltAssetTags::render('header-prod-js') ?>
+        <?= BuiltAssetTags::render('header-prod-css') ?>
+        <?= BuiltAssetTags::render('header-prod-js') ?>
     <?php endif; ?>
 
     <?php if (!$modern && !empty($responsivePage)): ?>
@@ -57,6 +62,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
+    <?php if ($salesLayout): ?><link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
     <?php if ($modern): ?>
         <meta name="pos-form-required-message" content="<?= esc(lang('FormDesign.required_fields'), 'attr') ?>">
         <meta name="pos-form-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
@@ -77,7 +83,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
             overflow: auto;
         }
 
-        <?php if (!\App\Libraries\TableExportPolicy::showsExtraFormats()): ?>
+        <?php if (!TableExportPolicy::showsExtraFormats()): ?>
         /* Also applies when an installation still uses its pre-update table bundle. */
         .fixed-table-toolbar .export .dropdown-menu [data-type]:not([data-type="pdf"], [data-type="excel"], [data-type="xlsx"]) {
             display: none !important;
@@ -86,12 +92,15 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     </style>
 </head>
 
-<body<?= $modern ? ' class="pos-modern"' : '' ?>>
+<body<?= $modern ? ' class="pos-modern' . ($salesLayout ? ' pos-sales-shell' : '') . '"' : '' ?>>
     <?php if ($modern): ?><?= view('partial/pos_table_config') ?><?php endif ?>
     <?php if ($modern): ?>
         <a class="pos-skip" href="<?= esc(current_url() . '#pos-main', 'attr') ?>"><?= str_starts_with($locale, 'ar') ? 'انتقل إلى المحتوى' : 'Skip to content' ?></a>
     <?php endif; ?>
     <div class="wrapper">
+        <?php if ($salesLayout): ?>
+            <?= view('partial/pos_sales_topbar', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'user_info' => $user_info, 'config' => $config]) ?>
+        <?php else: ?>
         <div class="topbar">
             <div class="container">
                 <div class="navbar-left">
@@ -131,12 +140,12 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
                 <div class="navbar-collapse collapse">
                     <ul class="nav navbar-nav navbar-right">
                         <?php foreach ($allowed_modules as $module): ?>
-                            <li class="<?= $module->module_id == $request->getUri()->getSegment(1) ? 'active' : '' ?>">
-                                <a href="<?= base_url($module->module_id) ?>" title="<?= lang("Module.$module->module_id") ?>" class="menu-icon">
-                                    <?php if (pluginContentExists("module_icon_$module->module_id")): ?>
-                                        <?= pluginContent("module_icon_$module->module_id") ?>
+                            <li class="<?= $module->module_id === $request->getUri()->getSegment(1) ? 'active' : '' ?>">
+                                <a href="<?= base_url($module->module_id) ?>" title="<?= lang("Module.{$module->module_id}") ?>" class="menu-icon">
+                                    <?php if (pluginContentExists("module_icon_{$module->module_id}")): ?>
+                                        <?= pluginContent("module_icon_{$module->module_id}") ?>
                                     <?php else: ?>
-                                        <img src="<?= base_url("images/menubar/$module->module_id.svg") ?>" style="border: none;" alt="Module Icon">
+                                        <img src="<?= base_url("images/menubar/{$module->module_id}.svg") ?>" style="border: none;" alt="Module Icon">
                                     <?php endif; ?><br>
                                     <?= lang('Module.' . $module->module_id) ?>
                                 </a>
@@ -149,5 +158,6 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
 
         <?php endif; ?>
 
+        <?php endif ?>
         <div class="container<?= $modern ? ' pos-content' : '' ?>">
             <div class="row"<?= $modern ? ' id="pos-main" tabindex="-1"' : '' ?>>

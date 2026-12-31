@@ -614,10 +614,10 @@ final class FxRetail extends Model
         foreach ($ids as $id) {
             $item = $this->item($id, $lock);
             $source = $sources[$id];
-            $line = ['item_id' => $id, 'name' => $item['name'] ?? '#' . $id, 'sku' => $item['item_number'] ?? null,
-                'unit' => $item['pack_name'] ?? null, 'unit_qty' => $item['qty_per_pack'] ?? null, 'old_price' => $item['unit_price'] ?? '0.00',
-                'catalog_revision' => (int)($item['fx_retail_revision'] ?? 0), 'source' => $source];
-            $rate = $rates[$source['currency_code'] ?? 'YER'] ?? null;
+            $line   = ['item_id'   => $id, 'name' => $item['name'] ?? '#' . $id, 'sku' => $item['item_number'] ?? null,
+                'unit'             => $item['pack_name'] ?? null, 'unit_qty' => $item['qty_per_pack'] ?? null, 'old_price' => $item['unit_price'] ?? '0.00',
+                'catalog_revision' => (int) ($item['fx_retail_revision'] ?? 0), 'source' => $source];
+            $rate           = $rates[$source['currency_code'] ?? 'YER'] ?? null;
             $line['status'] = match (true) {
                 !$this->eligible($item) => 'excluded',
                 $source === null => 'missing_source',

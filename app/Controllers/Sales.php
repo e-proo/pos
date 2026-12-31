@@ -2115,6 +2115,7 @@ class Sales extends Secure_Controller
         $cash_mode = $this->session->get('cash_mode');
         $data['cash_mode'] = $cash_mode;
         $data['prediscount_subtotal'] = $totals['prediscount_subtotal'];
+        $data['total_discount']       = $totals['total_discount'];
         $data['cash_total'] = $totals['cash_total'];
         $data['non_cash_total'] = $totals['total'];
         $data['cash_amount_due'] = $totals['cash_amount_due'];

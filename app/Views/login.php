@@ -1,26 +1,29 @@
 <?php
 /**
- * @var bool $hasErrors
- * @var bool $isLatest
- * @var bool $isNewInstall
- * @var string $latestVersion
- * @var bool $gcaptchaEnabled
- * @var CodeIgniter\HTTP\IncomingRequest $request
- * @var array $config
+ * @var bool            $hasErrors
+ * @var bool            $isLatest
+ * @var bool            $isNewInstall
+ * @var string          $latestVersion
+ * @var bool            $gcaptchaEnabled
+ * @var IncomingRequest $request
+ * @var array           $config
  * @var $validation
  */
 
+use App\Libraries\BuiltAssetTags;
+use App\Libraries\SafeMedia;
+use CodeIgniter\HTTP\IncomingRequest;
 use Config\Services;
 
-$request = Services::request();
-$modern = env('POS_MODERN_UI', 'on') !== 'off';
-$locale = current_language_code();
-$rtl = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
-$storeName = trim((string) ($config['company'] ?? ''));
-$loginLabel = lang('Login.login');
-$pageTitle = $storeName === '' ? $loginLabel : $storeName . ' | ' . $loginLabel;
-$welcome = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName]);
-$safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_logo'] ?? ''));
+$request      = Services::request();
+$modern       = env('POS_MODERN_UI', 'on') !== 'off';
+$locale       = current_language_code();
+$rtl          = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$storeName    = trim((string) ($config['company'] ?? ''));
+$loginLabel   = lang('Login.login');
+$pageTitle    = $storeName === '' ? $loginLabel : $storeName . ' | ' . $loginLabel;
+$welcome      = $storeName === '' ? $loginLabel : lang('Login.welcome', [$storeName]);
+$safeLogoName = SafeMedia::logoName((string) ($config['company_logo'] ?? ''));
 ?>
 
 <!doctype html>
@@ -35,11 +38,11 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
     <?= view('partial/app_icon') ?>
     <?php
     $theme = (empty($config['theme'])
-        || 'paper' == $config['theme']
-        || 'readable' == $config['theme']
+        || 'paper' === $config['theme']
+        || 'readable' === $config['theme']
         ? 'flatly'
         : $config['theme']);
-    ?>
+?>
     <link rel="stylesheet" href="resources/bootswatch5/<?= esc($theme, 'attr') ?>/bootstrap.min.css">
     <link rel="stylesheet" href="css/login.css">
     <?php if ($modern): ?>
@@ -115,16 +118,20 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
                 </div>
 
                 <div id="login-fields" class="w-100<?= $isNewInstall ? ' d-none' : '' ?>">
-                    <?php if (empty($config['login_form']) || 'floating_labels' == ($config['login_form'])): ?>
+                    <?php if (empty($config['login_form']) || 'floating_labels' === ($config['login_form'])): ?>
                         <div class="form-floating mt-3">
-                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
+                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username') ?>" <?php if (ENVIRONMENT === 'testing') {
+                                echo 'value="admin"';
+                            } ?>>
                             <label for="input-username"><?= lang('Login.username') ?></label>
                         </div>
                         <div class="form-floating mb-3">
-                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
+                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" <?php if (ENVIRONMENT === 'testing') {
+                                echo 'value="pointofsale"';
+                            } ?>>
                             <label for="input-password"><?= lang('Login.password') ?></label>
                         </div>
-                    <?php elseif ('input_groups' == ($config['login_form'])): ?>
+                    <?php elseif ('input_groups' === ($config['login_form'])): ?>
                         <div class="input-group mt-3">
                             <span class="input-group-text" id="addon-username">
                                 <svg class="bi bi-person-fill" fill="currentColor" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
@@ -132,7 +139,9 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
                                     <path d="M3 14s-1 0-1-1 1-4 6-4 6 3 6 4-1 1-1 1zm5-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6" />
                                 </svg>
                             </span>
-                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username'); ?>" aria-label="<?= lang('Login.username') ?>" aria-describedby="addon-username" <?php if (ENVIRONMENT == "testing") echo 'value="admin"'; ?>>
+                            <input class="form-control" id="input-username" name="username" autocomplete="username" dir="auto" type="text" placeholder="<?= lang('Login.username'); ?>" aria-label="<?= lang('Login.username') ?>" aria-describedby="addon-username" <?php if (ENVIRONMENT === 'testing') {
+                                echo 'value="admin"';
+                            } ?>>
                         </div>
                         <div class="input-group mb-3">
                             <span class="input-group-text" id="addon-password">
@@ -141,7 +150,9 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
                                     <path d="M3.5 11.5a3.5 3.5 0 1 1 3.163-5H14L15.5 8 14 9.5l-1-1-1 1-1-1-1 1-1-1-1 1H6.663a3.5 3.5 0 0 1-3.163 2M2.5 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2" />
                                 </svg>
                             </span>
-                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" aria-label="<?= lang('Login.password') ?>" aria-describedby="addon-password" <?php if (ENVIRONMENT == "testing") echo 'value="pointofsale"'; ?>>
+                            <input class="form-control" id="input-password" name="password" autocomplete="current-password" type="password" placeholder="<?= lang('Login.password') ?>" aria-label="<?= lang('Login.password') ?>" aria-describedby="addon-password" <?php if (ENVIRONMENT === 'testing') {
+                                echo 'value="pointofsale"';
+                            } ?>>
                         </div>
                     <?php endif; ?>
 
@@ -167,10 +178,10 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
         </div>
     </main>
 
-    <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
-        <?= \App\Libraries\BuiltAssetTags::render('login-debug') ?>
+    <?php if (ENVIRONMENT === 'development' || get_cookie('debug') === 'true' || $request->getGet('debug') === 'true') : ?>
+        <?= BuiltAssetTags::render('login-debug') ?>
     <?php else : ?>
-        <?= \App\Libraries\BuiltAssetTags::render('login-prod') ?>
+        <?= BuiltAssetTags::render('login-prod') ?>
     <?php endif; ?>
     <script>
         // @noinspection JSInitializingVariableWithUndefined

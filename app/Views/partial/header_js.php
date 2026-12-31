@@ -1,7 +1,5 @@
 <?php
-/**
- * @var array $config
- */
+/** @var array $config */
 ?>
 
 <script type="text/javascript">
@@ -14,7 +12,8 @@
     clock_tick();
 
     const update_clock = function update_clock() {
-        document.getElementById('liveclock').innerHTML = moment().format("<?= dateformat_momentjs($config['dateformat'] . ' ' . $config['timeformat']) ?>");
+        const liveClock = document.getElementById('liveclock');
+        if (liveClock) liveClock.textContent = moment().format("<?= dateformat_momentjs($config['dateformat'] . ' ' . $config['timeformat']) ?>");
     }
 
     const notify = $.notify;

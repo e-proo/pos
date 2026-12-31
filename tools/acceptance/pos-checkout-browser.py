@@ -111,6 +111,7 @@ with sync_playwright() as playwright:
         expect(page.locator(".totals_58").last).to_contain_text("المتبقي على الحساب")
 
         add(page)
+        page.locator("[data-pos-checkout-more]").click()
         page.locator("#checkout-full-credit").click()
         name = page.locator("#customer")
         expect(name).to_have_class(re.compile(r"ui-autocomplete-input"))
@@ -123,7 +124,8 @@ with sync_playwright() as playwright:
         credit, _ = finish(page)
 
         add(page)
-        page.locator("#checkout-other-payments summary").click()
+        page.locator("[data-pos-checkout-more]").click()
+        expect(page.locator("#checkout-other-payments")).to_have_attribute("open", "")
         bank_label = page.locator("#checkout-method option[value=bank]").inner_text()
         page.locator("#payment_types").select_option(label=bank_label, force=True)
         page.locator("#amount_tendered:enabled").fill("50")

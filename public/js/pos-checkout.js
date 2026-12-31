@@ -27,7 +27,9 @@ window.PosCheckout = (() => {
         const total = asUnits(panel.dataset.total);
         const cashDue = () => (method.value === 'cash' ? asUnits(panel.dataset.cashTotal) : total) - asUnits(panel.dataset.paid);
         const outstanding = total - asUnits(panel.dataset.paid);
+        const modern = panel.dataset.modern === '1';
         const formatter = new Intl.NumberFormat(document.documentElement.lang || undefined, {
+            ...(modern ? {numberingSystem: 'latn'} : {}),
             minimumFractionDigits: scale,
             maximumFractionDigits: scale
         });
@@ -72,14 +74,27 @@ window.PosCheckout = (() => {
                 status(panel.dataset.balanceLabel, eligible ? outstanding - entered : cashDue() - entered);
             } else if (entered > Math.max(0, cashDue())) {
                 status(panel.dataset.changeLabel, entered - cashDue());
+            } else if (modern && method.value === 'cash') {
+                status(panel.dataset.changeLabel, 0);
             } else {
                 feedback.textContent = '';
+            }
+            if (modern) {
+                feedback.classList.toggle('is-error', entered === null || nonCashExcess || short);
+                const due = formatter.format(Math.max(0, cashDue()) / factor) + (panel.dataset.currency ? ' ' + panel.dataset.currency : '');
+                const hero = document.getElementById('pos-sale-hero-value');
+                const finishAmount = document.getElementById('pos-sale-finish-amount');
+                if (hero) hero.querySelector('bdi').textContent = formatter.format(Math.max(0, cashDue()) / factor);
+                if (finishAmount) finishAmount.textContent = due;
+                for (const button of panel.querySelectorAll('[data-pos-checkout-method]')) {
+                    button.setAttribute('aria-pressed', String(button.dataset.posCheckoutMethod === method.value));
+                }
             }
             amount.setAttribute('aria-invalid', String(entered === null));
 
             for (const button of buttons) {
                 button.disabled = !ready || submitted;
-                button.querySelector('span').textContent = approved ? panel.dataset.creditLabel : panel.dataset.payLabel;
+                (button.querySelector('[data-checkout-button-label]') || button.querySelector('span')).textContent = approved ? panel.dataset.creditLabel : panel.dataset.payLabel;
             }
         }
         try {
@@ -101,6 +116,29 @@ window.PosCheckout = (() => {
         }
         amount.addEventListener('input', () => { remember(); update(); });
         method.addEventListener('change', () => { remember(); update(); });
+        if (modern) {
+            for (const button of panel.querySelectorAll('[data-pos-checkout-method]')) {
+                button.addEventListener('click', () => {
+                    method.value = button.dataset.posCheckoutMethod;
+                    method.dispatchEvent(new Event('change', {bubbles:true}));
+                });
+            }
+            const more = panel.querySelector('[data-pos-checkout-more]');
+            const details = document.getElementById('checkout-other-payments');
+            const syncMore = () => {
+                panel.classList.toggle('pos-sale-more-open', Boolean(details?.open));
+                more?.setAttribute('aria-expanded', String(Boolean(details?.open)));
+            };
+            details?.addEventListener('toggle', syncMore);
+            more?.addEventListener('click', () => { if (details) details.open = !details.open; syncMore(); });
+            syncMore();
+            document.getElementById('pos-checkout-exact')?.addEventListener('click', () => {
+                amount.value = '';
+                remember();
+                update();
+                amount.focus();
+            });
+        }
         confirm?.addEventListener('change', update);
         document.getElementById('checkout-full-credit')?.addEventListener('click', () => {
             amount.value = '0';
