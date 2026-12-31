@@ -28,6 +28,15 @@ section, validation, save/cancel and focus treatment everywhere.
 - Required text is dark with a small red marker; errors are not conveyed
   solely by color. Maintain explicit labels, logical RTL/LTR, keyboard focus,
   validation messages, disabled/readonly states and scroll recovery.
+- Match field widths to what is entered: `.pos-field-compact` caps short
+  numeric amounts/prices/quantities at 176px on desktop; `.pos-field-normal`
+  caps short identifiers/dates/selections at 264px; `.pos-field-wide`
+  remains fluid for description/name/notes. Apply the class to a single
+  control, its one-input currency group or its labelled control wrapper.
+  Touch layouts fill available space. Compatibility adoption sizes only
+  known short numeric/date controls, leaves dense registers/tables/actions
+  unchanged, and honors explicit developer sizes. Avoid guessing a width
+  for arbitrary text or select options.
 - Optional fields must not crowd daily work. Do not make fields mandatory,
   invent defaults, broaden access, or change an accounting/stock rule merely
   to fit the design. A modal design must be coherent from header to footer.

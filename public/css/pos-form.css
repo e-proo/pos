@@ -11,6 +11,8 @@
     --pf-paper: var(--pos-paper, #fff);
     --pf-error: #9f261c;
     --pf-touch: var(--pos-touch, 44px);
+    --pos-field-compact-max: 176px;
+    --pos-field-normal-max: 264px;
     min-inline-size: 0;
     color: var(--pf-ink);
     text-align: start;
@@ -225,4 +227,36 @@
     .pos-form-tabs.nav-tabs > li > a { flex-direction: column; gap: 4px; font-size: 13px; }
     .bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn { flex: 1 1 100px; }
 }
+}
+
+/* Semantic field widths: use on a direct form-control, its input-group or
+   its labelled control wrapper. Text/description and multi-control groups
+   retain their normal layout. On touch-sized screens the control can fill
+   the available column; never impose a desktop width. */
+@media screen {
+    :is(.pos-form,.pos-form-fields) :is(.pos-field-compact,.pos-field-normal,.pos-field-wide) {
+        min-inline-size: 0;
+        max-inline-size: 100%;
+        inline-size: 100%;
+    }
+    :is(.pos-form,.pos-form-fields) :is(.pos-field-compact,.pos-field-normal,.pos-field-wide) > :is(input,select,textarea).form-control {
+        max-inline-size: 100%;
+    }
+    @media (min-width: 768px) {
+        :is(.pos-form,.pos-form-fields) .pos-field-compact,
+        :is(.pos-form,.pos-form-fields) .input-group.pos-field-compact,
+        :is(.pos-modern,.pos-login) :is(.pos-form,.pos-form-fields) :is(input,select,textarea,.input-group).pos-field-compact {
+            inline-size: min(100%, var(--pos-field-compact-max, 176px));
+            max-inline-size: var(--pos-field-compact-max, 176px);
+        }
+        :is(.pos-form,.pos-form-fields) .pos-field-normal,
+        :is(.pos-form,.pos-form-fields) .input-group.pos-field-normal,
+        :is(.pos-modern,.pos-login) :is(.pos-form,.pos-form-fields) :is(input,select,textarea,.input-group).pos-field-normal {
+            inline-size: min(100%, var(--pos-field-normal-max, 264px));
+            max-inline-size: var(--pos-field-normal-max, 264px);
+        }
+        :is(.pos-form,.pos-form-fields) .pos-field-wide {
+            max-inline-size: 100%;
+        }
+    }
 }

@@ -56,8 +56,62 @@
         actions.prepend(button);
     }
 
+    const explicitFieldSize = '.pos-field-compact, .pos-field-normal, .pos-field-wide';
+    // Numeric data includes legacy text inputs because currency helpers
+    // historically use text rather than number. Match only known domain
+    // field names, not translated labels, current contents or guesses about
+    // arbitrary selects. Leave existing specialized controls intact.
+    const numericNames = /^(?:amount|quantity|qty|factor|cost_price|unit_price|sale_price|retail_price|purchase_price|item_cost_price|item_unit_price|reorder_level|receiving_quantity|tax_amount|tax_percent|tax_rate|discount|discount_amount|discount_percent|opening_cash|counted_cash|counted_bank|counted_check|expected_cash|cash_amount|payment_amount|supplier_amount|fx_rate|exchange_rate|foreign_amount|new_cost|old_cost|unit_count|packs|loose|price|rate|total_amount|money_amount)$/;
+    const normalNames = /^(?:phone_number|phone|mobile|item_number|barcode|serialnumber|serial_number|account_number|zip|postal_code)$/;
+    const shortSelects = /^(?:currency|currency_code|source_currency|cost_currency|purchase_currency|payment_currency|base_unit|base_code|unit_key|purchase_key|purchase_unit|discount_type|tax_type)$/;
+
+    function applyFieldWidths(form, variant) {
+        if (variant === 'compact' || variant === 'action' || variant === 'login') {
+            form.querySelectorAll('[data-pos-auto-field-size]').forEach((target) => {
+                target.classList.remove(target.dataset.posAutoFieldSize);
+                delete target.dataset.posAutoFieldSize;
+            });
+            return;
+        }
+
+        form.querySelectorAll('input,select,textarea').forEach((control) => {
+            if (control.closest('table, .bootstrap-select, .select2, .pos-inline-action, .form-floating') ||
+                control.matches('[type="hidden"],[type="button"],[type="submit"],[type="reset"],[type="checkbox"],[type="radio"],[type="file"],[type="range"],[type="color"],[multiple]') ||
+                control.closest(explicitFieldSize)) return;
+            const name = (control.name || control.id || '').toLowerCase();
+            let size = null;
+            if (control.tagName === 'SELECT') {
+                if (shortSelects.test(name) && Array.from(control.options).every((option) => option.text.trim().length <= 32)) size = 'normal';
+            } else if (control.tagName === 'INPUT') {
+                if (['date','time','datetime-local','month','week','tel'].includes(control.type) || normalNames.test(name)) size = 'normal';
+                else if (control.type === 'number' || numericNames.test(name)) size = 'compact';
+            }
+            if (!size) return; // long names, notes and arbitrary selects remain fluid.
+
+            // An amount with a currency suffix is one semantic control.
+            // Never shrink a group containing multiple editable controls.
+            const group = control.closest('.input-group');
+            let target = control;
+            if (group) {
+                if (group.querySelectorAll('input:not([type="hidden"]), select, textarea').length !== 1 || group.closest(explicitFieldSize)) return;
+                target = group;
+                if (size === 'compact' && (group.querySelectorAll('.input-group-addon,.input-group-btn').length > 1 ||
+                    Array.from(group.querySelectorAll('.input-group-addon,.input-group-btn')).some((part) => part.textContent.trim().length > 8))) {
+                    size = 'normal';
+                }
+            }
+            const cssClass = 'pos-field-' + size;
+            target.classList.add(cssClass);
+            target.dataset.posAutoFieldSize = cssClass;
+        });
+    }
+
     function classify(form) {
-        if (!(form instanceof HTMLFormElement) || form.classList.contains('pos-form')) return;
+        if (!(form instanceof HTMLFormElement)) return;
+        if (form.classList.contains('pos-form')) {
+            applyFieldWidths(form, 'explicit');
+            return;
+        }
         form.classList.add('pos-form-fields');
         let variant = 'standard';
         if (form.id === 'login-form') {
@@ -79,6 +133,7 @@
         if (variant !== 'classic-modal') form.classList.remove('pos-form-legacy');
         form.dataset.posFormVariant = variant;
         applyClassicDetails(form, variant);
+        applyFieldWidths(form, variant);
     }
 
     function scan(root) {
