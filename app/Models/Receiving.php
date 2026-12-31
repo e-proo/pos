@@ -2,10 +2,11 @@
 
 namespace App\Models;
 
+use App\Libraries\ItemUnitMath;
 use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
-use DomainException;
 use Config\OSPOS;
+use DomainException;
 use ReflectionException;
 use RuntimeException;
 use Throwable;
@@ -56,9 +57,9 @@ class Receiving extends Model
 
             if (count($pieces) == 2 && preg_match('/(RECV|KIT)/', $pieces[0])) {
                 return $this->exists($pieces[1]);
-            } else {
-                return $this->get_receiving_by_reference($receipt_receiving_id)->getNumRows() > 0;
             }
+
+            return $this->get_receiving_by_reference($receipt_receiving_id)->getNumRows() > 0;
         }
 
         return false;
@@ -149,8 +150,9 @@ class Receiving extends Model
 
             if (in_array($stockMode, ['return', 'requisition'], true)) {
                 $stockLines = array_map(static fn (array $line): array => [
-                    'item_id' => (int) $line['item_id'], 'item_location' => (int) $line['item_location'],
+                    'item_id'            => (int) $line['item_id'], 'item_location' => (int) $line['item_location'],
                     'quantity_purchased' => $line['quantity'], 'receiving_quantity' => $line['receiving_quantity'],
+                    'unit_key'           => $line['unit_snapshot']['key'] ?? null, 'unit_base_code' => $line['unit_snapshot']['base_code'] ?? null,
                 ], $items);
                 if (!$this->allowsStockDeltas($stockLines, $itemQuantity)) {
                     throw new RuntimeException('Stock movement would create or deepen a deficit.');
@@ -179,7 +181,31 @@ class Receiving extends Model
                     'item_unit_price'    => $itemData['price'],
                     'item_location'      => $locationId,
                 ];
-                $delta = self::stockDelta($line);
+                if (isset($itemData['unit_snapshot'])) {
+                    $snapshot = $itemData['unit_snapshot'];
+                    $profile  = model(ItemUnitProfile::class)->forItem($itemId, true);
+                    if ($stockMode !== 'return') {
+                        if (!$profile) {
+                            throw new DomainException('invalid_quantity');
+                        }
+                        $current = ItemUnitProfile::snapshot($profile, $snapshot['key']);
+
+                        foreach (['key', 'factor', 'base_code', 'revision'] as $key) {
+                            if ($current[$key] !== $snapshot[$key]) {
+                                throw new DomainException('invalid_quantity');
+                            }
+                        }
+                    }
+                    ItemUnitMath::selectedQuantity(number_format((float) $line['quantity_purchased'], 3, '.', ''), $snapshot, true);
+                    if (bccomp((string) $line['receiving_quantity'], $snapshot['factor'], 3) !== 0) {
+                        throw new DomainException('invalid_quantity');
+                    }
+                    $line += ItemUnitProfile::snapshotColumns($snapshot) + [
+                        'unit_purchase_price' => $itemData['pack_price'] ?? null,
+                        'unit_line_total'     => bcadd((string) $itemData['total'], '0', 4),
+                    ];
+                }
+                $delta       = self::stockDelta($line);
                 $invoiceLine = $purchaseInvoice['lines'][(int) $itemData['line']] ?? null;
                 if ($purchaseInvoice !== null && ($invoiceLine === null
                     || bccomp(number_format($delta, 3, '.', ''), $invoiceLine['base_quantity'], 3) !== 0)) {
@@ -189,20 +215,20 @@ class Receiving extends Model
                     && !empty($config['receiving_calculate_average_price'])
                     && (empty($purchaseInvoice['inline']) || $purchaseInvoice['currency'] === 'YER');
                 if (($stockMode === 'receive' && $delta <= 0) || ($stockMode === 'return' && $delta >= 0)
-                    || !$this->db->table('receivings_items')->insert($line)
-                    || ($shouldUpdateAverage && $invoiceLine !== null && bccomp($oldCost, $invoiceLine['historical_yer_unit_cost'], 4) !== 0
+                                                              || !$this->db->table('receivings_items')->insert($line)
+                                                              || ($shouldUpdateAverage && $invoiceLine !== null && bccomp($oldCost, $invoiceLine['historical_yer_unit_cost'], 4) !== 0
                         && !$item->changeCostPriceExact($itemId, $invoiceLine['base_quantity'], $invoiceLine['historical_yer_unit_cost'], $oldCost))
                     || ($shouldUpdateAverage && $invoiceLine === null && (float) $oldCost !== (float) $itemData['price']
-                        && !$item->change_cost_price($itemId, $delta, (float) $itemData['price'], (float) $oldCost))
+                        && !$item->change_cost_price($itemId, (float) $delta, (float) $itemData['price'], (float) $oldCost))
                     || !$itemQuantity->changeQuantity($itemId, $locationId, $delta)
                     || !$inventory->insert([
-                        'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_date'           => date('Y-m-d H:i:s'),
                         'trans_effective_date' => $effectiveDate,
-                        'trans_items'     => $itemId,
-                        'trans_user'      => $employeeId,
-                        'trans_location'  => $locationId,
-                        'trans_comment'   => 'RECV ' . $receivingId,
-                        'trans_inventory' => $delta,
+                        'trans_items'          => $itemId,
+                        'trans_user'           => $employeeId,
+                        'trans_location'       => $locationId,
+                        'trans_comment'        => 'RECV ' . $receivingId,
+                        'trans_inventory'      => $delta,
                     ], false)) {
                     throw new RuntimeException('Unable to store receiving item and inventory movement.');
                 }
@@ -242,8 +268,16 @@ class Receiving extends Model
         return $row === null ? null : (int) $row['receiving_id'];
     }
 
-    private static function stockDelta(array $item): float
+    private static function stockDelta(array $item): float|string
     {
+        if (!empty($item['unit_key'])) {
+            return ItemUnitMath::convert(
+                number_format((float) $item['quantity_purchased'], 3, '.', ''),
+                number_format((float) $item['receiving_quantity'], 3, '.', ''),
+                $item['unit_base_code'],
+                true,
+            );
+        }
         // A legacy zero factor means a single base unit per purchased unit.
         $factor = (float) $item['receiving_quantity'];
 
@@ -322,20 +356,24 @@ class Receiving extends Model
             $stock = model(Item_quantity::class);
             if (!$lines || !$this->allowsStockDeltas($lines, $stock) || !$this->db->table('receivings')->insert([
                 'receiving_time' => date('Y-m-d H:i:s'), 'supplier_id' => $row['supplier_id'], 'employee_id' => $employeeId,
-                'payment_type' => $row['payment_type'], 'comment' => $reason,
+                'payment_type'   => $row['payment_type'], 'comment' => $reason,
                 'control_reason' => $reason, 'reverses_receiving_id' => $receivingId,
             ])) {
                 throw new RuntimeException('Reversal would create a deficit or could not be stored.');
             }
             $reversalId = (int) $this->db->insertID();
+
             foreach ($lines as $line) {
                 $line['receiving_id'] = $reversalId;
+                if ($line['unit_line_total'] !== null) {
+                    $line['unit_line_total'] = bcsub('0', $line['unit_line_total'], 4);
+                }
                 $delta = self::stockDelta($line);
                 if (!$this->db->table('receivings_items')->insert($line)
                     || !$stock->changeQuantity((int) $line['item_id'], (int) $line['item_location'], $delta)
                     || !model(Inventory::class)->insert([
-                        'trans_date' => date('Y-m-d H:i:s'), 'trans_items' => $line['item_id'], 'trans_user' => $employeeId,
-                        'trans_location' => $line['item_location'], 'trans_comment' => 'RECV ' . $reversalId,
+                        'trans_date'      => date('Y-m-d H:i:s'), 'trans_items' => $line['item_id'], 'trans_user' => $employeeId,
+                        'trans_location'  => $line['item_location'], 'trans_comment' => 'RECV ' . $reversalId,
                         'trans_inventory' => $delta,
                     ], false)) {
                     throw new RuntimeException('Cannot apply receiving reversal.');
@@ -427,9 +465,9 @@ class Receiving extends Model
             'receivings_items.line AS line',
             'MAX(`serialnumber`) AS serialnumber',
             'MAX(`' . $dbPrefix . 'receivings_items`.`description`) AS description',
-            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END) AS subtotal',
-            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END) AS total',
-            'MAX((CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - discount END) - (`item_cost_price` * `quantity_purchased`)) AS profit',
+            'MAX(COALESCE(unit_line_total, CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END)) AS subtotal',
+            'MAX(COALESCE(unit_line_total, CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END)) AS total',
+            'MAX(CASE WHEN unit_line_total IS NOT NULL THEN unit_line_total - item_cost_price * quantity_purchased * receiving_quantity ELSE (CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - discount END) - (`item_cost_price` * `quantity_purchased`) END) AS profit',
             'MAX(`item_cost_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` ) AS cost'
         ]);
         $builder->join('receivings', 'receivings_items.receiving_id = receivings.receiving_id', 'inner');

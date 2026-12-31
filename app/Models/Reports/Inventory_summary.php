@@ -3,6 +3,7 @@
 namespace App\Models\Reports;
 
 use App\Models\Item;
+use App\Models\ItemUnitProfile;
 
 /**
  *
@@ -38,6 +39,7 @@ class Inventory_summary extends Report
         $builder = $this->db->table('items AS items');
         $builder->select(
             $item->get_item_name('name') . ',
+            items.item_id, items.receiving_quantity,
             items.item_number,
             items.category,
             item_quantities.quantity,
@@ -68,7 +70,15 @@ class Inventory_summary extends Report
         $builder->orderBy('items.name');
         $builder->orderBy('items.qty_per_pack');
 
-        return $builder->get()->getResultArray();
+        $rows     = $builder->get()->getResultArray();
+        $profiles = model(ItemUnitProfile::class)->forItems(array_column($rows, 'item_id'));
+
+        foreach ($rows as &$row) {
+            $row['quantity_display'] = ItemUnitProfile::displayQuantity((string) $row['quantity'], $profiles[(int) $row['item_id']] ?? null, (string) $row['receiving_quantity']);
+        }
+        unset($row);
+
+        return $rows;
     }
 
     /**

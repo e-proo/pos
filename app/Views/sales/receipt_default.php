@@ -1,21 +1,22 @@
 <?php
+use App\Libraries\ItemUnitMath;
 use App\Libraries\ReceiptPrint;
 
 /**
  * @var string $transaction_time
- * @var int $sale_id
+ * @var int    $sale_id
  * @var string $invoice_number
  * @var string $employee
- * @var array $cart
- * @var float $discount
- * @var float $prediscount_subtotal
- * @var float $subtotal
- * @var array $taxes
- * @var float $total
- * @var array $payments
- * @var float $amount_change
+ * @var array  $cart
+ * @var float  $discount
+ * @var float  $prediscount_subtotal
+ * @var float  $subtotal
+ * @var array  $taxes
+ * @var float  $total
+ * @var array  $payments
+ * @var float  $amount_change
  * @var string $barcode
- * @var array $config
+ * @var array  $config
  */
 ?>
 
@@ -63,11 +64,11 @@ use App\Libraries\ReceiptPrint;
         <?php
         foreach ($cart as $line => $item) {
             if ($item['print_option'] == PRINT_YES) {
-        ?>
+                ?>
                 <tr>
                     <td><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
                     <td><?= to_currency($item['price']) ?></td>
-                    <td><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td><?= (isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['quantity']) : to_quantity_decimals($item['quantity'])) ?></td>
                     <td class="total-value"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
                     <?php if ($config['receipt_show_tax_ind']) { ?>
                         <td><?= esc($item['taxed_flag']) ?></td>

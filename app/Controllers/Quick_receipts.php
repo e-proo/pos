@@ -2,12 +2,13 @@
 
 namespace App\Controllers;
 
+use App\Libraries\GridDocument;
+use App\Libraries\ItemUnitMath;
 use App\Libraries\PurchaseFx;
 use App\Libraries\PurchaseInvoiceInput;
 use App\Libraries\PurchasePrint;
-use App\Models\SupplierPayable;
-use Config\OSPOS;
 use App\Models\Item;
+use App\Models\ItemUnitProfile;
 use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
 use App\Models\Quick_receipt;
@@ -27,22 +28,27 @@ class Quick_receipts extends Secure_Controller
     public function __construct()
     {
         parent::__construct('receivings');
-        $this->receipts = model(Quick_receipt::class);
+        $this->receipts  = model(Quick_receipt::class);
         $this->locations = model(Stock_location::class);
     }
 
-    public function getIndex(): string|ResponseInterface
+    public function getIndex(): ResponseInterface|string
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         $locations = $this->locations->get_allowed_locations('receivings');
-        $native=\App\Libraries\GridDocument::requested();
-        $receipts = $this->receipts->recent(array_keys($locations),$native?\App\Libraries\GridDocument::LIMIT+1:100);
-        if($native){
-            $arabic=str_starts_with(current_language_code(),'ar');
-            $labels=$arabic?['مرجع سطر التوريد','الحالة']:['Delivery-line reference','State'];
-            $labelsByState=$arabic?['draft'=>'مسودة','received'=>'مستلم','reversed'=>'معكوس']:['draft'=>'Draft','received'=>'Received','reversed'=>'Reversed'];
-            return \App\Libraries\GridDocument::respond($this->response,$arabic?'الاستلامات':'Receipts',$labels,
-                array_map(static fn($row)=>['#'.$row['quick_receipt_id'].' · '.$row['receiving_reference'],$labelsByState[$row['state']]??$row['state']],$receipts));
+        $native    = GridDocument::requested();
+        $receipts  = $this->receipts->recent(array_keys($locations), $native ? GridDocument::LIMIT + 1 : 100);
+        if ($native) {
+            $arabic        = str_starts_with(current_language_code(), 'ar');
+            $labels        = $arabic ? ['مرجع سطر التوريد', 'الحالة'] : ['Delivery-line reference', 'State'];
+            $labelsByState = $arabic ? ['draft' => 'مسودة', 'received' => 'مستلم', 'reversed' => 'معكوس'] : ['draft' => 'Draft', 'received' => 'Received', 'reversed' => 'Reversed'];
+
+            return GridDocument::respond(
+                $this->response,
+                $arabic ? 'الاستلامات' : 'Receipts',
+                $labels,
+                array_map(static fn ($row) => ['#' . $row['quick_receipt_id'] . ' · ' . $row['receiving_reference'], $labelsByState[$row['state']] ?? $row['state']], $receipts),
+            );
         }
         if ($this->json()) {
             return $this->response->setJSON(['receipts' => $receipts]);
@@ -69,10 +75,24 @@ class Quick_receipts extends Secure_Controller
 
     public function getStockMatches(): ResponseInterface
     {
-        $term = $this->lookupTerm();
+        $term    = $this->lookupTerm();
         $matches = $term === null ? [] : model(Item::class)->get_stock_search_suggestions(
-            $term, ['is_deleted' => false, 'search_custom' => false], true, 15
+            $term,
+            ['is_deleted' => false, 'search_custom' => false],
+            true,
+            15,
         );
+
+        $profiles = model(ItemUnitProfile::class)->forItems(array_map(static fn ($entry) => (int) $entry['value'], $matches));
+
+        foreach ($matches as &$match) {
+            $profile = $profiles[(int) $match['value']] ?? null;
+            if ($profile) {
+                $snapshot = ItemUnitProfile::snapshot($profile, $profile['purchase_key']);
+                $match['label'] .= ' · ' . $snapshot['label'] . ' ×' . ItemUnitMath::compact($snapshot['factor']);
+            }
+        }
+        unset($match);
 
         return $this->response->setHeader('Cache-Control', 'private, no-store')->setJSON($matches);
     }

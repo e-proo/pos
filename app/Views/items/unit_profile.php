@@ -1,0 +1,57 @@
+<?php
+use App\Libraries\ItemUnitMath;
+
+$profile = $unit_profile ?? null;
+$legacy  = (string) $item_info->receiving_quantity;
+$seed    = $profile ? array_values($profile['units']) : [];
+if (!$profile && bccomp($legacy, '1', 3) > 0) {
+    $seed[] = ['unit_key' => 'u1', 'label' => lang('ItemUnits.pack'), 'factor' => $legacy, 'sale_price' => null, 'barcode' => null];
+}
+$baseCode = $profile['base_code'] ?? 'piece';
+$purchase = $profile['purchase_key'] ?? ($seed ? 'u1' : 'base');
+$labels   = [];
+
+foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'price', 'barcode', 'remove', 'invalid_profile', 'invalid_quantity', 'sale_options', 'no_units', 'optional', 'summary'] as $key) {
+    $labels[$key] = lang('ItemUnits.' . $key);
+}
+?>
+<div class="pos-unit-panel" data-pos-unit-profile data-profile="<?= esc(json_encode([
+    'configured' => $profile !== null, 'existing_item' => (int) $item_info->item_id > 0, 'base_code' => $baseCode, 'revision' => $profile['revision'] ?? 0, 'purchase_key' => $purchase,
+    'units'      => $seed, 'labels' => $labels,
+], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'attr') ?>">
+    <details <?= $profile ? 'open' : '' ?> data-unit-details>
+        <summary class="pos-unit-summary">
+            <span class="pos-unit-icon" aria-hidden="true"><span class="glyphicon glyphicon-th-large"></span></span>
+            <span class="pos-unit-summary-copy">
+                <strong><?= esc(lang('ItemUnits.title')) ?></strong>
+                <small><?= esc(lang('ItemUnits.subtitle')) ?></small>
+            </span>
+            <span aria-hidden="true" class="glyphicon glyphicon-chevron-down pos-unit-chevron"></span>
+        </summary>
+        <div class="pos-unit-body">
+            <p class="pos-unit-help"><?= esc(lang('ItemUnits.profile_help')) ?></p>
+            <div class="pos-unit-two">
+                <label class="pos-unit-field">
+                    <span><?= esc(lang('ItemUnits.base')) ?></span>
+                    <select class="form-control" data-unit-base <?= $profile ? 'disabled' : '' ?>>
+                        <?php foreach (ItemUnitMath::BASE_CODES as $code): ?>
+                            <option value="<?= esc($code, 'attr') ?>" <?= $baseCode === $code ? 'selected' : '' ?>><?= esc(lang('ItemUnits.' . $code)) ?></option>
+                        <?php endforeach ?>
+                    </select>
+                </label>
+                <label class="pos-unit-field">
+                    <span><?= esc(lang('ItemUnits.purchase_default')) ?></span>
+                    <select class="form-control" data-unit-purchase></select>
+                </label>
+            </div>
+            <?php if ($profile): ?><p class="pos-unit-help"><?= esc(lang('ItemUnits.base_locked')) ?></p><?php endif ?>
+            <div class="pos-unit-list" data-unit-list></div>
+            <p class="pos-unit-help" data-unit-empty><?= esc(lang('ItemUnits.no_units')) ?></p>
+            <button class="btn btn-default pos-unit-add" type="button" data-unit-add><span class="glyphicon glyphicon-plus" aria-hidden="true"></span> <?= esc(lang('ItemUnits.add')) ?></button>
+            <p class="pos-unit-error" data-unit-error role="alert" hidden></p>
+            <p class="pos-unit-help"><?= esc(lang('ItemUnits.base_price')) ?></p>
+        </div>
+    </details>
+    <input type="hidden" name="unit_profile_json" data-unit-payload>
+</div>
+<script>window.PosItemUnits && window.PosItemUnits.mountAll();</script>

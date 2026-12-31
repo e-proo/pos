@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use App\Libraries\ItemUnitMath;
+use App\Libraries\Linked_sale_return;
+use App\Libraries\Sale_lib;
+use App\Libraries\SaleTenderPolicy;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
-use App\Libraries\Sale_lib;
 use Config\OSPOS;
+use DomainException;
 use ReflectionException;
+use Throwable;
 
 /**
  * Sale class
@@ -161,7 +166,7 @@ class Sale extends Model
                 'MAX(`' . $db_prefix . 'sales`.`invoice_number`) AS invoice_number',
                 'MAX(`' . $db_prefix . 'sales`.`quote_number`) AS quote_number',
                 'MAX(`' . $db_prefix . 'sales`.`sale_type`) AS sale_type',
-                'SUM(`sales_items`.`quantity_purchased`) AS items_purchased',
+                'SUM(COALESCE(`sales_items`.`base_quantity`,`sales_items`.`quantity_purchased`)) AS items_purchased',
                 'MAX(CONCAT(`customer_p`.`first_name`, " ", `customer_p`.`last_name`)) AS customer_name',
                 'MAX(`customer`.`company_name`) AS company_name',
                 $sale_subtotal . ' AS subtotal',
@@ -366,10 +371,14 @@ class Sale extends Model
             && !$filters['only_wallet']
             && is_string($filters['start_date']) && is_string($filters['end_date'])
             && $this->db->fieldExists('opening_id', 'customer_collection_receipts')) {
-            $customerId = $filters['selected_customer'] ? (int)(new Sale_lib())->get_customer() : null;
+            $customerId      = $filters['selected_customer'] ? (int) (new Sale_lib())->get_customer() : null;
             $openingPayments = model(Customer_collection::class)->openingPayments(
-                $filters['start_date'], $filters['end_date'], $search, customerId: $customerId
+                $filters['start_date'],
+                $filters['end_date'],
+                $search,
+                customerId: $customerId,
             );
+
             foreach ($openingPayments as $payment) {
                 $isBank = $payment['channel'] === 'bank';
                 if (($filters['only_cash'] && $isBank) || ($filters['only_bank_transfer'] && !$isBank)) {
@@ -508,17 +517,21 @@ class Sale extends Model
         $builder = $this->db->table('sales');
         $builder->where('sale_id', $saleId);
 
-        return ($builder->get()->getNumRows() == 1);
+        return $builder->get()->getNumRows() === 1;
     }
 
     /**
      * Update sale
+     *
+     * @param mixed|null $saleId
+     * @param mixed|null $sale_data
      */
     public function update($saleId = null, $sale_data = null): bool
     {
         $this->db->transStart();
-        if (!$this->lockMutableSale((int)$saleId)) {
+        if (!$this->lockMutableSale((int) $saleId)) {
             $this->db->transRollback();
+
             return false;
         }
         $builder = $this->db->table('sales');
@@ -575,13 +588,14 @@ class Sale extends Model
                     }
                 }
             }
-
         }
 
         if (!$success) {
             $this->db->transRollback();
+
             return false;
         }
+
         return $this->db->transComplete();
     }
 
@@ -724,8 +738,9 @@ class Sale extends Model
             if ((int) $saleStatus === COMPLETED) {
                 try {
                     $cashShift = $cashDrawer->resolve($employeeId);
-                } catch (\DomainException $error) {
+                } catch (DomainException $error) {
                     $this->db->transRollback();
+
                     return CASH_DRAWER_SHIFT_REQUIRED;
                 }
             }
@@ -757,9 +772,39 @@ class Sale extends Model
                 }
             }
 
-            $balanceBefore = [];
+            // The cart stores the chosen measure; the stock ledger is always base units.
+            // Refuse stale catalogue unit settings before any financial/stock writes.
+            foreach ($items as $line) {
+                if (!isset($line['unit_snapshot'])) {
+                    continue;
+                }
+
+                try {
+                    ItemUnitMath::soldBase($line);
+                    if ($saleType !== SALE_TYPE_RETURN) {
+                        $profile = model(ItemUnitProfile::class)->forItem((int) $line['item_id'], true);
+                        if (!$profile) {
+                            throw new DomainException('stale_profile');
+                        }
+                        $current = ItemUnitProfile::snapshot($profile, $line['unit_snapshot']['key']);
+                        $stored  = $line['unit_snapshot'];
+
+                        foreach (['key', 'factor', 'base_code', 'revision', 'fixed_price'] as $key) {
+                            if ($current[$key] !== $stored[$key]) {
+                                throw new DomainException('stale_profile');
+                            }
+                        }
+                    }
+                } catch (DomainException $error) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+            }
+
+            $balanceBefore  = [];
             $stockOverrides = [];
-            $scopedPolicy = model(InventoryScopedPolicy::class);
+            $scopedPolicy   = model(InventoryScopedPolicy::class);
             if ((int) $saleStatus === COMPLETED && $saleType !== SALE_TYPE_RETURN) {
                 $mode = model(Inventory_policy_change::class)->modeForSale();
                 if ($mode === null || ($inventoryRequestKey !== null
@@ -881,24 +926,34 @@ class Sale extends Model
                 }
 
                 $salesItemsData = [
-                    'sale_id'            => $saleId,
-                    'item_id'            => $itemData['item_id'],
-                    'line'               => $itemData['line'],
-                    'description'        => character_limiter($itemData['description'], 255),
-                    'serialnumber'       => character_limiter($itemData['serialnumber'], 30),
-                    'quantity_purchased' => $itemData['quantity'],
-                    'discount'           => $itemData['discount'],
-                    'discount_type'      => $itemData['discount_type'],
-                    'item_cost_price'    => $itemData['cost_price'],
-                    'item_unit_price'    => $itemData['price'],
-                    'fx_catalog_exempt'  => (int)($itemData['fx_skip_catalog'] ?? false),
-                    'fx_catalog_price'   => $itemData['fx_catalog_price'] ?? null,
+                    'sale_id'             => $saleId,
+                    'item_id'             => $itemData['item_id'],
+                    'line'                => $itemData['line'],
+                    'description'         => character_limiter($itemData['description'], 255),
+                    'serialnumber'        => character_limiter($itemData['serialnumber'], 30),
+                    'quantity_purchased'  => $itemData['quantity'],
+                    'discount'            => $itemData['discount'],
+                    'discount_type'       => $itemData['discount_type'],
+                    'item_cost_price'     => $itemData['cost_price'],
+                    'item_unit_price'     => $itemData['price'],
+                    'fx_catalog_exempt'   => (int) ($itemData['fx_skip_catalog'] ?? false),
+                    'fx_catalog_price'    => $itemData['fx_catalog_price'] ?? null,
                     'fx_catalog_revision' => $itemData['fx_catalog_revision'] ?? null,
-                    'item_location'      => $itemData['item_location'],
-                    'print_option'       => $itemData['print_option']
+                    'item_location'       => $itemData['item_location'],
+                    'print_option'        => $itemData['print_option'],
                 ];
 
-                if ($linkedReturn !== null) $salesItemsData['historical_return_net'] = $itemData['historical_return_net'];
+                $baseQuantity = ItemUnitMath::soldBase($itemData);
+                $snapshot     = $itemData['unit_snapshot'] ?? null;
+                if ($snapshot !== null) {
+                    $salesItemsData += ItemUnitProfile::snapshotColumns($snapshot) + [
+                        'unit_factor'   => $snapshot['factor'], 'unit_fixed_price' => $snapshot['fixed_price'],
+                        'base_quantity' => $baseQuantity, 'base_cost_price' => $itemData['base_cost_price'],
+                    ];
+                }
+                if ($linkedReturn !== null) {
+                    $salesItemsData['historical_return_net'] = $itemData['historical_return_net'];
+                }
                 $builder = $this->db->table('sales_items');
                 if (!$builder->insert($salesItemsData)) {
                     $this->db->transRollback();
@@ -908,23 +963,30 @@ class Sale extends Model
 
                 if ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
                     // Update stock quantity if item type is a standard stock item and the sale is a standard sale
-                    if (! $itemQuantity->changeQuantity(
+                    if (!$itemQuantity->changeQuantity(
                         $itemData['item_id'],
                         $itemData['item_location'],
-                        -(float) $itemData['quantity'],
+                        bcsub('0', $baseQuantity, 3),
                     )) {
                         $this->db->transRollback();
 
                         return INSUFFICIENT_STOCK;
                     }
 
-                    $soldId = (int) $itemData['item_id'];
+                    $soldId       = (int) $itemData['item_id'];
                     $soldLocation = (int) $itemData['item_location'];
-                    $soldQuantity = number_format((float) $itemData['quantity'], 3, '.', '');
+                    $soldQuantity = $baseQuantity;
                     if ($saleType !== SALE_TYPE_RETURN && bccomp($soldQuantity, '0', 3) > 0) {
                         $before = $balanceBefore[$soldId][$soldLocation];
-                        if (!model(Inventory_costing::class)->recordDeficit($saleId, (int) $itemData['line'], $soldId,
-                            $soldLocation, $soldQuantity, (string) $itemData['cost_price'], $before)) {
+                        if (!model(Inventory_costing::class)->recordDeficit(
+                            $saleId,
+                            (int) $itemData['line'],
+                            $soldId,
+                            $soldLocation,
+                            $soldQuantity,
+                            (string) ($itemData['base_cost_price'] ?? $itemData['cost_price']),
+                            $before,
+                        )) {
                             $this->db->transRollback();
 
                             return NEW_ENTRY;
@@ -939,13 +1001,13 @@ class Sale extends Model
 
                     // Inventory Count Details
                     $saleRemarks = 'POS ' . $saleId;
-                    $invData = [
+                    $invData     = [
                         'trans_date'      => date('Y-m-d H:i:s'),
                         'trans_items'     => $itemData['item_id'],
                         'trans_user'      => $employeeId,
                         'trans_location'  => $itemData['item_location'],
                         'trans_comment'   => $saleRemarks,
-                        'trans_inventory' => -$itemData['quantity']
+                        'trans_inventory' => bcsub('0', $baseQuantity, 3),
                     ];
 
                     if ($inventory->insert($invData, false) === false) {
@@ -1028,7 +1090,7 @@ class Sale extends Model
         foreach ($items as $line) {
             $itemId = (int) $line['item_id'];
             $location = (int) $line['item_location'];
-            $quantity = number_format((float) $line['quantity'], 3, '.', '');
+            $quantity = ItemUnitMath::soldBase($line);
             if (!isset($details[$itemId])) {
                 // Current catalogue reads are protected by the shared item locks already held.
                 $query = $this->db->table('items')->select('name, category, stock_type')->where('item_id', $itemId);
@@ -1377,6 +1439,7 @@ class Sale extends Model
             serialnumber,
             line,
             quantity_purchased,
+            unit_label, unit_key, unit_base_code, unit_revision, unit_factor, unit_fixed_price, base_quantity, base_cost_price,
             item_cost_price,
             item_unit_price,
             historical_return_net,

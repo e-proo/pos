@@ -32,7 +32,7 @@ class Summary_items extends Summary_report
                 MAX(items.category) AS category,
                 MAX(items.cost_price) AS cost_price,
                 MAX(items.unit_price) AS unit_price,
-                SUM(sales_items.quantity_purchased) AS quantity_purchased
+                SUM(COALESCE(sales_items.base_quantity,sales_items.quantity_purchased)) AS quantity_purchased
         ');
     }
 

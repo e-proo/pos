@@ -1,148 +1,102 @@
 <?php
-/**
- * @var object $item_info
- * @var array $stock_locations
- * @var int|null $stock_location
- * @var array $item_quantities
- * @var string $controller_name
- */
+use App\Libraries\ItemUnitMath;
+use App\Models\ItemUnitProfile;
+
+$profile   = $unit_profile ?? null;
+$primary   = ItemUnitProfile::primaryPack($profile, (string) $item_info->receiving_quantity);
+$baseLabel = ItemUnitProfile::baseLabel($profile);
+$initial   = (string) ($item_quantities[$stock_location] ?? current($item_quantities));
+$countData = ['pack' => $primary, 'revision' => $profile['revision'] ?? 0,
+    'whole'          => ($profile['base_code'] ?? null) === 'piece',
+    'base_label'     => $baseLabel, 'quantities' => $item_quantities];
 ?>
-
-<div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
-<ul id="error_message_box" class="error_message_box"></ul>
-
-<?= form_open("items/saveInventory/$item_info->item_id", ['id' => 'item_form', 'class' => 'form-horizontal']) ?>
+<?= form_open("items/saveInventory/{$item_info->item_id}", ['id' => 'item_form', 'class' => 'form-horizontal']) ?>
     <?= form_hidden('inventory_count_key', $inventory_count_key) ?>
-    <input type="hidden" name="expected_quantity" id="expected_quantity" value="<?= esc((string) ($item_quantities[$stock_location] ?? current($item_quantities)), 'attr') ?>">
-    <fieldset id="inv_item_basic_info">
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.item_number'), 'name', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <div class="input-group">
-                    <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-barcode"></span></span>
-                    <?= form_input([
-                        'name'     => 'item_number',
-                        'id'       => 'item_number',
-                        'class'    => 'form-control input-sm',
-                        'disabled' => '',
-                        'value'    => $item_info->item_number
-                    ]) ?>
+    <?= form_hidden('expected_quantity', $initial) ?>
+    <input type="hidden" name="count_units" value="">
+    <section class="pos-count-panel" data-pos-unit-count data-count="<?= esc(json_encode($countData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'attr') ?>">
+        <header class="pos-count-product">
+            <h3><?= esc($item_info->name) ?></h3>
+            <div class="pos-count-meta">
+                <?php if (!empty($item_info->item_number)): ?><bdi><?= esc($item_info->item_number) ?></bdi><?php endif ?>
+                <span><?= esc($item_info->category) ?></span>
+            </div>
+        </header>
+        <?php if (count($stock_locations) > 1): ?>
+        <label class="pos-unit-field">
+            <span><?= esc(lang('Items.stock_location')) ?></span>
+            <?= form_dropdown('stock_location', $stock_locations, $stock_location, ['class' => 'form-control']) ?>
+        </label>
+        <?php else: ?>
+            <input type="hidden" name="stock_location" value="<?= esc((string) $stock_location, 'attr') ?>">
+            <span class="pos-unit-help"><?= esc(lang('Items.stock_location')) ?>: <?= esc((string) ($stock_locations[$stock_location] ?? current($stock_locations))) ?></span>
+        <?php endif ?>
+        <div class="pos-count-card">
+            <span><?= esc(lang('ItemUnits.current')) ?></span>
+            <strong data-count-current><?= esc(ItemUnitProfile::displayQuantity($initial, $profile, (string) $item_info->receiving_quantity)) ?></strong>
+            <?php if ($primary): ?><small class="pos-unit-help"><?= esc(lang('ItemUnits.equivalent')) ?></small><?php endif ?>
+        </div>
+        <section class="pos-count-section" aria-labelledby="pos-count-heading">
+            <h4 class="pos-count-title" id="pos-count-heading"><?= esc(lang('ItemUnits.actual')) ?></h4>
+            <p class="pos-unit-help"><?= esc(lang($primary ? 'ItemUnits.count_help' : 'ItemUnits.count_base_only')) ?></p>
+            <?php if ($primary): ?>
+                <div class="pos-count-inputs">
+                    <label class="pos-unit-field">
+                        <span><?= esc(lang('ItemUnits.packs')) ?> · <?= esc($primary['label']) ?></span>
+                        <input type="text" inputmode="numeric" autocomplete="off" class="form-control" data-count-packs placeholder="0">
+                        <small class="pos-unit-help">1 <?= esc($primary['label']) ?> = <?= esc(ItemUnitMath::compact((string) $primary['factor'])) ?> <?= esc($baseLabel) ?></small>
+                    </label>
+                    <label class="pos-unit-field">
+                        <span><?= esc(lang('ItemUnits.loose')) ?> · <?= esc($baseLabel) ?></span>
+                        <input type="text" inputmode="decimal" autocomplete="off" class="form-control" data-count-loose placeholder="0">
+                    </label>
                 </div>
+                <input type="hidden" name="counted_quantity" id="counted_quantity" value="">
+            <?php else: ?>
+                <label class="pos-unit-field">
+                    <span><?= esc(lang('InventoryControl.counted')) ?> (<?= esc($baseLabel) ?>)</span>
+                    <input type="text" inputmode="decimal" name="counted_quantity" id="counted_quantity" autocomplete="off" class="form-control" required>
+                </label>
+            <?php endif ?>
+            <div class="pos-count-preview" aria-live="polite">
+                <div><span><?= esc(lang('ItemUnits.total')) ?></span><strong data-count-total>—</strong></div>
+                <div><span><?= esc(lang('ItemUnits.difference')) ?></span><strong data-count-delta>—</strong></div>
             </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.name'), 'name', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <?= form_input([
-                    'name'     => 'name',
-                    'id'       => 'name',
-                    'class'    => 'form-control input-sm',
-                    'disabled' => '',
-                    'value'    => $item_info->name
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <div class="input-group">
-                    <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-tag"></span></span>
-                    <?= form_input([
-                        'name'     => 'category',
-                        'id'       => 'category',
-                        'class'    => 'form-control input-sm',
-                        'disabled' => '',
-                        'value'    => $item_info->category
-                    ]) ?>
-                </div>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.stock_location'), 'stock_location', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <?= form_dropdown('stock_location', $stock_locations, $stock_location, ['onchange' => 'fill_quantity(this.value)', 'class' => 'form-control']) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.current_quantity'), 'quantity', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-4">
-                <?= form_input([
-                    'name'     => 'quantity',
-                    'id'       => 'quantity',
-                    'class'    => 'form-control input-sm',
-                    'disabled' => '',
-                    'value'    => to_quantity_decimals($item_quantities[$stock_location] ?? current($item_quantities))
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('InventoryControl.counted'), 'quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-4">
-                <?= form_input([
-                    'name'  => 'counted_quantity',
-                    'id'    => 'counted_quantity',
-                    'class' => 'form-control input-sm'
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.inventory_comments'), 'description', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <?= form_textarea([
-                    'name'  => 'trans_comment',
-                    'id'    => 'trans_comment',
-                    'class' => 'form-control input-sm'
-                ]) ?>
-            </div>
-        </div>
-
-    </fieldset>
+            <p class="pos-unit-error" data-count-error hidden role="alert"><?= esc(lang('ItemUnits.invalid_quantity')) ?></p>
+        </section>
+        <label class="pos-unit-field">
+            <span><?= esc(lang('ItemUnits.reason')) ?></span>
+            <textarea name="trans_comment" id="trans_comment" class="form-control" maxlength="250" required rows="2"></textarea>
+        </label>
+        <ul id="error_message_box" class="error_message_box"></ul>
+    </section>
 <?= form_close() ?>
 
 <script type="text/javascript">
-    // Validation and submit handling
+    window.PosItemUnits && window.PosItemUnits.mountAll();
     $(document).ready(function() {
-        $('#item_form').validate($.extend({
+        const form = $('#item_form');
+        form.validate($.extend({
             submitHandler: function(form) {
+                const panel = form.querySelector('[data-pos-unit-count]');
+                if (!panel.posValidateCount || !panel.posValidateCount()) { setTimeout(() => $('#submit').prop('disabled', false).css('opacity',1),0); return false; }
                 $(form).ajaxSubmit({
                     success: function(response) {
-                        dialog_support.hide();
+                        if (response.success) dialog_support.hide();
                         table_support.handle_submit("<?= esc($controller_name) ?>", response);
+                    },
+                    error: function(xhr) {
+                        const response = xhr.responseJSON || {success:false, message:form.dataset.countFailure};
+                        const error = form.querySelector('[data-count-error]');
+                        error.textContent = response.message || "<?= esc(lang('InventoryControl.blocked'), 'js') ?>";
+                        error.hidden = false;
+                        $('#submit').prop('disabled',false).css('opacity',1);
                     },
                     dataType: 'json'
                 });
             },
-
             errorLabelContainer: '#error_message_box',
-
-            rules: {
-                counted_quantity: {
-                    required: true,
-                    number: true,
-                    min: 0
-                },
-                trans_comment: { required: true, maxlength: 250 }
-            },
-
-            messages: {
-                counted_quantity: {
-                    required: "<?= lang('Items.quantity_required') ?>",
-                    number: "<?= lang('Items.quantity_number') ?>"
-                }
-            }
+            rules: { trans_comment: { required: true, maxlength: 250 } }
         }, form_support.error));
     });
-
-    function fill_quantity(val) {
-        const item_quantities = <?= json_encode(esc($item_quantities, 'raw')) ?>;
-        document.getElementById('expected_quantity').value = item_quantities[val];
-        document.getElementById('quantity').value = parseFloat(item_quantities[val]).toFixed(<?= quantity_decimals() ?>);
-    }
 </script>

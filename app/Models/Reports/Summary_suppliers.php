@@ -26,7 +26,7 @@ class Summary_suppliers extends Summary_report
 
         $builder->select('
                 MAX(CONCAT(supplier_c.company_name, " (", supplier_p.first_name, " ", supplier_p.last_name, ")")) AS supplier,
-                SUM(sales_items.quantity_purchased) AS quantity_purchased
+                SUM(COALESCE(sales_items.base_quantity,sales_items.quantity_purchased)) AS quantity_purchased
         ');
     }
 

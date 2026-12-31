@@ -105,47 +105,66 @@ final class ReceiptPrint
 
     public static function sale(array $data, array $settings, array $tenders, ?array $receivable, ?array $return): array
     {
-        $isReturn = !empty($data['receipt_is_return']);
+        $isReturn  = !empty($data['receipt_is_return']);
         $financial = self::saleSettlement($tenders, $receivable);
-        $due = $financial['due'];
-        $credit = !$isReturn && bccomp($due, '0', 4) > 0;
-        $template = $data['receipt_template_view'] ?? 'receipt_default';
-        $compact = $template === 'receipt_58mm';
-        $short = $template === 'receipt_short';
-        $money = static fn ($value): string => to_currency_no_money((string) $value);
-        $currency = trim((string) ($settings['currency_code'] ?? '')) ?: (string) ($settings['currency_symbol'] ?? '');
-        $title = $isReturn ? self::label('return_receipt') : lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt');
-        $meta = [[lang('Sales.id'), (string) $data['sale_id']], [lang('Sales.date'), (string) $data['transaction_time']]];
-        if (!empty($data['customer'])) $meta[] = [lang('Customers.customer'), self::plain((string) $data['customer'])];
-        if (!empty($data['invoice_number'])) $meta[] = [lang('Sales.invoice_number'), self::plain((string) $data['invoice_number'])];
-        if ($isReturn && !empty($return['original_sale_id'])) $meta[] = [lang('Receivables.original_receipt'), 'POS ' . $return['original_sale_id']];
-        $meta[] = [lang('Employees.employee'), self::plain((string) ($data['employee'] ?? ''))];
-        $rows = [];
-        $qty = '0';
+        $due       = $financial['due'];
+        $credit    = !$isReturn && bccomp($due, '0', 4) > 0;
+        $template  = $data['receipt_template_view'] ?? 'receipt_default';
+        $compact   = $template === 'receipt_58mm';
+        $short     = $template === 'receipt_short';
+        $money     = static fn ($value): string => to_currency_no_money((string) $value);
+        $currency  = trim((string) ($settings['currency_code'] ?? '')) ?: (string) ($settings['currency_symbol'] ?? '');
+        $title     = $isReturn ? self::label('return_receipt') : lang($credit ? 'SalesCheckout.credit_receipt' : 'SalesCheckout.thermal_sale_receipt');
+        $meta      = [[lang('Sales.id'), (string) $data['sale_id']], [lang('Sales.date'), (string) $data['transaction_time']]];
+        if (!empty($data['customer'])) {
+            $meta[] = [lang('Customers.customer'), self::plain((string) $data['customer'])];
+        }
+        if (!empty($data['invoice_number'])) {
+            $meta[] = [lang('Sales.invoice_number'), self::plain((string) $data['invoice_number'])];
+        }
+        if ($isReturn && !empty($return['original_sale_id'])) {
+            $meta[] = [lang('Receivables.original_receipt'), 'POS ' . $return['original_sale_id']];
+        }
+        $meta[]       = [lang('Employees.employee'), self::plain((string) ($data['employee'] ?? ''))];
+        $rows         = [];
+        $qty          = '0';
         $showDiscount = !$isReturn && !empty($settings['receipt_show_total_discount']);
+
         foreach ($data['cart'] as $item) {
-            if (!$compact && !$short && (int) ($item['print_option'] ?? PRINT_YES) !== PRINT_YES) continue;
+            if (!$compact && !$short && (int) ($item['print_option'] ?? PRINT_YES) !== PRINT_YES) {
+                continue;
+            }
             $name = self::plain(trim($item['name'] . ' ' . ($item['attribute_values'] ?? '')));
             // A customer's receipt shows the product name and selected attributes,
             // not internal item/catalog descriptions (including demo notes).
-            if (!empty($settings['receipt_show_serialnumber']) && !empty($item['serialnumber'])) $name .= "\n" . self::plain($item['serialnumber']);
-            if (!empty($settings['receipt_show_tax_ind']) && !empty($item['taxed_flag'])) $name .= ' ' . $item['taxed_flag'];
+            if (!empty($settings['receipt_show_serialnumber']) && !empty($item['serialnumber'])) {
+                $name .= "\n" . self::plain($item['serialnumber']);
+            }
+            if (!empty($settings['receipt_show_tax_ind']) && !empty($item['taxed_flag'])) {
+                $name .= ' ' . $item['taxed_flag'];
+            }
             if (bccomp((string) ($item['discount'] ?? '0'), '0', 4) > 0) {
                 $name .= "\n" . lang('Sales.discount') . ' ' . ((int) $item['discount_type'] === FIXED
                     ? $money($item['discount']) : to_decimals((string) $item['discount']) . '%');
-                if ($showDiscount) $name .= ' · ' . lang('Sales.total') . ' ' . $money($item['discounted_total']);
+                if ($showDiscount) {
+                    $name .= ' · ' . lang('Sales.total') . ' ' . $money($item['discounted_total']);
+                }
             }
-            $qty = bcadd($qty, (string) $item['quantity'], 4);
+            $qty   = bcadd($qty, (string) $item['quantity'], 4);
             $total = $money($item[$showDiscount ? 'total' : 'discounted_total']);
-            $row = [$name, to_quantity_decimals((string) $item['quantity'])];
-            if (!$short) $row[] = $money($item['price']);
-            $row[] = $total;
+            $row   = [$name, isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['quantity']) : to_quantity_decimals((string) $item['quantity'])];
+            if (!$short) {
+                $row[] = $money($item['price']);
+            }
+            $row[]  = $total;
             $rows[] = $row;
         }
         $columns = [lang('SalesCheckout.thermal_item'), lang('Sales.quantity')];
-        if (!$short) $columns[] = lang('Items.unit_price');
+        if (!$short) {
+            $columns[] = lang('Items.unit_price');
+        }
         $columns[] = lang('Sales.total');
-        $summary = [[lang('SalesCheckout.thermal_quantity_total'), to_quantity_decimals($qty)]];
+        $summary   = [[lang('SalesCheckout.thermal_quantity_total'), to_quantity_decimals($qty)]];
         if ($showDiscount && bccomp((string) ($data['discount'] ?? '0'), '0', 4) > 0) {
             $summary[] = [lang('Sales.sub_total'), $money($data['prediscount_subtotal'])];
             $summary[] = [lang('Sales.discount'), $money(bcsub('0', (string) $data['discount'], 4))];

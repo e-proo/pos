@@ -32,7 +32,7 @@ class PurchaseCurrencyInvoice extends Model
     public function printLines(int $invoiceId): array
     {
         return $this->db->table('purchase_currency_invoice_lines AS l')
-            ->select('l.*, item.name AS item_name, location.location_name, r.quantity_purchased, r.receiving_quantity, q.quick_receipt_id, rev.reversed_at AS allocation_reversed_at, rev.credit_reference AS allocation_credit_reference')
+            ->select('l.*, item.name AS item_name, location.location_name, r.quantity_purchased, r.receiving_quantity, r.unit_label, q.quick_receipt_id, rev.reversed_at AS allocation_reversed_at, rev.credit_reference AS allocation_credit_reference')
             ->join('purchase_currency_invoices AS i', 'i.invoice_id = l.invoice_id')
             ->join('items AS item', 'item.item_id = l.item_id', 'left')
             ->join('stock_locations AS location', 'location.location_id = l.location_id', 'left')
@@ -43,25 +43,27 @@ class PurchaseCurrencyInvoice extends Model
     }
 
     /** Last posted ordinary invoice for the same supplier, SKU, currency and purchase pack. */
-    public function lastUnitPrices(int $supplierId, array $items): array
+    public function lastUnitPrices(int $supplierId, array $items, bool $measure = false): array
     {
         if ($supplierId <= 0 || $items === []) {
             return [];
         }
         $latest = $this->db->table('purchase_currency_invoice_lines l')
-            ->select('l.item_id, i.currency_code, COALESCE(NULLIF(r.receiving_quantity, 0), 1) AS factor, l.original_unit_price', false)
+            ->select('l.item_id, i.currency_code, COALESCE(NULLIF(r.receiving_quantity, 0), 1) AS factor, l.original_unit_price, l.original_measure_price', false)
             ->select('ROW_NUMBER() OVER (PARTITION BY l.item_id, i.currency_code, COALESCE(NULLIF(r.receiving_quantity, 0), 1) ORDER BY i.invoice_date DESC, i.invoice_id DESC, l.line_id DESC) AS price_rank', false)
             ->join('purchase_currency_invoices i', 'i.invoice_id = l.invoice_id')
             ->join('receivings_items r', 'r.receiving_id = i.receiving_id AND r.line = l.receipt_line AND r.item_id = l.item_id')
             ->where('i.supplier_id', $supplierId)->where('i.status', 'posted')->whereIn('i.currency_code', ['SAR', 'USD'])
             ->whereIn('l.item_id', $items);
         $result = [];
+
         foreach ($this->db->newQuery()->fromSubquery($latest, 'prices')->where('price_rank', 1)->get()->getResultArray() as $row) {
             $factor = rtrim(rtrim((string) $row['factor'], '0'), '.');
             if (!str_contains((string) $row['factor'], '.')) {
                 $factor = (string) $row['factor'];
             }
-            $result[(int) $row['item_id']][$row['currency_code']][$factor] = rtrim(rtrim($row['original_unit_price'], '0'), '.');
+            $amount                                                        = $measure ? ($row['original_measure_price'] ?? bcmul($row['original_unit_price'], $factor, 8)) : $row['original_unit_price'];
+            $result[(int) $row['item_id']][$row['currency_code']][$factor] = rtrim(rtrim($amount, '0'), '.');
         }
 
         return $result;

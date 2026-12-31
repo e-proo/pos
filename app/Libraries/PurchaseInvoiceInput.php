@@ -85,17 +85,29 @@ final class PurchaseInvoiceInput
     /**
      * The posted cart remains the authority for stock quantities. Invoice entries are canonical original-currency strings.
      */
-    public static function buildLine(string $baseQuantity, mixed $unitPrice, mixed $discount, mixed $discountType, mixed $charges, array $quote): array
+    public static function buildLine(string $baseQuantity, mixed $unitPrice, mixed $discount, mixed $discountType, mixed $charges, array $quote, ?string $enteredQuantity = null, ?string $factor = null): array
     {
         $quantity = self::amount($baseQuantity, 3, 12);
-        $price = self::amount($unitPrice, 8);
-        $off = self::amount($discount);
+        $price    = self::amount($unitPrice, 8);
+        $off      = self::amount($discount);
         $expenses = self::amount($charges);
         if (bccomp($quantity, '0', 3) <= 0 || !in_array($discountType, ['fixed', 'rate'], true)
-            || ($discountType === 'rate' && bccomp($off, '100', 4) > 0)) {
+                                           || ($discountType === 'rate' && bccomp($off, '100', 4) > 0)) {
             throw new DomainException('invalid');
         }
-        $gross = bcmul($quantity, $price, self::CALC_SCALE);
+        $measure = [];
+        if ($enteredQuantity !== null && $factor !== null) {
+            $enteredQuantity = self::amount($enteredQuantity, 3, 12);
+            $factor          = self::amount($factor, 3, 12);
+            if (bccomp($factor, '0', 3) <= 0 || bccomp(bcmul($enteredQuantity, $factor, 6), $quantity, 6) !== 0) {
+                throw new DomainException('invalid');
+            }
+            $measure = ['original_measure_price' => $price, 'original_measure_quantity' => $enteredQuantity, 'original_measure_factor' => $factor];
+            $gross   = bcmul($enteredQuantity, $price, self::CALC_SCALE);
+            $price   = bcdiv($price, $factor, 8);
+        } else {
+            $gross = bcmul($quantity, $price, self::CALC_SCALE);
+        }
         $deduction = $discountType === 'rate'
             ? bcdiv(bcmul($gross, $off, self::CALC_SCALE + 2), '100', self::CALC_SCALE)
             : $off;
@@ -119,6 +131,6 @@ final class PurchaseInvoiceInput
             'original_line_total' => $originalTotal,
             'historical_yer_total' => $yerTotal,
             'historical_yer_unit_cost' => PurchaseFx::toYer($yerUnit, 'YER', '1'),
-        ];
+        ] + $measure;
     }
 }

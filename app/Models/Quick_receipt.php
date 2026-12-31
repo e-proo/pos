@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\ItemUnitMath;
 use App\Libraries\PurchaseInvoiceInput;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Model;
@@ -55,12 +56,20 @@ class Quick_receipt extends Model
             if (!$this->activeSupplier($supplierId)) {
                 throw new DomainException('invalid');
             }
+            if (model(Item::class)->lockInventoryItem($itemId) === null) {
+                throw new DomainException('invalid');
+            }
             $item = model(Item::class)->getInfo($itemId);
             if ((int) ($item->item_id ?? 0) !== $itemId || (int) $item->stock_type !== HAS_STOCK || (int) $item->deleted !== 0) {
                 throw new DomainException('invalid');
             }
 
-            $factor = (string) $item->receiving_quantity;
+            $profile  = model(ItemUnitProfile::class)->forItem($itemId, true);
+            $snapshot = $profile ? ItemUnitProfile::snapshot($profile, $profile['purchase_key']) : null;
+            if ($snapshot && ItemUnitMath::selectedQuantity($units, $snapshot) === '0.000') {
+                throw new DomainException('invalid_quantity');
+            }
+            $factor = $snapshot['factor'] ?? (string) $item->receiving_quantity;
             if (bccomp($factor, '0', 3) < 0) {
                 throw new DomainException('invalid');
             }
@@ -76,12 +85,12 @@ class Quick_receipt extends Model
 
             $builder = $this->db->table($this->table);
             $this->assertWrite($builder->set([
-                'supplier_id' => $supplierId, 'item_id' => $itemId, 'location_id' => $locationId,
-                'receiving_reference' => $reference, 'units_received' => $units, 'pack_factor' => $factor,
-                'base_quantity' => bcadd($exact, '0', 3), 'base_unit' => mb_substr(trim((string) $item->pack_name), 0, 32),
+                'supplier_id'           => $supplierId, 'item_id' => $itemId, 'location_id' => $locationId,
+                'receiving_reference'   => $reference, 'units_received' => $units, 'pack_factor' => $factor,
+                'base_quantity'         => bcadd($exact, '0', 3), 'base_unit' => $profile ? ItemUnitProfile::baseLabel($profile) : mb_substr(trim((string) $item->pack_name), 0, 32),
                 'provisional_unit_cost' => $provisionalCost, 'state' => 'draft', 'effective_at' => $effectiveAt,
-                'recorded_at' => date('Y-m-d H:i:s'), 'recorded_by' => $employeeId,
-            ])->updateFields(['receiving_reference' => new RawSql('receiving_reference')])->upsert() !== false);
+                'recorded_at'           => date('Y-m-d H:i:s'), 'recorded_by' => $employeeId,
+            ] + ItemUnitProfile::snapshotColumns($snapshot))->updateFields(['receiving_reference' => new RawSql('receiving_reference')])->upsert() !== false);
 
             // An identical supplier reference racing this request may have won; never overwrite it.
             $query = $this->db->table($this->table)->where('supplier_id', $supplierId)

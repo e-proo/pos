@@ -73,7 +73,7 @@
                     'id'       => 'quantity',
                     'class'    => 'form-control input-sm',
                     'disabled' => '',
-                    'value'    => to_quantity_decimals((string) $initial_quantity)
+                    'value'    => $quantity_displays[$stock_location] ?? to_quantity_decimals((string) $initial_quantity),
                 ]) ?>
             </div>
         </div>
@@ -107,7 +107,8 @@
         const formattedQuantity = quantity === undefined || quantity === null || quantity === '' || quantity === false
             ? 0
             : parseFloat(quantity);
-        document.getElementById("quantity").value = formattedQuantity.toFixed(<?= quantity_decimals() ?>);
+        const displays = <?= json_encode($quantity_displays ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        document.getElementById("quantity").value = displays[location_id] ?? formattedQuantity.toFixed(<?= quantity_decimals() ?>);
 
         const inventory_data = <?= json_encode(esc($inventory_data, 'raw')) ?>;
         const employee_data = <?= json_encode(esc($employee_names, 'raw')) ?>;
@@ -135,7 +136,7 @@
                 tr.appendChild(td);
 
                 td = document.createElement('td');
-                td.appendChild(document.createTextNode(parseFloat(data['trans_inventory']).toFixed(<?= quantity_decimals() ?>)));
+                td.appendChild(document.createTextNode(parseFloat(data['trans_inventory']).toFixed(<?= $measured_stock ? 3 : quantity_decimals() ?>)));
                 td.setAttribute("style", "text-align: center");
                 tr.appendChild(td);
 

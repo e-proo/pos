@@ -58,6 +58,9 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <script src="<?= esc(base_url('js/pos-tables.js'), 'attr') ?>" defer></script>
     <?php endif; ?>
 
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-item-units.css'), 'attr') ?>">
+    <script src="<?= esc(base_url('js/pos-item-units.js'), 'attr') ?>" defer></script>
+
     <?php if ($rtl): ?>
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>

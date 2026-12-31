@@ -1,19 +1,20 @@
 <?php
+use App\Libraries\ItemUnitMath;
 use App\Libraries\ReceiptPrint;
 
 /**
  * @var string $transaction_time
- * @var int $sale_id
+ * @var int    $sale_id
  * @var string $employee
- * @var float $discount
- * @var array $cart
- * @var float $subtotal
- * @var array $taxes
- * @var float $total
- * @var array $payments
- * @var float $amount_change
+ * @var float  $discount
+ * @var array  $cart
+ * @var float  $subtotal
+ * @var array  $taxes
+ * @var float  $total
+ * @var array  $payments
+ * @var float  $amount_change
  * @var string $barcode
- * @var array $config
+ * @var array  $config
  */
 ?>
 
@@ -54,7 +55,7 @@ use App\Libraries\ReceiptPrint;
         <?php foreach ($cart as $line => $item) { ?>
             <tr>
                 <td><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
-                <td><?= to_quantity_decimals($item['quantity']) ?></td>
+                <td><?= (isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['quantity']) : to_quantity_decimals($item['quantity'])) ?></td>
                 <td class="total-value"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
             </tr>
             <tr>

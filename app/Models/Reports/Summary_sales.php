@@ -27,7 +27,7 @@ class Summary_sales extends Summary_report
 
         $builder->select('
                 DATE(sales.sale_time) AS sale_date,
-                SUM(sales_items.quantity_purchased) AS quantity_purchased,
+                SUM(COALESCE(sales_items.base_quantity,sales_items.quantity_purchased)) AS quantity_purchased,
                 COUNT(DISTINCT sales.sale_id) AS sales
         ');
     }

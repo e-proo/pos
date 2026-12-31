@@ -2,15 +2,17 @@
 
 namespace app\Libraries;
 
+use App\Libraries\ItemUnitMath;
 use App\Models\Attribute;
 use App\Models\Item;
 use App\Models\Item_kit_items;
 use App\Models\Item_quantity;
+use App\Models\ItemUnitProfile;
 use App\Models\Receiving;
 use App\Models\Stock_location;
-
 use CodeIgniter\Session\Session;
 use Config\OSPOS;
+use DomainException;
 
 /**
  * Receiving library
@@ -187,39 +189,56 @@ class Receiving_lib
         $this->session->remove('recv_stock_destination');
     }
 
-    public function add_item(string $itemId, int $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false): bool
+    public function add_item(string $itemId, float $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false, ?array $unitSnapshot = null): bool
     {
-        $config = config(OSPOS::class)->settings;
-        $itemInfo = $this->item->get_info_by_id_or_number($itemId, $includeDeleted);
+        $config   = config(OSPOS::class)->settings;
+        $itemInfo = $unitSnapshot !== null ? $this->item->getInfo((int) $itemId) : $this->item->get_info_by_id_or_number($itemId, $includeDeleted);
 
-        if (empty($itemInfo)) {
+        if (empty($itemInfo) || empty($itemInfo->item_id) || (!$includeDeleted && !empty($itemInfo->deleted))) {
             return false;
+        }
+        if ($unitSnapshot === null && $receivingId === null && !$includeDeleted) {
+            $profile = model(ItemUnitProfile::class)->forItem((int) $itemInfo->item_id);
+            if ($profile) {
+                $unitSnapshot = ItemUnitProfile::snapshot($profile, $profile['purchase_key']);
+            }
+        }
+        if ($unitSnapshot !== null) {
+            try {
+                ItemUnitMath::selectedQuantity(number_format($quantity, 3, '.', ''), $unitSnapshot, true);
+            } catch (DomainException) {
+                return false;
+            }
+            $receivingQuantity = (float) $unitSnapshot['factor'];
         }
 
         $itemId = $itemInfo->item_id;
-        $items = $this->get_cart();
+        $items  = $this->get_cart();
 
-        $maxKey = 0;
+        $maxKey            = 0;
         $itemAlreadyInSale = false;
-        $updateKey = 0;
+        $updateKey         = 0;
 
         foreach ($items as $item) {
             if ($maxKey <= $item['line']) {
                 $maxKey = $item['line'];
             }
 
-            if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation) {
+            if ((int) $item['item_id'] === (int) $itemId && (int) $item['item_location'] === (int) $itemLocation && ($item['unit_snapshot'] ?? null) === $unitSnapshot && $receivingId === null) {
                 $itemAlreadyInSale = true;
-                $updateKey = $item['line'];
+                $updateKey         = $item['line'];
             }
         }
 
         $insertKey = $maxKey + 1;
-        $itemInfo = $this->item->getInfo((int) $itemId);
+        $itemInfo  = $this->item->getInfo((int) $itemId);
 
-        $price = $price != null ? $price : $itemInfo->cost_price;
+        $price     = $price ?: $itemInfo->cost_price;
+        $packPrice = $unitSnapshot === null ? null : bcmul(number_format((float) $price, 8, '.', ''), $unitSnapshot['factor'], 8);
 
-        if ($config['multi_pack_enabled']) {
+        if ($unitSnapshot !== null) {
+            $itemInfo->name .= ' · ' . $unitSnapshot['label'];
+        } elseif ($config['multi_pack_enabled']) {
             $itemInfo->name .= NAME_SEPARATOR . $itemInfo->pack_name;
         }
 
@@ -257,15 +276,25 @@ class Receiving_lib
                 'discount_type'              => $discountType,
                 'in_stock'                   => $this->item_quantity->get_item_quantity((int) $itemId, $itemLocation)->quantity,
                 'price'                      => $price,
+                'unit_snapshot'              => $unitSnapshot,
+                'pack_price'                 => $packPrice,
                 'receiving_quantity'         => $receivingQuantity,
                 'receiving_quantity_choices' => $receivingQuantityChoices,
-                'total'                      => $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity)
-            ]
+                'total'                      => $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity, $packPrice),
+            ],
         ];
 
         if ($itemAlreadyInSale) {
+            if ($unitSnapshot !== null) {
+                try {
+                    ItemUnitMath::selectedQuantity(number_format($items[$updateKey]['quantity'] + $quantity, 3, '.', ''), $unitSnapshot, true);
+                } catch (DomainException) {
+                    return false;
+                }
+            }
             $items[$updateKey]['quantity'] += $quantity;
-            $items[$updateKey]['total'] = $this->get_item_total($items[$updateKey]['quantity'], $price, $discount, $discountType, $items[$updateKey]['receiving_quantity']);
+            $existing                   = $items[$updateKey];
+            $items[$updateKey]['total'] = $this->get_item_total($existing['quantity'], $existing['price'], $existing['discount'], $existing['discount_type'], $existing['receiving_quantity'], $existing['pack_price'] ?? null);
         } else {
             $items += $item;
         }
@@ -280,19 +309,32 @@ class Receiving_lib
         $items = $this->get_cart();
         if (isset($items[$line])) {
             $line = &$items[$line];
-            $line['description'] = $description;
-            $line['serialnumber'] = $serialnumber;
-            $line['quantity'] = $quantity;
+            if (isset($line['unit_snapshot'])) {
+                try {
+                    ItemUnitMath::selectedQuantity(number_format($quantity, 3, '.', ''), $line['unit_snapshot'], true);
+                } catch (DomainException) {
+                    return false;
+                }
+                $receivingQuantity  = (float) $line['unit_snapshot']['factor'];
+                $line['pack_price'] = number_format($price, 8, '.', '');
+                $price              = (float) bcdiv($line['pack_price'], $line['unit_snapshot']['factor'], 8);
+            }
+            unset($line['unit_historical_total']);
+            $line['description']        = $description;
+            $line['serialnumber']       = $serialnumber;
+            $line['quantity']           = $quantity;
             $line['receiving_quantity'] = $receivingQuantity;
-            $line['discount'] = $discount;
+            $line['discount']           = $discount;
 
-            if (!is_null($discountType)) {
+            if (null !== $discountType) {
                 $line['discount_type'] = $discountType;
             }
 
             $line['price'] = $price;
-            $line['total'] = $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity);
+            $line['total'] = $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity, $line['pack_price'] ?? null);
             $this->set_cart($items);
+
+            return true;
         }
 
         return false;
@@ -324,7 +366,16 @@ class Receiving_lib
         $this->clear_comment();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true, ItemUnitProfile::storedSnapshot($row));
+            if (isset($row->unit_key)) {
+                $cart                      = $this->get_cart();
+                $last                      = array_key_last($cart);
+                $cart[$last]['pack_price'] = $row->unit_purchase_price;
+                if (isset($row->unit_line_total)) {
+                    $cart[$last]['unit_historical_total'] = bcsub('0', $row->unit_line_total, 4);
+                    $cart[$last]['total']                 = $cart[$last]['unit_historical_total'];
+                } $this->set_cart($cart);
+            }
         }
 
         $this->set_supplier($this->receiving->get_supplier($receivingId)->person_id);
@@ -347,7 +398,16 @@ class Receiving_lib
         $this->remove_supplier();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true, ItemUnitProfile::storedSnapshot($row));
+            if (isset($row->unit_key)) {
+                $cart                      = $this->get_cart();
+                $last                      = array_key_last($cart);
+                $cart[$last]['pack_price'] = $row->unit_purchase_price;
+                if (isset($row->unit_line_total)) {
+                    $cart[$last]['unit_historical_total'] = $row->unit_line_total;
+                    $cart[$last]['total']                 = $row->unit_line_total;
+                } $this->set_cart($cart);
+            }
         }
 
         $this->set_supplier((int) $this->receiving->get_supplier($receivingId)->person_id);
@@ -363,15 +423,15 @@ class Receiving_lib
         $this->clear_reference();
     }
 
-    public function get_item_total(float $quantity, float $price, float $discount, ?int $discountType, float $receivingQuantity): string
+    public function get_item_total(float $quantity, float $price, float $discount, ?int $discountType, float $receivingQuantity, ?string $packPrice = null): string
     {
-        $extended_quantity = bcmul($quantity, $receivingQuantity === 0.0 ? 1.0 : $receivingQuantity);
-        $total = bcmul($extended_quantity, $price);
-        $discount_amount = $discount;
+        $extended_quantity = $packPrice === null ? bcmul($quantity, $receivingQuantity === 0.0 ? 1.0 : $receivingQuantity) : (string) $quantity;
+        $total             = bcmul($extended_quantity, $packPrice ?? (string) $price);
+        $discount_amount   = $discount;
 
         if ($discountType == PERCENT) {
             $discount_fraction = bcdiv($discount, 100);
-            $discount_amount = bcmul($total, $discount_fraction);
+            $discount_amount   = bcmul($total, $discount_fraction);
         }
 
         return bcsub($total, $discount_amount);
@@ -381,7 +441,7 @@ class Receiving_lib
     {
         $total = 0;
         foreach ($this->get_cart() as $item) {
-            $total = bcadd($total, $this->get_item_total(($item['quantity']), $item['price'], $item['discount'], $item['discount_type'], $item['receiving_quantity']));
+            $total = bcadd($total, $item['unit_historical_total'] ?? $this->get_item_total(($item['quantity']), $item['price'], $item['discount'], $item['discount_type'], $item['receiving_quantity'], $item['pack_price'] ?? null));
         }
 
         return $total;

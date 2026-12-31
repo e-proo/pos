@@ -2005,7 +2005,7 @@ class Reports extends Secure_Controller
                 'item_name'         => $row['name'],
                 'item_number'       => $row['item_number'],
                 'category'          => $row['category'],
-                'quantity'          => to_quantity_decimals($row['quantity']),
+                'quantity'          => $row['quantity_display'] ?? to_quantity_decimals($row['quantity']),
                 'low_sell_quantity' => to_quantity_decimals($row['low_sell_quantity']),
                 'reorder_level'     => to_quantity_decimals($row['reorder_level']),
                 'location_name'     => $row['location_name'],

@@ -79,7 +79,7 @@ window.PosPurchasePreview = {
                 row.querySelector('[data-purchase-cart-total]').hidden = !isForeign;
                 if (isForeign && reference.value && state.get(row).undo === null) {
                     state.get(row).undo = base.value;
-                    base.value = reference.value.replace('.', review.dataset.decimal || '.');
+                    base.value = (row.dataset.purchaseMeasured === '1' ? String(Number(reference.value)*Number(row.dataset.purchaseFactor||1)) : reference.value).replace('.', review.dataset.decimal || '.');
                 }
                 if (!isForeign || !reference.value) hideApplied(row);
             }
@@ -112,9 +112,10 @@ window.PosPurchasePreview = {
                 }
                 if (!reference.value) hideApplied(row);
                 const comparison = row.querySelector('[data-purchase-comparison]');
-                comparison.querySelector('[data-purchase-cart-cost]').textContent = money(line.new);
+                comparison.querySelector('[data-purchase-cart-cost]').textContent = money(line.new_display ?? line.new);
                 comparison.dataset.value = line.new;
-                comparison.hidden = !!reference.value || Number(number(base.value)) === Number(line.new);
+                comparison.dataset.display = line.new_display ?? line.new;
+                comparison.hidden = !!reference.value || Number(number(base.value)) === Number(line.new_display ?? line.new);
             }
             status.textContent = review.dataset.rateLabel + ': ' + isolate(`1 ${data.currency} = ${money(data.rate)} · ${data.date}`);
             summary.textContent = complete
@@ -201,7 +202,7 @@ window.PosPurchasePreview = {
                 const value = row.querySelector('[data-purchase-comparison]').dataset.value;
                 if (!foreign() || !value || root.querySelector('#historical_effective_date')?.value) return;
                 state.get(row).undo = base.value;
-                base.value = value.replace('.', review.dataset.decimal || '.');
+                base.value = (row.querySelector('[data-purchase-comparison]').dataset.display || value).replace('.', review.dataset.decimal || '.');
                 reference.value = value;
                 row.querySelector('[data-purchase-comparison]').hidden = true;
                 flashApplied(row);

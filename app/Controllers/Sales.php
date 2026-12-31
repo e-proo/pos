@@ -2,40 +2,43 @@
 
 namespace App\Controllers;
 
-use App\Libraries\FinancialPrint;
-
-use App\Libraries\ReceivableDueDate;
-use App\Libraries\RegisterCheckout;
-use App\Libraries\ReceiptPrint;
-use App\Libraries\SaleDocumentPrint;
-use App\Libraries\SaleTenderPolicy;
-use App\Libraries\Linked_sale_return;
-
 use App\Libraries\Barcode_lib;
 use App\Libraries\Email_lib;
+use App\Libraries\FinancialPrint;
+use App\Libraries\Linked_sale_return;
+use App\Libraries\ReceiptPrint;
+use App\Libraries\ReceivableDueDate;
+use App\Libraries\RegisterCheckout;
 use App\Libraries\Sale_lib;
-use App\Models\Customer_receivable;
+use App\Libraries\SaleDocumentPrint;
+use App\Libraries\SaleTenderPolicy;
 use App\Libraries\Tax_lib;
 use App\Libraries\Token_lib;
 use App\Models\Customer;
+use App\Models\Customer_receivable;
 use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
 use App\Models\Employee;
+use App\Models\FxRetail;
 use App\Models\Giftcard;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Item;
 use App\Models\Item_kit;
-use App\Models\InventoryScopedPolicy;
+use App\Models\ItemUnitProfile;
 use App\Models\Sale;
 use App\Models\Stock_location;
-use App\Models\Tokens\Token_invoice_count;
 use App\Models\Tokens\Token_customer;
+use App\Models\Tokens\Token_invoice_count;
 use App\Models\Tokens\Token_invoice_sequence;
-use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\ResponseInterface;
-use Config\Services;
 use Config\OSPOS;
+use Config\Services;
+use DomainException;
+use InvalidArgumentException;
+use OverflowException;
 use ReflectionException;
 use stdClass;
+use Throwable;
 
 class Sales extends Secure_Controller
 {
@@ -312,6 +315,9 @@ class Sales extends Secure_Controller
         $suggestions = array_merge($suggestions, $this->item->get_search_suggestions(
             $search ?? '', ['search_custom' => false, 'is_deleted' => false], true, includeCost: $canReadCost
         ));
+        if ($this->sale_lib->get_mode() !== 'return') {
+            $suggestions = model(ItemUnitProfile::class)->suggestions($suggestions, $search ?? '');
+        }
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
@@ -654,24 +660,41 @@ class Sales extends Secure_Controller
     {
         $data = [];
 
-        $discount = $this->config['default_sales_discount'];
+        $discount      = $this->config['default_sales_discount'];
         $discount_type = $this->config['default_sales_discount_type'];
 
         // Check if any discount is assigned to the selected customer
         $customer_id = $this->sale_lib->get_customer();
         if ($customer_id != NEW_ENTRY) {
             // Load the customer discount if any
-            $customer_discount = $this->customer->getInfo($customer_id)->discount;
+            $customer_discount      = $this->customer->getInfo($customer_id)->discount;
             $customer_discount_type = $this->customer->getInfo($customer_id)->discount_type;
             if ($customer_discount != '') {
-                $discount = $customer_discount;
+                $discount      = $customer_discount;
                 $discount_type = $customer_discount_type;
             }
         }
 
         $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-        $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
-        $mode = $this->sale_lib->get_mode();
+        $mode                                     = $this->sale_lib->get_mode();
+        $unitSelection                            = null;
+        if ($mode !== 'return' && is_string($item_id_or_number_or_item_kit_or_receipt)) {
+            try {
+                $unitSelection = model(ItemUnitProfile::class)->resolveSelection($item_id_or_number_or_item_kit_or_receipt);
+                if ($unitSelection !== null && $this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
+                    return $this->reload(['error' => lang('ItemUnits.barcode_conflict')]);
+                }
+            } catch (DomainException $error) {
+                return $this->reload(['error' => lang('ItemUnits.' . $error->getMessage())]);
+            }
+        }
+        if ($unitSelection) {
+            $quantity                                 = '1';
+            $price                                    = null;
+            $item_id_or_number_or_item_kit_or_receipt = (string) $unitSelection['item_id'];
+        } else {
+            $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
+        }
         $quantity = ($mode == 'return') ? -$quantity : $quantity;
         $item_location = $this->sale_lib->get_sale_location();
 
@@ -684,18 +707,19 @@ class Sales extends Secure_Controller
                 || !$this->sale->isValidReceipt($item_id_or_number_or_item_kit_or_receipt)) {
                 return $this->reload(['error' => lang('LinkedReturn.receipt_required')]);
             }
-            $originalId = (int)explode(' ', trim($item_id_or_number_or_item_kit_or_receipt))[1];
+            $originalId = (int) explode(' ', trim($item_id_or_number_or_item_kit_or_receipt))[1];
             if ($this->sale->getSaleStatus($originalId) !== COMPLETED
-                || !in_array((int)$this->sale->get_sale_type($originalId), [SALE_TYPE_POS, SALE_TYPE_INVOICE], true)) {
+                || !in_array((int) $this->sale->get_sale_type($originalId), [SALE_TYPE_POS, SALE_TYPE_INVOICE], true)) {
                 return $this->reload(['error' => lang('LinkedReturn.receipt_required')]);
             }
+
             foreach ($this->sale->getSaleItems($originalId)->getResultArray() as $originalLine) {
-                if (!$this->stock_location->is_allowed_location((int)$originalLine['item_location'], 'sales')) {
+                if (!$this->stock_location->is_allowed_location((int) $originalLine['item_location'], 'sales')) {
                     return $this->reload(['error' => lang('Sales.not_authorized')]);
                 }
             }
             $this->sale_lib->return_entire_sale('POS ' . $originalId);
-        } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
+        } elseif (!$unitSelection && $this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
             // Add kit item to order if one is assigned
             $pieces = explode(' ', $item_id_or_number_or_item_kit_or_receipt);
 
@@ -732,7 +756,7 @@ class Sales extends Secure_Controller
                 $data['warning'] = $stock_warning;
             }
         } else {
-            if ($item_id_or_number_or_item_kit_or_receipt == '' || !$this->sale_lib->add_item($item_id_or_number_or_item_kit_or_receipt, $item_location, $quantity, $discount, $discount_type, PRICE_MODE_STANDARD, null, null, $price)) {
+            if ((string) $item_id_or_number_or_item_kit_or_receipt === '' || !$this->sale_lib->add_item($item_id_or_number_or_item_kit_or_receipt, $item_location, $quantity, $discount, $discount_type, PRICE_MODE_STANDARD, null, null, $price, unitSnapshot: $unitSelection['snapshot'] ?? null)) {
                 $data['error'] = lang('Sales.unable_to_add_item');
             } else {
                 $data['warning'] = $this->sale_lib->out_of_stock($item_id_or_number_or_item_kit_or_receipt, $item_location);
@@ -755,22 +779,33 @@ class Sales extends Secure_Controller
         // discounts and serial number stay in the server cart even if the display
         // currency precision or a posted hidden input changes.
         if ($this->sale_lib->is_return_mode()) {
-            $item=$this->sale_lib->get_cart()[$line]??null;
+            $item = $this->sale_lib->get_cart()[$line] ?? null;
             if (!$item || !isset($item['return_original_line'])
-                || !$this->employee->has_grant('sales_delete',$this->session->get('person_id'))
-                || !$this->validate(['quantity'=>'trim|required|decimal_locale'])) {
-                return $this->reload(['error'=>lang('LinkedReturn.invalid_review')]);
+                       || !$this->employee->has_grant('sales_delete', $this->session->get('person_id'))
+                       || !$this->validate(['quantity' => 'trim|required|decimal_locale'])) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
             }
-            $quantity=parse_decimals($this->request->getPost('quantity'),3);
-            if ($quantity === false || !is_numeric($quantity) || !is_finite((float)$quantity)
-                || abs((float)$quantity)<0.001 || abs((float)$quantity)>999999999.999
-                || abs((float)$quantity-round((float)$quantity,3))>0.00000001) {
-                return $this->reload(['error'=>lang('LinkedReturn.invalid_review')]);
+            $quantity = parse_decimals($this->request->getPost('quantity'), 3);
+            if ($quantity === false || !is_numeric($quantity) || !is_finite((float) $quantity)
+                                    || abs((float) $quantity) < 0.001 || abs((float) $quantity) > 999999999.999
+                                    || abs((float) $quantity - round((float) $quantity, 3)) > 0.00000001) {
+                return $this->reload(['error' => lang('LinkedReturn.invalid_review')]);
             }
-            $quantity=number_format(-abs((float)$quantity),3,'.','');
-            $this->sale_lib->edit_item($line,(string)$item['description'],(string)$item['serialnumber'],
-                $quantity,(string)$item['discount'],(string)$item['discount_type'],(string)$item['price'],null);
+            $quantity = number_format(-abs((float) $quantity), 3, '.', '');
+            if (!$this->sale_lib->edit_item(
+                $line,
+                (string) $item['description'],
+                (string) $item['serialnumber'],
+                $quantity,
+                (string) $item['discount'],
+                (string) $item['discount_type'],
+                (string) $item['price'],
+                null,
+            )) {
+                return $this->reload(['error' => lang('ItemUnits.sale_unit_invalid')]);
+            }
             $this->sale_lib->empty_payments();
+
             return $this->reload();
         }
 
@@ -790,14 +825,17 @@ class Sales extends Secure_Controller
         ];
 
         if ($this->validate($rules, $messages)) {
-            $description = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+            $description  = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $serialnumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $price = parse_decimals($this->request->getPost('price'));
-            $price = $price !== false ? number_format((float) $price, totals_decimals(), '.', '') : $price;
-            $quantity = parse_decimals($this->request->getPost('quantity'));
-            if ($this->sale_lib->is_return_mode() && $quantity > 0) $quantity = bcsub('0', (string)$quantity, 3);
+            $price        = parse_decimals($this->request->getPost('price'));
+            $hasMeasure   = isset($this->sale_lib->get_cart()[$line]['unit_snapshot']);
+            $price        = $price !== false ? number_format((float) $price, $hasMeasure ? 2 : totals_decimals(), '.', '') : $price;
+            $quantity     = parse_decimals($this->request->getPost('quantity'));
+            if ($this->sale_lib->is_return_mode() && $quantity > 0) {
+                $quantity = bcsub('0', (string) $quantity, 3);
+            }
             $discount_type = $this->request->getPost('discount_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $discount = $discount_type
+            $discount      = $discount_type
                 ? parse_quantity($this->request->getPost('discount'))
                 : parse_decimals($this->request->getPost('discount'));
             $discount = $discount ?: 0;
@@ -805,44 +843,50 @@ class Sales extends Secure_Controller
             // Return mode legitimately uses negative quantities for refunds
             if ($this->sale_lib->get_mode() != 'return' && $quantity < 0) {
                 $data['error'] = lang('Sales.negative_quantity_invalid');
+
                 return $this->reload($data);
             }
 
             // Business logic: discount bounds depend on discount_type and item values
             if ($discount_type == PERCENT && $discount > 100) {
                 $data['error'] = lang('Sales.discount_percent_exceeds_100');
+
                 return $this->reload($data);
             }
 
-            $precision = totals_decimals();
+            $precision = $hasMeasure ? max(2, totals_decimals()) : totals_decimals();
             if ($discount_type == FIXED && bccomp((string)$discount, bcmul((string)abs($quantity), (string)$price, $precision), $precision) > 0) {
                 $data['error'] = lang('Sales.discount_exceeds_item_total');
+
                 return $this->reload($data);
             }
 
             // sales_change_price grant is enforced server-side here; the UI-only "change_price" flag must not be trusted
             $current_price = $this->sale_lib->get_cart()[$line]['price'] ?? null;
-            $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
+            $employeeId    = $this->employee->get_logged_in_employee_info()->person_id;
             if ($current_price !== null && bccomp((string)$price, (string)$current_price, $precision) != 0 && !$this->employee->has_grant('sales_change_price', $employeeId)) {
                 $data['error'] = lang('Sales.not_authorized');
+
                 return $this->reload($data);
             }
 
-            $item_location = $this->request->getPost('location', FILTER_SANITIZE_NUMBER_INT);
+            $item_location    = $this->request->getPost('location', FILTER_SANITIZE_NUMBER_INT);
             $discounted_total = $this->request->getPost('discounted_total') != ''
                 ? parse_decimals($this->request->getPost('discounted_total') ?? '')
                 : null;
 
             if ($discounted_total !== null) {
                 $cartItem = $this->sale_lib->get_cart()[$line] ?? null;
-                if (!$cartItem || (int)$cartItem['item_type'] !== ITEM_AMOUNT_ENTRY
-                    || $discounted_total === false || !is_numeric($discounted_total)
-                    || $discounted_total < 0 || $price <= 0) {
+                if (!$cartItem || (int) $cartItem['item_type'] !== ITEM_AMOUNT_ENTRY
+                               || $discounted_total === false || !is_numeric($discounted_total)
+                               || $discounted_total < 0 || $price <= 0) {
                     return $this->reload(['error' => lang('Sales.not_authorized')]);
                 }
             }
 
-            $this->sale_lib->edit_item($line, $description, $serialnumber, $quantity, $discount, $discount_type, $price, $discounted_total);
+            if (!$this->sale_lib->edit_item($line, $description, $serialnumber, $quantity, $discount, $discount_type, $price, $discounted_total)) {
+                return $this->reload(['error' => lang('ItemUnits.sale_unit_invalid')]);
+            }
 
             $this->sale_lib->empty_payments();
 
@@ -1952,18 +1996,18 @@ class Sales extends Secure_Controller
 
         foreach ($changed as $index => $quote) {
             $line = &$cart[$index];
-            if (!$this->stock_location->is_allowed_location((int)$line['item_location'], 'sales')) {
+            if (!$this->stock_location->is_allowed_location((int) $line['item_location'], 'sales')) {
                 return $this->reload(['error' => lang('Sales.not_authorized')]);
             }
-            if ((int)$line['discount_type'] === FIXED
-                && bccomp((string)$line['discount'], bcmul(ltrim((string)$line['quantity'], '-'), $quote['unit_price'], 10), 10) > 0) {
+            if ((int) $line['discount_type'] === FIXED
+                && bccomp((string) $line['discount'], bcmul(ltrim((string) $line['quantity'], '-'), $quote['unit_price'], 10), 10) > 0) {
                 return $this->reload(['error' => lang('Sales.discount_exceeds_item_total')]);
             }
-            $line['price'] = $quote['unit_price'];
-            $line['fx_catalog_price'] = $quote['unit_price'];
+            $line['price']               = $quote['unit_price'];
+            $line['fx_catalog_price']    = $quote['base_catalog_price'] ?? $quote['unit_price'];
             $line['fx_catalog_revision'] = $quote['fx_retail_revision'];
-            $line['total'] = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int)$line['discount_type']);
-            $line['discounted_total'] = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int)$line['discount_type'], true);
+            $line['total']               = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int) $line['discount_type']);
+            $line['discounted_total']    = $this->sale_lib->get_item_total($line['quantity'], $line['price'], $line['discount'], (int) $line['discount_type'], true);
             unset($line);
         }
 

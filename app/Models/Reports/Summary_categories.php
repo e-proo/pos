@@ -26,7 +26,7 @@ class Summary_categories extends Summary_report
 
         $builder->select('
             items.category AS category,
-            SUM(sales_items.quantity_purchased) AS quantity_purchased
+            SUM(COALESCE(sales_items.base_quantity,sales_items.quantity_purchased)) AS quantity_purchased
         ');
     }
 

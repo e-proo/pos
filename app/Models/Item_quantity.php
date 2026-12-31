@@ -95,7 +95,7 @@ class Item_quantity extends Model
      * item_quantities row if it doesn't yet exist. Negative resulting
      * quantity is allowed (no floor guard).
      */
-    public function changeQuantity(int $itemId, int $locationId, float $quantityChange): bool
+    public function changeQuantity(int $itemId, int $locationId, float|string $quantityChange): bool
     {
         $builder = $this->db->table('item_quantities');
         $builder->set([
@@ -103,7 +103,14 @@ class Item_quantity extends Model
             'location_id' => $locationId,
             'quantity'    => $quantityChange,
         ]);
-        $builder->updateFields(['quantity' => new RawSql('quantity + ' . $this->db->escape($quantityChange))]);
+        $delta = $this->db->escape($quantityChange);
+        if (is_string($quantityChange)) {
+            if (!preg_match('/\A-?\d{1,12}(?:\.\d{1,3})?\z/D', $quantityChange)) {
+                return false;
+            }
+            $delta = 'CAST(' . $delta . ' AS DECIMAL(15,3))';
+        }
+        $builder->updateFields(['quantity' => new RawSql('quantity + ' . $delta)]);
 
         return $builder->upsert() !== false;
     }

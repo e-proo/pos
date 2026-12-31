@@ -1,39 +1,40 @@
 <?php
+use App\Libraries\ItemUnitMath;
 use App\Libraries\ReceiptPrint;
+use App\Libraries\SaleTenderPolicy;
 
-/**
- * Compact thermal printout. The cart, taxes and payment amounts are the same as in the sale.
- */
-$compact = !empty($compact_checkout);
-$originalDue = $compact ? (string) $checkout_original_due : '0';
-$credit = bccomp($originalDue, '0', 2) > 0;
+/** Compact thermal printout. The cart, taxes and payment amounts are the same as in the sale. */
+$compact         = !empty($compact_checkout);
+$originalDue     = $compact ? (string) $checkout_original_due : '0';
+$credit          = bccomp($originalDue, '0', 2) > 0;
 $receiptFontSize = $config['receipt_font_size'] ?? null;
-$fontSize = is_numeric($receiptFontSize) && (float) $receiptFontSize > 0
+$fontSize        = is_numeric($receiptFontSize) && (float) $receiptFontSize > 0
     ? max(11, (float) $receiptFontSize) : 12;
-$showDiscounts = !empty($config['receipt_show_total_discount']);
-$displayTax = !empty($config['receipt_show_taxes']);
-$currency = trim((string) ($config['currency_code'] ?? ''));
-$itemMoney = static fn ($value): string => $currency === '' ? to_currency($value) : to_currency_no_money($value);
-$count = '0';
-$paid = '0';
-$methods = [];
-$onlySaleCheck = false;
+$showDiscounts         = !empty($config['receipt_show_total_discount']);
+$displayTax            = !empty($config['receipt_show_taxes']);
+$currency              = trim((string) ($config['currency_code'] ?? ''));
+$itemMoney             = static fn ($value): string => $currency === '' ? to_currency($value) : to_currency_no_money($value);
+$count                 = '0';
+$paid                  = '0';
+$methods               = [];
+$onlySaleCheck         = false;
 $showGiftcardRemainder = false;
 
 foreach ($cart as $item) {
     $count = bcadd($count, (string) $item['quantity'], quantity_decimals());
 }
+
 foreach ($payments as $payment) {
     $method = explode(':', $payment['payment_type'], 2)[0];
     if ($compact) {
         if (empty($payment['cash_adjustment']) && $payment['payment_type'] !== lang('Sales.cash_adjustment')) {
-            $paid = bcadd($paid, (string) $payment['payment_amount'], 2);
-            $label = in_array($method, \App\Libraries\SaleTenderPolicy::bankTypes(), true)
+            $paid  = bcadd($paid, (string) $payment['payment_amount'], 2);
+            $label = in_array($method, SaleTenderPolicy::bankTypes(), true)
                 ? lang('SalesCheckout.bank_transfer') : $method;
             $methods[$label] = true;
         }
     } else {
-        $onlySaleCheck = $onlySaleCheck || $payment['payment_type'] === lang('Sales.check');
+        $onlySaleCheck         = $onlySaleCheck         || $payment['payment_type'] === lang('Sales.check');
         $showGiftcardRemainder = $showGiftcardRemainder || $method === lang('Sales.giftcard');
     }
 }
@@ -89,7 +90,7 @@ $detail = static function (string $label, $value, string $class = '', string $id
                             <bdi class="thermal-product-code"><?= esc($item['serialnumber']) ?></bdi>
                         <?php endif ?>
                     </td>
-                    <td><bdi><?= esc(to_quantity_decimals($item['quantity'])) ?></bdi></td>
+                    <td><bdi><?= esc((isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['quantity']) : to_quantity_decimals($item['quantity']))) ?></bdi></td>
                     <td><bdi><?= esc($itemMoney($item['price'])) ?></bdi></td>
                     <td><bdi><?= esc($itemMoney($item[$showDiscounts ? 'total' : 'discounted_total'])) ?></bdi></td>
                 </tr>

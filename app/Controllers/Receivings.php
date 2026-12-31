@@ -2,31 +2,30 @@
 
 namespace App\Controllers;
 
-use App\Libraries\Receiving_lib;
-use App\Libraries\PurchaseFx;
+use App\Libraries\Barcode_lib;
 use App\Libraries\FxRetailMath;
+use App\Libraries\PurchaseFx;
 use App\Libraries\PurchaseInvoiceInput;
 use App\Libraries\PurchasePrint;
+use App\Libraries\Receiving_lib;
 use App\Libraries\Token_lib;
-use App\Libraries\Barcode_lib;
-use App\Models\Inventory;
 use App\Models\FxRetail;
+use App\Models\Inventory;
 use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
-use App\Models\Receiving;
+use App\Models\ItemUnitProfile;
 use App\Models\PurchaseCurrencyInvoice;
 use App\Models\PurchaseFxRate;
+use App\Models\Receiving;
 use App\Models\Stock_location;
 use App\Models\Supplier;
-use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
 use DateTimeImmutable;
-use InvalidArgumentException;
-use Config\Services;
-use ReflectionException;
 use DomainException;
+use InvalidArgumentException;
+use ReflectionException;
 use Throwable;
 
 class Receivings extends Secure_Controller
@@ -71,8 +70,9 @@ class Receivings extends Secure_Controller
      */
     public function getItemSearch(): ResponseInterface
     {
-        $search = $this->request->getGet('term');
+        $search      = $this->request->getGet('term');
         $suggestions = $this->item->get_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true);
+        $suggestions = model(ItemUnitProfile::class)->suggestions($suggestions, (string) $search);
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
@@ -85,8 +85,9 @@ class Receivings extends Secure_Controller
      */
     public function getStockItemSearch(): ResponseInterface
     {
-        $search = $this->request->getGet('term');
+        $search      = $this->request->getGet('term');
         $suggestions = $this->item->get_stock_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true);
+        $suggestions = model(ItemUnitProfile::class)->suggestions($suggestions, (string) $search);
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
@@ -173,19 +174,35 @@ class Receivings extends Secure_Controller
     {
         $data = [];
 
-        $mode = $this->receiving_lib->get_mode();
+        $mode                                     = $this->receiving_lib->get_mode();
         $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-        $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
+        $unitSelection                            = null;
+        if (is_string($item_id_or_number_or_item_kit_or_receipt)) {
+            try {
+                $unitSelection = model(ItemUnitProfile::class)->resolveSelection($item_id_or_number_or_item_kit_or_receipt);
+                if ($unitSelection && $this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
+                    return $this->_reload(['error' => lang('ItemUnits.barcode_conflict')]);
+                }
+            } catch (DomainException $error) {
+                return $this->_reload(['error' => lang('ItemUnits.' . $error->getMessage())]);
+            }
+        }
+        if ($unitSelection) {
+            $quantity                                 = 1;
+            $item_id_or_number_or_item_kit_or_receipt = (string) $unitSelection['item_id'];
+        } else {
+            $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
+        }
         $quantity = ($mode == 'receive' || $mode == 'requisition') ? $quantity : -$quantity;
         $item_location = $this->receiving_lib->get_stock_source();
-        $discount = $this->config['default_receivings_discount'];
-        $discountType = $this->config['default_receivings_discount_type'];
+        $discount      = $this->config['default_receivings_discount'];
+        $discountType  = $this->config['default_receivings_discount_type'];
 
         if ($mode == 'return' && $this->receiving->is_valid_receipt($item_id_or_number_or_item_kit_or_receipt)) {
             $this->receiving_lib->return_entire_receiving($item_id_or_number_or_item_kit_or_receipt);
-        } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
+        } elseif (!$unitSelection && $this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
             $this->receiving_lib->add_item_kit($item_id_or_number_or_item_kit_or_receipt, $item_location, $discount, $discountType);
-        } elseif (!$this->receiving_lib->add_item($item_id_or_number_or_item_kit_or_receipt, $quantity, $item_location, $discount,  $discountType)) {
+        } elseif (!$this->receiving_lib->add_item($item_id_or_number_or_item_kit_or_receipt, $quantity, $item_location, $discount, $discountType, unitSnapshot: $unitSelection['snapshot'] ?? null)) {
             $data['error'] = lang('Receivings.unable_to_add_item');
         }
 
@@ -207,21 +224,23 @@ class Receivings extends Secure_Controller
             'discount' => 'trim|permit_empty|decimal_locale',
         ];
 
-        $price = parse_decimals($this->request->getPost('price'));
-        $quantity = parse_quantity($this->request->getPost('quantity'));
+        $price                = parse_decimals($this->request->getPost('price'));
+        $quantity             = parse_decimals($this->request->getPost('quantity'), 3);
         $rawReceivingQuantity = parse_quantity($this->request->getPost('receiving_quantity'));
 
-        $description = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $description  = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $serialNumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? '';
         $discountType = $this->request->getPost('discount_type', FILTER_SANITIZE_NUMBER_INT);
-        $discount = $discountType
+        $discount     = $discountType
             ? parse_quantity(filter_var($this->request->getPost('discount'), FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION))
             : parse_decimals(filter_var($this->request->getPost('discount'), FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION));
 
         $receivingQuantity = filter_var($rawReceivingQuantity, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
 
         if ($this->validate($validationRule)) {
-            $this->receiving_lib->edit_item($itemId, $description, $serialNumber, $quantity, $discount, $discountType, $price, $receivingQuantity);
+            if (!$this->receiving_lib->edit_item($itemId, $description, $serialNumber, $quantity, $discount, $discountType, $price, $receivingQuantity)) {
+                $data['error'] = lang('ItemUnits.sale_unit_invalid');
+            }
         } else {
             $data['error'] = lang('Receivings.error_editing_item');
         }
@@ -520,19 +539,21 @@ class Receivings extends Secure_Controller
                 }
             }
             $result[] = [
-                'line' => $index,
-                'old' => FxRetailMath::visible($item['cost_price']),
-                'new' => FxRetailMath::visible($new),
-                'delta' => (bccomp($delta, '0', 4) > 0 ? '+' : '') . FxRetailMath::visible($delta),
+                'line'          => $index,
+                'old'           => FxRetailMath::visible($item['cost_price']),
+                'new'           => FxRetailMath::visible($new),
+                'new_display'   => FxRetailMath::visible(bcmul($new, $line['original_measure_factor'] ?? '1', 8)),
+                'delta'         => (bccomp($delta, '0', 4) > 0 ? '+' : '') . FxRetailMath::visible($delta),
                 'base_quantity' => FxRetailMath::visible($line['base_quantity']),
-                'line_total' => FxRetailMath::visible($line['historical_yer_total']),
-                'retail' => FxRetailMath::visible($item['unit_price']),
-                'retail_cost' => FxRetailMath::visible($retailCost),
-                'pack' => FxRetailMath::visible($pack),
-                'below_cost' => bccomp($item['unit_price'], $retailCost, 4) < 0,
-                'suggested' => $suggested,
+                'line_total'    => FxRetailMath::visible($line['historical_yer_total']),
+                'retail'        => FxRetailMath::visible($item['unit_price']),
+                'retail_cost'   => FxRetailMath::visible($retailCost),
+                'pack'          => FxRetailMath::visible($pack),
+                'below_cost'    => bccomp($item['unit_price'], $retailCost, 4) < 0,
+                'suggested'     => $suggested,
             ];
         }
+
         return $result;
     }
 
@@ -579,41 +600,51 @@ class Receivings extends Secure_Controller
         }
 
         return [
-            'reference' => $reference,
-            'inline' => $inline,
+            'reference'       => $reference,
+            'inline'          => $inline,
             'reference_costs' => $referenceCosts,
-            'date_object' => $date,
-            'date' => $invoiceDate,
-            'currency' => $currency,
-            'request_hash' => hash('sha256', serialize($inline ? [$currency, $invoiceDate, $reference, $fields, $referenceCosts] : [$currency, $invoiceDate, $reference, $fields])),
-            'fields' => $fields,
+            'date_object'     => $date,
+            'date'            => $invoiceDate,
+            'currency'        => $currency,
+            'request_hash'    => hash('sha256', serialize($inline ? [$currency, $invoiceDate, $reference, $fields, $referenceCosts] : [$currency, $invoiceDate, $reference, $fields])),
+            'fields'          => $fields,
         ];
     }
 
     private function buildPurchaseInvoice(array $submitted, array &$data, bool $partial = false): array
     {
-        $now = new DateTimeImmutable();
-        $quote = model(PurchaseFxRate::class)->snapshot($submitted['currency'], PurchaseInvoiceInput::quoteTime($submitted['date_object'], $now), $now);
-        $invoiceLines = [];
+        $now            = new DateTimeImmutable();
+        $quote          = model(PurchaseFxRate::class)->snapshot($submitted['currency'], PurchaseInvoiceInput::quoteTime($submitted['date_object'], $now), $now);
+        $invoiceLines   = [];
         $catalogueCosts = [];
-        $total = '0.0000';
+        $total          = '0.0000';
+
         foreach ($data['cart'] as &$item) {
-            $line = (int) $item['line'];
+            $line   = (int) $item['line'];
             $fields = $submitted['fields'][$line] ?? null;
             if ($fields === null || isset($invoiceLines[$line])) {
                 throw new DomainException('invalid');
             }
-            $quantity = number_format((float) $item['quantity'], 3, '.', '');
-            $factor = number_format((float) $item['receiving_quantity'], 3, '.', '');
-            $raw = bcmul($quantity, bccomp($factor, '0', 3) === 0 ? '1' : $factor, 6);
-            $base = bcadd($raw, '0.0005', 3);
-            $invoiceLine = PurchaseInvoiceInput::buildLine($base, $fields['price'], $fields['discount'], $fields['type'], $fields['charges'], $quote);
+            $quantity    = number_format((float) $item['quantity'], 3, '.', '');
+            $factor      = number_format((float) $item['receiving_quantity'], 3, '.', '');
+            $raw         = bcmul($quantity, bccomp($factor, '0', 3) === 0 ? '1' : $factor, 6);
+            $base        = bcadd($raw, '0.0005', 3);
+            $invoiceLine = PurchaseInvoiceInput::buildLine(
+                $base,
+                $fields['price'],
+                $fields['discount'],
+                $fields['type'],
+                $fields['charges'],
+                $quote,
+                isset($item['unit_snapshot']) ? $quantity : null,
+                isset($item['unit_snapshot']) ? $factor : null,
+            );
             $invoiceLines[$line] = [
-                'item_id' => (int) $item['item_id'],
+                'item_id'     => (int) $item['item_id'],
                 'location_id' => (int) $item['item_location'],
             ] + $invoiceLine;
             if (isset($submitted['reference_costs'][$line])) {
-                $id = (int) $item['item_id'];
+                $id      = (int) $item['item_id'];
                 $claimed = $submitted['reference_costs'][$line];
                 if ($claimed !== $invoiceLine['historical_yer_unit_cost']
                     || (isset($catalogueCosts[$id]) && $catalogueCosts[$id] !== $claimed)) {
@@ -622,10 +653,13 @@ class Receivings extends Secure_Controller
                 $catalogueCosts[$id] = $claimed;
             }
             $item['price'] = $invoiceLine['historical_yer_unit_cost'];
-            $item['total'] = $invoiceLine['historical_yer_total'];
-            $item['discount'] = '0';
+            if (isset($item['unit_snapshot'])) {
+                $item['pack_price'] = null;
+            }
+            $item['total']         = $invoiceLine['historical_yer_total'];
+            $item['discount']      = '0';
             $item['discount_type'] = FIXED;
-            $total = bcadd($total, $invoiceLine['original_line_total'], 4);
+            $total                 = bcadd($total, $invoiceLine['original_line_total'], 4);
         }
         unset($item);
         if ($invoiceLines === [] || count($invoiceLines) !== count($submitted['fields']) || (!$partial && bccomp($total, '0', 4) <= 0)) {
@@ -971,40 +1005,43 @@ class Receivings extends Secure_Controller
                 'payment_type', 'amount_tendered', 'comment', 'recv_reference',
             ]);
         }
-        $data['can_control_inventory'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
+        $data['can_control_inventory']  = $this->employee->isAdmin((int) $this->session->get('person_id'));
         $data['can_manage_purchase_fx'] = $this->canManagePurchaseInvoice();
-        $data['modes'] = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
-        $data['mode'] = $this->receiving_lib->get_mode();
-        $data['stock_locations'] = $this->stock_location->get_allowed_locations('receivings');
-        $data['show_stock_locations'] = count($data['stock_locations']) > 1;
+        $data['modes']                  = ['receive' => lang('Receivings.receiving'), 'return' => lang('Receivings.return')];
+        $data['mode']                   = $this->receiving_lib->get_mode();
+        $data['stock_locations']        = $this->stock_location->get_allowed_locations('receivings');
+        $data['show_stock_locations']   = count($data['stock_locations']) > 1;
         if ($data['show_stock_locations']) {
             $data['modes']['requisition'] = lang('Receivings.requisition');
-            $data['stock_source'] = $this->receiving_lib->get_stock_source();
-            $data['stock_destination'] = $this->receiving_lib->get_stock_destination();
+            $data['stock_source']         = $this->receiving_lib->get_stock_source();
+            $data['stock_destination']    = $this->receiving_lib->get_stock_destination();
         }
 
-        $data['total'] = $this->receiving_lib->get_total();
+        $data['total']                = $this->receiving_lib->get_total();
         $data['items_module_allowed'] = $this->employee->has_grant('items', $this->employee->get_logged_in_employee_info()->person_id);
-        $data['comment'] = $this->receiving_lib->get_comment();
-        $data['reference'] = $this->receiving_lib->get_reference();
-        $data['payment_options'] = $this->receiving->get_payment_options();
+        $data['comment']              = $this->receiving_lib->get_comment();
+        $data['reference']            = $this->receiving_lib->get_reference();
+        $data['payment_options']      = $this->receiving->get_payment_options();
 
-        $supplier_id = $this->receiving_lib->get_supplier();
+        $supplier_id         = $this->receiving_lib->get_supplier();
         $data['supplier_id'] = $supplier_id;
         if ($data['mode'] === 'receive' && $data['can_manage_purchase_fx'] && $data['cart'] !== []) {
             $data['purchasePriceDefaults'] = model(PurchaseCurrencyInvoice::class)->lastUnitPrices(
-                (int) $supplier_id, array_unique(array_map('intval', array_column($data['cart'], 'item_id')))
+                (int) $supplier_id,
+                array_unique(array_map('intval', array_column($data['cart'], 'item_id'))),
             );
+            $measuredIds                     = array_unique(array_map('intval', array_column(array_filter($data['cart'], static fn ($row) => isset($row['unit_snapshot'])), 'item_id')));
+            $data['purchaseMeasureDefaults'] = model(PurchaseCurrencyInvoice::class)->lastUnitPrices((int) $supplier_id, $measuredIds, true);
         }
 
         if ($supplier_id != -1) {
-            $supplier_info = $this->supplier->getInfo($supplier_id);
-            $data['supplier'] = $supplier_info->company_name;
-            $data['first_name'] = $supplier_info->first_name;
-            $data['last_name'] = $supplier_info->last_name;
-            $data['supplier_email'] = $supplier_info->email;
+            $supplier_info            = $this->supplier->getInfo($supplier_id);
+            $data['supplier']         = $supplier_info->company_name;
+            $data['first_name']       = $supplier_info->first_name;
+            $data['last_name']        = $supplier_info->last_name;
+            $data['supplier_email']   = $supplier_info->email;
             $data['supplier_address'] = $supplier_info->address_1;
-            if (!empty($supplier_info->zip) or !empty($supplier_info->city)) {
+            if (!empty($supplier_info->zip) || !empty($supplier_info->city)) {
                 $data['supplier_location'] = $supplier_info->zip . ' ' . $supplier_info->city;
             } else {
                 $data['supplier_location'] = '';

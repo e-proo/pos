@@ -27,7 +27,7 @@ class Summary_customers extends Summary_report
 
         $builder->select('
                 MAX(CONCAT(customer_p.first_name, " ", customer_p.last_name)) AS customer,
-                SUM(sales_items.quantity_purchased) AS quantity_purchased,
+                SUM(COALESCE(sales_items.base_quantity,sales_items.quantity_purchased)) AS quantity_purchased,
                 COUNT(DISTINCT sales.sale_id) AS sales
         ');
     }

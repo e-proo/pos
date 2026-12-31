@@ -1,21 +1,23 @@
 <?php
+use App\Libraries\ItemUnitMath;
 use App\Libraries\PurchasePrint;
+
 /**
- * @var string $controller_name
- * @var array $modes
- * @var string $mode
- * @var bool $show_stock_locations
- * @var array $stock_locations
- * @var int $stock_source
- * @var string $stock_destination
- * @var array $cart
- * @var bool $items_module_allowed
- * @var float $total
- * @var string $comment
- * @var bool $print_after_sale
- * @var string $reference
- * @var array $payment_options
- * @var array $config
+ * @var string     $controller_name
+ * @var array      $modes
+ * @var string     $mode
+ * @var bool       $show_stock_locations
+ * @var array      $stock_locations
+ * @var int        $stock_source
+ * @var string     $stock_destination
+ * @var array      $cart
+ * @var bool       $items_module_allowed
+ * @var float      $total
+ * @var string     $comment
+ * @var bool       $print_after_sale
+ * @var string     $reference
+ * @var array      $payment_options
+ * @var array      $config
  * @var array|null $receivingDraft
  */
 $inlinePurchase = $mode === 'receive' && !empty($can_manage_purchase_fx);
@@ -147,33 +149,34 @@ if (isset($success)) {
                 <?php
             } else {
                 foreach (array_reverse($cart, true) as $line => $item) {
-                ?>
+                    ?>
 
                     <?php
-                        $lineForm = 'cart_' . $line;
-                        $invoiceLine = (int) $line;
-                        $factor = (string) $item['receiving_quantity'];
-                        $formattedCost = $currencyFormat->format((float) $item['price']);
-                        $past = $purchasePriceDefaults[(int) $item['item_id']] ?? [];
-                        $currencyControl = $inlinePurchase ? view('receivings/purchase_inline_cost', [
-                            'invoiceLine' => $invoiceLine, 'past' => $past, 'draftValue' => $draftValue,
-                        ]) : '';
+                            $lineForm = 'cart_' . $line;
+                    $invoiceLine      = (int) $line;
+                    $factor           = (string) $item['receiving_quantity'];
+                    $formattedCost    = $currencyFormat->format((float) ($item['pack_price'] ?? $item['price']));
+                    $past             = isset($item['unit_snapshot']) ? ($purchaseMeasureDefaults[(int) $item['item_id']] ?? []) : ($purchasePriceDefaults[(int) $item['item_id']] ?? []);
+                    $currencyControl  = $inlinePurchase ? view('receivings/purchase_inline_cost', [
+                        'invoiceLine' => $invoiceLine, 'past' => $past, 'draftValue' => $draftValue,
+                    ]) : '';
                     ?>
 
                     <tr role="row" class="pos-stock-register-line" data-pos-purchase-row="<?= (int) $line ?>"
                         data-pos-invoice-line="<?= $invoiceLine ?>:<?= (int) $item['item_id'] ?>:<?= (int) $item['item_location'] ?>"
-                        data-purchase-factor="<?= esc($factor, 'attr') ?>">
-                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= form_open("$controller_name/deleteItem/$line", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?><button type="submit" class="btn btn-link btn-sm" aria-label="<?= esc(lang('Common.delete'), 'attr') ?>"><span class="glyphicon glyphicon-trash" aria-hidden="true"></span></button><?= form_close() ?></td>
+                        data-purchase-factor="<?= esc($factor, 'attr') ?>" data-purchase-measured="<?= isset($item['unit_snapshot']) ? '1' : '0' ?>">
+                        <td role="cell" class="pos-stock-register-cell is-delete"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Common.delete')) ?></span><?= form_open("{$controller_name}/deleteItem/{$line}", ['data-pos-register-update' => '1', 'class' => 'pos-inline-action']) ?><button type="submit" class="btn btn-link btn-sm" aria-label="<?= esc(lang('Common.delete'), 'attr') ?>"><span class="glyphicon glyphicon-trash" aria-hidden="true"></span></button><?= form_close() ?></td>
                         <td role="cell" class="pos-stock-register-cell is-sku"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Sales.item_number')) ?></span><?= esc($item['item_number']) ?></td>
                         <td role="cell" class="pos-stock-register-cell is-name" style="text-align: center;"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.item_name')) ?></span>
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
                             <small><?= esc($item['stock_name']) ?> · <bdi><?= esc(to_quantity_decimals($item['in_stock'])) ?></bdi></small>
-                            <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string)$item['item_location']]) ?>
+                            <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'location', 'value' => (string) $item['item_location']]) ?>
                         </td>
 
                         <td role="cell" class="pos-stock-register-cell is-price">
                             <span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.cost')) ?></span>
                             <div class="recv-inline-costs">
+                                <?php if (isset($item['unit_snapshot'])): ?><small class="pos-unit-help"><?= esc(lang('ItemUnits.price_per')) ?> <?= esc($item['unit_snapshot']['label']) ?></small><?php endif ?>
                                 <?= $currencyControl ?>
                                 <div class="recv-reference-cost">
                                     <?php if ($items_module_allowed && $mode !== 'requisition'): ?>
@@ -206,15 +209,20 @@ if (isset($success)) {
                         </td>
 
                         <td role="cell" class="pos-stock-register-cell is-quantity"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.quantity')) ?></span>
-                            <?= form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Receivings.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
+                            <?= form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Receivings.quantity'), 'class' => 'form-control input-sm', 'value' => isset($item['unit_snapshot']) ? ItemUnitMath::compact(number_format((float) $item['quantity'], 3, '.', '')) : to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-pack"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.ship_pack')) ?></span>
+                            <?php if (isset($item['unit_snapshot'])): ?>
+                                <span class="pos-unit-receive-label"><?= esc($item['unit_snapshot']['label']) ?> · ×<?= esc(ItemUnitMath::compact((string) $item['unit_snapshot']['factor'])) ?></span>
+                                <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'receiving_quantity', 'value' => $item['receiving_quantity']]) ?>
+                            <?php else: ?>
                             <?= form_dropdown(
                                 'receiving_quantity',
                                 $item['receiving_quantity_choices'],
                                 $item['receiving_quantity'],
-                                ['class' => 'form-control input-sm', 'aria-label' => lang('Receivings.ship_pack'), 'form' => $lineForm]
+                                ['class' => 'form-control input-sm', 'aria-label' => lang('Receivings.ship_pack'), 'form' => $lineForm],
                             ) ?>
+                            <?php endif ?>
                         </td>
 
                         <?php if ($items_module_allowed && $mode != 'requisition') { ?>
@@ -223,24 +231,24 @@ if (isset($success)) {
                                     <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Receivings.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
                                         <?= form_checkbox([
-                                            'form' => $lineForm,
+                                            'form'         => $lineForm,
                                             'id'           => 'recv-discount-' . $invoiceLine,
                                             'aria-label'   => lang('Receivings.discount'),
                                             'name'         => 'discount_toggle',
                                             'value'        => 1,
-                                            'data-toggle'  => "toggle",
+                                            'data-toggle'  => 'toggle',
                                             'data-size'    => 'small',
                                             'data-onstyle' => 'success',
                                             'data-on'      => '<b>' . $config['currency_symbol'] . '</b>',
                                             'data-off'     => '<b>%</b>',
                                             'data-line'    => $line,
-                                            'checked'      => $item['discount_type'] == 1
+                                            'checked'      => $item['discount_type'] === 1,
                                         ]) ?>
                                     </span>
                                 </div>
                         <?php } else { ?>
                             <td role="cell" class="pos-stock-register-cell is-discount"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.discount')) ?></span><span data-purchase-legacy><?= esc($item['discount']) ?></span>
-                                <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => (string)$item['discount']]) ?>
+                                <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => (string) $item['discount']]) ?>
 
                         <?php } ?>
                             <?php if ($inlinePurchase): ?>
@@ -250,7 +258,7 @@ if (isset($success)) {
                             <?php endif ?>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-total"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.total')) ?></span>
-                            <bdi data-purchase-legacy><?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?></bdi>
+                            <bdi data-purchase-legacy><?= to_currency($item['total']) ?></bdi>
                             <bdi data-purchase-cart-total hidden>—</bdi>
                         </td>
                         <td role="cell" class="pos-stock-register-cell is-update"><span class="pos-stock-cell-label" hidden aria-hidden="true"><?= esc(lang('Receivings.update')) ?></span>

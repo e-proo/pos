@@ -158,7 +158,7 @@ class Customer_activity extends Model
         $ids = array_keys($documents);
         $subtotal = $this->lineSubtotal((int) totals_decimals());
         $lines = $this->db->table('sales_items l')
-            ->select("l.sale_id, l.line, l.item_id, i.name AS product, l.quantity_purchased AS quantity,
+            ->select("l.sale_id, l.line, l.item_id, CASE WHEN l.unit_label IS NULL THEN i.name ELSE CONCAT(i.name, ' · ', l.unit_label) END AS product, l.quantity_purchased AS quantity,
                       l.item_unit_price AS price, l.discount, l.discount_type, $subtotal AS subtotal", false)
             ->join('items i', 'i.item_id = l.item_id', 'left')
             ->whereIn('l.sale_id', $ids)->orderBy('l.sale_id')->orderBy('l.line')

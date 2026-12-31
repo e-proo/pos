@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Libraries\FxRetailMath;
+use App\Libraries\ItemUnitMath;
 use App\Libraries\PurchaseFx;
 use App\Libraries\PurchaseInvoiceInput;
 use CodeIgniter\Database\BaseConnection;
@@ -472,28 +473,34 @@ final class FxRetail extends Model
     // Apply the same catalog version fence in the sales transaction and in the cashier's review screen.
     public static function changedCatalogLines(BaseConnection $db, array $cart, bool $lock = false): array
     {
-        $candidates = array_filter($cart, static fn(array $line): bool => empty($line['fx_skip_catalog']));
+        $candidates = array_filter($cart, static fn (array $line): bool => empty($line['fx_skip_catalog']));
         if ($candidates === []) {
             return [];
         }
-        $ids = array_values(array_unique(array_map(static fn(array $line): int => (int)$line['item_id'], $candidates)));
+        $ids = array_values(array_unique(array_map(static fn (array $line): int => (int) $line['item_id'], $candidates)));
         sort($ids, SORT_NUMERIC);
-        $macros = implode(',', array_fill(0, count($ids), '?'));
-        $table = $db->prefixTable('items');
+        $macros  = implode(',', array_fill(0, count($ids), '?'));
+        $table   = $db->prefixTable('items');
         $catalog = array_column($db->query(
-            "SELECT item_id,unit_price,fx_retail_revision,fx_retail_managed FROM `$table`
-             WHERE item_id IN ($macros) ORDER BY item_id" . ($lock ? ' FOR UPDATE' : ''), $ids
+            "SELECT item_id,unit_price,fx_retail_revision,fx_retail_managed FROM `{$table}`
+             WHERE item_id IN ({$macros}) ORDER BY item_id" . ($lock ? ' FOR UPDATE' : ''),
+            $ids,
         )->getResultArray(), null, 'item_id');
         $changed = [];
+
         foreach ($candidates as $index => $line) {
             $item = $catalog[$line['item_id']] ?? null;
-            if ($item === null || !(bool)$item['fx_retail_managed']) {
+            if ($item === null || !(bool) $item['fx_retail_managed']) {
                 continue;
             }
-            $baseline = $line['fx_catalog_price'] ?? (string)$line['price'];
-            $version = $line['fx_catalog_revision'] ?? null;
-            if (bccomp((string)$baseline, $item['unit_price'], 2) !== 0
-                || ($version !== null && (int)$version !== (int)$item['fx_retail_revision'])) {
+            $baseline = $line['fx_catalog_price'] ?? (string) $line['price'];
+            $version  = $line['fx_catalog_revision'] ?? null;
+            if (bccomp((string) $baseline, $item['unit_price'], 2) !== 0
+                || ($version !== null && (int) $version !== (int) $item['fx_retail_revision'])) {
+                if (isset($line['unit_snapshot'])) {
+                    $item['base_catalog_price'] = $item['unit_price'];
+                    $item['unit_price']         = ItemUnitMath::sellingPrice((string) $item['unit_price'], $line['unit_snapshot']);
+                }
                 $changed[$index] = $item;
             }
         }

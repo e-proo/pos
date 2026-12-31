@@ -11,34 +11,33 @@ use App\Libraries\SafeCsvUpload;
 use App\Libraries\SafeMedia;
 use App\Models\Attribute;
 use App\Models\FxRetail;
-use App\Models\PurchaseFxRate;
 use App\Models\Inventory;
 use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
+use App\Models\ItemUnitProfile;
 use App\Models\Negative_stock;
+use App\Models\PurchaseFxRate;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use App\Models\Tax_category;
-use CodeIgniter\Events\Events;
 use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\HTTP\DownloadResponse;
 use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\Images\Handlers\BaseHandler;
-use CodeIgniter\HTTP\DownloadResponse;
 use CodeIgniter\Validation\FormatRules;
 use Config\Database;
 use Config\OSPOS;
 use Config\Services;
 use DateTimeImmutable;
-use Exception;
-use InvalidArgumentException;
 use DomainException;
-use Throwable;
+use InvalidArgumentException;
 use ReflectionException;
+use Throwable;
 
-require_once('Secure_Controller.php');
+require_once 'Secure_Controller.php';
 
 class Items extends Secure_Controller
 {
@@ -58,7 +57,6 @@ class Items extends Secure_Controller
     private Supplier $supplier;
     private Tax_category $tax_category;
     private array $config;
-
 
     public function __construct()
     {
@@ -128,35 +126,47 @@ class Items extends Secure_Controller
             $location = null;
         }
 
-        $page = $this->negativeStockPage();
-        $native=GridDocument::requested();
-        $rows = model(Negative_stock::class)->page(
+        $page   = $this->negativeStockPage();
+        $native = GridDocument::requested();
+        $rows   = model(Negative_stock::class)->page(
             $location === null ? array_keys($allowed) : [$location],
-            $native?0:($page-1)*50,
-            $native?GridDocument::LIMIT+1:51
+            $native ? 0 : ($page - 1) * 50,
+            $native ? GridDocument::LIMIT + 1 : 51,
         );
-        if($native){
-            if(count($rows)>GridDocument::LIMIT)return GridDocument::tooMany($this->response);
-            $movements=[];
-            foreach(array_chunk($rows,200) as $chunk)$movements=array_replace_recursive($movements,$this->inventory->lastMovementsByStockRows($chunk));
-            $payload=array_map(static function(array $r)use($movements):array{
-                $m=$movements[$r['item_id']][$r['location_id']]??[];
-                return [$r['name'],$r['item_number'],$r['location_name'],$r['quantity'],$r['pack_name']?:lang('Items.default_pack_name'),$m['last_in']??'—',$m['last_out']??'—'];
-            },$rows);
-            return GridDocument::respond($this->response,lang('NegativeStock.title'),
-                array_map('lang',['Items.name','Items.item_number','Items.stock_location','Items.current_quantity','NegativeStock.unit','NegativeStock.last_in','NegativeStock.last_out']),
-                $payload,[3],$location===null?lang('NegativeStock.all_locations'):(string)$allowed[$location]);
+        if ($native) {
+            if (count($rows) > GridDocument::LIMIT) {
+                return GridDocument::tooMany($this->response);
+            }
+            $movements = [];
+
+            foreach (array_chunk($rows, 200) as $chunk) {
+                $movements = array_replace_recursive($movements, $this->inventory->lastMovementsByStockRows($chunk));
+            }
+            $payload = array_map(static function (array $r) use ($movements): array {
+                $m = $movements[$r['item_id']][$r['location_id']] ?? [];
+
+                return [$r['name'], $r['item_number'], $r['location_name'], $r['quantity'], $r['pack_name'] ?: lang('Items.default_pack_name'), $m['last_in'] ?? '—', $m['last_out'] ?? '—'];
+            }, $rows);
+
+            return GridDocument::respond(
+                $this->response,
+                lang('NegativeStock.title'),
+                array_map('lang', ['Items.name', 'Items.item_number', 'Items.stock_location', 'Items.current_quantity', 'NegativeStock.unit', 'NegativeStock.last_in', 'NegativeStock.last_out']),
+                $payload,
+                [3],
+                $location === null ? lang('NegativeStock.all_locations') : (string) $allowed[$location],
+            );
         }
-        $hasNext = count($rows) > 50;
-        $rows = array_slice($rows, 0, 50);
+        $hasNext       = count($rows) > 50;
+        $rows          = array_slice($rows, 0, 50);
         $lastMovements = $this->inventory->lastMovementsByStockRows($rows);
 
         return $this->response->setHeader('Cache-Control', 'no-store')->setBody(view('items/negative_stock', [
-            'locations' => $allowed,
-            'location' => $location,
-            'page' => $page,
-            'hasNext' => $hasNext,
-            'rows' => $rows,
+            'locations'     => $allowed,
+            'location'      => $location,
+            'page'          => $page,
+            'hasNext'       => $hasNext,
+            'rows'          => $rows,
             'lastMovements' => $lastMovements,
         ]));
     }
@@ -295,10 +305,19 @@ class Items extends Secure_Controller
     private function buildSearchRows(array $itemResults, array $definitionNamesWithTypes): array
     {
         $taxPercentsByItemId = $this->buildTaxPercentsByItem($itemResults);
-        $dataRows = [];
+        $dataRows            = [];
+        $profiles            = model(ItemUnitProfile::class)->forItems(array_map(static fn ($item) => (int) $item->item_id, $itemResults));
 
         foreach ($itemResults as $item) {
-            $dataRows[] = getItemDataRow($item, $definitionNamesWithTypes, $taxPercentsByItemId);
+            $row = getItemDataRow($item, $definitionNamesWithTypes, $taxPercentsByItemId);
+            if ($item->quantity !== null) {
+                $row['quantity'] = esc(ItemUnitProfile::displayQuantity(
+                    (string) $item->quantity,
+                    $profiles[(int) $item->item_id] ?? null,
+                    (string) $item->receiving_quantity,
+                ));
+            }
+            $dataRows[] = $row;
 
             if ($item->pic_filename !== null) {
                 $this->update_pic_filename($item);
@@ -324,6 +343,7 @@ class Items extends Secure_Controller
             }
 
             $taxCategoryNames = [];
+
             foreach ($this->tax_category->get_multiple_info($taxCategoryIds)->getResult() as $taxCategoryInfo) {
                 $taxCategoryNames[$taxCategoryInfo->tax_category_id] = $taxCategoryInfo->tax_category;
             }
@@ -475,17 +495,26 @@ class Items extends Secure_Controller
 
     public function getRow(string $itemIds): ResponseInterface
     {
-        $locationId = $this->item_lib->get_item_location();
-        $itemInfos = $this->item->getMultipleInfo(explode(':', $itemIds), $locationId === null ? null : (int) $locationId);
+        $locationId  = $this->item_lib->get_item_location();
+        $itemInfos   = $this->item->getMultipleInfo(explode(':', $itemIds), $locationId === null ? null : (int) $locationId);
         $itemResults = $itemInfos->getResult();
 
-        $definitionNames = $this->attribute->getDefinitionsByFlags(Attribute::SHOW_IN_ITEMS, true);
+        $definitionNames     = $this->attribute->getDefinitionsByFlags(Attribute::SHOW_IN_ITEMS, true);
         $taxPercentsByItemId = $this->buildTaxPercentsByItem($itemResults);
 
-        $result = [];
+        $result   = [];
+        $profiles = model(ItemUnitProfile::class)->forItems(array_map(static fn ($item) => (int) $item->item_id, $itemResults));
 
         foreach ($itemResults as $itemInfo) {
-            $result[$itemInfo->item_id] = getItemDataRow($itemInfo, $definitionNames, $taxPercentsByItemId);
+            $row = getItemDataRow($itemInfo, $definitionNames, $taxPercentsByItemId);
+            if ($itemInfo->quantity !== null) {
+                $row['quantity'] = esc(ItemUnitProfile::displayQuantity(
+                    (string) $itemInfo->quantity,
+                    $profiles[(int) $itemInfo->item_id] ?? null,
+                    (string) $itemInfo->receiving_quantity,
+                ));
+            }
+            $result[$itemInfo->item_id] = $row;
         }
 
         return $this->response->setJSON($result);
@@ -592,8 +621,10 @@ class Items extends Secure_Controller
             && !($this->config['derive_sale_quantity'] === '1')
         );
 
-        $data['item_info'] = $item_info;
-        $data['item_card_fx'] = $this->itemCardFxView($item_info);
+        $data['item_info']           = $item_info;
+        $data['unit_profile']        = model(ItemUnitProfile::class)->forItem($item_id);
+        $data['can_configure_units'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
+        $data['item_card_fx']        = $this->itemCardFxView($item_info);
 
         $suppliers = ['' => lang('Items.none')];
 
@@ -673,12 +704,14 @@ class Items extends Secure_Controller
             return $this->response->setStatusCode(403);
         }
         $quantities = [];
+
         foreach ($locations as $locationId => $label) {
             $quantities[$locationId] = $this->item_quantity->get_item_quantity($item_id, (int) $locationId)->quantity;
         }
+
         return view('items/form_inventory', [
-            'item_info' => $this->item->getInfo($item_id), 'stock_locations' => $locations,
-            'item_quantities' => $quantities, 'stock_location' => $this->stock_location->getDefaultLocationId(),
+            'item_info'           => $this->item->getInfo($item_id), 'unit_profile' => model(ItemUnitProfile::class)->forItem($item_id), 'stock_locations' => $locations,
+            'item_quantities'     => $quantities, 'stock_location' => array_key_exists($this->stock_location->getDefaultLocationId() ?? -1, $locations) ? $this->stock_location->getDefaultLocationId() : array_key_first($locations),
             'inventory_count_key' => bin2hex(random_bytes(16)),
         ]);
     }
@@ -719,9 +752,12 @@ class Items extends Secure_Controller
             $data['stock_location'] = null;
         }
 
-        $data['initial_quantity'] = $this->resolveInitialQuantity($data['stock_location'], $data['item_quantities']);
+        $data['initial_quantity']  = $this->resolveInitialQuantity($data['stock_location'], $data['item_quantities']);
+        $profile                   = model(ItemUnitProfile::class)->forItem($item_id);
+        $data['quantity_displays'] = array_map(static fn ($quantity) => ItemUnitProfile::displayQuantity((string) $quantity, $profile, (string) $item_info->receiving_quantity), $data['item_quantities']);
+        $data['measured_stock']    = $profile !== null;
 
-        $inventoryData = $this->buildInventoryData($item_id, array_keys($data['stock_locations']));
+        $inventoryData          = $this->buildInventoryData($item_id, array_keys($data['stock_locations']));
         $data['inventory_data'] = $inventoryData['inventory_data'];
         $data['employee_names'] = $inventoryData['employee_names'];
 
@@ -988,6 +1024,15 @@ class Items extends Secure_Controller
             return $this->response->setJSON(['success' => false, 'message' => lang('FxRetail.' . $error->getMessage()), 'id' => $itemId]);
         }
 
+        try {
+            $unitInput = ItemUnitProfile::parse($this->request->getPost('unit_profile_json'));
+            if ($unitInput !== null && !$this->employee->isAdmin((int) $this->session->get('person_id'))) {
+                return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized'), 'id' => $itemId]);
+            }
+        } catch (DomainException $error) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.' . $error->getMessage()), 'id' => $itemId]);
+        }
+
         $uploadData = $this->upload_image();
         $uploadSuccess = empty($uploadData['error']);
         if (!$uploadSuccess) {
@@ -1056,7 +1101,9 @@ class Items extends Secure_Controller
 
             // Wrap the entire save sequence in a single transaction for atomicity
             $db = db_connect();
-            $db->transBegin();
+            if (!$db->transBegin()) {
+                return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.error'), 'id' => $itemId]);
+            }
             $fx = $fxInput === null ? null : model(FxRetail::class);
             if ($fx !== null) {
                 // Use the same lock order as invoice tracking and retail repricing.
@@ -1067,6 +1114,19 @@ class Items extends Secure_Controller
                 }
             }
 
+
+            if ($itemId !== NEW_ENTRY && $unitInput !== null && $this->item->lockInventoryItem($itemId, true) === null) {
+                $db->transRollback();
+                return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.stale_profile'), 'id' => $itemId]);
+            }
+            $existingUnits = model(ItemUnitProfile::class)->forItem($itemId);
+            if ($unitInput !== null || $existingUnits !== null) {
+                $itemData['receiving_quantity'] = ItemUnitProfile::purchaseFactor($unitInput ?? $existingUnits);
+                if ((int) $itemData['item_type'] !== ITEM || (int) $itemData['stock_type'] !== HAS_STOCK || $itemData['is_serialized']) {
+                    $db->transRollback();
+                    return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.legacy_or_nonstock'), 'id' => $itemId]);
+                }
+            }
 
             $success = $this->item->save_value($itemData, $itemId);
             $newItem = false;
@@ -1106,6 +1166,10 @@ class Items extends Secure_Controller
                 foreach ($stockLocations as $location) {
                     $quantityField = 'quantity_' . $location['location_id'];
 
+                    if (!$newItem && $unitInput !== null) {
+                        // Unit setup is metadata only; stock corrections use the audited count.
+                        continue;
+                    }
                     if ($itemData['item_type'] == ITEM_TEMP) {
                         $updatedQuantity = 0;
                     } elseif (!array_key_exists($quantityField, $submittedQuantities)) {
@@ -1160,6 +1224,18 @@ class Items extends Secure_Controller
                     return $this->response->setJSON(['success' => false, 'message' => $quantityError, 'id' => $itemId]);
                 }
 
+                if ($success && $unitInput !== null) {
+                    try {
+                        model(ItemUnitProfile::class)->saveProfile($itemId, $unitInput, $this->item->getInfo($itemId));
+                    } catch (DomainException $error) {
+                        $db->transRollback();
+                        return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.' . $error->getMessage()), 'id' => $itemId]);
+                    } catch (Throwable $error) {
+                        $db->transRollback();
+                        log_message('error', 'Item unit setup failed: {error}', ['error' => $error->getMessage()]);
+                        return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.error'), 'id' => $itemId]);
+                    }
+                }
                 $success = $success && $this->saveItemAttributes($itemId);
             }
 
@@ -1262,32 +1338,49 @@ class Items extends Secure_Controller
     }
 
     /**
-     * @throws ReflectionException
      * @noinspection PhpUnused
+     *
+     * @param mixed $item_id
+     *
+     * @throws ReflectionException
      */
     public function postSaveInventory($item_id = NEW_ENTRY): ResponseInterface
     {
-        $actorId = (int) $this->session->get('person_id');
-        $itemId = filter_var($item_id, FILTER_VALIDATE_INT);
+        $actorId    = (int) $this->session->get('person_id');
+        $itemId     = filter_var($item_id, FILTER_VALIDATE_INT);
         $locationId = filter_var($this->request->getPost('stock_location'), FILTER_VALIDATE_INT);
         if (!$this->employee->isAdmin($actorId) || $locationId === false || $locationId < 1
-            || !$this->stock_location->is_allowed_location($locationId, 'items')) {
+                                                || !$this->stock_location->is_allowed_location($locationId, 'items')) {
             return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized')]);
         }
         $quantity = $this->request->getPost('counted_quantity');
         $expected = $this->request->getPost('expected_quantity');
-        $key = $this->request->getPost('inventory_count_key');
-        $reason = Inventory_control::parseReason($this->request->getPost('trans_comment'));
+        $key      = $this->request->getPost('inventory_count_key');
+        $reason   = Inventory_control::parseReason($this->request->getPost('trans_comment'));
         if ($itemId === false || $itemId < 1 || !is_string($quantity) || !is_string($expected) || !is_string($key) || $reason === null) {
             return $this->response->setStatusCode(422)->setJSON(['success' => false, 'message' => lang('InventoryControl.input')]);
         }
+
         try {
-            model(Inventory_control::class)->countStock($itemId, $locationId, $actorId, $quantity, $expected, $reason, $key);
+            $countUnits = $this->request->getPost('count_units');
+            $components = null;
+            if ($countUnits !== null && $countUnits !== '') {
+                if (!is_string($countUnits) || strlen($countUnits) > 1000) {
+                    throw new DomainException('Invalid count units');
+                }
+                $components = json_decode($countUnits, true);
+                if (!is_array($components)) {
+                    throw new DomainException('Invalid count units');
+                }
+            }
+            model(Inventory_control::class)->countStock($itemId, $locationId, $actorId, $quantity, $expected, $reason, $key, $components);
+
             return $this->response->setJSON(['success' => true, 'message' => lang('InventoryControl.ok'), 'id' => $itemId]);
         } catch (DomainException) {
             return $this->response->setStatusCode(409)->setJSON(['success' => false, 'message' => lang('InventoryControl.blocked')]);
         } catch (Throwable $error) {
             log_message('error', $error->getMessage());
+
             return $this->response->setStatusCode(500)->setJSON(['success' => false, 'message' => lang('InventoryControl.blocked')]);
         }
     }

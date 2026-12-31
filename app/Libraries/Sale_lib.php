@@ -2,20 +2,23 @@
 
 namespace app\Libraries;
 
+use App\Libraries\ItemUnitMath;
+use App\Libraries\Linked_sale_return;
 use App\Models\Attribute;
 use App\Models\Customer;
 use App\Models\Dinner_table;
+use App\Models\Enums\Rounding_mode;
+use App\Models\InventoryScopedPolicy;
 use App\Models\Item;
 use App\Models\Item_kit_items;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
-use App\Models\InventoryScopedPolicy;
-use App\Models\Enums\Rounding_mode;
+use App\Models\ItemUnitProfile;
 use App\Models\Sale;
-use CodeIgniter\Session\Session;
 use App\Models\Stock_location;
+use CodeIgniter\Session\Session;
 use Config\OSPOS;
-use ReflectionException;
+use DomainException;
 
 /**
  * Sale library
@@ -35,6 +38,18 @@ class Sale_lib
         'complete'  => ['value' => '55 | ALT + 7', 'code' => 55, 'label' => 'ALT + 7'],
         'finish'    => ['value' => '56 | ALT + 8', 'code' => 56, 'label' => 'ALT + 8'],
         'help'      => ['value' => '57 | ALT + 9', 'code' => 57, 'label' => 'ALT + 9'],
+    ];
+
+    private const ALLOWED_INVOICE_TYPES = [
+        'invoice',
+        'tax_invoice',
+        'custom_invoice',
+        'custom_tax_invoice',
+    ];
+    private const ALLOWED_RECEIPT_TEMPLATES = [
+        'receipt_default',
+        'receipt_short',
+        'receipt_58mm',
     ];
 
     private Attribute $attribute;
@@ -96,26 +111,14 @@ class Sale_lib
         return $register_modes;
     }
 
-    private const ALLOWED_INVOICE_TYPES = [
-        'invoice',
-        'tax_invoice',
-        'custom_invoice',
-        'custom_tax_invoice'
-    ];
-
-    private const ALLOWED_RECEIPT_TEMPLATES = [
-        'receipt_default',
-        'receipt_short',
-        'receipt_58mm'
-    ];
-
     public function get_invoice_type_options(): array
     {
-        $invoice_types = [];
-        $invoice_types['invoice'] = lang('Sales.invoice_type_invoice');
-        $invoice_types['tax_invoice'] = lang('Sales.invoice_type_tax_invoice');
-        $invoice_types['custom_invoice'] = lang('Sales.invoice_type_custom_invoice');
+        $invoice_types                       = [];
+        $invoice_types['invoice']            = lang('Sales.invoice_type_invoice');
+        $invoice_types['tax_invoice']        = lang('Sales.invoice_type_tax_invoice');
+        $invoice_types['custom_invoice']     = lang('Sales.invoice_type_custom_invoice');
         $invoice_types['custom_tax_invoice'] = lang('Sales.invoice_type_custom_tax_invoice');
+
         return $invoice_types;
     }
 
@@ -822,23 +825,41 @@ class Sale_lib
     }
 
 
-    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?array $catalogSnapshot = null, bool $separateLine = false): bool
+    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?array $catalogSnapshot = null, bool $separateLine = false, ?array $unitSnapshot = null, ?string $historicalBaseCost = null): bool
     {
-        $item_info = $this->item->get_info_by_id_or_number($item_id, $include_deleted);
+        $item_info = $unitSnapshot !== null ? $this->item->getInfo((int) $item_id) : $this->item->get_info_by_id_or_number($item_id, $include_deleted);
 
         // Make sure item exists
-        if (empty($item_info)) {
+        if (empty($item_info) || empty($item_info->item_id) || (!$include_deleted && !empty($item_info->deleted))) {
             $item_id = NEW_ENTRY;
+
             return false;
         }
 
         $applied_discount = $discount;
-        $item_id = $item_info->item_id;
-        $item_type = $item_info->item_type;
-        $stock_type = $item_info->stock_type;
+        $item_id          = $item_info->item_id;
+        $item_type        = $item_info->item_type;
+        $stock_type       = $item_info->stock_type;
 
-        $price = $item_info->unit_price;
+        if ($unitSnapshot === null && !$include_deleted && $sale_id === null && $price_mode === PRICE_MODE_STANDARD) {
+            $unitProfile = model(ItemUnitProfile::class)->forItem((int) $item_id);
+            if ($unitProfile) {
+                $unitSnapshot = ItemUnitProfile::snapshot($unitProfile, 'base');
+            }
+        }
+        $price      = $item_info->unit_price;
         $cost_price = $item_info->cost_price;
+        $baseCost   = $historicalBaseCost ?? (string) $cost_price;
+        if ($unitSnapshot !== null) {
+            try {
+                $quantity = ItemUnitMath::quantity((string) $quantity, true);
+                ItemUnitMath::selectedQuantity($quantity, $unitSnapshot, true);
+                $price      = ItemUnitMath::sellingPrice((string) $price, $unitSnapshot);
+                $cost_price = bcmul($baseCost, (string) $unitSnapshot['factor'], 8);
+            } catch (DomainException) {
+                return false;
+            }
+        }
         if ($price_override != null) {
             $price = $price_override;
         }
@@ -846,9 +867,8 @@ class Sale_lib
         if ($price_mode == PRICE_MODE_KIT) {
             if (!($kitPriceOption == PRICE_OPTION_ALL
                 || $kitPriceOption == PRICE_OPTION_KIT  && $item_type == ITEM_KIT
-                || $kitPriceOption == PRICE_OPTION_KIT_STOCK && $stock_type == HAS_STOCK))
-            {
-                $price = '0.00';
+                || $kitPriceOption === PRICE_OPTION_KIT_STOCK && $stock_type === HAS_STOCK)) {
+                $price            = '0.00';
                 $applied_discount = '0.00';
             }
 
@@ -891,15 +911,23 @@ class Sale_lib
                 $maxkey = $item['line'];
             }
 
-            if (!$separateLine && $item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
+            if (!$separateLine && (int) $item['item_id'] === (int) $item_id && (int) $item['item_location'] === (int) $itemLocation
+                && ($item['unit_snapshot'] ?? null) === $unitSnapshot) {
                 $itemalreadyinsale = true;
-                $updatekey = $item['line'];
+                $updatekey         = $item['line'];
                 if (!$item_info->is_serialized) {
                     $quantity = bcadd($quantity, $items[$updatekey]['quantity']);
                 }
             }
         }
 
+        if ($unitSnapshot !== null) {
+            try {
+                ItemUnitMath::selectedQuantity((string) $quantity, $unitSnapshot, true);
+            } catch (DomainException) {
+                return false;
+            }
+        }
         $insertkey = $maxkey + 1;
         // Array/cart records are identified by $insertkey and item_id is just another field.
 
@@ -932,7 +960,9 @@ class Sale_lib
         $total = $this->get_item_total($quantity, $price, $applied_discount, $discountType);
         $discountedTotal = $this->get_item_total($quantity, $price, $applied_discount, $discountType, true);
 
-        if ($this->config['multi_pack_enabled']) {
+        if ($unitSnapshot !== null) {
+            $item_info->name .= ' · ' . $unitSnapshot['label'];
+        } elseif ($this->config['multi_pack_enabled']) {
             $item_info->name .= NAME_SEPARATOR . $item_info->pack_name;
         }
 
@@ -963,6 +993,8 @@ class Sale_lib
                     'fx_catalog_revision'  => $catalogSnapshot !== null ? $catalogSnapshot['revision'] : ($item_info->fx_retail_revision ?? null),
                     'fx_catalog_price'     => $catalogSnapshot !== null ? $catalogSnapshot['price'] : $item_info->unit_price,
                     'cost_price'            => $cost_price,
+                    'unit_snapshot'         => $unitSnapshot,
+                    'base_cost_price'       => $unitSnapshot === null ? null : $baseCost,
                     'total'                 => $total,
                     'discounted_total'      => $discountedTotal,
                     'print_option'          => $print_option_selected,
@@ -994,15 +1026,19 @@ class Sale_lib
             $item_info = $this->item->get_info_by_id_or_number($item_id);
 
             if ($item_info->stock_type == HAS_STOCK) {
-                $item_quantity = $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity;
+                $item_quantity  = $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity;
                 $quantity_added = $this->get_quantity_already_added($item_id, $itemLocation);
 
                 if ($item_quantity - $quantity_added < 0) {
-                    $policy = model(InventoryScopedPolicy::class)->resolve($item_id, (string) $item_info->category,
-                        $this->config['inventory_sale_policy'] ?? 'warn');
+                    $policy = model(InventoryScopedPolicy::class)->resolve(
+                        $item_id,
+                        (string) $item_info->category,
+                        $this->config['inventory_sale_policy'] ?? 'warn',
+                    );
 
                     return $policy['mode'] === 'silent' ? '' : lang('Sales.quantity_less_than_zero');
-                } elseif ($item_quantity - $quantity_added < $item_info->reorder_level) {
+                }
+                if ($item_quantity - $quantity_added < $item_info->reorder_level) {
                     return lang('Sales.quantity_less_than_reorder_level');
                 }
             }
@@ -1017,7 +1053,7 @@ class Sale_lib
         $quantity_already_added = '0.0';
         foreach ($items as $item) {
             if ($item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
-                $quantity_already_added += $item['quantity'];
+                $quantity_already_added = bcadd($quantity_already_added, ItemUnitMath::soldBase($item), 3);
             }
         }
 
@@ -1037,16 +1073,6 @@ class Sale_lib
         return -1;
     }
 
-    /* @param string $line
-     * @param string $description
-     * @param string $serialnumber
-     * @param string $quantity
-     * @param string $discount
-     * @param string|null $discountType
-     * @param string|null $price
-     * @param string|null $discountedTotal
-     * @return bool
-     */
     public function edit_item(string $line, string $description, string $serialnumber, string $quantity, string $discount, ?string $discountType, ?string $price, ?string $discountedTotal = null): bool
     {
         $items = $this->get_cart();
@@ -1056,19 +1082,28 @@ class Sale_lib
                 // Note when entered the "discounted_total" is expected to be entered without a discount
                 $quantity = $this->get_quantity_sold($discountedTotal, $price);
             }
-            $line['description'] = $description;
+            if (isset($line['unit_snapshot'])) {
+                try {
+                    ItemUnitMath::selectedQuantity((string) $quantity, $line['unit_snapshot'], true);
+                } catch (DomainException) {
+                    return false;
+                }
+            }
+            $line['description']  = $description;
             $line['serialnumber'] = $serialnumber;
-            $line['quantity'] = $quantity;
-            $line['discount'] = $discount;
+            $line['quantity']     = $quantity;
+            $line['discount']     = $discount;
 
             if ($discountType != null) {
                 $line['discount_type'] = $discountType;
             }
 
-            $line['price'] = $price;
-            $line['total'] = $this->get_item_total($quantity, $price, $discount, $line['discount_type']);
+            $line['price']            = $price;
+            $line['total']            = $this->get_item_total($quantity, $price, $discount, $line['discount_type']);
             $line['discounted_total'] = $this->get_item_total($quantity, $price, $discount, $line['discount_type'], true);
             $this->set_cart($items);
+
+            return true;
         }
 
         return false;
@@ -1091,41 +1126,58 @@ class Sale_lib
     public function return_entire_sale(string $receipt_sale_id): void
     {
         // POS #
-        $pieces = explode(' ', $receipt_sale_id);
+        $pieces  = explode(' ', $receipt_sale_id);
         $sale_id = $pieces[1];
 
         $this->empty_cart();
         $this->empty_payments();
-        $this->session->set('return_original_sale_id', (int)$sale_id);
+        $this->session->set('return_original_sale_id', (int) $sale_id);
         $this->session->set('return_request_key', bin2hex(random_bytes(16)));
         $this->remove_customer();
 
-        $returned = \App\Libraries\Linked_sale_return::alreadyReturned(db_connect(), (int)$sale_id);
+        $returned = Linked_sale_return::alreadyReturned(db_connect(), (int) $sale_id);
+
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $remaining = bcsub((string)$row->quantity_purchased, $returned[(int)$row->line] ?? '0', 3);
-            if (bccomp($remaining, '0', 3) <= 0) continue;
-            if ($this->add_item($row->item_id, $row->item_location, bcsub('0', $remaining, 3), $row->discount, $row->discount_type,
-                PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true, $row->print_option, separateLine: true)) {
-                $cart = $this->get_cart();
-                $key = array_key_last($cart);
-                $cart[$key]['return_original_line'] = (int)$row->line;
-                $cart[$key]['cost_price'] = $row->item_cost_price;
+            $remaining = bcsub((string) $row->quantity_purchased, $returned[(int) $row->line] ?? '0', 3);
+            if (bccomp($remaining, '0', 3) <= 0) {
+                continue;
+            }
+            if ($this->add_item(
+                $row->item_id,
+                $row->item_location,
+                bcsub('0', $remaining, 3),
+                $row->discount,
+                $row->discount_type,
+                PRICE_MODE_STANDARD,
+                null,
+                null,
+                $row->item_unit_price,
+                $row->description,
+                $row->serialnumber,
+                null,
+                true,
+                $row->print_option,
+                separateLine: true,
+                unitSnapshot: ItemUnitProfile::storedSnapshot($row),
+                historicalBaseCost: $row->base_cost_price ?? null,
+            )) {
+                $cart                               = $this->get_cart();
+                $key                                = array_key_last($cart);
+                $cart[$key]['return_original_line'] = (int) $row->line;
+                $cart[$key]['cost_price']           = $row->item_cost_price;
                 $this->set_cart($cart);
             }
         }
 
-        $this->set_customer((int)($this->sale->get_customer($sale_id)->person_id ?: NEW_ENTRY));
+        $this->set_customer((int) ($this->sale->get_customer($sale_id)->person_id ?: NEW_ENTRY));
     }
 
-    /**
-     * @param string $stockWarning
-     */
     public function add_item_kit(string $externalItemKitId, int $itemLocation, float $discount, string $discountType, bool $kitPriceOption, bool $kitPrintOption, ?string &$stockWarning): bool
     {
         // KIT #
-        $pieces = explode(' ', $externalItemKitId);
-        $itemKitId = (count($pieces) > 1) ? $pieces[1] : $externalItemKitId;
-        $result = true;
+        $pieces           = explode(' ', $externalItemKitId);
+        $itemKitId        = (count($pieces) > 1) ? $pieces[1] : $externalItemKitId;
+        $result           = true;
         $applied_discount = $discount;
 
         foreach ($this->item_kit_items->get_info($itemKitId) as $itemKitItem) {
@@ -1145,14 +1197,34 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $added = $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option,
-                catalogSnapshot: ['skip' => (bool)$row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price], separateLine: true);
+            $added = $this->add_item(
+                $row->item_id,
+                $row->item_location,
+                $row->quantity_purchased,
+                $row->discount,
+                $row->discount_type,
+                PRICE_MODE_STANDARD,
+                null,
+                null,
+                $row->item_unit_price,
+                $row->description,
+                $row->serialnumber,
+                $sale_id,
+                true,
+                $row->print_option,
+                catalogSnapshot: ['skip' => (bool) $row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price],
+                separateLine: true,
+                unitSnapshot: ItemUnitProfile::storedSnapshot($row),
+                historicalBaseCost: $row->base_cost_price ?? null,
+            );
             if ($added) {
-                $cart=$this->get_cart(); $line=array_key_last($cart);
-                $cart[$line]['stored_sale_line']=(int)$row->line;
+                $cart                            = $this->get_cart();
+                $line                            = array_key_last($cart);
+                $cart[$line]['stored_sale_line'] = (int) $row->line;
+                $cart[$line]['cost_price']       = $row->item_cost_price;
                 if (isset($row->historical_return_net)) {
-                    $cart[$line]['historical_return_net']=$row->historical_return_net;
-                    $cart[$line]['discounted_total']=$row->historical_return_net;
+                    $cart[$line]['historical_return_net'] = $row->historical_return_net;
+                    $cart[$line]['discounted_total']      = $row->historical_return_net;
                 }
                 $this->set_cart($cart);
             }

@@ -50,7 +50,7 @@ $errors = [
                     <label><?= $t('Stock item ID', 'رقم الصنف المخزني') ?> <input type="number" name="item_id" id="quick-item-id" min="1" required></label></div>
                 <p><label><?= $t('Location', 'الموقع') ?> <?= form_dropdown('location_id', $locations) ?></label></p>
                 <p><label><?= $t('Delivery-line reference', 'مرجع سطر التوريد') ?> <input name="receiving_reference" maxlength="80" required></label></p>
-                <p><label><?= $t('Received packages', 'عدد العبوات المستلمة') ?> <input type="number" name="units_received" step=".001" min=".001" required></label></p>
+                <p><label><?= $t('Received packages', 'الكمية بوحدة الشراء الافتراضية') ?> <input type="number" name="units_received" step=".001" min=".001" required></label></p>
                 <p><label><?= $t('Arrival time', 'وقت الوصول الفعلي') ?> <input type="datetime-local" name="effective_at" value="<?= esc(date('Y-m-d\TH:i'), 'attr') ?>" required></label></p>
                 <p><label><?= $t('Known provisional cost per base unit (optional)', 'التكلفة المبدئية المعروفة للوحدة الأساسية (اختياري)') ?> <input type="number" name="provisional_unit_cost" step=".0001" min="0"></label></p>
                 <button type="submit" class="btn btn-primary pw-btn"><?= $t('Save draft', 'حفظ مسودة') ?></button>
@@ -92,7 +92,7 @@ $errors = [
         <dl id="quick-receipt">
             <dt><?= $t('State', 'الحالة') ?></dt><dd><span class="pos-stock-badge" data-state="<?= esc($receipt['state'], 'attr') ?>"><?= $t(...$states[$receipt['state']]) ?></span></dd>
             <dt><?= $t('Supplier / item / location', 'المورد / الصنف / الموقع') ?></dt><dd><?= esc($supplierName) ?> #<?= (int) $receipt['supplier_id'] ?> / <?= esc($itemName) ?> #<?= (int) $receipt['item_id'] ?> / #<?= (int) $receipt['location_id'] ?></dd>
-            <dt><?= $t('Packages × captured factor = base units', 'العبوات × المعامل المحفوظ = الوحدات الأساسية') ?></dt><dd><bdi><?= esc($receipt['units_received']) ?> × <?= esc($receipt['pack_factor']) ?> = <?= esc($receipt['base_quantity']) ?> <?= esc($receipt['base_unit']) ?></bdi></dd>
+            <dt><?= $t('Packages × captured factor = base units', 'العبوات × المعامل المحفوظ = الوحدات الأساسية') ?></dt><dd><bdi><?= esc($receipt['units_received']) ?> <?= esc($receipt['unit_label'] ?? '') ?> × <?= esc($receipt['pack_factor']) ?> = <?= esc($receipt['base_quantity']) ?> <?= esc($receipt['base_unit']) ?></bdi></dd>
             <dt><?= $t('Provisional cost per base unit', 'التكلفة المبدئية للوحدة الأساسية') ?></dt><dd><?= $receipt['provisional_unit_cost'] === null ? $t('Unknown', 'غير معروفة') : esc($receipt['provisional_unit_cost']) ?></dd>
             <dt><?= $t('Arrival / draft recording / stock posting', 'الوصول / تسجيل المسودة / اعتماد المخزون') ?></dt><dd><bdi><?= esc($receipt['effective_at']) ?> / <?= esc($receipt['recorded_at']) ?> / <?= esc($receipt['authorised_at'] ?? '') ?></bdi></dd>
             <?php if ($receipt['historical_reason'] !== null): ?>

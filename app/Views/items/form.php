@@ -324,6 +324,10 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         <?php } ?>
 
+        <?php if (!empty($can_configure_units) && (int) $item_info->item_type === ITEM && (int) $item_info->stock_type === HAS_STOCK): ?>
+            <?= view('items/unit_profile', ['unit_profile' => $unit_profile ?? null, 'item_info' => $item_info]) ?>
+        <?php endif; ?>
+
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.receiving_quantity'), 'receiving_quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
@@ -552,10 +556,13 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         const init_validation = function() {
             $('#item_form').validate($.extend({
                 submitHandler: function(form, event) { // Event is not used as a parameter here
+                    const unitPanel = form.querySelector('[data-pos-unit-profile]');
+                    if (unitPanel && !unitPanel.posValidateProfile?.()) { setTimeout(() => $('#submit').prop('disabled', false).css('opacity', 1), 0); return false; }
                     $(form).ajaxSubmit({
                         success: function(response) {
                             if (!response.success) {
                                 $('#error_message_box').empty().append($('<li>').text(response.message)).show();
+                                $('#submit').prop('disabled', false).css('opacity', 1);
                                 return;
                             }
                             let stay_open = dialog_support.clicked_id() != 'submit';

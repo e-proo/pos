@@ -50,16 +50,26 @@ final class PurchasePrint
     private static function currencyTable(array $invoice, array $lines, array $settings, bool $reversal = false): array
     {
         $currency = $invoice['currency_code'];
-        $num = static fn ($value) => self::decimal($value, $settings);
-        $rows = [];
+        $num      = static fn ($value) => self::decimal($value, $settings);
+        $rows     = [];
+
         foreach ($lines as $line) {
             $name = self::plain($line['item_name'] ?? ('#' . $line['item_id']));
-            if (!empty($line['location_name'])) $name .= "\n" . self::plain($line['location_name']);
-            if (!empty($line['quick_receipt_id'])) $name .= ' · ' . self::label('quick_reference') . ' #' . $line['quick_receipt_id'];
+            if (!empty($line['location_name'])) {
+                $name .= "\n" . self::plain($line['location_name']);
+            }
+            if (!empty($line['quick_receipt_id'])) {
+                $name .= ' · ' . self::label('quick_reference') . ' #' . $line['quick_receipt_id'];
+            }
             if ($line['quantity_purchased'] ?? null) {
                 $factor = $line['receiving_quantity'] ?? '1';
-                if (bccomp((string) $factor, '0', 3) === 0) $factor = '1';
-                $name .= "\n" . self::label('packs') . ': ' . $num($line['quantity_purchased']) . ' × ' . $num($factor);
+                if (bccomp((string) $factor, '0', 3) === 0) {
+                    $factor = '1';
+                }
+                $name .= "\n" . self::label('packs') . ': ' . $num($line['quantity_purchased']) . ' ' . self::plain($line['unit_label'] ?? '') . ' × ' . $num($factor);
+                if (isset($line['original_measure_price'])) {
+                    $name .= "\n" . lang('ItemUnits.price_per') . ' ' . self::plain($line['unit_label'] ?? '') . ': ' . self::money($line['original_measure_price'], $currency, $settings);
+                }
             }
             if (bccomp($line['discount_value'], '0', 4) !== 0) {
                 $name .= "\n" . lang('Sales.discount') . ': ' . $num($line['discount_value']) .
@@ -126,109 +136,151 @@ final class PurchasePrint
         if ($reversal) {
             $summary[] = [self::label('reversed_value'), self::money(bcsub('0', $invoice['historical_yer_total'], 4), 'YER', $settings)];
         }
-        $sections = [self::pairs($meta), self::currencyTable($invoice,$lines,$settings,$reversal),
-            ['type'=>'summary','compactOnThermal'=>true,'values'=>$summary,'emphasizeLast'=>true],
-            ['type'=>'text','text'=>self::label($reversal ? 'reversal_note' : ($invoice['status'] === 'draft' ? 'draft_note' : ($invoice['status'] === 'void' ? 'void_note' : 'invoice_note')))]];
-        if (!empty($receiving['receiving_id']) && ($barcode = self::barcode($receiving['receiving_id'])) !== null) $sections[] = $barcode;
+        $sections = [self::pairs($meta), self::currencyTable($invoice, $lines, $settings, $reversal),
+            ['type' => 'summary', 'compactOnThermal' => true, 'values' => $summary, 'emphasizeLast' => true],
+            ['type' => 'text', 'text' => self::label($reversal ? 'reversal_note' : ($invoice['status'] === 'draft' ? 'draft_note' : ($invoice['status'] === 'void' ? 'void_note' : 'invoice_note')))]];
+        if (!empty($receiving['receiving_id']) && ($barcode = self::barcode($receiving['receiving_id'])) !== null) {
+            $sections[] = $barcode;
+        }
+
         return PrintDocument::document($settings, self::label($reversal ? 'stock_reversal' : 'invoice'), $sections, [
-            'subtitle'=>self::plain($invoice['invoice_reference']),
-            'scopeLabel'=>lang('PurchaseFx.invoice_' . $invoice['status']),
-            'period'=>$receiving['transaction_time'] ?? $invoice['invoice_date'],
-            'currency'=>$currency,'paper'=>'a4',
+            'subtitle'   => self::plain($invoice['invoice_reference']),
+            'scopeLabel' => lang('PurchaseFx.invoice_' . $invoice['status']),
+            'period'     => $receiving['transaction_time'] ?? $invoice['invoice_date'],
+            'currency'   => $currency, 'paper' => 'a4',
         ]);
     }
 
-    /** Legacy receipt without a currency invoice is stock evidence, not a payable or payment voucher. */
+    /**
+     * Legacy receipt without a currency invoice is stock evidence, not a payable or payment voucher.
+     */
     public static function receiving(array $data, array $settings): array
     {
         $reversal = !empty($data['reverses_receiving_id']);
         if (!empty($data['purchaseInvoice'])) {
             $invoice = $data['purchaseInvoice'];
+
             return self::invoice($invoice, $data['purchaseInvoicePrintLines'] ?? $data['purchaseInvoiceLines'], $settings, $data, $reversal);
         }
         $currency = trim((string) ($settings['currency_code'] ?? '')) ?: 'YER';
-        $meta = [];
-        if (!empty($data['supplier'])) $meta[] = [lang('Suppliers.supplier'), self::plain($data['supplier'])];
-        if (!empty($data['reference'])) $meta[] = [lang('Receivings.reference'), self::plain($data['reference'])];
+        $meta     = [];
+        if (!empty($data['supplier'])) {
+            $meta[] = [lang('Suppliers.supplier'), self::plain($data['supplier'])];
+        }
+        if (!empty($data['reference'])) {
+            $meta[] = [lang('Receivings.reference'), self::plain($data['reference'])];
+        }
         $meta[] = [lang('Employees.employee'), self::plain($data['employee'] ?? '')];
-        if (!empty($data['effective_date'])) $meta[] = [lang('InventoryControl.effective'), $data['effective_date']];
-        if (!empty($data['control_reason'])) $meta[] = [self::label('reason'), self::plain($data['control_reason'])];
-        if ($reversal) $meta[] = [self::label('original_receiving'), 'RECV ' . $data['reverses_receiving_id']];
-        $rows = [];
+        if (!empty($data['effective_date'])) {
+            $meta[] = [lang('InventoryControl.effective'), $data['effective_date']];
+        }
+        if (!empty($data['control_reason'])) {
+            $meta[] = [self::label('reason'), self::plain($data['control_reason'])];
+        }
+        if ($reversal) {
+            $meta[] = [self::label('original_receiving'), 'RECV ' . $data['reverses_receiving_id']];
+        }
+        $rows     = [];
         $negative = $positive = false;
+
         foreach (array_reverse($data['cart'], true) as $item) {
             $name = self::plain(($item['name'] ?? '') . ' ' . ($item['attribute_values'] ?? ''));
-            if (!empty($item['stock_name'])) $name .= "\n" . self::plain($item['stock_name']);
-            if (!empty($item['serialnumber'])) $name .= "\n" . self::plain($item['serialnumber']);
+            if (!empty($item['stock_name'])) {
+                $name .= "\n" . self::plain($item['stock_name']);
+            }
+            if (!empty($item['serialnumber'])) {
+                $name .= "\n" . self::plain($item['serialnumber']);
+            }
             $quantity = (string) $item['quantity'];
             $negative = $negative || bccomp($quantity, '0', 3) < 0;
             $positive = $positive || bccomp($quantity, '0', 3) > 0;
-            $factor = (string) ($item['receiving_quantity'] ?? '1');
-            if (bccomp($factor, '0', 3) === 0) $factor = '1';
+            $factor   = (string) ($item['receiving_quantity'] ?? '1');
+            if (bccomp($factor, '0', 3) === 0) {
+                $factor = '1';
+            }
             $name .= "\n" . self::label('packs') . ': ' . self::decimal($quantity, $settings) . ' × ' . self::decimal($factor, $settings);
-            if (bccomp((string) ($item['discount'] ?? '0'), '0', 4) !== 0) $name .= "\n" . lang('Sales.discount') . ': ' .
-                self::decimal($item['discount'], $settings) . ((int) $item['discount_type'] === PERCENT ? '%' : ' ' . $currency);
-            $rows[] = [$name,self::decimal(bcmul($quantity,$factor,3),$settings),self::decimal($item['price'],$settings),self::decimal($item['total'],$settings)];
+            if (isset($item['pack_price'])) {
+                $name .= "\n" . lang('ItemUnits.price_per') . ' ' . self::plain($item['unit_snapshot']['label'] ?? '') . ': ' . self::money($item['pack_price'], $currency, $settings);
+            }
+            if (bccomp((string) ($item['discount'] ?? '0'), '0', 4) !== 0) {
+                $name .= "\n" . lang('Sales.discount') . ': ' .
+                    self::decimal($item['discount'], $settings) . ((int) $item['discount_type'] === PERCENT ? '%' : ' ' . $currency);
+            }
+            $rows[] = [$name, self::decimal(bcmul($quantity, $factor, 3), $settings), self::decimal($item['price'], $settings), self::decimal($item['total'], $settings)];
         }
         $transfer = ($negative && $positive) || ($data['mode'] ?? '') === 'requisition';
-        $title = $reversal ? self::label('stock_reversal') : ($transfer ? lang('Receivings.requisition') : ($negative ? lang('Receivings.return') : lang('Receivings.receipt')));
-        $sections = [self::pairs($meta), ['type'=>'table','columns'=>[lang('Items.item'),self::label('base_units'),self::label('unit_price'),lang('Sales.total')],
-            'thermalColumns'=>[lang('Items.item'),self::label('short_base'),lang('Common.price'),lang('Sales.total')], 'weights'=>[4,1,1.6,1.8],'numeric'=>[1,2,3],'stackedFirst'=>true,'rows'=>$rows,'empty'=>self::label('no_lines')]];
-        $summary = [[lang('Sales.total'),self::money($data['total'],$currency,$settings)]];
-        if (!$transfer && !empty($data['payment_type'])) $summary[] = [self::label('recorded_method'),self::plain($data['payment_type'])];
-        if (!$transfer && isset($data['amount_tendered'])) {
-            $summary[] = [lang('Sales.amount_tendered'),self::money($data['amount_tendered'],$currency,$settings)];
-            $summary[] = [lang('Sales.change_due'),self::plain($data['amount_change'] ?? '')];
+        $title    = $reversal ? self::label('stock_reversal') : ($transfer ? lang('Receivings.requisition') : ($negative ? lang('Receivings.return') : lang('Receivings.receipt')));
+        $sections = [self::pairs($meta), ['type' => 'table', 'columns' => [lang('Items.item'), self::label('base_units'), self::label('unit_price'), lang('Sales.total')],
+            'thermalColumns'                     => [lang('Items.item'), self::label('short_base'), lang('Common.price'), lang('Sales.total')], 'weights' => [4, 1, 1.6, 1.8], 'numeric' => [1, 2, 3], 'stackedFirst' => true, 'rows' => $rows, 'empty' => self::label('no_lines')]];
+        $summary = [[lang('Sales.total'), self::money($data['total'], $currency, $settings)]];
+        if (!$transfer && !empty($data['payment_type'])) {
+            $summary[] = [self::label('recorded_method'), self::plain($data['payment_type'])];
         }
-        $sections[] = self::pairs($summary,true);
-        $sections[] = ['type'=>'text','text'=>self::label('legacy_note')];
-        if (($barcode = self::barcode($data['receiving_id'])) !== null) $sections[] = $barcode;
-        return PrintDocument::document($settings,$title,$sections,['subtitle'=>$data['receiving_id'],'period'=>$data['transaction_time'],'currency'=>$currency,'paper'=>'a4']);
+        if (!$transfer && isset($data['amount_tendered'])) {
+            $summary[] = [lang('Sales.amount_tendered'), self::money($data['amount_tendered'], $currency, $settings)];
+            $summary[] = [lang('Sales.change_due'), self::plain($data['amount_change'] ?? '')];
+        }
+        $sections[] = self::pairs($summary, true);
+        $sections[] = ['type' => 'text', 'text' => self::label('legacy_note')];
+        if (($barcode = self::barcode($data['receiving_id'])) !== null) {
+            $sections[] = $barcode;
+        }
+
+        return PrintDocument::document($settings, $title, $sections, ['subtitle' => $data['receiving_id'], 'period' => $data['transaction_time'], 'currency' => $currency, 'paper' => 'a4']);
     }
 
     public static function quick(array $receipt, array $lines, string $supplier, string $item, string $location, array $settings): array
     {
         $state = self::label('quick_' . $receipt['state']);
-        $meta = [
-            [self::label('quick_state'),$state],
-            [lang('Suppliers.supplier'),self::plain($supplier)],
-            [lang('Items.item'),self::plain($item)],
-            [self::label('location'),self::plain($location)],
-            [self::label('packs'),self::decimal($receipt['units_received'],$settings) . ' × ' . self::decimal($receipt['pack_factor'],$settings)],
-            [self::label('base_units'),self::decimal($receipt['base_quantity'],$settings) . ' ' . self::plain($receipt['base_unit'])],
-            [self::label('provisional_cost'),$receipt['provisional_unit_cost'] === null ? self::label('unknown') : self::money($receipt['provisional_unit_cost'],'YER',$settings)],
-            [self::label('recorded_at'),$receipt['recorded_at']],
+        $meta  = [
+            [self::label('quick_state'), $state],
+            [lang('Suppliers.supplier'), self::plain($supplier)],
+            [lang('Items.item'), self::plain($item)],
+            [self::label('location'), self::plain($location)],
+            [self::label('packs'), self::decimal($receipt['units_received'], $settings) . ' × ' . self::decimal($receipt['pack_factor'], $settings)],
+            [self::label('base_units'), self::decimal($receipt['base_quantity'], $settings) . ' ' . self::plain($receipt['base_unit'])],
+            [self::label('provisional_cost'), $receipt['provisional_unit_cost'] === null ? self::label('unknown') : self::money($receipt['provisional_unit_cost'], 'YER', $settings)],
+            [self::label('recorded_at'), $receipt['recorded_at']],
         ];
-        if (!empty($receipt['authorised_at'])) $meta[] = [self::label('posted_at'),$receipt['authorised_at']];
-        if (!empty($receipt['historical_reason'])) $meta[] = [self::label('reason'),self::plain($receipt['historical_reason'])];
+        if (!empty($receipt['authorised_at'])) {
+            $meta[] = [self::label('posted_at'), $receipt['authorised_at']];
+        }
+        if (!empty($receipt['historical_reason'])) {
+            $meta[] = [self::label('reason'), self::plain($receipt['historical_reason'])];
+        }
         if (!empty($receipt['reversed_at'])) {
-            $meta[] = [self::label('void_date'),$receipt['reversed_at']];
-            $meta[] = [self::label('reason'),self::plain($receipt['reversal_reason'])];
+            $meta[] = [self::label('void_date'), $receipt['reversed_at']];
+            $meta[] = [self::label('reason'), self::plain($receipt['reversal_reason'])];
         }
         $sections = [self::pairs($meta)];
         if ($lines !== []) {
             $rows = [];
+
             foreach ($lines as $line) {
                 $currency = $line['currency_code'] ?? 'YER';
-                $name = self::plain($line['invoice_reference']) . ' · ' . $line['effective_at'];
-                if (!empty($line['reversed_at'])) $name .= "\n" . self::label('allocation_void') . ': ' . self::plain($line['credit_reference'] ?? '');
-                elseif ($line['currency_code'] !== null) $name .= "\n" . lang('PurchaseFx.invoice_' . $line['invoice_status']);
+                $name     = self::plain($line['invoice_reference']) . ' · ' . $line['effective_at'];
+                if (!empty($line['reversed_at'])) {
+                    $name .= "\n" . self::label('allocation_void') . ': ' . self::plain($line['credit_reference'] ?? '');
+                } elseif ($line['currency_code'] !== null) {
+                    $name .= "\n" . lang('PurchaseFx.invoice_' . $line['invoice_status']);
+                }
                 if ($line['currency_code'] !== null) {
-                    $name .= "\n" . self::label('line_yer') . ': ' . self::money($line['historical_yer_total'],'YER',$settings);
+                    $name .= "\n" . self::label('line_yer') . ': ' . self::money($line['historical_yer_total'], 'YER', $settings);
                     $total = $line['original_line_total'];
                 } else {
-                    $total = bcmul($line['base_quantity'],$line['net_unit_price'],4);
+                    $total = bcmul($line['base_quantity'], $line['net_unit_price'], 4);
                 }
-                $rows[] = [$name,self::decimal($line['base_quantity'],$settings),
-                    self::money($line['original_unit_price'] ?? $line['net_unit_price'],$currency,$settings),
-                    self::money($total,$currency,$settings)];
+                $rows[] = [$name, self::decimal($line['base_quantity'], $settings),
+                    self::money($line['original_unit_price'] ?? $line['net_unit_price'], $currency, $settings),
+                    self::money($total, $currency, $settings)];
             }
-            $sections[] = ['type'=>'table','title'=>self::label('allocations'),'columns'=>[lang('SupplierPayables.invoice_ref'),self::label('base_units'),self::label('unit_price'),lang('Sales.total')],'thermalColumns'=>[lang('Items.item'),self::label('short_base'),lang('Common.price'),lang('Sales.total')], 'weights'=>[4,1,1.6,1.8],'numeric'=>[1,2,3],'stackedFirst'=>true,'rows'=>$rows];
+            $sections[] = ['type' => 'table', 'title' => self::label('allocations'), 'columns' => [lang('SupplierPayables.invoice_ref'), self::label('base_units'), self::label('unit_price'), lang('Sales.total')], 'thermalColumns' => [lang('Items.item'), self::label('short_base'), lang('Common.price'), lang('Sales.total')], 'weights' => [4, 1, 1.6, 1.8], 'numeric' => [1, 2, 3], 'stackedFirst' => true, 'rows' => $rows];
         }
-        $sections[] = ['type'=>'text','text'=>self::label('quick_' . $receipt['state'] . '_note')];
-        return PrintDocument::document($settings,self::label('quick_receipt'),$sections,[
-            'subtitle'=>'#' . $receipt['quick_receipt_id'] . ' · ' . self::plain($receipt['receiving_reference']),
-            'scopeLabel'=>$state,'period'=>$receipt['effective_at'],'paper'=>'a4',
+        $sections[] = ['type' => 'text', 'text' => self::label('quick_' . $receipt['state'] . '_note')];
+
+        return PrintDocument::document($settings, self::label('quick_receipt'), $sections, [
+            'subtitle'   => '#' . $receipt['quick_receipt_id'] . ' · ' . self::plain($receipt['receiving_reference']),
+            'scopeLabel' => $state, 'period' => $receipt['effective_at'], 'paper' => 'a4',
         ]);
     }
 

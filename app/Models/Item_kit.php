@@ -130,17 +130,16 @@ class Item_kit extends Model
 
         if ($query->getNumRows() == 1) {
             return $query->getRow();
-        } else {
-            // Get empty base parent object, as $item_kit_id is NOT an item kit
-            $item_obj = new stdClass();
-
-            // Get all the fields from items table
-            foreach ($this->db->getFieldNames('item_kits') as $field) {
-                $item_obj->$field = '';
-            }
-
-            return $item_obj;
         }
+        // Get empty base parent object, as $item_kit_id is NOT an item kit
+        $item_obj = new stdClass();
+
+        // Get all the fields from items table
+        foreach ($this->db->getFieldNames('item_kits') as $field) {
+            $item_obj->{$field} = '';
+        }
+
+        return $item_obj;
     }
 
     /**
@@ -160,6 +159,11 @@ class Item_kit extends Model
      */
     public function save_value(array &$item_kit_data, int $item_kit_id = NEW_ENTRY): bool
     {
+        if (!empty($item_kit_data['item_kit_number']) && $this->db->tableExists('pos_item_unit_options')
+            && $this->db->table('pos_item_unit_options')->where('barcode', $item_kit_data['item_kit_number'])->countAllResults()) {
+            return false;
+        }
+
         $builder = $this->db->table('item_kits');
         if ($item_kit_id == NEW_ENTRY || !$this->exists($item_kit_id)) {
             if ($builder->insert($item_kit_data)) {

@@ -524,7 +524,7 @@ function getItemDataRow(object $item, array $definitionNames, array $taxPercents
             '<span class="glyphicon glyphicon-pushpin"></span>',
             [
                 'class'           => 'modal-dlg',
-                'data-btn-submit' => lang('Common.submit'),
+                'data-btn-submit' => lang('ItemUnits.save_count'),
                 'title'           => lang(ucfirst($controller) . ".count")
             ]
         ),

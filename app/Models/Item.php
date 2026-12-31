@@ -91,6 +91,10 @@ class Item extends Model
     public function item_number_exists(string $itemNumber, string $itemId = ''): bool
     {
         $config = config(OSPOS::class)->settings;
+        if ($this->db->tableExists('pos_item_unit_options')
+            && $this->db->table('pos_item_unit_options')->where('barcode', $itemNumber)->countAllResults()) {
+            return true;
+        }
 
         if ($config['allow_duplicate_barcodes']) {
             return false;
@@ -792,11 +796,15 @@ class Item extends Model
      */
     public function save_value(array &$item_data, int $itemId = NEW_ENTRY): bool
     {
+        if (!empty($item_data['item_number']) && $this->db->tableExists('pos_item_unit_options')
+            && $this->db->table('pos_item_unit_options')->where('barcode', $item_data['item_number'])->countAllResults()) {
+            return false;
+        }
         $builder = $this->db->table('items');
 
         if ($itemId < 1 || !$this->exists($itemId, true)) {
             if ($builder->insert($item_data)) {
-                $item_data['item_id'] = (int)$this->db->insertID();
+                $item_data['item_id'] = (int) $this->db->insertID();
                 if ($itemId < 1) {
                     $builder = $this->db->table('items');
                     $builder->where('item_id', $item_data['item_id']);

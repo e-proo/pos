@@ -1,45 +1,46 @@
 <?php
 /**
- * @var string $controller_name
- * @var array $modes
- * @var array $mode
- * @var array $empty_tables
- * @var array $selected_table
- * @var array $stock_locations
- * @var array $stock_location
- * @var array $cart
- * @var bool $items_module_allowed
- * @var bool $change_price
- * @var int $customer_id
- * @var int $customer_discount_type
- * @var float $customer_discount
- * @var float $customer_total
- * @var string $customer_required
+ * @var string    $controller_name
+ * @var array     $modes
+ * @var array     $mode
+ * @var array     $empty_tables
+ * @var array     $selected_table
+ * @var array     $stock_locations
+ * @var array     $stock_location
+ * @var array     $cart
+ * @var bool      $items_module_allowed
+ * @var bool      $change_price
+ * @var int       $customer_id
+ * @var int       $customer_discount_type
+ * @var float     $customer_discount
+ * @var float     $customer_total
+ * @var string    $customer_required
  * @var float|int $item_count
  * @var float|int $total_units
- * @var float $subtotal
- * @var array $taxes
- * @var float $total
- * @var float $payments_total
- * @var float $amount_due
- * @var bool $payments_cover_total
- * @var array $payment_options
- * @var array $reference_code_payment_types
- * @var array $selected_payment_type
- * @var bool $pos_mode
- * @var array $payments
- * @var string $mode_label
- * @var string $comment
- * @var bool $print_after_sale
- * @var bool $email_receipt
- * @var bool $price_work_orders
- * @var string $invoice_number
- * @var int $cash_mode
- * @var float $non_cash_total
- * @var float $cash_amount_due
- * @var array $config
+ * @var float     $subtotal
+ * @var array     $taxes
+ * @var float     $total
+ * @var float     $payments_total
+ * @var float     $amount_due
+ * @var bool      $payments_cover_total
+ * @var array     $payment_options
+ * @var array     $reference_code_payment_types
+ * @var array     $selected_payment_type
+ * @var bool      $pos_mode
+ * @var array     $payments
+ * @var string    $mode_label
+ * @var string    $comment
+ * @var bool      $print_after_sale
+ * @var bool      $email_receipt
+ * @var bool      $price_work_orders
+ * @var string    $invoice_number
+ * @var int       $cash_mode
+ * @var float     $non_cash_total
+ * @var float     $cash_amount_due
+ * @var array     $config
  */
 
+use App\Libraries\ItemUnitMath;
 use App\Libraries\ReceiptPrint;
 use App\Models\Employee;
 
@@ -235,34 +236,34 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
                             <td role="cell" class="pos-sale-price" data-pos-label="<?= esc(lang('Sales.price'), 'attr') ?>">
                                 <?php
                                 if ($items_module_allowed && $change_price && $mode !== 'return') {
-                                    echo form_input(['form' => $lineForm, 'name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['form' => $lineForm, 'name' => 'price', 'aria-label' => lang('Sales.price'), 'class' => 'form-control input-sm', 'value' => isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['price']) : to_currency_no_money($item['price']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['price']);
-                                    echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'price', 'value' => to_currency_no_money($item['price'])]);
+                                    echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'price', 'value' => isset($item['unit_snapshot']) ? ItemUnitMath::compact((string) $item['price']) : to_currency_no_money($item['price'])]);
                                 }
-                                ?>
+                    ?>
                             </td>
 
                             <td role="cell" class="pos-sale-qty" data-pos-label="<?= esc(lang('Sales.quantity'), 'attr') ?>">
                                 <?php
-                                if ($item['is_serialized']) {
-                                    echo to_quantity_decimals($item['quantity']);
-                                    echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'quantity', 'value' => $item['quantity']]);
-                                } else {
-                                    echo form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($mode === 'return' ? ltrim((string)$item['quantity'], '-') : $item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
-                                }
-                                ?>
+                    if ($item['is_serialized']) {
+                        echo to_quantity_decimals($item['quantity']);
+                        echo form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'quantity', 'value' => $item['quantity']]);
+                    } else {
+                        echo form_input(['form' => $lineForm, 'name' => 'quantity', 'aria-label' => lang('Sales.quantity'), 'class' => 'form-control input-sm', 'value' => isset($item['unit_snapshot']) ? ItemUnitMath::compact(number_format(abs((float) $item['quantity']), 3, '.', '')) : to_quantity_decimals($mode === 'return' ? ltrim((string) $item['quantity'], '-') : $item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                    }
+                    ?>
                             </td>
 
                             <td role="cell" class="pos-sale-discount" data-pos-label="<?= esc(lang('Sales.discount'), 'attr') ?>">
                                 <?php if ($mode === 'return'): ?>
-                                    <?= esc((int)$item['discount_type'] === PERCENT ? to_decimals($item['discount']).'%' : to_currency($item['discount'])) ?>
+                                    <?= esc((int) $item['discount_type'] === PERCENT ? to_decimals($item['discount']) . '%' : to_currency($item['discount'])) ?>
                                     <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => $item['discount']]) ?>
                                 <?php else: ?>
                                 <div class="input-group">
                                     <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
                                     <span class="input-group-btn">
-                                        <?= form_checkbox(['form' => $lineForm, 'id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => "toggle", 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] == 1]) ?>
+                                        <?= form_checkbox(['form' => $lineForm, 'id' => 'discount_toggle', 'name' => 'discount_toggle', 'value' => 1, 'data-toggle' => 'toggle', 'data-size' => 'small', 'data-onstyle' => 'success', 'data-on' => '<b>' . $config['currency_symbol'] . '</b>', 'data-off' => '<b>%</b>', 'data-line' => $line, 'checked' => $item['discount_type'] === 1]) ?>
                                     </span>
                                 </div>
                                 <?php endif; ?>
@@ -270,7 +271,7 @@ $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
 
                             <td role="cell" class="pos-sale-line-total" data-pos-label="<?= esc(lang('Sales.total'), 'attr') ?>">
                                 <?php
-                                if ($item['item_type'] == ITEM_AMOUNT_ENTRY) {
+                                if ((int) $item['item_type'] === ITEM_AMOUNT_ENTRY) {
                                     echo form_input(['form' => $lineForm, 'name' => 'discounted_total', 'aria-label' => lang('Sales.total'), 'class' => 'form-control input-sm', 'value' => to_currency_no_money($item['discounted_total']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 } else {
                                     echo to_currency($item['discounted_total']);
