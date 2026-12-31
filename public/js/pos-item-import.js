@@ -77,7 +77,7 @@
         const rows = [canonical.map(csvValue).join(',')];
         const barcodes = new Set();
         const rowError = (key, row) => Object.assign(new Error(key), {row});
-        const required = ['Item Name', 'Category', 'Cost Price', 'Unit Price'];
+        const required = ['Item Name', 'Cost Price', 'Unit Price'];
         const normalizeNumber = (value) => value.trim().replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
         let last = 0;
         for (let r = 1; r <= range.e.r; r++) {
@@ -104,6 +104,7 @@
                     if (value === '') throw rowError('required', r + 1);
                     row.set(key, value);
                 }
+                row.set('Category', row.get('Category').trim());
                 const numbers = ['Cost Price', 'Unit Price', ...headers.filter((key) => key.startsWith('location_'))];
                 for (const key of numbers) {
                     const value = normalizeNumber(row.get(key));

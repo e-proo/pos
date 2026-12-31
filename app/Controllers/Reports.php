@@ -191,7 +191,7 @@ class Reports extends Secure_Controller
         $tabular_data = [];
         foreach ($report_data as $row) {
             $tabular_data[] = [
-                'category' => $row['category'],
+                'category' => $row['category'] === '' ? lang('ItemCategory.uncategorized') : $row['category'],
                 'quantity' => to_quantity_decimals($row['quantity_purchased']),
                 'subtotal' => to_currency($row['subtotal']),
                 'tax'      => to_currency_tax($row['tax']),
@@ -834,8 +834,9 @@ class Reports extends Secure_Controller
         $labels = [];
         $series = [];
         foreach ($report_data as $row) {
-            $labels[] = $row['category'];
-            $series[] = ['meta' => $row['category'] . ' ' . ((float)($summary['total']??0)===0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
+            $categoryLabel = $row['category'] === '' ? lang('ItemCategory.uncategorized') : $row['category'];
+            $labels[]      = $categoryLabel;
+            $series[]      = ['meta' => $categoryLabel . ' ' . ((float) ($summary['total'] ?? 0) === 0.0 ? 0 : round($row['total'] / $summary['total'] * 100, 2)) . '%', 'value' => $row['total']];
         }
 
         $data = [

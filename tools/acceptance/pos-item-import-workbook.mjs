@@ -98,3 +98,13 @@ test('short workbook rejects accidental ID column, malformed quantities, missing
     b=short();shortRow(b,1,'');shortRow(b,2,'');
     assert.doesNotThrow(()=>posItemImport.workbookCsv(XLSX,bytes(b),allLabels));
 });
+
+test('short workbook accepts omitted category and retains entered categories', () => {
+    const book = short();
+    const sheet = shortRow(book, 1);
+    delete sheet.B2;
+    shortRow(book, 2);
+    const [headers, ...rows] = csvCells(posItemImport.workbookCsv(XLSX, bytes(book), allLabels));
+    assert.equal(rows[0][headers.indexOf('Category')], '');
+    assert.equal(rows[1][headers.indexOf('Category')], 'ألبان');
+});

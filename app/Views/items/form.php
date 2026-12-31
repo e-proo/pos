@@ -66,7 +66,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <div class="input-group">
                     <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-tag"></span></span>
@@ -76,6 +76,8 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                         'class'        => 'form-control input-sm',
                         'value'        => $item_info->category,
                         'autocomplete' => 'off',
+                        'placeholder'  => lang('ItemUnits.optional'),
+                        'maxlength'    => 255,
                     ]) ?>
                     <span class="input-group-btn">
                         <button type="button" id="category-options" class="btn btn-default btn-sm" aria-label="<?= esc(lang('Items.category'), 'attr') ?>" title="<?= esc(lang('Items.category'), 'attr') ?>">
@@ -592,7 +594,6 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 
                 rules: {
                     name: 'required',
-                    category: 'required',
                     item_number: {
                         required: false,
                         remote: {
@@ -635,7 +636,6 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 messages: {
                     name: "<?= lang('Items.name_required') ?>",
                     item_number: "<?= lang('Items.item_number_duplicate') ?>",
-                    category: "<?= lang('Items.category_required') ?>",
                     cost_price: {
                         required: "<?= lang('Items.cost_price_required') ?>",
                         number: "<?= lang('Items.cost_price_number') ?>"

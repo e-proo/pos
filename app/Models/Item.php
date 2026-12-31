@@ -800,9 +800,14 @@ class Item extends Model
             && $this->db->table('pos_item_unit_options')->where('barcode', $item_data['item_number'])->countAllResults()) {
             return false;
         }
+        if (isset($item_data['category']) && is_string($item_data['category']) && trim($item_data['category']) === '') {
+            $item_data['category'] = '';
+        }
+
         $builder = $this->db->table('items');
 
         if ($itemId < 1 || !$this->exists($itemId, true)) {
+            $item_data['category'] ??= '';
             if ($builder->insert($item_data)) {
                 $item_data['item_id'] = (int) $this->db->insertID();
                 if ($itemId < 1) {
@@ -1082,6 +1087,7 @@ class Item extends Model
             $builder->where('deleted', $filters['is_deleted']);
             $builder->distinct();
             $builder->like('category', $search);
+            $builder->where('category !=', '');
             $builder->orderBy('category', 'asc');
 
             foreach ($builder->get()->getResult() as $row) {
@@ -1183,6 +1189,7 @@ class Item extends Model
             $builder->where('stock_type', '0'); // Stocked items only
             $builder->distinct();
             $builder->like('category', $search);
+            $builder->where('category !=', '');
             $builder->orderBy('category', 'asc');
 
             foreach ($builder->get()->getResult() as $row) {
@@ -1280,6 +1287,7 @@ class Item extends Model
             $builder->where('item_type', ITEM_KIT);
             $builder->distinct();
             $builder->like('category', $search);
+            $builder->where('category !=', '');
             $builder->orderBy('category', 'asc');
 
             foreach ($builder->get()->getResult() as $row) {

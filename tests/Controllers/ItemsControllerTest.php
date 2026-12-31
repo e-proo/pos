@@ -2173,6 +2173,43 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertSame(['success' => false], json_decode($response->getJSON(), true));
     }
 
+    public function testPostSave_OptionalCategoryAndOmittedEditPreservesExistingCategory(): void
+    {
+        $this->loginAsItemsEmployee($this->createItemsEmployee());
+
+        $data = $this->baseItemPostData();
+        unset($data['category']);
+        $created = json_decode($this->post('/items/save', $data)->getJSON(), true);
+        $this->assertTrue($created['success']);
+        $id = (int) $created['id'];
+        $this->assertSame('', $this->item->getInfo($id)->category);
+
+        $data['category'] = 'Optional Category ' . uniqid();
+        $updated = json_decode($this->post('/items/save/' . $id, $data)->getJSON(), true);
+        $this->assertTrue($updated['success']);
+        $this->assertSame($data['category'], $this->item->getInfo($id)->category);
+        $category = $data['category'];
+
+        unset($data['category']);
+        $updated = json_decode($this->post('/items/save/' . $id, $data)->getJSON(), true);
+        $this->assertTrue($updated['success']);
+        $this->assertSame($category, $this->item->getInfo($id)->category);
+
+        $data['category'] = str_repeat('x', 256);
+        $invalid = json_decode($this->post('/items/save/' . $id, $data)->getJSON(), true);
+        $this->assertFalse($invalid['success']);
+        $this->assertSame($category, $this->item->getInfo($id)->category);
+
+        $data['category'] = '   ';
+        $updated = json_decode($this->post('/items/save/' . $id, $data)->getJSON(), true);
+        $this->assertTrue($updated['success']);
+        $this->assertSame('', $this->item->getInfo($id)->category);
+
+        $suggestions = $this->get('/items/suggestCategory?term=');
+        $suggestions->assertStatus(200);
+        $this->assertNotContains('', array_column(json_decode($suggestions->getJSON(), true), 'label'));
+    }
+
     public function testGetSuggestCategory_OffersPreparedAndTypedCategories(): void
     {
         $db = Config::connect($this->DBGroup);
@@ -2381,7 +2418,7 @@ class ItemsControllerTest extends CIUnitTestCase
         $newName = 'CsvNew_' . uniqid();
         $csv     = $headerLine . "\n"
             . $buildRow(['Id' => (string) $existingId, 'Barcode' => 'BC-UPD-' . uniqid(), 'Item Name' => 'CsvUpdated_' . uniqid(), 'Category' => 'Cat', 'Cost Price' => '5.00', 'Unit Price' => '10.00', 'Reorder Level' => '1'])
-            . $buildRow(['Barcode' => 'BC-NEW-' . uniqid(), 'Item Name' => $newName, 'Category' => 'Cat', 'Cost Price' => '5.00', 'Unit Price' => '10.00', 'Reorder Level' => '1']);
+            . $buildRow(['Barcode' => 'BC-NEW-' . uniqid(), 'Item Name' => $newName, 'Category' => '', 'Cost Price' => '5.00', 'Unit Price' => '10.00', 'Reorder Level' => '1']);
 
         $tempFile = tempnam(sys_get_temp_dir(), 'items_csv_import_');
         file_put_contents($tempFile, $csv);
@@ -2409,6 +2446,8 @@ class ItemsControllerTest extends CIUnitTestCase
 
         $this->assertTrue($body['success'], $body['message'] ?? '');
         $newId = (int) Database::connect()->table('items')->where('name', $newName)->get()->getRow()->item_id;
+        $this->assertSame('', $this->item->getInfo($newId)->category);
+        $this->assertSame('Cat', $this->item->getInfo($existingId)->category);
         $this->assertCount(1, $captured);
         $this->assertEqualsCanonicalizing([$existingId, $newId], array_map('intval', $captured[0]['ids']));
         $this->assertSame('csv_import', $captured[0]['context']['source']);

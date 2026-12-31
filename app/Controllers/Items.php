@@ -919,6 +919,11 @@ class Items extends Secure_Controller
 
     private function validateItemFields(int $itemId): ?ResponseInterface
     {
+        $category = $this->request->getPost('category');
+        if ($category !== null && (!is_string($category) || mb_strlen($category, 'UTF-8') > 255)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('ItemCategory.invalid'), 'id' => $itemId]);
+        }
+
         $itemNumber = $this->request->getPost('item_number');
 
         if (!empty($itemNumber)) {
@@ -1061,7 +1066,6 @@ class Items extends Secure_Controller
             $itemData = [
                 'name'                  => $this->request->getPost('name'),
                 'description'           => $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'category'              => $this->request->getPost('category'),
                 'item_type'             => $itemType,
                 'stock_type'            => $this->request->getPost('stock_type') === null ? HAS_STOCK : intval($this->request->getPost('stock_type')),
                 'supplier_id'           => empty($this->request->getPost('supplier_id')) ? null : intval($this->request->getPost('supplier_id')),
@@ -1078,6 +1082,11 @@ class Items extends Secure_Controller
                 'deleted'               => $this->request->getPost('is_deleted') != null,
                 'hsn_code'              => $this->request->getPost('hsn_code') === null ? '' : $this->request->getPost('hsn_code')
             ];
+
+            $category = $this->request->getPost('category');
+            if ($category !== null) {
+                $itemData['category'] = trim($category) === '' ? '' : $category;
+            }
 
             if ($itemData['item_type'] == ITEM_TEMP) {
                 $itemData['stock_type'] = HAS_NO_STOCK;
@@ -1687,10 +1696,15 @@ class Items extends Secure_Controller
         $itemId = $row['Id'];
         $isUpdate = (bool)$itemId;
 
+        if (mb_strlen($itemData['category'], 'UTF-8') > 255) {
+            log_message('error', 'Item category exceeds 255 characters.');
+
+            return true;
+        }
+
         // Check for empty required fields
         $valuesToCheckForEmpty = [
             'name'       => $itemData['name'],
-            'category'   => $itemData['category'],
             'unit_price' => $itemData['unit_price']
         ];
 
