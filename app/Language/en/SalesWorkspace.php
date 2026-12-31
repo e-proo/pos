@@ -29,6 +29,7 @@ return [
     'product'               => 'Item',
     'quantity_down'         => 'Decrease quantity',
     'quantity_up'           => 'Increase quantity',
+    'quick_navigation'      => 'Quick navigation',
     'receipt_after'         => 'Receipt after sale',
     'receipt_preview'       => 'Receipt preview',
     'sale_saved'            => 'Sale recorded',

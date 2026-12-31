@@ -84,6 +84,22 @@ class Sales extends Secure_Controller
     public function getIndex(): ResponseInterface|string
     {
         $this->session->set('allow_temp_items', 1);
+        // A new visit starts in direct sale only if there is no in-progress transaction.
+        // POST actions call reload() directly and must retain the explicitly chosen mode.
+        if ($this->sale_lib->get_mode() !== 'sale'
+            && (int) ($this->session->get('sale_id') ?? NEW_ENTRY) <= 0
+            && $this->sale_lib->get_cart() === []
+            && $this->sale_lib->getPayments() === []
+            && $this->sale_lib->get_customer() === NEW_ENTRY
+            && $this->sale_lib->get_comment() === ''
+            && $this->sale_lib->getReturnOriginalSaleId() === 0
+            && in_array($this->sale_lib->get_invoice_number(), [null, ''], true)
+            && in_array($this->sale_lib->get_quote_number(), [null, ''], true)
+            && in_array($this->sale_lib->get_work_order_number(), [null, ''], true)) {
+            $this->sale_lib->set_mode('sale');
+            $this->sale_lib->set_sale_type(SALE_TYPE_POS);
+        }
+
         return $this->reload();
     }
 

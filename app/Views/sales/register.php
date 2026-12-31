@@ -116,10 +116,10 @@ if ($quickCheckout) {
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
-                    <label class="control-label"><?= esc(lang('SalesCheckout.operation')) ?></label>
+                    <label class="control-label" for="pos-sale-operation"><?= esc(lang('SalesCheckout.operation')) ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_dropdown('mode', $modes, $mode, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
+                    <?= form_dropdown('mode', $modes, $mode, ['id' => 'pos-sale-operation', 'onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
                 </li>
                 <?php if ($config['dinner_table_enable']) { ?>
                     <li class="pull-left first_li">

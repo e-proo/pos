@@ -944,6 +944,63 @@ class SalesControllerTest extends CIUnitTestCase
         }
     }
 
+    public function testGetIndexResetsEmptyNonSaleRegisterToDirectSale(): void
+    {
+        $cashierId = $this->createCashierEmployee();
+
+        foreach (['sale_quote' => SALE_TYPE_QUOTE, 'return' => SALE_TYPE_RETURN] as $mode => $type) {
+            $this->loginAs($cashierId);
+            $this->withSession(array_merge($this->session, [
+                'sale_id'    => NEW_ENTRY,
+                'sales_mode' => $mode,
+                'sale_type'  => $type,
+            ]));
+
+            $response = $this->get('/sales');
+
+            $response->assertStatus(200);
+            $this->assertSame('sale', Services::session()->get('sales_mode'));
+            $this->assertSame(SALE_TYPE_POS, Services::session()->get('sale_type'));
+        }
+    }
+
+    public function testGetIndexPreservesNonSaleDraftWithCart(): void
+    {
+        $cashierId = $this->createCashierEmployee();
+        $itemId    = $this->createTestItem(HAS_NO_STOCK);
+        $this->loginAs($cashierId);
+        $this->seedCartLine(1, '100.00', $itemId);
+        $this->withSession(array_merge($this->session, [
+            'sale_id'    => NEW_ENTRY,
+            'sales_mode' => 'sale_quote',
+            'sale_type'  => SALE_TYPE_QUOTE,
+        ]));
+
+        $response = $this->get('/sales');
+
+        $response->assertStatus(200);
+        $this->assertSame('sale_quote', Services::session()->get('sales_mode'));
+        $this->assertSame(SALE_TYPE_QUOTE, Services::session()->get('sale_type'));
+        $this->assertSame($itemId, Services::session()->get('sales_cart')[1]['item_id']);
+    }
+
+    public function testGetIndexPreservesNonSaleDraftWithComment(): void
+    {
+        $this->loginAs($this->createCashierEmployee());
+        $this->withSession(array_merge($this->session, [
+            'sale_id'       => NEW_ENTRY,
+            'sales_mode'    => 'sale_quote',
+            'sale_type'     => SALE_TYPE_QUOTE,
+            'sales_comment' => 'Unfinished quote note',
+        ]));
+
+        $response = $this->get('/sales');
+
+        $response->assertStatus(200);
+        $this->assertSame('sale_quote', Services::session()->get('sales_mode'));
+        $this->assertSame('Unfinished quote note', Services::session()->get('sales_comment'));
+    }
+
     public function testPostCompleteAllowsZeroPaymentQuoteCompletion(): void
     {
         $cashierId = $this->createCashierEmployee();

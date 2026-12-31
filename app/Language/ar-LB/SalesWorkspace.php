@@ -29,6 +29,7 @@ return [
     'product'               => 'الصنف',
     'quantity_down'         => 'خفض الكمية',
     'quantity_up'           => 'زيادة الكمية',
+    'quick_navigation'      => 'الوصول السريع',
     'receipt_after'         => 'الإيصال بعد البيع',
     'receipt_preview'       => 'معاينة الإيصال',
     'sale_saved'            => 'عملية مسجلة',

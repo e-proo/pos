@@ -136,7 +136,8 @@
 .pos-sales-shell .pos-sale-workspace #mode_form { grid-column:2; grid-row:1; margin:0 0 18px; background:none; border:0; box-shadow:none; }
 .pos-sales-shell .pos-sale-workspace #mode_form .panel-body { padding:0; }
 .pos-sales-shell .pos-sale-workspace #mode_form ul:not(.dropdown-menu) { gap:8px; }
-.pos-sales-shell #mode_form li:first-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+/* Hide only the toolbar label, not the first option in nested picker menus. */
+.pos-sales-shell #mode_form > .panel-body > ul > li:first-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .pos-sales-shell #mode_form li.pull-right:first-of-type { margin-inline-start:auto!important; }
 .pos-sales-shell #mode_form li:has(#show_suspended_sales_button) { margin-inline-start:auto!important; }
 .pos-sales-shell #mode_form select, .pos-sales-shell #mode_form .bootstrap-select > button { min-width:138px; }

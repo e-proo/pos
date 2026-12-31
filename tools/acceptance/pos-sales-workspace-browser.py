@@ -23,6 +23,9 @@ def logout_safe(page):
         expect(page.locator('#cart_contents .pos-sale-line')).to_have_count(0)
 
 def add(page, code, count):
+    # The form can exist before the deferred register initializer has attached
+    # barcode/Enter handlers after receipt navigation.
+    page.wait_for_function("() => !!window.jQuery && !!jQuery('#item').data('ui-autocomplete')")
     inp = page.locator('#item')
     inp.fill(code)
     inp.press('Enter')

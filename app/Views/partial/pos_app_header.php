@@ -7,6 +7,7 @@ use App\Models\Module;
 $personId      = (int) $user_info->person_id;
 $employee      = model(Employee::class);
 $modules       = model(Module::class)->getGlobalNavigationModules($personId);
+$quickModules  = array_intersect(['sales', 'customers', 'items', 'receivings'], array_column($modules, 'module_id'));
 $canHome       = $employee->has_module_grant('home', $personId);
 $manager       = $employee->isAdmin($personId) && $employee->has_module_grant('office', $personId);
 $canDrawer     = $manager || $employee->has_module_grant('sales', $personId) || $employee->has_module_grant('cashups', $personId);
@@ -44,6 +45,13 @@ $name = html_entity_decode("{$user_info->first_name} {$user_info->last_name}", E
         <bdi>epro <span>POS</span></bdi>
         <span class="pos-app-store" title="<?= esc($config['company'], 'attr') ?>"><?= esc($config['company']) ?></span>
     </div>
+    <?php if (!empty($quickModules)): ?>
+        <nav class="pos-app-quick" aria-label="<?= esc(lang('SalesWorkspace.quick_navigation'), 'attr') ?>">
+            <?php foreach ($quickModules as $moduleId): ?>
+                <a href="<?= esc(site_url($moduleId), 'attr') ?>"<?= $moduleId === $activeModule ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.' . $moduleId)) ?></a>
+            <?php endforeach ?>
+        </nav>
+    <?php endif ?>
     <div class="pos-app-meta">
         <?php if ($drawerEnabled): ?>
             <a href="<?= esc(site_url('cash_drawers'), 'attr') ?>" class="pos-app-shift<?= !empty($shift['shift_id']) ? ' is-open' : '' ?>">

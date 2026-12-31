@@ -57,7 +57,28 @@ with sync_playwright() as pw:
         assert p.locator("#logout_button").is_visible()
         assert p.locator(".pos-app-header").evaluate("""el=>[...el.querySelectorAll('.pos-app-brand,.pos-app-meta,.pos-app-user,.pos-app-menu,#logout_button')].every(x=>{const b=x.getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1&&b.width>0})"""),p.url
         assert p.locator(".pos-app-header").evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(16, 61, 50)"
-        return p.locator(".pos-app-menu ul a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")
+        menu_routes=p.locator(".pos-app-menu ul a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")
+        quick=p.locator(".pos-app-quick")
+        expected_quick=[route for route in ("/sales","/customers","/items","/receivings") if route in menu_routes]
+        expect(quick).to_have_count(1 if expected_quick else 0)
+        assert quick.locator("a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")==expected_quick,(p.url,expected_quick)
+        if expected_quick:
+            assert quick.is_visible() and quick.get_attribute("aria-label"),p.url
+            expected_active="/"+urlsplit(p.url).path.lstrip("/").split("/")[0]
+            assert quick.locator("a[aria-current=page]").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")==([expected_active] if expected_active in expected_quick else []),p.url
+            assert quick.evaluate("""el=>{
+                const r=el.getBoundingClientRect();
+                const contained=[...el.querySelectorAll('a')].every(x=>{
+                    const b=x.getBoundingClientRect();
+                    return b.left>=r.left-1&&b.right<=r.right+1&&b.top>=r.top-1&&b.bottom<=r.bottom+1&&b.width>=44&&b.height>=44&&x.scrollWidth<=x.clientWidth+1;
+                });
+                const separate=[...el.parentElement.querySelectorAll('.pos-app-brand,.pos-app-meta')].every(x=>{
+                    const b=x.getBoundingClientRect();
+                    return b.right<=r.left+1||b.left>=r.right-1||b.bottom<=r.top+1||b.top>=r.bottom-1;
+                });
+                return contained&&separate&&r.left>=-1&&r.right<=innerWidth+1;
+            }"""),(p.url,quick.bounding_box(),viewport)
+        return menu_routes
     admin=os.environ.get("POS_TEST_USERNAME","admin"); password=os.environ["POS_TEST_PASSWORD"]
     if not modern:
         c,p,_,_=login(390,admin,password)
@@ -97,10 +118,19 @@ with sync_playwright() as pw:
             visit(p,path);assert header(p)==expected,(width,path,header(p),expected)
             assert appearance(p)==expected_appearance,(width,path,appearance(p),expected_appearance)
             assert p.locator(".pos-app-shift.is-open").is_visible() and drawer_name in p.locator(".pos-app-user").inner_text(),(width,path)
-            module="/"+path.split("/")[0]
+            module="/"+urlsplit(p.url).path.lstrip("/").split("/")[0]
             if module in expected:
                 assert p.locator(".pos-app-menu a[aria-current=page]").evaluate("a=>new URL(a.href).pathname")==module,(width,path)
-        check(True,f"{width}px: {len(paths)} authenticated pages share header and same authorized menu")
+        check(True,f"{width}px: {len(paths)} authenticated pages share header, authorized menu and quick navigation")
+        visit(p,"home")
+        assert p.locator(".pos-app-quick a").count()==4
+        for route in ("sales","customers","items","receivings","sales"):
+            link=p.locator(f'.pos-app-quick a[href$="/{route}"]')
+            expect(link).to_be_visible()
+            link.focus();link.press("Enter")
+            p.wait_for_url(f"**/{route}")
+            assert p.locator(".pos-app-quick a[aria-current=page]").get_attribute("href").endswith("/"+route),route
+        check(True,f"{width}px: direct keyboard access between all daily sections without opening the menu")
         for path in ("sales","items","reports","home","office","employees"):
             visit(p,path)
             menu=p.locator(".pos-nav-more summary")
@@ -128,19 +158,40 @@ with sync_playwright() as pw:
         fields=h["fdata"](h["request"]("employees/view"),"employee_form")
         user="header_"+uuid4().hex[:9]; secret="Header-Test-1234!"
         fields.update(first_name="Header",last_name="Restricted",email="",username=user,password=secret,repeat_password=secret,language=lang,
-            grant_home="home",grant_sales="sales",grant_sales_stock="sales_stock")
+            grant_home="home",grant_sales="sales",grant_sales_stock="sales_stock",grant_items="items",grant_receivings="receivings")
         h["json_ok"](h["post"]("employees/save",fields,h["request"]("employees/view")),"restricted header fixture")
         c,p,outside,errors=login(390,user,secret)
         expected=header(p)
         assert not p.locator(".pos-app-shift.is-open").count() and drawer_name not in p.locator(".pos-app-header").inner_text()
         assert (p.locator("html[dir=rtl]").count()==1)==lang.startswith("ar"),lang
-        assert "/sales" in expected and not {"/customers","/employees","/config","/reports","/office"}.intersection(expected),expected
+        assert "/sales" in expected and not {"/customers","/items","/receivings","/employees","/config","/reports","/office"}.intersection(expected),expected
         visit(p,"sales");assert header(p)==expected
         # URL guard still denies a direct attempt at a restricted workspace.
         p.goto(base+"/employees");assert "/no_access" in p.url and header(p)==expected
         p.locator("#logout_button").click();p.wait_for_url("**/login")
         check(not errors and not outside,f"{lang}: restricted menu, direct denial, logout")
         c.close()
+    for allow_quick in (True, False):
+        fields=h["fdata"](h["request"]("employees/view"),"employee_form")
+        user="header_"+uuid4().hex[:9];secret="Header-Test-1234!"
+        fields.update(first_name="Alexander",last_name="Exceptionally Long Name",email="",username=user,password=secret,repeat_password=secret,language="en:english",grant_home="home")
+        if allow_quick:
+            fields.update(grant_sales="sales",grant_sales_stock="sales_stock",grant_customers="customers",grant_items="items",grant_items_stock="items_stock",grant_receivings="receivings",grant_receivings_stock="receivings_stock")
+        h["json_ok"](h["post"]("employees/save",fields,h["request"]("employees/view")),"English shortcut fixture")
+        for width in (320,390,768,1267,1440) if allow_quick else (320,1267):
+            c,p,outside,errors=login(width,user,secret)
+            expected=header(p)
+            assert p.locator(".pos-app-quick a").count()==(4 if allow_quick else 0),(expected,width)
+            if allow_quick:
+                for route in ("sales","customers","items","receivings"):
+                    p.locator(f'.pos-app-quick a[href$="/{route}"]').click()
+                    p.wait_for_url(f"**/{route}")
+                    assert header(p)==expected
+                if width in (390,1267):
+                    p.screenshot(path=str(output/f"quick-en-{width}.png"))
+            assert not outside and not errors,(outside,errors)
+            c.close()
+        check(True,f"English {'all daily links' if allow_quick else 'no daily grants'}: direct links and layout")
     h["post"]("cash_drawers/close",{"shift_id":shift[0][0],"version":shift[0][1],"counted_cash":"0","counted_bank":"0","counted_check":"0","note":"Header fixture"},h["request"]("cash_drawers"))
     assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE open_drawer_id="+drawer_id)==[["0"]]
     c,p,_,_=login(1440,admin,password)
