@@ -44,7 +44,10 @@ foreach(['manager-2','app-2'] as $name)if(file_put_contents($out.'/'.$name.'/cat
 // Focused acceptance starts from checked, currently reviewed runtime. No
 // claim of an independent runtime upgrade or full release acceptance.
 $rtMin['vc']='14.52.37025.0';
-$newSchema=20261225020000;
+// Derive the disposable migration after the checked-out source ledger.
+$schemaTime=DateTimeImmutable::createFromFormat('!YmdHis',(string)$schema,new DateTimeZone('UTC'));
+if($schemaTime===false||$schemaTime->format('YmdHis')!==(string)$schema)throw new RuntimeException('Fixture schema is not a valid migration timestamp.');
+$newSchema=(int)$schemaTime->modify('+1 second')->format('YmdHis');
 if($schema>=$newSchema)throw new RuntimeException('Fixture migration timestamp must be newer than existing ledger.');
 $migration=$source.'/app/Database/Migrations/'.$newSchema.'_Pos56LabOnly.php';
 try{

@@ -2,12 +2,22 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Lab,[Parameter(Mandatory)][long]$TargetSchema,[switch]$Focused)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
-if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $Root -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID) -or $TargetSchema -ne 20261225020000){throw 'Disposable native schema fixture only.'}
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$' -or $Root -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID)){throw 'Disposable native schema fixture only.'}
 $launcher=Join-Path $Root 'bootstrap\windows\Invoke-PosMaintenance.ps1'
 $manager=Join-Path $Root 'management'
 foreach($m in @('PosNative.psm1','PosLanNative.psm1','PosMaintenanceNative.psm1')){Import-Module (Join-Path $manager ('windows\'+$m))}
 $i=Get-PosMaintenanceInstall $Root
 if($i.state.sequence -ne 2 -or (Invoke-PosSql $i 'SELECT COUNT(*) FROM ospos_sales;' '' $i.state.database) -ne '4'){throw 'Expected actual previously reconciled runtime test generation.'}
+# Require precisely the disposable next timestamp derived by the hosted
+# publisher, not an arbitrary migration target. Verify the installed
+# descriptor against the actual current database ledger before any mutation.
+$ledgerSchema=Invoke-PosSql $i 'SELECT MAX(version) FROM ospos_migrations;' '' $i.state.database
+if($ledgerSchema -cnotmatch '^\d{14}$' -or [long]$ledgerSchema -ne [long]$i.state.schema_version){throw 'Unexpected installed schema ledger.'}
+try{
+    $schemaTime=[DateTime]::ParseExact($ledgerSchema,'yyyyMMddHHmmss',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None)
+    $expectedSchema=[long]$schemaTime.AddSeconds(1).ToString('yyyyMMddHHmmss',[Globalization.CultureInfo]::InvariantCulture)
+}catch{throw 'Invalid disposable schema timestamp.'}
+if($TargetSchema -ne $expectedSchema -or $TargetSchema -le [long]$ledgerSchema){throw 'Unexpected disposable schema target.'}
 function State{[IO.File]::ReadAllText((Join-Path $Root 'control\installed.json'))|ConvertFrom-Json}
 function BusinessChecksums([string]$database){
     $map=@{}

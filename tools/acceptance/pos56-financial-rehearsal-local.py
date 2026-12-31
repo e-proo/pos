@@ -3,6 +3,7 @@
 Requires an explicitly provisioned empty loopback DB and disposable source copy;
 the fixture never runs against a store DB or ordinary tracked source checkout.
 """
+import datetime as dt
 import os
 import re
 import subprocess
@@ -30,7 +31,13 @@ def checks():
     return {name:db('CHECKSUM TABLE `'+name+'` EXTENDED;').split('\t')[-1].strip() for name in names if name not in ('ospos_sessions','ospos_migrations')}
 before=checks()
 assert len(before)>=20
-migration=source/'app/Database/Migrations/20261225020000_Pos56LabOnly.php'
+migration_dir=source/'app/Database/Migrations'
+source_schema=max(p.name[:14] for p in migration_dir.glob('[0-9]*_*.php') if re.match(r'^\d{14}_',p.name))
+current_schema=db('SELECT MAX(version) FROM ospos_migrations;').strip()
+assert current_schema==source_schema, 'disposable source and database migration ledgers differ'
+target_schema=(dt.datetime.strptime(current_schema,'%Y%m%d%H%M%S')+dt.timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
+assert target_schema>current_schema
+migration=migration_dir/(target_schema+'_Pos56LabOnly.php')
 assert not migration.exists()
 migration.write_text("""<?php
 namespace App\\Database\\Migrations;

@@ -33,6 +33,8 @@ on:
       - 'tools/acceptance/pos-native-gateway.ps1'
       - 'update-gateway/**'
       - 'tools/acceptance/pos-native-manager-publisher.php'
+      - 'tools/acceptance/pos-native-schema-acceptance.ps1'
+      - 'tools/acceptance/pos56-financial-rehearsal.py'
       - 'tools/acceptance/pos-native-field-publisher.php'
       - 'tools/acceptance/pos-native-postcommit-sale.py'
       - 'tools/acceptance/pos-phase1.py'
