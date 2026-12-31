@@ -91,7 +91,8 @@ jobs:
           }
           run_fixer "$RUNNER_TEMP/pos-style-baseline" "$RUNNER_TEMP/pos-style-report/baseline.json"
           run_fixer "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pos-style-report/current.json"
-          python3 tools/quality/check-style-regression.py "$RUNNER_TEMP/pos-style-report/baseline.json" "$RUNNER_TEMP/pos-style-report/current.json" "$RUNNER_TEMP/pos-style-report/summary.json"
+          python3 tools/quality/check-style-regression.py "$RUNNER_TEMP/pos-style-report/baseline.json" "$RUNNER_TEMP/pos-style-report/current.json" "$RUNNER_TEMP/pos-style-report/summary.json" \
+            --baseline-source "$RUNNER_TEMP/pos-style-baseline" --current-source "$GITHUB_WORKSPACE"
 
       - name: Retain complete legacy and current findings
         if: always()
