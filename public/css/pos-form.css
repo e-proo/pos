@@ -1,0 +1,228 @@
+/* Opt-in POS form system. Existing forms can adopt the same styling without
+   altering their fields, submit contracts, or authorization. */
+@media screen {
+:is(.pos-form,.pos-form-fields) {
+    --pf-ink: var(--pos-ink, #142f27);
+    --pf-muted: var(--pos-muted, #456056);
+    --pf-brand: var(--pos-brand, #12664c);
+    --pf-deep: var(--pos-deep, #103d31);
+    --pf-line: var(--pos-line, #d5e1db);
+    --pf-soft: var(--pos-soft, #e3f2ea);
+    --pf-paper: var(--pos-paper, #fff);
+    --pf-error: #9f261c;
+    --pf-touch: var(--pos-touch, 44px);
+    min-inline-size: 0;
+    color: var(--pf-ink);
+    text-align: start;
+    font-size: 14px;
+    line-height: 1.55;
+}
+.pos-form [hidden] { display: none !important; }
+.pos-form :is(h3,h4,p) { margin: 0; }
+.pos-form-tabs.nav-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr));
+    gap: 4px;
+    padding: 4px;
+    margin-block-end: 10px;
+    border: 1px solid var(--pf-line);
+    background: var(--pos-page, #f2f6f4);
+    border-radius: 12px;
+}
+.pos-form-tabs.nav-tabs::before, .pos-form-tabs.nav-tabs::after { display: none; }
+.pos-form-tabs.nav-tabs > li { float: none; margin: 0; min-inline-size: 0; display: block; }
+.pos-form-tabs.nav-tabs > li > a,
+.pos-form-tabs.nav-tabs > li.active > a {
+    min-height: var(--pf-touch);
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px 7px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+    font-weight: 700;
+    color: var(--pf-muted);
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    padding: 7px 5px;
+}
+.pos-form-tabs.nav-tabs > li > a:hover { color: var(--pf-deep); background: #fff; }
+.pos-form-tabs.nav-tabs > li.active > a {
+    color: var(--pf-deep);
+    border-color: #a8cbb9;
+    background: var(--pf-soft);
+}
+.pos-form-tabs.nav-tabs > li.active > a { box-shadow: inset 0 -2px var(--pf-brand); }
+.pos-form #required_fields_message.pos-form-required { color: var(--pf-muted); margin-block: 0 12px !important; font-size: 13px; font-style: normal; }
+.pos-form-content { padding: 0; min-inline-size: 0; }
+.pos-form-content > .tab-pane { min-inline-size: 0; }
+.pos-form-pane-heading {
+    background: var(--pf-soft);
+    color: var(--pf-deep);
+    border: 1px solid #bcd7c9;
+    border-radius: 12px;
+    padding: 14px;
+    margin-block-end: 12px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+.pos-form-pane-heading h3 { font-size: 17px; font-weight: 750; color: var(--pf-deep); line-height: 1.45; }
+.pos-form-pane-heading p { margin-block-start: 4px; color: var(--pf-muted); font-size: 13px; }
+.pos-form-sections { min-inline-size: 0; display: grid; gap: 10px; }
+.pos-form-card {
+    min-inline-size: 0;
+    background: var(--pf-paper);
+    border: 1px solid var(--pf-line);
+    border-radius: 12px;
+    padding: 14px;
+    overflow-wrap: anywhere;
+}
+.pos-form-card h4 {
+    color: var(--pf-deep);
+    font-size: 15px;
+    font-weight: 750;
+    padding-block-end: 8px;
+    margin-block-end: 12px;
+    border-block-end: 1px solid var(--pf-line);
+}
+.pos-form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.pos-form-grid > .form-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    margin: 0;
+    min-inline-size: 0;
+}
+.pos-form-grid > .form-group::before,
+.pos-form-grid > .form-group::after { display: none; }
+.pos-form-grid > .form-group > [class*="col-"] {
+    float: none;
+    width: 100%;
+    max-width: 100%;
+    min-inline-size: 0;
+    padding: 0;
+    margin: 0;
+    text-align: start;
+}
+:is(.pos-form,.pos-form-fields) .control-label { font-size: 14px; font-weight: 650; color: var(--pf-ink); line-height: 1.45; }
+:is(.pos-form,.pos-form-fields) .control-label.required { color: var(--pf-ink); }
+.pos-form .control-label.required::after { content: "*"; margin-inline-start: 4px; color: var(--pf-error); font-weight: 750; }
+:is(.pos-form,.pos-form-fields) .has-error .control-label { color: var(--pf-error); }
+:is(.pos-form,.pos-form-fields) .form-control {
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--pf-ink);
+    background: var(--pf-paper);
+    border: 1px solid #a5b9ae;
+    border-radius: 9px;
+    box-shadow: none;
+}
+:is(.pos-form,.pos-form-fields) .form-control:not(.form-floating .form-control) {
+    min-height: var(--pf-touch);
+    padding: 8px 11px;
+}
+.pos-form .form-control:not(.form-floating .form-control) {
+    width: 100%;
+    max-width: 100%;
+    min-inline-size: 0;
+    height: auto;
+}
+:is(.pos-form,.pos-form-fields) .form-control:disabled { background: #eef2ef; color: var(--pf-muted); }
+:is(.pos-form,.pos-form-fields) .form-control:focus { border-color: var(--pf-brand); box-shadow: 0 0 0 2px var(--pf-soft); }
+.pos-form textarea.form-control { min-height: 88px; resize: vertical; }
+.pos-form .input-group { display: flex; align-items: stretch; width: 100%; min-inline-size: 0; }
+.pos-form .input-group .form-control { width: 100%; flex: 1 1 0; border-radius: 9px; }
+.pos-form .input-group .input-group-addon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 42px;
+    min-height: var(--pf-touch);
+    color: var(--pf-brand);
+    background: var(--pf-soft);
+    border: 1px solid #a5b9ae;
+    border-inline-end: 0;
+    border-radius: 9px 0 0 9px;
+    padding: 0;
+}
+[dir="rtl"] .pos-form .input-group .input-group-addon { border-radius: 0 9px 9px 0; }
+.pos-form .input-group .input-group-addon + .form-control { border-radius: 0 9px 9px 0; }
+[dir="rtl"] .pos-form .input-group .input-group-addon + .form-control { border-radius: 9px 0 0 9px; }
+.pos-form-grid [role="group"] { display: flex; flex-wrap: wrap; gap: 8px; }
+.pos-form .radio-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: var(--pf-touch);
+    padding: 8px 12px;
+    min-inline-size: 84px;
+    margin: 0;
+    border: 1px solid var(--pf-line);
+    border-radius: 9px;
+    cursor: pointer;
+    color: var(--pf-ink);
+    font-weight: 500;
+}
+.pos-form .radio-inline input[type="radio"] { position: static; margin: 0; inline-size: 18px; block-size: 18px; accent-color: var(--pf-brand); }
+.pos-form .radio-inline:has(input:checked) { background: var(--pf-soft); border-color: #a8cbb9; }
+.pos-form-help { color: var(--pf-muted); font-size: 13px; }
+.pos-form-span, .pos-form-grid > .form-group:has(textarea), .pos-form-grid > .form-group:has([role="group"]) { grid-column: 1 / -1; }
+.pos-form-disclosure > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--pf-deep);
+    font-weight: 700;
+    min-height: var(--pf-touch);
+    cursor: pointer;
+    list-style: none;
+}
+.pos-form-disclosure > summary::-webkit-details-marker { display: none; }
+.pos-form-disclosure > summary::after {
+    content: '';
+    inline-size: 9px;
+    block-size: 9px;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    transform: rotate(45deg);
+    margin-inline: 4px;
+    flex: none;
+}
+.pos-form-disclosure[open] > summary::after { transform: rotate(225deg); }
+.pos-form-disclosure[open] > summary { margin-block-end: 10px; border-block-end: 1px solid var(--pf-line); }
+:is(.pos-form,.pos-form-fields) .has-error .form-control, :is(.pos-form,.pos-form-fields) .has-error.form-control { border-color: var(--pf-error); }
+.pos-form .pos-form-errors:not(:empty), .pos-form #employee-save-error:not([hidden]) {
+    color: var(--pf-error);
+    background: #fff0ed;
+    border: 1px solid #edc1b8;
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-block-end: 12px;
+}
+:is(.pos-form,.pos-form-fields) :is(a,button,input,select,textarea,summary):focus-visible { outline: 3px solid #2370c9; outline-offset: 2px; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-dialog { width: min(760px, calc(100vw - 16px)); max-width: calc(100vw - 16px); margin: 12px auto; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-content { border-radius: 16px; overflow: hidden; border-color: var(--pos-line, #d5e1db); }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-body { background: var(--pos-page, #f2f6f4); max-height: calc(100vh - 155px); padding: 12px; overflow-y: auto; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-header { background: var(--pos-deep, #103d31); color: #fff; padding: 12px 16px; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-header .close { color: #fff; opacity: 1; min-inline-size: 44px; min-block-size: 44px; margin-block: -10px; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer { background: #fff; border-block-start: 1px solid var(--pos-line, #d5e1db); padding: 10px 14px; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .bootstrap-dialog-footer-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn { margin: 0; min-height: 44px; padding: 8px 18px; border-radius: 9px; font-size: 14px; font-weight: 700; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn-primary { background: var(--pos-brand, #12664c); border-color: var(--pos-brand, #12664c); color: #fff; }
+.bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn-default { border-color: var(--pos-line, #d5e1db); color: var(--pos-deep, #103d31); background: #fff; }
+@media (min-width: 600px) {
+    .pos-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pos-form-card { padding: 16px; }
+    .bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-body { padding: 16px; }
+}
+@media (max-width: 480px) {
+    .pos-form-tabs.nav-tabs > li > a { flex-direction: column; gap: 4px; font-size: 13px; }
+    .bootstrap-dialog:has(.pos-form, .pos-form-legacy) .modal-footer .btn { flex: 1 1 100px; }
+}
+}

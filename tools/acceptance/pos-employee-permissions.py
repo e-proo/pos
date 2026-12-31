@@ -79,7 +79,78 @@ with sync_playwright() as pw:
         if group.get_attribute('open') is None:
             group.locator(':scope > summary').click()
     login('admin', 'pointofsale')
+    # Evaluate the complete add/edit modal, not only the permissions component.
+    pg.locator('button[data-href="employees/view"]').click()
+    modal = pg.locator('.modal:visible')
+    form = modal.locator('#employee_form')
+    expect(form).to_be_visible()
+    form.locator('#first_name').fill('موظف')
+    form.locator('#last_name').fill('تجريبي')
+    for width in (1280, 768, 390, 360):
+        pg.set_viewport_size({'width': width, 'height': 740})
+        check(form.locator('.pos-form-tabs').evaluate('el => new Set([...el.querySelectorAll("li")].map(i=>i.getBoundingClientRect().top)).size === 1'),
+              f'{width}px all three tabs on one row')
+        for pane_id, field in (('employee_basic_info', '#first_name'),
+                               ('employee_login_info', '#username'),
+                               ('employee_permission_info', '[data-ep-search]')):
+            form.locator(f'a[href="#{pane_id}"]').click()
+            pane = form.locator('#' + pane_id)
+            expect(pane).to_be_visible()
+            check(pane.evaluate('el => el.scrollWidth <= el.clientWidth + 2'),
+                  f'{width}px {pane_id} no horizontal overflow')
+            check(pane.locator(field).bounding_box()['height'] >= 44,
+                  f'{width}px {pane_id} touch-sized fields')
+            check(modal.locator('#submit').evaluate('el => el.getBoundingClientRect().bottom <= innerHeight'),
+                  f'{width}px {pane_id} save remains visible')
+            if width == 1280 and pane_id == 'employee_basic_info' and os.getenv('POS_EMPLOYEE_DESKTOP_SCREENSHOT'):
+                modal.locator('.modal-body').evaluate('el => el.scrollTop = 0')
+                pg.evaluate('document.activeElement.blur()')
+                pg.screenshot(path=os.environ['POS_EMPLOYEE_DESKTOP_SCREENSHOT'])
+    pg.set_viewport_size({'width': 390, 'height': 900})
+    form.locator('a[href="#employee_basic_info"]').click()
+    check(form.locator('#first_name').get_attribute('aria-required') == 'true', 'required name has accessible required state')
+    check(form.locator('[for=first_name]').evaluate('el => getComputedStyle(el, "::after").content') == '"*"', 'required label has explicit marker')
+    form.locator('#first_name').fill('موظف')
+    form.locator('#last_name').fill('تجريبي')
+    if os.getenv('POS_EMPLOYEE_PERSONAL_SCREENSHOT'):
+        pg.evaluate('document.activeElement.blur()')
+        pg.screenshot(path=os.environ['POS_EMPLOYEE_PERSONAL_SCREENSHOT'])
+    form.locator('#employee-basic-tab').focus()
+    pg.keyboard.press('ArrowLeft')
+    expect(form.locator('#employee_login_info')).to_be_visible()
+    expect(form.locator('#employee-login-tab')).to_have_attribute('aria-selected', 'true')
+    expect(form.locator('#employee-login-tab')).to_be_focused()
+    check(True, 'RTL keyboard tab navigation')
+    form.locator('#username').fill('sample_new_employee')
+    if os.getenv('POS_EMPLOYEE_ACCOUNT_SCREENSHOT'):
+        pg.evaluate('document.activeElement.blur()')
+        pg.screenshot(path=os.environ['POS_EMPLOYEE_ACCOUNT_SCREENSHOT'])
+    form.locator('#password').fill('test-only-12345')
+    form.locator('#repeat_password').fill('test-only-12345')
+    form.locator('a[href="#employee_permission_info"]').click()
+    new_panel = form.locator('.employee-permissions')
+    homepage = new_panel.locator('input[type=checkbox][name=grant_home]')
+    reveal(homepage)
+    homepage.check()
+    modal.locator('#submit').click()
+    expect(pg.locator('.modal:visible')).to_have_count(0)
+    check(db("SELECT COUNT(*) FROM T_employees WHERE username='sample_new_employee'") == [['1']],
+          'full add form saves through existing employee endpoint')
     panel = edit(employee)
+    form = pg.locator('.modal:visible #employee_form')
+    form.locator('a[href="#employee_basic_info"]').click()
+    expect(form.locator('#first_name')).to_have_value('Test')
+    form.locator('.pos-form-disclosure > summary').click()
+    expect(form.locator('#address_1')).to_be_visible()
+    form.locator('#first_name').fill('Discard me')
+    pg.locator('.modal:visible #employee-cancel').click()
+    expect(pg.locator('.modal:visible')).to_have_count(0)
+    panel = edit(employee)
+    form = pg.locator('.modal:visible #employee_form')
+    form.locator('a[href="#employee_basic_info"]').click()
+    expect(form.locator('#first_name')).to_have_value('Test')
+    check(current(employee) == fixtures, 'explicit Cancel preserves prior employee and grants')
+    form.locator('a[href="#employee_permission_info"]').click()
     check(panel.evaluate('el => getComputedStyle(el).direction') == 'rtl', 'Arabic RTL')
     check(grants_in_form() == fixtures, 'actual form exactly preserves grants and menu groups')
     expect(panel.locator('[data-ep-total]')).to_have_text(str(len(fixtures)))
@@ -92,6 +163,8 @@ with sync_playwright() as pw:
         check(panel.locator('.ep-group-summary').first.bounding_box()['height'] >= 44, f'{width}px touch target')
     pg.set_viewport_size({'width': 390, 'height': 900})
     if os.getenv('POS_PERMISSIONS_SCREENSHOT'):
+        pg.locator('.modal:visible .modal-body').evaluate('el => el.scrollTop = 0')
+        pg.evaluate('document.activeElement.blur()')
         pg.screenshot(path=os.environ['POS_PERMISSIONS_SCREENSHOT'])
     panel.locator('[data-ep-search]').fill('تغيير سعر البيع')
     card = panel.locator('[data-ep-card]').filter(has=pg.locator('input[type=checkbox][name=grant_sales]'))

@@ -13,7 +13,7 @@ $menuOptions = [
 ?>
 <section class="employee-permissions" id="permission_list" aria-labelledby="permission-heading" data-required="<?= (!$permissionChangesDisabled && ($hasExistingGrants || $employee_id === NEW_ENTRY)) ? '1' : '0' ?>">
     <?= form_hidden('module_validation', '1') ?>
-    <div class="ep-intro">
+    <div class="pos-form-pane-heading ep-intro">
         <div>
             <h3 id="permission-heading"><?= esc(lang('EmployeePermissions.title')) ?></h3>
             <p><?= esc(lang('EmployeePermissions.intro')) ?></p>

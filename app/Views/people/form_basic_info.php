@@ -5,6 +5,11 @@
  */
 ?>
 
+<?php if (!empty($employeeProfileForm)): ?>
+<section class="pos-form-card" aria-labelledby="employee-identity-heading">
+    <h4 id="employee-identity-heading"><?= esc(lang('EmployeePermissions.form_identity')) ?></h4>
+    <div class="pos-form-grid">
+<?php endif ?>
 <div class="form-group form-group-sm">
     <?= form_label(lang('Common.first_name'), 'first_name', ['class' => 'control-label col-xs-3 text-danger required']) ?>
     <div class="col-xs-8">
@@ -12,8 +17,8 @@
             'name'  => 'first_name',
             'id'    => 'first_name',
             'class' => 'form-control input-sm',
-            'value' => $person_info->first_name
-        ]) ?>
+            'value' => $person_info->first_name,
+        ] + (!empty($employeeProfileForm) ? ['aria-required' => 'true'] : [])) ?>
     </div>
 </div>
 
@@ -24,8 +29,8 @@
             'name'  => 'last_name',
             'id'    => 'last_name',
             'class' => 'form-control input-sm',
-            'value' => $person_info->last_name
-        ]) ?>
+            'value' => $person_info->last_name,
+        ] + (!empty($employeeProfileForm) ? ['aria-required' => 'true'] : [])) ?>
     </div>
 </div>
 
@@ -59,8 +64,22 @@
     </div>
 </div>
 
+<?php if (!empty($employeeProfileForm)): ?>
+    </div>
+</section>
+<section class="pos-form-card" aria-labelledby="employee-contact-heading">
+    <h4 id="employee-contact-heading"><?= esc(lang('EmployeePermissions.form_contact')) ?></h4>
+    <div class="pos-form-grid">
+<?php endif ?>
 <?php if (empty($compactCustomer)): ?>
     <?= view('people/contact_fields', ['person_info' => $person_info, 'emailFirst' => true]) ?>
+<?php endif ?>
+<?php if (!empty($employeeProfileForm)): ?>
+    </div>
+</section>
+<details class="pos-form-card pos-form-disclosure">
+    <summary><?= esc(lang('EmployeePermissions.form_extra')) ?></summary>
+    <div class="pos-form-grid">
 <?php endif ?>
 
 <div class="form-group form-group-sm">
@@ -149,6 +168,10 @@
 
 <?php if (!empty($compactCustomer)): ?>
     </details>
+<?php endif ?>
+<?php if (!empty($employeeProfileForm)): ?>
+    </div>
+</details>
 <?php endif ?>
 
 <script type="text/javascript">

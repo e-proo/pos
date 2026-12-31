@@ -1,24 +1,3 @@
-#employee_form {
-    min-inline-size: 0;
-}
-#employee_form .nav-tabs {
-    display: flex;
-    flex-wrap: wrap;
-}
-#employee_form .nav-tabs > li {
-    flex: 1 1 28%;
-    display: block;
-    min-inline-size: 0;
-}
-#employee_form .nav-tabs > li > a {
-    min-height: 44px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    line-height: 1.45;
-    text-align: center;
-    white-space: normal;
-}
 .employee-permissions {
     --ep-ink: var(--pos-ink, #142f27);
     --ep-muted: var(--pos-muted, #456056);
@@ -29,7 +8,7 @@
     color: var(--ep-ink);
     display: grid;
     gap: 12px;
-    padding-block: 12px;
+    padding-block: 0;
     font-size: 14px;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -44,10 +23,7 @@
     font-weight: 400;
 }
 .ep-intro {
-    background: var(--ep-deep);
-    color: #fff;
-    border-radius: 14px;
-    padding: 15px;
+    margin: 0;
     display: flex;
     align-items: flex-start;
     gap: 14px;
@@ -62,7 +38,7 @@
     margin-block-end: 6px;
 }
 .ep-intro p {
-    color: #e4f2eb;
+    color: var(--ep-muted);
     line-height: 1.65;
 }
 .ep-total {
@@ -72,8 +48,9 @@
     justify-content: center;
     flex: 0 0 96px;
     padding: 8px;
-    border: 1px solid #ffffff57;
-    background: #ffffff12;
+    border: 1px solid #bcd7c9;
+    background: #fff;
+    color: var(--ep-deep);
     border-radius: 10px;
     text-align: center;
     line-height: 1.45;
@@ -292,16 +269,6 @@
 .employee-permissions :is(summary, input, select):focus-visible {
     outline: 3px solid var(--ep-brand);
     outline-offset: 2px;
-}
-.bootstrap-dialog:has(#employee_form) .modal-header {
-    background: var(--pos-deep, #103d31);
-}
-.bootstrap-dialog:has(#employee_form) .modal-header .close {
-    color: #fff;
-    opacity: 1;
-    min-inline-size: 44px;
-    min-block-size: 44px;
-    margin-block: -10px;
 }
 @media (max-width: 480px) {
     .ep-intro {

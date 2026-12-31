@@ -64,6 +64,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     <?php if ($rtl): ?>
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
 
     <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
     <?= view('partial/header_js') ?>
