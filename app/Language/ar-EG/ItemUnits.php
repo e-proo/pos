@@ -37,6 +37,7 @@ return [
     'piece'                 => 'حبة',
     'precision_or_capacity' => 'الكمية بعد التحويل خارج الدقة أو الحد المسموح.',
     'preset'                => 'نوع الوحدة',
+    'preset_add'            => 'اختر عبوة أو وحدة إضافية',
     'preset_bag'            => 'كيس',
     'preset_box'            => 'علبة',
     'preset_bundle'         => 'ربطة',

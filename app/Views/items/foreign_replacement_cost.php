@@ -37,12 +37,12 @@ $numberLocale = str_replace('_', '-', $config['number_locale']);
         <label for="fx_card_cost" class="control-label col-xs-3"><?= esc(lang('FxRetail.item_card_cost')) ?></label>
         <div class="col-xs-8">
             <div class="row">
-                <div class="col-xs-7">
+                <div class="col-xs-7 pos-field-compact">
                     <input class="form-control input-sm" id="fx_card_cost" name="fx_card_cost" inputmode="decimal" dir="ltr"
                            aria-describedby="fx_card_help fx_card_result" maxlength="24"
                            value="<?= esc(\App\Libraries\FxRetailMath::visible($source['source_cost'] ?? ''), 'attr') ?>">
                 </div>
-                <div class="col-xs-5">
+                <div class="col-xs-5 pos-item-currency">
                     <?= form_dropdown('fx_card_currency', $currencyLabels, $source['currency_code'] ?? 'SAR', [
                         'id' => 'fx_card_currency', 'aria-label' => lang('FxRetail.currency'), 'class' => 'form-control input-sm',
                     ]) ?>

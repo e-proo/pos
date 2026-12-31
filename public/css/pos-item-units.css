@@ -90,7 +90,7 @@ details[open]>.pos-unit-summary .pos-unit-chevron {transform:rotate(180deg)}
 .pos-item-form .input-group-addon:last-child {border-inline-end:1px solid #a5b9ae;border-inline-start:0}
 .pos-item-form .pos-item-fx>.form-group {display:grid;gap:7px;margin:0;min-inline-size:0}
 .pos-item-form .pos-item-fx>.form-group>[class*="col-"] {float:none;width:100%;min-inline-size:0;margin:0;padding:0}
-.pos-item-form .pos-item-fx .row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,110px);gap:10px;margin:0}
+.pos-item-form .pos-item-fx .row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,112px);gap:10px;margin:0;max-inline-size:298px}
 .pos-item-form .pos-item-fx .row>[class*="col-"] {float:none;width:auto;padding:0;min-inline-size:0}
 .pos-item-form .pos-item-fx .btn {min-height:44px;white-space:normal;text-align:start}
 .pos-item-form .pos-item-tax-pair {grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
@@ -120,3 +120,23 @@ details[open]>.pos-unit-summary .pos-unit-chevron {transform:rotate(180deg)}
 .pos-item-form .pos-item-advanced .form-group:has(input[type=checkbox]) {grid-template-columns:minmax(0,1fr) auto;align-items:center;border:1px solid var(--pf-line);padding:4px 10px;border-radius:9px}
 .pos-item-form .pos-item-advanced .form-group:has(input[type=checkbox])>.control-label {min-height:44px;display:flex;align-items:center;cursor:pointer}
 .pos-item-form .pos-unit-two:has(select[data-unit-base]) {grid-template-columns:1fr}
+
+/* Keep the chooser visible before the package rows and align its action. */
+.pos-item-form .pos-unit-choose {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:end;border-block-end:1px solid var(--unit-line);padding-block-end:12px}
+.pos-item-form .pos-unit-choose .pos-unit-add {justify-self:stretch;justify-content:center}
+.pos-item-form .pos-unit-choose .pos-unit-help {grid-column:1/-1}
+.pos-item-form .pos-unit-row-fields {grid-template-columns:minmax(0,1fr)}
+.pos-item-form .pos-unit-preset {grid-column:auto}
+@media(min-width:768px) {
+    .pos-item-form .pos-item-compact-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),176px));column-gap:20px}
+    .pos-item-form .pos-item-compact-grid>.pos-form-span {grid-column:1/-1}
+    .pos-item-form .pos-unit-choose {grid-template-columns:minmax(0,240px) auto;justify-content:start}
+    .pos-item-form .pos-unit-choose .pos-unit-add {justify-self:start}
+    .pos-item-form .pos-unit-row-fields {grid-template-columns:minmax(0,224px) minmax(0,176px);column-gap:14px}
+    .pos-item-form .pos-unit-preset {grid-column:1/-1}
+    .pos-item-form .pos-unit-field.pos-field-compact {max-inline-size:176px}
+    .pos-item-form .pos-unit-field.pos-field-normal {max-inline-size:240px}
+}
+@media(max-width:767px) {
+    .pos-item-form .pos-item-fx .row {max-inline-size:none}
+}

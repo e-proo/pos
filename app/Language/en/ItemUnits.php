@@ -37,6 +37,7 @@ return [
     'piece'                 => 'piece',
     'precision_or_capacity' => 'The converted quantity cannot be represented exactly.',
     'preset'                => 'Unit type',
+    'preset_add'            => 'Choose a packaging or alternate unit',
     'preset_bag'            => 'Bag',
     'preset_box'            => 'Box',
     'preset_bundle'         => 'Bundle',

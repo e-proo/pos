@@ -58,7 +58,7 @@ with sync_playwright() as p:
         expect(form.locator('[name=supplier_id]')).to_be_visible()
         form.locator('.pos-item-advanced>summary').click()
         check(not form.locator('.pos-item-advanced').evaluate('e=>e.open'),language+' optional details recoverably disclosed')
-        for width in (360, 390, 768, 1280):
+        for width in (360, 390, 768, 900, 1280):
             page.set_viewport_size({'width': width, 'height': 900})
             check(form.evaluate('e=>e.scrollWidth<=e.clientWidth+2'), f'{language} {width} whole form no horizontal overflow')
             check(page.locator('.modal:visible .modal-dialog').evaluate('e=>e.getBoundingClientRect().width<=innerWidth+1'),
@@ -68,6 +68,16 @@ with sync_playwright() as p:
                   f'{language} {width} category picker touch target')
             check(page.locator('.modal:visible #submit').evaluate('e=>e.getBoundingClientRect().height>=44'),
                   f'{language} {width} submit touch target')
+            if width>=768:
+                check(form.locator('#cost_price').evaluate('e=>e.getBoundingClientRect().width<=176'), f'{language} {width} compact price')
+                check(form.locator('#name').evaluate('e=>e.getBoundingClientRect().width>300'), f'{language} {width} name remains wide')
+                check(form.locator('[data-unit-base]').evaluate('e=>e.getBoundingClientRect().width<=240'), f'{language} {width} base unit compact')
+                check(form.locator('[data-unit-purchase]').evaluate('e=>e.getBoundingClientRect().width<=240'), f'{language} {width} purchase unit compact')
+                check(form.locator('#fx_card_cost').evaluate('e=>e.getBoundingClientRect().width<=176'), f'{language} {width} FX amount compact')
+                check(form.locator('#fx_card_currency').evaluate('e=>e.getBoundingClientRect().width<=112'), f'{language} {width} FX currency compact')
+            if language.startswith('ar') and width == 900:
+                form.locator('[data-unit-new-preset]').scroll_into_view_if_needed()
+                screenshot(page, 'POS_ITEM_FORM_900')
             if language.startswith('ar') and width == 390:
                 page.locator('.modal:visible .modal-body').evaluate('e=>e.scrollTop=0')
                 screenshot(page, 'POS_ITEM_FORM_MOBILE')
@@ -79,7 +89,13 @@ with sync_playwright() as p:
         form.locator('#unit_price').fill('100')
         form.locator('input.quantity').first.fill('600')
         profile = form.locator('[data-pos-unit-profile]')
-        profile.locator('[data-unit-details]>summary').click()
+        expect(profile.locator('[data-unit-new-preset]')).to_be_visible()
+        check(profile.locator('[data-unit-new-preset] option').evaluate_all('nodes=>nodes.map(o=>o.value)')==['custom','carton','box','bag','bundle','pack','dozen'],language+' visible compatible unit choices before any add')
+        check(profile.locator('[data-unit-row]').count()==0 and form.locator('[data-unit-payload]').input_value()=='',
+              language+' ready choices do not modify unit profile merely by showing')
+        profile.locator('[data-unit-new-preset]').select_option('carton')
+        check(profile.locator('[data-unit-row]').count()==0 and form.locator('[data-unit-payload]').input_value()=='',
+              language+' selecting unit without add does not alter the draft')
         profile.locator('[data-unit-add]').click()
         r = profile.locator('[data-unit-row]').nth(0)
         # Incomplete profile must block submission before any request.
@@ -87,22 +103,25 @@ with sync_playwright() as p:
         page.locator('.modal:visible #submit').click()
         expect(profile.locator('[data-unit-error]')).to_be_visible()
         check(len(posts) == before, language+' incomplete package rejected without save')
-        r.locator('[data-unit-preset]').select_option('carton')
+        expect(r.locator('[data-unit-preset]')).to_have_value('carton')
         r.locator('[data-unit-factor]').fill('30')
         expect(r.locator('[data-unit-label]')).to_have_value(carton+' 30')
+        profile.locator('[data-unit-new-preset]').select_option('carton')
         profile.locator('[data-unit-add]').click()
         r2 = profile.locator('[data-unit-row]').nth(1)
-        r2.locator('[data-unit-preset]').select_option('carton')
+        expect(r2.locator('[data-unit-preset]')).to_have_value('carton')
         r2.locator('[data-unit-factor]').fill('24')
         expect(r2.locator('[data-unit-label]')).to_have_value(carton+' 24')
         check(r.locator('[data-unit-factor]').input_value()=='30' and r2.locator('[data-unit-factor]').input_value()=='24',
               language+' carton sizes independent')
+        profile.locator('[data-unit-new-preset]').select_option('dozen')
         profile.locator('[data-unit-add]').click()
         rz = profile.locator('[data-unit-row]').nth(2)
-        rz.locator('[data-unit-preset]').select_option('dozen')
+        expect(rz.locator('[data-unit-preset]')).to_have_value('dozen')
         expect(rz.locator('[data-unit-label]')).to_have_value(dozen)
         expect(rz.locator('[data-unit-factor]')).to_have_value('12')
         check(rz.locator('[data-unit-factor]').evaluate('e=>e.readOnly'), language+' dozen fixed definition')
+        profile.locator('[data-unit-new-preset]').select_option('custom')
         profile.locator('[data-unit-add]').click()
         rc = profile.locator('[data-unit-row]').nth(3)
         rc.locator('[data-unit-label]').fill(custom)
@@ -114,7 +133,7 @@ with sync_playwright() as p:
         # click to finish. Correcting the package cannot save the item itself.
         page.wait_for_function("$('#item_form').data('validator').pendingRequest === 0")
         check(len(posts) == before and form.is_visible(), language+' corrected invalid package requires explicit save retry')
-        for width in (360, 390, 768, 1280):
+        for width in (360, 390, 768, 900, 1280):
             page.set_viewport_size({'width': width, 'height': 900})
             profile.scroll_into_view_if_needed()
             check(profile.evaluate('e=>e.scrollWidth<=e.clientWidth+2'), f'{language} {width} unit picker fits')
@@ -151,12 +170,12 @@ with sync_playwright() as p:
         form.locator('#unit_price').fill('400')
         form.locator('input.quantity').first.fill('50')
         profile=form.locator('[data-pos-unit-profile]')
-        profile.locator('[data-unit-details]>summary').click()
         profile.locator('[data-unit-base]').select_option('kg')
+        profile.locator('[data-unit-new-preset]').select_option('gram')
         profile.locator('[data-unit-add]').click()
         row=profile.locator('[data-unit-row]').nth(0)
         check(row.locator('[data-unit-preset] option[value=dozen]').count()==0,language+' incompatible piece-only preset excluded')
-        row.locator('[data-unit-preset]').select_option('gram')
+        expect(row.locator('[data-unit-preset]')).to_have_value('gram')
         expect(row.locator('[data-unit-factor]')).to_have_value('0.001')
         expect(row.locator('[data-unit-label]')).to_have_value(gram)
         check(row.locator('[data-unit-factor]').evaluate('e=>e.readOnly'), language+' gram relation is exact and fixed')
@@ -167,6 +186,27 @@ with sync_playwright() as p:
         measured_id=int(result['id'])
         check(db(f'SELECT label,factor FROM T_pos_item_unit_options WHERE item_id={measured_id}')==[[gram,'0.001']],
               language+' exact gram conversion persisted')
+        page.goto(base+'/items')
+        page.locator('.modal-dlg[data-href="items/view"]').click()
+        form=page.locator('.modal:visible #item_form')
+        expect(form).to_be_visible()
+        form.locator('#name').fill(name+' ordinary')
+        form.locator('#cost_price').fill('20')
+        form.locator('#unit_price').fill('30')
+        profile=form.locator('[data-pos-unit-profile]')
+        picker=profile.locator('[data-unit-new-preset]')
+        picker.focus()
+        picker.press('End')
+        expect(picker).to_have_value('dozen')
+        check(profile.locator('[data-unit-row]').count()==0 and profile.locator('[data-unit-payload]').input_value()=='',
+              language+' keyboard preset selection alone does not add packaging')
+        with page.expect_response(lambda resp:'/items/save/' in resp.url and resp.request.method=='POST') as response:
+            page.locator('.modal:visible #submit').press('Enter')
+        ordinary=response.value.json()
+        check(ordinary['success'],language+' ordinary item saved through keyboard')
+        ordinary_id=int(ordinary['id'])
+        check(db(f'SELECT COUNT(*) FROM T_pos_item_unit_profiles WHERE item_id={ordinary_id}')==[['0']],
+              language+' no implicit unit profile from selector or ordinary save')
         check(not errors, language+' no JavaScript errors',errors)
         page.close()
     browser.close()

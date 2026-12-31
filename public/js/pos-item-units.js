@@ -28,10 +28,10 @@
             base=root.querySelector('[data-unit-base]'), purchase=root.querySelector('[data-unit-purchase]'),
             list=root.querySelector('[data-unit-list]'), payload=root.querySelector('[data-unit-payload]'),
             error=root.querySelector('[data-unit-error]'), empty=root.querySelector('[data-unit-empty]'), add=root.querySelector('[data-unit-add]'),
-            legacy=root.closest('form').querySelector('[name=receiving_quantity]');
-        let active=config.configured||details.open;
+            newPreset=root.querySelector('[data-unit-new-preset]'), legacy=root.closest('form').querySelector('[name=receiving_quantity]');
+        let active=config.configured;
         const field=(label,type,value,attr)=>{
-            const wrap=node('label','pos-unit-field'), caption=node('span','',label), input=node('input','form-control');
+            const wrap=node('label','pos-unit-field '+(type==='decimal'?'pos-field-compact':'pos-field-normal')), caption=node('span','',label), input=node('input','form-control');
             input.type='text';input.autocomplete='off';if(type)input.inputMode=type;input.value=value==null?'':(type==='decimal'?String(value).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,''):value);
             input.setAttribute(attr,'');wrap.append(caption,input);return wrap;
         };
@@ -62,12 +62,12 @@
             select.value = valid ? selected : 'custom';
             if (!valid) select.dispatchEvent(new Event('change'));
         }
-        function row(data) {
+        function row(data, selectedPreset='custom') {
             const wrap=node('section','pos-unit-row');wrap.dataset.unitRow='';wrap.dataset.key=data.unit_key;
             const head=node('div','pos-unit-row-heading'), hint=node('bdi','',data.label||labels.unit_name), remove=node('button','btn btn-link pos-unit-remove',labels.remove);
             remove.type='button';remove.setAttribute('aria-label',labels.remove+' '+(data.label||''));head.append(hint,remove);
             const fields=node('div','pos-unit-row-fields');
-            const presetField=node('label','pos-unit-field pos-unit-preset'), preset=node('select','form-control');
+            const presetField=node('label','pos-unit-field pos-unit-preset pos-field-normal'), preset=node('select','form-control');
             preset.setAttribute('data-unit-preset','');
             presetField.append(node('span','',labels.preset),preset);
             // Existing historical/custom labels are retained verbatim. Presets
@@ -81,7 +81,7 @@
             if(data.sale_price!=null && data.sale_price!=='')extraSummary.textContent=labels.sale_options+' · '+String(data.sale_price).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
             extra.append(extraSummary,extraFields);
             wrap.append(head,fields,extra);list.append(wrap);
-            remove.addEventListener('click',()=>{wrap.remove();choices();sync();add.focus();});
+            remove.addEventListener('click',()=>{active=true;wrap.remove();choices();sync();add.focus();});
             const unitLabel=wrap.querySelector('[data-unit-label]'), factor=wrap.querySelector('[data-unit-factor]');
             let autoLabel=false;
             const factorCaption=factor.closest('label').querySelector('span');
@@ -103,6 +103,7 @@
                 }
             });
             preset.addEventListener('change',()=>{
+                active=true;
                 const key=preset.value;
                 if(key==='custom'){
                     autoLabel=false;factor.readOnly=false;updateHint();sync();return;
@@ -119,17 +120,19 @@
             // base unit before this configuration is saved.
             wrap.posUpdateUnitHint=updateHint;
             updateHint();
+            if(selectedPreset!=='custom') { preset.value=selectedPreset; preset.dispatchEvent(new Event('change')); }
+            else if(!data.label && active) unitLabel.focus();
         }
         function sync() {
-            if(!active){payload.value='';return true;}
-            if(config.existing_item)root.closest('form').querySelectorAll('input.quantity').forEach(input=>{input.readOnly=true;});
             const units=Array.from(list.querySelectorAll('[data-unit-row]')).map(r=>({
                 key:r.dataset.key,label:r.querySelector('[data-unit-label]').value.trim(),
                 factor:normalized(r.querySelector('[data-unit-factor]').value),
                 sale_price:normalized(r.querySelector('[data-unit-price]').value),
                 barcode:r.querySelector('[data-unit-barcode]').value.trim()
             }));
-            empty.hidden=units.length>0;add.disabled=units.length>=12;
+            empty.hidden=units.length>0;add.disabled=newPreset.disabled=units.length>=12;
+            if(!active){payload.value='';return true;}
+            if(config.existing_item) root.closest('form').querySelectorAll('input.quantity').forEach(input=>{input.readOnly=true;});
             let valid=true;
             try {
                 units.forEach(u=>{if(!u.label||milli(u.factor,false,base.value==='piece')<=0n)throw Error('unit');});
@@ -142,19 +145,21 @@
             error.hidden=valid;error.textContent=valid?'':labels.invalid_profile;
             return valid;
         }
-        config.units.forEach(row);choices();purchase.value=config.purchase_key;
-        details.addEventListener('toggle',()=>{if(details.open){active=true;sync();}});
-        root.addEventListener('input',()=>sync());
+        populatePresets(newPreset);newPreset.value='carton';
+        config.units.forEach(u=>row(u));choices();purchase.value=config.purchase_key;
+        root.addEventListener('input',e=>{if(e.target!==newPreset){active=true;sync();}});
         base.addEventListener('change',()=>{
+            active=true;populatePresets(newPreset);
             list.querySelectorAll('[data-unit-preset]').forEach(populatePresets);
             list.querySelectorAll('[data-unit-row]').forEach(row=>row.posUpdateUnitHint());
             choices();sync();
         });
-        purchase.addEventListener('change',sync);
+        purchase.addEventListener('change',()=>{active=true;sync();});
         add.addEventListener('click',()=>{
             active=true;
             let i=1;const used=new Set(Array.from(list.children).map(r=>r.dataset.key));while(used.has('u'+i))i++;
-            row({unit_key:'u'+i,label:'',factor:'',sale_price:'',barcode:''});choices();sync();list.lastElementChild.querySelector('[data-unit-preset]').focus();
+            row({unit_key:'u'+i,label:'',factor:'',sale_price:'',barcode:''},newPreset.value);choices();sync();
+            if(list.lastElementChild.querySelector('[data-unit-factor]').readOnly)list.lastElementChild.querySelector('[data-unit-label]').focus();
         });
         root.posValidateProfile=sync;
         root.closest('form').addEventListener('submit',e=>{if(!sync()){e.preventDefault();e.stopImmediatePropagation();details.open=true;}},true);

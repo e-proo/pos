@@ -44,7 +44,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         <section class="pos-form-card" aria-labelledby="pos-item-basics-heading">
             <h4 id="pos-item-basics-heading"><?= esc(lang('ItemForm.basics')) ?></h4>
             <div class="pos-form-grid">
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-wide">
             <?= form_label(lang('Items.name'), 'name', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-8">
                 <?= form_input([
@@ -56,7 +56,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-normal">
             <?= form_label(lang('Items.item_number'), 'item_number', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <div class="input-group">
@@ -71,7 +71,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-normal">
             <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <div class="input-group">
@@ -99,8 +99,8 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 
         <section class="pos-form-card" aria-labelledby="pos-item-pricing-heading">
             <h4 id="pos-item-pricing-heading"><?= esc(lang('ItemForm.pricing')) ?></h4>
-            <div class="pos-form-grid">
-        <div class="form-group form-group-sm">
+            <div class="pos-form-grid pos-item-compact-grid">
+        <div class="form-group form-group-sm pos-field-compact">
             <?= form_label(lang('ItemForm.cost_price'), 'cost_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
                 <div class="input-group input-group-sm">
@@ -121,7 +121,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-compact">
             <?= form_label(lang('ItemForm.selling_price'), 'unit_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
                 <div class="input-group input-group-sm">
@@ -151,9 +151,9 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 
         <section class="pos-form-card" aria-labelledby="pos-item-inventory-heading">
             <h4 id="pos-item-inventory-heading"><?= esc(lang('ItemForm.inventory')) ?></h4>
-            <div class="pos-form-grid">
+            <div class="pos-form-grid pos-item-compact-grid">
         <?php foreach ($stock_locations as $key => $location_detail) { ?>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-field-compact">
                 <?= form_label(lang('Items.quantity') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'control-label col-xs-3 text-danger required']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
@@ -167,7 +167,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         <?php } ?>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-compact">
             <?= form_label(lang('Items.reorder_level'), 'reorder_level', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
                 <?= form_input([
@@ -180,7 +180,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-compact">
             <?= form_label(lang('Items.receiving_quantity'), 'receiving_quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-4">
                 <?= form_input([
@@ -203,7 +203,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             <summary><?= esc(lang('ItemForm.additional')) ?></summary>
             <p class="pos-form-help pos-item-advanced-help"><?= esc(lang('ItemForm.additional_help')) ?></p>
             <div class="pos-form-grid">
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-normal">
             <?= form_label(lang('Items.supplier'), 'supplier', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?= form_dropdown('supplier_id', $suppliers, $selected_supplier, ['class' => 'form-control']) ?>
@@ -291,7 +291,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div class="form-group form-group-sm">
+        <div class="form-group form-group-sm pos-field-wide">
             <?= form_label(lang('Items.description'), 'description', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?= form_textarea([
@@ -374,7 +374,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         <?php } ?>
 
         <?php if ($use_destination_based_tax): ?>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-field-normal">
                 <?= form_label(lang('Taxes.tax_category'), 'tax_category', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-8">
                     <div class="input-group input-group-sm">
@@ -392,7 +392,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         <?php endif; ?>
 
         <?php if ($include_hsn): ?>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-field-normal">
                 <?= form_label(lang('Items.hsn_code'), 'category', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-8">
                     <div class="input-group">
@@ -432,7 +432,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         </div>
 
         <?php if ($config['multi_pack_enabled'] == '1') { ?>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-field-compact">
                 <?= form_label(lang('Items.qty_per_pack'), 'qty_per_pack', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
@@ -443,7 +443,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                     ]) ?>
                 </div>
             </div>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-field-normal">
                 <?= form_label(lang('Items.pack_name'), 'name', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-8">
                     <?= form_input([
@@ -454,7 +454,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                     ]) ?>
                 </div>
             </div>
-            <div class="form-group  form-group-sm">
+            <div class="form-group  form-group-sm pos-field-normal">
                 <?= form_label(lang('Items.low_sell_item'), 'low_sell_item_name', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-8">
                     <div class="input-group input-group-sm">
