@@ -16,11 +16,11 @@ use Throwable;
  */
 class Receiving extends Model
 {
-    protected $table = 'receivings';
-    protected $primaryKey = 'receiving_id';
+    protected $table            = 'receivings';
+    protected $primaryKey       = 'receiving_id';
     protected $useAutoIncrement = true;
-    protected $useSoftDeletes = false;
-    protected $allowedFields = [
+    protected $useSoftDeletes   = false;
+    protected $allowedFields    = [
         'receiving_time',
         'supplier_id',
         'employee_id',
@@ -28,7 +28,7 @@ class Receiving extends Model
         'receiving_id',
         'payment_type',
         'reference',
-        'request_key'
+        'request_key',
     ];
 
     public function get_info(int $receivingId): ResultInterface
@@ -55,7 +55,7 @@ class Receiving extends Model
             // RECV #
             $pieces = explode(' ', $receipt_receiving_id);
 
-            if (count($pieces) == 2 && preg_match('/(RECV|KIT)/', $pieces[0])) {
+            if (count($pieces) === 2 && preg_match('/(RECV|KIT)/', $pieces[0])) {
                 return $this->exists($pieces[1]);
             }
 
@@ -70,7 +70,7 @@ class Receiving extends Model
         $builder = $this->db->table('receivings');
         $builder->where('receiving_id', $receivingId);
 
-        return ($builder->get()->getNumRows() == 1);
+        return $builder->get()->getNumRows() === 1;
     }
 
     public function update($receivingId = null, $receiving_data = null): bool
@@ -86,13 +86,13 @@ class Receiving extends Model
      */
     public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY, ?string $requestKey = null, bool $updateAverage = true, string $stockMode = 'legacy', ?string $effectiveDate = null, ?string $reason = null, ?array $purchaseInvoice = null): int
     {
-        $attribute = model(Attribute::class);
-        $inventory = model('Inventory');
-        $item = model(Item::class);
+        $attribute    = model(Attribute::class);
+        $inventory    = model('Inventory');
+        $item         = model(Item::class);
         $itemQuantity = model(Item_quantity::class);
-        $supplier = model(Supplier::class);
+        $supplier     = model(Supplier::class);
 
-        if (count($items) == 0) {
+        if (count($items) === 0) {
             return -1;
         }
 
@@ -117,12 +117,12 @@ class Receiving extends Model
                 model(FxRetail::class)->settings(true);
             }
             if ($effectiveDate !== null && ($stockMode !== 'receive' || Inventory_control::parseReason($reason) === null
-                || !model(Inventory_control::class)->permitsHistoricalIntake($effectiveDate))) {
+                                                                     || !model(Inventory_control::class)->permitsHistoricalIntake($effectiveDate))) {
                 throw new RuntimeException('Historical receiving window is closed.');
             }
             $invoiceModel = model(PurchaseCurrencyInvoice::class);
             if ($purchaseInvoice !== null && ($stockMode !== 'receive' || $receivings_data['supplier_id'] === null
-                || $reference !== $purchaseInvoice['reference'])) {
+                                                                       || $reference !== $purchaseInvoice['reference'])) {
                 throw new DomainException('invalid');
             }
             if ($purchaseInvoice === null && $stockMode === 'receive' && $receivings_data['supplier_id'] !== null
@@ -133,7 +133,7 @@ class Receiving extends Model
                 throw new RuntimeException('Unable to store receiving header.');
             }
             $receivingId = (int) $this->db->insertID();
-            $config = config(OSPOS::class)->settings;
+            $config      = config(OSPOS::class)->settings;
 
             // Consistent lock order across receipts with several items/locations.
             uasort($items, static fn (array $a, array $b): int => [(int) $a['item_id'], (int) $a['item_location'], (int) $a['line']]
@@ -141,6 +141,7 @@ class Receiving extends Model
 
             // Acquire catalogue locks before any quantity locks, as in sale completion.
             $previousCosts = [];
+
             foreach (array_unique(array_column($items, 'item_id')) as $itemId) {
                 $previousCosts[(int) $itemId] = $item->lockInventoryItem((int) $itemId, true);
                 if ($previousCosts[(int) $itemId] === null) {
@@ -160,9 +161,9 @@ class Receiving extends Model
             }
 
             foreach ($items as $itemData) {
-                $itemId = (int) $itemData['item_id'];
+                $itemId     = (int) $itemData['item_id'];
                 $locationId = (int) $itemData['item_location'];
-                $oldCost = $item->lockInventoryItem($itemId, true);
+                $oldCost    = $item->lockInventoryItem($itemId, true);
                 if ($oldCost === null) {
                     throw new RuntimeException('Receiving item no longer exists.');
                 }
@@ -237,6 +238,7 @@ class Receiving extends Model
 
             if ($purchaseInvoice !== null) {
                 $invoiceModel->recordOrdinary($receivingId, $supplier_id, $employeeId, $purchaseInvoice, $previousCosts);
+
                 foreach ($purchaseInvoice['catalogue_costs'] ?? [] as $itemId => $cost) {
                     if (!$this->db->table('items')->where('item_id', $itemId)->update(['cost_price' => $cost])) {
                         throw new RuntimeException('Unable to save the chosen catalogue cost.');
@@ -287,15 +289,18 @@ class Receiving extends Model
     private function allowsStockDeltas(array $lines, Item_quantity $stock): bool
     {
         $deltas = [];
+
         foreach ($lines as $line) {
-            $item = (int) $line['item_id'];
-            $location = (int) $line['item_location'];
-            $delta = number_format(self::stockDelta($line), 3, '.', '');
+            $item                     = (int) $line['item_id'];
+            $location                 = (int) $line['item_location'];
+            $delta                    = number_format(self::stockDelta($line), 3, '.', '');
             $deltas[$item][$location] = bcadd($deltas[$item][$location] ?? '0', $delta, 3);
         }
         ksort($deltas, SORT_NUMERIC);
+
         foreach ($deltas as $item => $locations) {
             ksort($locations, SORT_NUMERIC);
+
             foreach ($locations as $location => $delta) {
                 if (bccomp($delta, '0', 3) >= 0) {
                     continue;
@@ -306,6 +311,7 @@ class Receiving extends Model
                 }
             }
         }
+
         return true;
     }
 
@@ -314,14 +320,16 @@ class Receiving extends Model
         if ($receivingId < 1 || Inventory_control::parseReason($reason) === null || !$this->db->transBegin()) {
             return null;
         }
+
         try {
             $original = $this->db->table('receivings')->where('receiving_id', $receivingId)->getCompiledSelect();
-            $row = $this->db->query($original . ' FOR UPDATE')->getRowArray();
+            $row      = $this->db->query($original . ' FOR UPDATE')->getRowArray();
             if ($row === null || $row['reverses_receiving_id'] !== null) {
                 throw new RuntimeException('Cannot reverse a missing receipt or a reversal.');
             }
             $lines = $this->db->table('receivings_items')->where('receiving_id', $receivingId)
                 ->orderBy('item_id')->orderBy('item_location')->orderBy('line')->get()->getResultArray();
+
             foreach ($lines as &$line) {
                 if (!array_key_exists((int) $line['item_location'], $allowedLocations)) {
                     throw new RuntimeException('Receiving site not allowed.');
@@ -333,21 +341,23 @@ class Receiving extends Model
             }
             unset($line);
 
-            $prior = $this->db->table('receivings')->where('reverses_receiving_id', $receivingId)->getCompiledSelect();
+            $prior    = $this->db->table('receivings')->where('reverses_receiving_id', $receivingId)->getCompiledSelect();
             $previous = $this->db->query($prior . ' FOR UPDATE')->getRowArray();
             if ($previous !== null) {
                 if ($previous['control_reason'] !== $reason || (int) $previous['employee_id'] !== $employeeId
-                    || !$this->db->transCommit()) {
+                                                            || !$this->db->transCommit()) {
                     throw new RuntimeException('Already reversed with different approval details.');
                 }
+
                 return (int) $previous['receiving_id'];
             }
             $invoiceModel = model(PurchaseCurrencyInvoice::class);
-            $invoice = $invoiceModel->lockForOrdinaryReversal($receivingId);
+            $invoice      = $invoiceModel->lockForOrdinaryReversal($receivingId);
             if ($invoice !== null) {
                 $invoiceModel->voidLocked($invoice, $employeeId, $reason);
             }
             $item = model(Item::class);
+
             foreach (array_unique(array_column($lines, 'item_id')) as $itemId) {
                 if ($item->lockInventoryItem((int) $itemId, true) === null) {
                     throw new RuntimeException('Receiving item no longer exists.');
@@ -382,10 +392,12 @@ class Receiving extends Model
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
                 throw new RuntimeException('Unable to commit receiving reversal.');
             }
+
             return $reversalId;
         } catch (Throwable $error) {
             $this->db->transRollback();
             log_message('error', 'Receiving reversal failed: {error}', ['error' => $error->getMessage()]);
+
             return null;
         }
     }
@@ -394,8 +406,8 @@ class Receiving extends Model
     {
         return model(PurchaseCurrencyInvoice::class)->forReceiving($receivingId) !== null
             || $this->db->table('receivings')->groupStart()
-            ->where('receiving_id', $receivingId)->where('control_reason IS NOT NULL', null, false)->groupEnd()
-            ->orWhere('reverses_receiving_id', $receivingId)->countAllResults() > 0;
+                ->where('receiving_id', $receivingId)->where('control_reason IS NOT NULL', null, false)->groupEnd()
+                ->orWhere('reverses_receiving_id', $receivingId)->countAllResults() > 0;
     }
 
     public function get_receiving_items(int $receivingId): ResultInterface
@@ -412,19 +424,20 @@ class Receiving extends Model
         $builder->where('receiving_id', $receivingId);
 
         $supplier = model(Supplier::class);
+
         return $supplier->getInfo((int) ($builder->get()->getRow()->supplier_id ?? NEW_ENTRY));
     }
 
     public function get_payment_options(): array
     {
         return [
-            lang('Sales.cash') => lang('Sales.cash'),
-            lang('Sales.check') => lang('Sales.check'),
-            lang('Sales.debit') => lang('Sales.debit'),
-            lang('Sales.credit') => lang('Sales.credit'),
-            lang('Sales.due') => lang('Sales.due'),
+            lang('Sales.cash')          => lang('Sales.cash'),
+            lang('Sales.check')         => lang('Sales.check'),
+            lang('Sales.debit')         => lang('Sales.debit'),
+            lang('Sales.credit')        => lang('Sales.credit'),
+            lang('Sales.due')           => lang('Sales.due'),
             lang('Sales.bank_transfer') => lang('Sales.bank_transfer'),
-            lang('Sales.wallet') => lang('Sales.wallet')
+            lang('Sales.wallet')        => lang('Sales.wallet'),
         ];
     }
 
@@ -433,7 +446,7 @@ class Receiving extends Model
      */
     public function create_temp_table(array $inputs): void
     {
-        $config = config(OSPOS::class)->settings;
+        $config   = config(OSPOS::class)->settings;
         $dbPrefix = $this->db->getPrefix();
 
         if (empty($inputs['receiving_id'])) {
@@ -467,8 +480,8 @@ class Receiving extends Model
             'MAX(`' . $dbPrefix . 'receivings_items`.`description`) AS description',
             'MAX(COALESCE(unit_line_total, CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END)) AS subtotal',
             'MAX(COALESCE(unit_line_total, CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END)) AS total',
-            'MAX(CASE WHEN unit_line_total IS NOT NULL THEN unit_line_total - item_cost_price * quantity_purchased * receiving_quantity ELSE (CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - discount END) - (`item_cost_price` * `quantity_purchased`) END) AS profit',
-            'MAX(`item_cost_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` ) AS cost'
+            'MAX(CASE WHEN unit_line_total IS NOT NULL THEN unit_line_total - item_cost_price * quantity_purchased * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` ELSE (CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - discount END) - (`item_cost_price` * `quantity_purchased`) END) AS profit',
+            'MAX(`item_cost_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` ) AS cost',
         ]);
         $builder->join('receivings', 'receivings_items.receiving_id = receivings.receiving_id', 'inner');
         $builder->join('items', 'receivings_items.item_id = items.item_id', 'inner');

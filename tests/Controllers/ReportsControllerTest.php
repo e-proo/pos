@@ -527,4 +527,20 @@ class ReportsControllerTest extends CIUnitTestCase
 
         $response->assertStatus(200);
     }
+
+    public function testDetailedReceivingsReportCanReadUnitSnapshotWithoutAmbiguousColumn(): void
+    {
+        $employeeId = $this->createNonAdminEmployee([
+            'grants' => [
+                ['permission_id' => 'reports', 'menu_group' => 'home'],
+                ['permission_id' => 'reports_receivings', 'menu_group' => 'home'],
+            ],
+        ]);
+        $this->loginAs($employeeId);
+
+        $response = $this->get('/reports/detailed_receivings/2000-01-01/2099-12-31/all/all');
+
+        $response->assertStatus(200);
+        $response->assertSee('reportWorkspace');
+    }
 }

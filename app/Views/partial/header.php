@@ -12,13 +12,14 @@ use App\Libraries\TableExportPolicy;
 use CodeIgniter\HTTP\IncomingRequest;
 use Config\Services;
 
-$request      = Services::request();
-$modern       = env('POS_MODERN_UI', 'on') !== 'off';
-$salesLayout  = $modern && !empty($salesLayout);
-$locale       = current_language_code();
-$rtl          = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
-$printFont    = PrintFontPolicy::selected($config);
-$activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
+$request       = Services::request();
+$modern        = env('POS_MODERN_UI', 'on') !== 'off';
+$salesLayout   = $modern && !empty($salesLayout);
+$reportsLayout = $modern && !empty($reportsLayout);
+$locale        = current_language_code();
+$rtl           = preg_match('/^(ar|fa|he|ur|ckb)(-|$)/i', $locale) === 1;
+$printFont     = PrintFontPolicy::selected($config);
+$activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()->getSegment(1) : 'home';
 ?>
 
 <!doctype html>
@@ -62,7 +63,7 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
-    <?php if ($salesLayout): ?><link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
+    <?php if ($salesLayout || $reportsLayout): ?><link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
     <?php if ($modern): ?>
         <meta name="pos-form-required-message" content="<?= esc(lang('FormDesign.required_fields'), 'attr') ?>">
         <meta name="pos-form-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
@@ -92,14 +93,14 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     </style>
 </head>
 
-<body<?= $modern ? ' class="pos-modern' . ($salesLayout ? ' pos-sales-shell' : '') . '"' : '' ?>>
+<body<?= $modern ? ' class="pos-modern' . ($salesLayout || $reportsLayout ? ' pos-sales-shell' : '') . ($reportsLayout ? ' pos-reports-shell' : '') . '"' : '' ?>>
     <?php if ($modern): ?><?= view('partial/pos_table_config') ?><?php endif ?>
     <?php if ($modern): ?>
         <a class="pos-skip" href="<?= esc(current_url() . '#pos-main', 'attr') ?>"><?= str_starts_with($locale, 'ar') ? 'انتقل إلى المحتوى' : 'Skip to content' ?></a>
     <?php endif; ?>
     <div class="wrapper">
-        <?php if ($salesLayout): ?>
-            <?= view('partial/pos_sales_topbar', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'user_info' => $user_info, 'config' => $config]) ?>
+        <?php if ($salesLayout || $reportsLayout): ?>
+            <?= view('partial/pos_sales_topbar', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'user_info' => $user_info, 'config' => $config, 'reportsLayout' => $reportsLayout]) ?>
         <?php else: ?>
         <div class="topbar">
             <div class="container">

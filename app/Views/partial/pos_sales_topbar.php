@@ -10,7 +10,7 @@ $drawerEnabled = false;
 
 try {
     $ledger        = new CashDrawer(db_connect());
-    $drawerEnabled = $ledger->enabled();
+    $drawerEnabled = empty($reportsLayout) && $ledger->enabled();
     if ($drawerEnabled) {
         $manager = $employee->isAdmin($personId);
 

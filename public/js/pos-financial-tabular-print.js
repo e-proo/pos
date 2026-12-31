@@ -33,7 +33,9 @@
         doc.sections.push(table(cols,rows.map(r=>cols.map(c=>plain(r[c.field]))),labels.summary));
         if (scope==='all') {
             for (const [data,head,heading] of [[payload.details,payload.detailHeaders,labels.details],[payload.rewards,payload.rewardHeaders,labels.rewards]]) {
-                const detailCols = Object.entries(head).map(([field,title])=>({field,title})).filter(allowed);
+                const hiddenCost = document.querySelector('#reportWorkspace.rw-cost-hidden');
+                const costTitles = hiddenCost ? new Set((grid.bootstrapTable('getOptions').columns || []).flat().filter(col=>['cost','profit','cost_price'].includes(col.field)).map(col=>plain(col.title))) : new Set();
+                const detailCols = Object.entries(head).map(([field,title])=>({field,title})).filter(col=>allowed(col) && !costTitles.has(plain(col.title)));
                 if (!detailCols.length || !Object.keys(data).length) continue;
                 const details = [];
                 for (const row of rows) {
