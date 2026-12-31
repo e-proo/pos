@@ -76,3 +76,47 @@ details[open]>.pos-unit-summary .pos-unit-chevron {transform:rotate(180deg)}
     .modal:has([data-pos-unit-count]) .modal-footer .btn {width:100%;margin:0}
     .pos-unit-row-fields>.pos-unit-field>span {min-height:34px}
 }
+
+/* Item-specific groups use the shared POS form contract.  Only compound
+   controls and the optional packaging picker need local layout rules. */
+.pos-item-form #required_fields_message { margin-block-end: 0 !important; }
+.pos-item-form .pos-form-grid > .form-group:has(.radio-inline) {grid-column:1/-1}
+.pos-item-form .pos-form-grid > .form-group:has([name=description]) {grid-column:1/-1}
+.pos-item-form .pos-item-advanced-help {margin-block-end:12px}
+.pos-item-form .input-group-btn {display:flex;align-items:stretch;flex:0 0 auto;width:auto}
+.pos-item-form .input-group-btn>.btn {min-height:44px;min-width:44px;padding:8px 10px}
+.pos-item-form .pos-form-grid .input-group .form-control {border-radius:8px}
+.pos-item-form .input-group-addon {flex-basis:auto!important;min-inline-size:42px;padding-inline:8px!important;white-space:normal}
+.pos-item-form .input-group-addon:last-child {border-inline-end:1px solid #a5b9ae;border-inline-start:0}
+.pos-item-form .pos-item-fx>.form-group {display:grid;gap:7px;margin:0;min-inline-size:0}
+.pos-item-form .pos-item-fx>.form-group>[class*="col-"] {float:none;width:100%;min-inline-size:0;margin:0;padding:0}
+.pos-item-form .pos-item-fx .row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,110px);gap:10px;margin:0}
+.pos-item-form .pos-item-fx .row>[class*="col-"] {float:none;width:auto;padding:0;min-inline-size:0}
+.pos-item-form .pos-item-fx .btn {min-height:44px;white-space:normal;text-align:start}
+.pos-item-form .pos-item-tax-pair {grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+.pos-item-form .pos-item-tax-pair>.control-label {grid-column:1/-1}
+.pos-item-form .pos-form-grid .form-group:has(input[type=checkbox]) input[type=checkbox] {width:20px;height:20px;accent-color:var(--pf-brand)}
+.pos-item-form .pos-form-grid .form-group:has(input[type=checkbox])>div {min-height:44px;display:flex;align-items:center}
+.pos-item-form .fileinput .btn {min-height:44px;display:inline-flex;align-items:center}
+.pos-item-form .pos-unit-panel {margin:12px 0 0}
+.pos-item-form .pos-unit-field .form-control {min-height:44px}
+.pos-item-form .pos-unit-preset {grid-column:1/-1}
+.pos-unit-preset {grid-column:1/-1}
+.pos-unit-field input[readonly] {background:#eef2ef}
+.modal:has(.pos-item-form) .modal-dialog {width:min(760px,calc(100vw - 16px));max-width:calc(100vw - 16px);margin:12px auto}
+.modal:has(.pos-item-form) .modal-body {padding:12px}
+@media(min-width:600px){.modal:has(.pos-item-form) .modal-body {padding:16px}}
+@media(max-width:455px){
+  .pos-item-form .pos-unit-row-fields {grid-template-columns:1fr}
+  .pos-item-form .pos-unit-row-fields>.pos-unit-field>span {min-height:0}
+}
+.pos-item-form .pos-form-errors:empty {display:none}
+.pos-item-form #required_fields_message {text-align:start;margin:0!important}
+.pos-item-form .pos-form-pane-heading {padding:10px 13px;margin-block-end:0}
+.pos-item-form .pos-form-grid>.form-group:has(#name) {grid-column:1/-1}
+.pos-item-form #category-options {background:var(--pf-soft);border:1px solid #a5b9ae;color:var(--pf-brand)}
+.pos-item-form .pos-item-fx .row::before,.pos-item-form .pos-item-fx .row::after {display:none;content:none}
+.pos-item-form .pos-item-fx .help-block {color:var(--pf-muted)}
+.pos-item-form .pos-item-advanced .form-group:has(input[type=checkbox]) {grid-template-columns:minmax(0,1fr) auto;align-items:center;border:1px solid var(--pf-line);padding:4px 10px;border-radius:9px}
+.pos-item-form .pos-item-advanced .form-group:has(input[type=checkbox])>.control-label {min-height:44px;display:flex;align-items:center;cursor:pointer}
+.pos-item-form .pos-unit-two:has(select[data-unit-base]) {grid-template-columns:1fr}

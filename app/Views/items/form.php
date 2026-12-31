@@ -32,11 +32,29 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 }
 ?>
 
-<div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
-<ul id="error_message_box" class="error_message_box"></ul>
+<?= form_open("items/save/{$item_info->item_id}", ['id' => 'item_form', 'enctype' => 'multipart/form-data', 'class' => 'form-horizontal pos-form pos-item-form', 'data-plugin-form' => 'true']) ?>
+    <fieldset id="item_basic_info" class="pos-form-sections">
+        <div class="pos-form-pane-heading">
+            <h3><?= esc(lang('ItemForm.heading')) ?></h3>
+            <p><?= esc(lang('ItemForm.intro')) ?></p>
+        </div>
+        <div id="required_fields_message" class="pos-form-required"><?= esc(lang('ItemForm.required_help')) ?></div>
+        <ul id="error_message_box" class="error_message_box pos-form-errors" role="alert"></ul>
 
-<?= form_open("items/save/$item_info->item_id", ['id' => 'item_form', 'enctype' => 'multipart/form-data', 'class' => 'form-horizontal', 'data-plugin-form' => 'true']) ?>
-    <fieldset id="item_basic_info">
+        <section class="pos-form-card" aria-labelledby="pos-item-basics-heading">
+            <h4 id="pos-item-basics-heading"><?= esc(lang('ItemForm.basics')) ?></h4>
+            <div class="pos-form-grid">
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.name'), 'name', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <div class="col-xs-8">
+                <?= form_input([
+                    'name'  => 'name',
+                    'id'    => 'name',
+                    'class' => 'form-control input-sm',
+                    'value' => $item_info->name
+                ]) ?>
+            </div>
+        </div>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.item_number'), 'item_number', ['class' => 'control-label col-xs-3']) ?>
@@ -50,18 +68,6 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                         'value' => $item_info->item_number
                     ]) ?>
                 </div>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.name'), 'name', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-8">
-                <?= form_input([
-                    'name'  => 'name',
-                    'id'    => 'name',
-                    'class' => 'form-control input-sm',
-                    'value' => $item_info->name
-                ]) ?>
             </div>
         </div>
 
@@ -88,15 +94,124 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             </div>
         </div>
 
-        <div id="attributes">
-            <script type="text/javascript">
-                $('#attributes').load('<?= "items/attributes/$item_info->item_id" ?>');
-            </script>
+            </div>
+        </section>
+
+        <section class="pos-form-card" aria-labelledby="pos-item-pricing-heading">
+            <h4 id="pos-item-pricing-heading"><?= esc(lang('ItemForm.pricing')) ?></h4>
+            <div class="pos-form-grid">
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('ItemForm.cost_price'), 'cost_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <div class="col-xs-4">
+                <div class="input-group input-group-sm">
+                    <?php if (!is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                    <?= form_input([
+                        'name'    => 'cost_price',
+                        'id'      => 'cost_price',
+                        'class'   => 'form-control input-sm',
+                        'onClick' => 'this.select();',
+                        'value'   => $costPriceDisplay,
+                    ]) ?>
+                    <?php if (is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                </div>
+            </div>
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.stock_type'), 'stock_type', !empty($basic_version) ? ['class' => 'control-label col-xs-3 text-danger required'] : ['class' => 'control-label col-xs-3']) ?>
+            <?= form_label(lang('ItemForm.selling_price'), 'unit_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <div class="col-xs-4">
+                <div class="input-group input-group-sm">
+                    <?php if (!is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                    <?= form_input([
+                        'name'    => 'unit_price',
+                        'id'      => 'unit_price',
+                        'class'   => 'form-control input-sm',
+                        'onClick' => 'this.select();',
+                        'value'   => to_currency_no_money($item_info->unit_price),
+                    ]) ?>
+                    <?php if (is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+                <div class="pos-form-span pos-item-fx">
+        <?php if (!empty($item_card_fx)): ?>
+            <?= view('items/foreign_replacement_cost', ['fx' => $item_card_fx, 'item' => $item_info, 'config' => $config]) ?>
+        <?php endif; ?>
+                </div>
+            </div>
+        </section>
+
+        <section class="pos-form-card" aria-labelledby="pos-item-inventory-heading">
+            <h4 id="pos-item-inventory-heading"><?= esc(lang('ItemForm.inventory')) ?></h4>
+            <div class="pos-form-grid">
+        <?php foreach ($stock_locations as $key => $location_detail) { ?>
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Items.quantity') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'control-label col-xs-3 text-danger required']) ?>
+                <div class="col-xs-4">
+                    <?= form_input([
+                        'name'    => "quantity_{$key}",
+                        'id'      => "quantity_{$key}",
+                        'class'   => 'required quantity form-control',
+                        'onClick' => 'this.select();',
+                        'value'   => isset($item_info->item_id) ? to_quantity_decimals($location_detail['quantity']) : to_quantity_decimals(0),
+                    ]) ?>
+                </div>
+            </div>
+        <?php } ?>
+
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.reorder_level'), 'reorder_level', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <div class="col-xs-4">
+                <?= form_input([
+                    'name'    => 'reorder_level',
+                    'id'      => 'reorder_level',
+                    'class'   => 'form-control input-sm',
+                    'onClick' => 'this.select();',
+                    'value'   => isset($item_info->item_id) ? to_quantity_decimals($item_info->reorder_level) : to_quantity_decimals(0),
+                ]) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.receiving_quantity'), 'receiving_quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <div class="col-xs-4">
+                <?= form_input([
+                    'name'    => 'receiving_quantity',
+                    'id'      => 'receiving_quantity',
+                    'class'   => 'required form-control input-sm',
+                    'onClick' => 'this.select();',
+                    'value'   => isset($item_info->item_id) ? to_quantity_decimals($item_info->receiving_quantity) : to_quantity_decimals(0),
+                ]) ?>
+                <p class="pos-form-help"><?= esc(lang('ItemForm.receive_help')) ?></p>
+            </div>
+        </div>
+            </div>
+        <?php if (!empty($can_configure_units) && (int) $item_info->item_type === ITEM && (int) $item_info->stock_type === HAS_STOCK): ?>
+            <?= view('items/unit_profile', ['unit_profile' => $unit_profile ?? null, 'item_info' => $item_info]) ?>
+        <?php endif; ?>
+        </section>
+
+        <details class="pos-form-card pos-form-disclosure pos-item-advanced" <?= (int) $item_info->stock_type !== HAS_STOCK || (int) $item_info->item_type !== ITEM || (string) $config['multi_pack_enabled'] === '1' ? 'open' : '' ?>>
+            <summary><?= esc(lang('ItemForm.additional')) ?></summary>
+            <p class="pos-form-help pos-item-advanced-help"><?= esc(lang('ItemForm.additional_help')) ?></p>
+            <div class="pos-form-grid">
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.supplier'), 'supplier', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
+                <?= form_dropdown('supplier_id', $suppliers, $selected_supplier, ['class' => 'form-control']) ?>
+            </div>
+        </div>
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.stock_type'), 'stock_type', !empty($basic_version) ? ['class' => 'control-label col-xs-3 text-danger required'] : ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8" role="group" aria-label="<?= esc(lang('Items.stock_type'), 'attr') ?>">
                 <label class="radio-inline">
                     <?= form_radio([
                         'name'    => 'stock_type',
@@ -120,7 +235,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.type'), 'item_type', !empty($basic_version) ? ['class' => 'control-label col-xs-3 text-danger required'] : ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
+            <div class="col-xs-8" role="group" aria-label="<?= esc(lang('Items.type'), 'attr') ?>">
                 <label class="radio-inline">
                     <?php
                     $radio_button = [
@@ -177,60 +292,41 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.supplier'), 'supplier', ['class' => 'control-label col-xs-3']) ?>
+            <?= form_label(lang('Items.description'), 'description', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
-                <?= form_dropdown('supplier_id', $suppliers, $selected_supplier, ['class' => 'form-control']) ?>
+                <?= form_textarea([
+                    'name'  => 'description',
+                    'id'    => 'description',
+                    'class' => 'form-control input-sm',
+                    'value' => $item_info->description
+                ]) ?>
             </div>
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.cost_price'), 'cost_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-4">
-                <div class="input-group input-group-sm">
-                    <?php if (!is_right_side_currency_symbol()): ?>
-                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
-                    <?php endif; ?>
-                    <?= form_input([
-    'name'    => 'cost_price',
-    'id'      => 'cost_price',
-    'class'   => 'form-control input-sm',
-    'onClick' => 'this.select();',
-    'value'   => $costPriceDisplay,
-]) ?>
-                    <?php if (is_right_side_currency_symbol()): ?>
-                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
-                    <?php endif; ?>
-                </div>
-            </div>
-        </div>
-
-        <?php if (!empty($item_card_fx)): ?>
-            <?= view('items/foreign_replacement_cost', ['fx' => $item_card_fx, 'item' => $item_info, 'config' => $config]) ?>
-        <?php endif; ?>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.unit_price'), 'unit_price', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-4">
-                <div class="input-group input-group-sm">
-                    <?php if (!is_right_side_currency_symbol()): ?>
-                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
-                    <?php endif; ?>
-                    <?= form_input([
-                        'name'    => 'unit_price',
-                        'id'      => 'unit_price',
-                        'class'   => 'form-control input-sm',
-                        'onClick' => 'this.select();',
-                        'value'   => to_currency_no_money($item_info->unit_price)
-                    ]) ?>
-                    <?php if (is_right_side_currency_symbol()): ?>
-                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
-                    <?php endif; ?>
+            <?= form_label(lang('Items.image'), 'items_image', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <div class="fileinput <?= $logo_exists ? 'fileinput-exists' : 'fileinput-new' ?>" data-provides="fileinput">
+                    <div class="fileinput-new thumbnail" style="width: 100px; height: 100px;"></div>
+                    <div class="fileinput-preview fileinput-exists thumbnail" style="max-width: 100px; max-height: 100px;">
+                        <img data-src="holder.js/100%x100%" alt="<?= lang('Items.image') ?>"
+                            src="<?= esc($image_path, 'attr') ?>"
+                            style="max-height: 100%; max-width: 100%;">
+                    </div>
+                    <div>
+                        <span class="btn btn-default btn-sm btn-file">
+                            <span class="fileinput-new"><?= lang('Items.select_image') ?></span>
+                            <span class="fileinput-exists"><?= lang('Items.change_image') ?></span>
+                            <input type="file" name="items_image" accept="image/*">
+                        </span>
+                        <a href="#" class="btn btn-default btn-sm fileinput-exists" data-dismiss="fileinput"><?= lang('Items.remove_image') ?></a>
+                    </div>
                 </div>
             </div>
         </div>
 
         <?php if (!$use_destination_based_tax) { ?>
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-item-tax-pair">
                 <?= form_label(lang('Items.tax_1'), 'tax_percent_1', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
@@ -253,7 +349,7 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 </div>
             </div>
 
-            <div class="form-group form-group-sm">
+            <div class="form-group form-group-sm pos-item-tax-pair">
                 <?= form_label(lang('Items.tax_2'), 'tax_percent_2', ['class' => 'control-label col-xs-3']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
@@ -310,85 +406,6 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 </div>
             </div>
         <?php endif; ?>
-
-        <?php foreach ($stock_locations as $key => $location_detail) { ?>
-            <div class="form-group form-group-sm">
-                <?= form_label(lang('Items.quantity') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'control-label col-xs-3 text-danger required']) ?>
-                <div class="col-xs-4">
-                    <?= form_input([
-                        'name'    => "quantity_$key",
-                        'id'      => "quantity_$key",
-                        'class'   => 'required quantity form-control',
-                        'onClick' => 'this.select();',
-                        'value'   => isset($item_info->item_id) ? to_quantity_decimals($location_detail['quantity']) : to_quantity_decimals(0)
-                    ]) ?>
-                </div>
-            </div>
-        <?php } ?>
-
-        <?php if (!empty($can_configure_units) && (int) $item_info->item_type === ITEM && (int) $item_info->stock_type === HAS_STOCK): ?>
-            <?= view('items/unit_profile', ['unit_profile' => $unit_profile ?? null, 'item_info' => $item_info]) ?>
-        <?php endif; ?>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.receiving_quantity'), 'receiving_quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-4">
-                <?= form_input([
-                    'name'    => 'receiving_quantity',
-                    'id'      => 'receiving_quantity',
-                    'class'   => 'required form-control input-sm',
-                    'onClick' => 'this.select();',
-                    'value'   => isset($item_info->item_id) ? to_quantity_decimals($item_info->receiving_quantity) : to_quantity_decimals(0)
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.reorder_level'), 'reorder_level', ['class' => 'control-label col-xs-3 text-danger required']) ?>
-            <div class="col-xs-4">
-                <?= form_input([
-                    'name'    => 'reorder_level',
-                    'id'      => 'reorder_level',
-                    'class'   => 'form-control input-sm',
-                    'onClick' => 'this.select();',
-                    'value'   => isset($item_info->item_id) ? to_quantity_decimals($item_info->reorder_level) : to_quantity_decimals(0)
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.description'), 'description', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <?= form_textarea([
-                    'name'  => 'description',
-                    'id'    => 'description',
-                    'class' => 'form-control input-sm',
-                    'value' => $item_info->description
-                ]) ?>
-            </div>
-        </div>
-
-        <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.image'), 'items_image', ['class' => 'control-label col-xs-3']) ?>
-            <div class="col-xs-8">
-                <div class="fileinput <?= $logo_exists ? 'fileinput-exists' : 'fileinput-new' ?>" data-provides="fileinput">
-                    <div class="fileinput-new thumbnail" style="width: 100px; height: 100px;"></div>
-                    <div class="fileinput-preview fileinput-exists thumbnail" style="max-width: 100px; max-height: 100px;">
-                        <img data-src="holder.js/100%x100%" alt="<?= lang('Items.image') ?>"
-                            src="<?= esc($image_path, 'attr') ?>"
-                            style="max-height: 100%; max-width: 100%;">
-                    </div>
-                    <div>
-                        <span class="btn btn-default btn-sm btn-file">
-                            <span class="fileinput-new"><?= lang('Items.select_image') ?></span>
-                            <span class="fileinput-exists"><?= lang('Items.change_image') ?></span>
-                            <input type="file" name="items_image" accept="image/*">
-                        </span>
-                        <a href="#" class="btn btn-default btn-sm fileinput-exists" data-dismiss="fileinput"><?= lang('Items.remove_image') ?></a>
-                    </div>
-                </div>
-            </div>
-        </div>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.allow_alt_description'), 'allow_alt_description', ['class' => 'control-label col-xs-3']) ?>
@@ -464,9 +481,18 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 ]) ?>
             </div>
         </div>
+            </div>
+        </details>
 
+        <details class="pos-form-card pos-form-disclosure pos-item-attributes" <?= !empty($definition_values) ? 'open' : '' ?>>
+            <summary><?= esc(lang('ItemForm.attributes')) ?></summary>
+        <div id="attributes" class="pos-form-grid">
+            <script type="text/javascript">
+                $('#attributes').load('<?= "items/attributes/$item_info->item_id" ?>');
+            </script>
+        </div>
+        </details>
         <?= pluginContent('item_form_plugin_fields', ['item' => $item_info]) ?>
-
     </fieldset>
 <?= form_close() ?>
 
@@ -555,6 +581,23 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
             return value.match(/(\||_)/g) == null;
         }, "<?= lang('Attributes.attribute_value_invalid_chars') ?>");
 
+        // The dialog calls jQuery .submit(), which can defer validation until
+        // remote numeric checks finish. Reject an invalid unit draft before
+        // that validator records a pending submit intent. Correcting the draft
+        // must never silently save it; the operator explicitly retries Save.
+        $('#item_form').on('submit.posItemUnitGuard', function(event) {
+            const unitPanel = this.querySelector('[data-pos-unit-profile]');
+            if (!unitPanel || unitPanel.posValidateProfile?.()) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const validator = $(this).data('validator');
+            if (validator) validator.formSubmitted = false;
+            const disclosure = unitPanel.querySelector('[data-unit-details]');
+            if (disclosure) disclosure.open = true;
+            setTimeout(() => $('#submit').prop('disabled', false).css('opacity', 1), 0);
+            return false;
+        });
+
         const init_validation = function() {
             $('#item_form').validate($.extend({
                 submitHandler: function(form, event) { // Event is not used as a parameter here
@@ -591,6 +634,13 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
                 },
 
                 errorLabelContainer: '#error_message_box',
+                ignore: ':hidden:not(.pos-item-advanced :input, .pos-item-attributes :input)',
+                invalidHandler: function(event, validator) {
+                    for (const item of validator.errorList) {
+                        const disclosure = item.element.closest('.pos-item-advanced, .pos-item-attributes');
+                        if (disclosure) disclosure.open = true;
+                    }
+                },
 
                 rules: {
                     name: 'required',

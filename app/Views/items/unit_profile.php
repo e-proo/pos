@@ -11,7 +11,7 @@ $baseCode = $profile['base_code'] ?? 'piece';
 $purchase = $profile['purchase_key'] ?? ($seed ? 'u1' : 'base');
 $labels   = [];
 
-foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'price', 'barcode', 'remove', 'invalid_profile', 'invalid_quantity', 'sale_options', 'no_units', 'optional', 'summary'] as $key) {
+foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'factor_prompt', 'factor_example', 'price', 'barcode', 'remove', 'invalid_profile', 'invalid_quantity', 'sale_options', 'no_units', 'optional', 'summary', 'preset', 'preset_custom', 'preset_carton', 'preset_box', 'preset_bag', 'preset_bundle', 'preset_pack', 'preset_dozen', 'preset_gram', 'preset_millilitre', 'preset_centimetre', 'preset_millimetre', 'preset_help'] as $key) {
     $labels[$key] = lang('ItemUnits.' . $key);
 }
 ?>
@@ -39,15 +39,16 @@ foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'price
                         <?php endforeach ?>
                     </select>
                 </label>
-                <label class="pos-unit-field">
-                    <span><?= esc(lang('ItemUnits.purchase_default')) ?></span>
-                    <select class="form-control" data-unit-purchase></select>
-                </label>
             </div>
             <?php if ($profile): ?><p class="pos-unit-help"><?= esc(lang('ItemUnits.base_locked')) ?></p><?php endif ?>
             <div class="pos-unit-list" data-unit-list></div>
             <p class="pos-unit-help" data-unit-empty><?= esc(lang('ItemUnits.no_units')) ?></p>
+            <p class="pos-unit-help"><?= esc(lang('ItemUnits.preset_help')) ?></p>
             <button class="btn btn-default pos-unit-add" type="button" data-unit-add><span class="glyphicon glyphicon-plus" aria-hidden="true"></span> <?= esc(lang('ItemUnits.add')) ?></button>
+            <label class="pos-unit-field">
+                <span><?= esc(lang('ItemUnits.purchase_default')) ?></span>
+                <select class="form-control" data-unit-purchase></select>
+            </label>
             <p class="pos-unit-error" data-unit-error role="alert" hidden></p>
             <p class="pos-unit-help"><?= esc(lang('ItemUnits.base_price')) ?></p>
         </div>

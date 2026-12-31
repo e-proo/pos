@@ -44,12 +44,36 @@
             });
             purchase.value=Array.from(purchase.options).some(o=>o.value===old)?old:'base';
         }
+        // Generic package sizes belong to the individual item; only physical
+        // conversions and a dozen have a fixed mathematical factor.
+        const packagePresets = ['carton', 'box', 'bag', 'bundle', 'pack'];
+        const measuredPresets = {
+            piece: {dozen: '12'},
+            kg: {gram: '0.001'},
+            litre: {millilitre: '0.001'},
+            metre: {centimetre: '0.01', millimetre: '0.001'}
+        };
+        function populatePresets(select) {
+            const selected = select.value;
+            select.replaceChildren(new Option(labels.preset_custom, 'custom'));
+            packagePresets.forEach(key => select.add(new Option(labels['preset_'+key], key)));
+            Object.keys(measuredPresets[base.value] || {}).forEach(key => select.add(new Option(labels['preset_'+key], key)));
+            const valid = Array.from(select.options).some(option => option.value === selected);
+            select.value = valid ? selected : 'custom';
+            if (!valid) select.dispatchEvent(new Event('change'));
+        }
         function row(data) {
             const wrap=node('section','pos-unit-row');wrap.dataset.unitRow='';wrap.dataset.key=data.unit_key;
             const head=node('div','pos-unit-row-heading'), hint=node('bdi','',data.label||labels.unit_name), remove=node('button','btn btn-link pos-unit-remove',labels.remove);
             remove.type='button';remove.setAttribute('aria-label',labels.remove+' '+(data.label||''));head.append(hint,remove);
             const fields=node('div','pos-unit-row-fields');
-            fields.append(field(labels.unit_name,'',data.label,'data-unit-label'),field(labels.factor,'decimal',data.factor,'data-unit-factor'));
+            const presetField=node('label','pos-unit-field pos-unit-preset'), preset=node('select','form-control');
+            preset.setAttribute('data-unit-preset','');
+            presetField.append(node('span','',labels.preset),preset);
+            // Existing historical/custom labels are retained verbatim. Presets
+            // are merely an explicit shortcut for entering a new/edited unit.
+            populatePresets(preset);
+            fields.append(presetField,field(labels.unit_name,'',data.label,'data-unit-label'),field(labels.factor,'decimal',data.factor,'data-unit-factor'));
             const extra=node('details','pos-unit-optional'), extraSummary=node('summary','',labels.sale_options);
             const extraFields=node('div','pos-unit-row-fields');
             extraFields.append(field(labels.price+' ('+labels.optional+')','decimal',data.sale_price,'data-unit-price'),
@@ -58,7 +82,43 @@
             extra.append(extraSummary,extraFields);
             wrap.append(head,fields,extra);list.append(wrap);
             remove.addEventListener('click',()=>{wrap.remove();choices();sync();add.focus();});
-            wrap.querySelector('[data-unit-label]').addEventListener('input',e=>{hint.textContent=e.target.value||labels.unit_name;choices();});
+            const unitLabel=wrap.querySelector('[data-unit-label]'), factor=wrap.querySelector('[data-unit-factor]');
+            let autoLabel=false;
+            const factorCaption=factor.closest('label').querySelector('span');
+            factor.placeholder=labels.factor_example;
+            const updateHint=()=>{
+                hint.textContent=unitLabel.value||labels.unit_name;
+                const selected=preset.value==='custom'?unitLabel.value.trim():labels['preset_'+preset.value];
+                factorCaption.textContent=selected
+                    ? labels.factor_prompt.replace('{base}',labels[base.value]).replace('{unit}',selected)
+                    : labels.factor;
+                choices();
+            };
+            unitLabel.addEventListener('input',()=>{autoLabel=false;updateHint();});
+            factor.addEventListener('input',()=>{
+                if(autoLabel && packagePresets.includes(preset.value)){
+                    const value=normalized(factor.value);
+                    unitLabel.value=labels['preset_'+preset.value]+(value?' '+value:'');
+                    updateHint();
+                }
+            });
+            preset.addEventListener('change',()=>{
+                const key=preset.value;
+                if(key==='custom'){
+                    autoLabel=false;factor.readOnly=false;updateHint();sync();return;
+                }
+                const fixed=(measuredPresets[base.value]||{})[key];
+                autoLabel=true;
+                unitLabel.value=labels['preset_'+key];
+                factor.value=fixed??'';
+                factor.readOnly=fixed!==undefined;
+                updateHint();sync();
+                if(fixed===undefined)factor.focus();
+            });
+            // The displayed conversion question also follows a change in the
+            // base unit before this configuration is saved.
+            wrap.posUpdateUnitHint=updateHint;
+            updateHint();
         }
         function sync() {
             if(!active){payload.value='';return true;}
@@ -85,12 +145,16 @@
         config.units.forEach(row);choices();purchase.value=config.purchase_key;
         details.addEventListener('toggle',()=>{if(details.open){active=true;sync();}});
         root.addEventListener('input',()=>sync());
-        base.addEventListener('change',()=>{choices();sync();});
+        base.addEventListener('change',()=>{
+            list.querySelectorAll('[data-unit-preset]').forEach(populatePresets);
+            list.querySelectorAll('[data-unit-row]').forEach(row=>row.posUpdateUnitHint());
+            choices();sync();
+        });
         purchase.addEventListener('change',sync);
         add.addEventListener('click',()=>{
             active=true;
             let i=1;const used=new Set(Array.from(list.children).map(r=>r.dataset.key));while(used.has('u'+i))i++;
-            row({unit_key:'u'+i,label:'',factor:'',sale_price:'',barcode:''});choices();sync();list.lastElementChild.querySelector('[data-unit-label]').focus();
+            row({unit_key:'u'+i,label:'',factor:'',sale_price:'',barcode:''});choices();sync();list.lastElementChild.querySelector('[data-unit-preset]').focus();
         });
         root.posValidateProfile=sync;
         root.closest('form').addEventListener('submit',e=>{if(!sync()){e.preventDefault();e.stopImmediatePropagation();details.open=true;}},true);
