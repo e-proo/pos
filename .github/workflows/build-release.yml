@@ -117,7 +117,9 @@ jobs:
           sed -i 's/production/development/g' .env
 
       - name: Build frontend assets
-        run: npm run build
+        run: |
+          npm run build
+          git diff --exit-code
 
       - name: Detect explicit unsigned POS release candidate request
         id: pos_candidate

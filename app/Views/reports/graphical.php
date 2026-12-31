@@ -11,15 +11,9 @@
 <section class="pos-stock-page pos-report-result">
 
 <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || request()->getGet('debug') == 'true') : ?>
-    <!-- inject:reportsgraphical:debug:css -->
-    <!-- endinject -->
-    <!-- inject:reportsgraphical:debug:js -->
-    <!-- endinject -->
+    <?= \App\Libraries\BuiltAssetTags::render('reports-debug') ?>
 <?php else : ?>
-    <!-- inject:reportsgraphical:prod:css -->
-    <!-- endinject -->
-    <!-- inject:reportsgraphical:prod:js -->
-    <!-- endinject -->
+    <?= \App\Libraries\BuiltAssetTags::render('reports-prod') ?>
 <?php endif; ?>
 
 <script type="text/javascript">

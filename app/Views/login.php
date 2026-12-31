@@ -168,11 +168,9 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
     </main>
 
     <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
-        <!-- inject:login:debug:js -->
-        <!-- endinject -->
+        <?= \App\Libraries\BuiltAssetTags::render('login-debug') ?>
     <?php else : ?>
-        <!-- inject:login:prod:js -->
-        <!-- endinject -->
+        <?= \App\Libraries\BuiltAssetTags::render('login-prod') ?>
     <?php endif; ?>
     <script>
         // @noinspection JSInitializingVariableWithUndefined

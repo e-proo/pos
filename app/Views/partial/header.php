@@ -29,19 +29,11 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
     <link rel="stylesheet" href="resources/bootswatch/<?= "$theme" ?>/bootstrap.min.css">
 
     <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
-        <!-- inject:debug:css -->
-        <!-- endinject -->
-        <!-- inject:debug:js -->
-        <!-- endinject -->
-        <!-- inject:debug:deferred:js -->
-        <!-- endinject -->
+        <?= \App\Libraries\BuiltAssetTags::render('header-debug-css') ?>
+        <?= \App\Libraries\BuiltAssetTags::render('header-debug-js') ?>
     <?php else : ?>
-        <!-- inject:prod:css -->
-        <!-- endinject -->
-        <!-- inject:prod:js -->
-        <!-- endinject -->
-        <!-- inject:prod:deferred:js -->
-        <!-- endinject -->
+        <?= \App\Libraries\BuiltAssetTags::render('header-prod-css') ?>
+        <?= \App\Libraries\BuiltAssetTags::render('header-prod-js') ?>
     <?php endif; ?>
 
     <?php if (!$modern && !empty($responsivePage)): ?>

@@ -95,6 +95,45 @@ const streamSeries = (...streams) => {
 };
 
 
+
+// Build output belongs only to public/resources, never to versioned PHP views.
+// Use the existing injector and ordered streams so generated tags retain their
+// original asset URLs, ordering, cache fingerprints and defer semantics.
+const ASSET_TAG_DIR = 'public/resources/asset-tags';
+const ASSET_TAG_FILES = [
+    'header-debug-css', 'header-prod-css', 'header-debug-js', 'header-prod-js',
+    'login-debug', 'login-prod', 'config-debug', 'config-prod', 'reports-debug', 'reports-prod'
+];
+
+async function writeAssetTags(name, groups) {
+    if (!ASSET_TAG_FILES.includes(name)) throw new Error('Unknown asset tag group: ' + name);
+    await fs.mkdir(ASSET_TAG_DIR, { recursive: true });
+    const filename = ASSET_TAG_DIR + '/' + name + '.html';
+    await fs.writeFile(filename, groups.map(([, tag]) => `<!-- inject:${tag} -->\n<!-- endinject -->\n`).join(''), 'utf8');
+    return pipeline(
+        gulp.src(filename),
+        ...groups.map(([stream, tag, options]) => inject(stream, injectOptions(tag, options))),
+        gulp.dest(ASSET_TAG_DIR)
+    );
+}
+
+async function verifyAssetTags() {
+    for (const name of ASSET_TAG_FILES) {
+        const markup = await fs.readFile(ASSET_TAG_DIR + '/' + name + '.html', 'utf8');
+        const sections = [...markup.matchAll(/<!-- inject:[^ ]+ -->\s*([\s\S]*?)\s*<!-- endinject -->/g)];
+        if (!sections.length) throw new Error('Missing asset tags: ' + name);
+        for (const [, body] of sections) {
+            const tags = body.trim().split(/\r?\n/);
+            for (const tag of tags) {
+                const match = /^(?:<link rel="stylesheet" href="(resources\/[a-zA-Z0-9_./-]+\.css)">|<script src="(resources\/[a-zA-Z0-9_./-]+\.js)"(?: defer)?><\/script>)$/.exec(tag.trim());
+                const resource = match && (match[1] || match[2]);
+                if (!resource || resource.split('/').includes('..')) throw new Error('Invalid or missing resource tag: ' + name);
+                await fs.access('public/' + resource);
+            }
+        }
+    }
+}
+
 // =============================================================================
 // Group 1: Clean & Licensing
 // =============================================================================
@@ -205,12 +244,12 @@ gulp.task('copy-menubar', async function() {
 
 
 // =============================================================================
-// Group 3: Global Application Assets (injected into app/Views/partial/header.php)
+// Group 3: Global Application Assets (rendered by app/Views/partial/header.php)
 //
 // JavaScript is split into synchronous core assets and deferred libraries.
 // =============================================================================
 
-// Development mode: Injects individual global stylesheets into app/Views/partial/header.php
+// Development mode: Injects individual global stylesheets for app/Views/partial/header.php
 gulp.task('debug-css', function() {
     const debugCss = gulp.src([
         './node_modules/jquery-ui-dist/jquery-ui.css',
@@ -232,11 +271,9 @@ gulp.task('debug-css', function() {
         './public/css/reports.css'
     ]).pipe(rev()).pipe(gulp.dest('public/resources/css'));
 
-    return pipeline(
-        gulp.src('app/Views/partial/header.php'),
-        inject(debugCss, injectOptions('debug:css')),
-        gulp.dest('app/Views/partial')
-    );
+    return writeAssetTags('header-debug-css', [
+        [debugCss, 'debug:css']
+    ]);
 });
 
 // Production mode: Concatenates and minifies global stylesheets into opensourcepos.min.css for app/Views/partial/header.php
@@ -265,11 +302,9 @@ gulp.task('prod-css', function() {
         .pipe(rev())
         .pipe(gulp.dest('public/resources'));
 
-    return pipeline(
-        gulp.src('app/Views/partial/header.php'),
-        inject(prodCss, injectOptions('prod:css')),
-        gulp.dest('app/Views/partial')
-    );
+    return writeAssetTags('header-prod-css', [
+        [prodCss, 'prod:css']
+    ]);
 });
 
 // Only the backported Bootstrap 3 script may enter either runtime bundle.
@@ -293,7 +328,8 @@ async function prepareBootstrap3Security() {
 
 // Fail closed if a packaging/build path still refers to the unpatched library.
 async function verifyBootstrap3Runtime() {
-    const header = await fs.readFile('app/Views/partial/header.php', 'utf8');
+    const header = (await fs.readFile(ASSET_TAG_DIR + '/header-debug-js.html', 'utf8')) +
+        (await fs.readFile(ASSET_TAG_DIR + '/header-prod-js.html', 'utf8'));
     const debug = [...header.matchAll(/src="(resources\/js\/bootstrap-[a-f0-9]+\.js)"/g)];
     const prod = [...header.matchAll(/src="(resources\/opensourcepos-[a-f0-9]+\.min\.js)"/g)];
     if (debug.length !== 1 || prod.length !== 1) {
@@ -311,10 +347,11 @@ async function verifyBootstrap3Runtime() {
     }
 }
 
+gulp.task('verify-asset-tags', verifyAssetTags);
 gulp.task('verify-bootstrap3-security', verifyBootstrap3Runtime);
 gulp.task('verify-offline-theme-assets', async () => console.log(await verifyOfflineThemeAssets()));
 
-// Development mode: Revisions and injects individual core and deferred scripts into app/Views/partial/header.php
+// Development mode: Revisions and injects individual core and deferred scripts for app/Views/partial/header.php
 gulp.task('debug-js', async function() {
     await prepareBootstrap3Security();
     const debugCoreJs = gulp.src([
@@ -354,12 +391,10 @@ gulp.task('debug-js', async function() {
         './public/js/pos-table-export.js'
     ]).pipe(rev()).pipe(gulp.dest('public/resources/js'));
 
-    return pipeline(
-        gulp.src('app/Views/partial/header.php'),
-        inject(debugCoreJs, injectOptions('debug:js')),
-        inject(debugDeferredJs, injectOptions('debug:deferred:js', { defer: true })),
-        gulp.dest('app/Views/partial')
-    );
+    return writeAssetTags('header-debug-js', [
+        [debugCoreJs, 'debug:js'],
+        [debugDeferredJs, 'debug:deferred:js', { defer: true }]
+    ]);
 });
 
 // Production mode: Bundles core scripts into opensourcepos.min.js and deferred libraries into opensourcepos-deferred.min.js for app/Views/partial/header.php
@@ -416,12 +451,10 @@ gulp.task('prod-js', async function() {
         .pipe(rev())
         .pipe(gulp.dest('public/resources'));
 
-    return pipeline(
-        gulp.src('app/Views/partial/header.php'),
-        inject(streamSeries(jqueryStream, coreBundleStream), injectOptions('prod:js')),
-        inject(deferredExportStream, injectOptions('prod:deferred:js', { defer: true })),
-        gulp.dest('app/Views/partial')
-    );
+    return writeAssetTags('header-prod-js', [
+        [streamSeries(jqueryStream, coreBundleStream), 'prod:js'],
+        [deferredExportStream, 'prod:deferred:js', { defer: true }]
+    ]);
 });
 
 
@@ -429,7 +462,7 @@ gulp.task('prod-js', async function() {
 // Group 4: Page-Scoped Assets
 // =============================================================================
 
-// Development mode: Injects individual login scripts into app/Views/login.php
+// Development mode: Injects individual login scripts for app/Views/login.php
 gulp.task('debug-login-js', function() {
     const loginDebugJs = gulp.src([
         './public/resources/js/jquery-*.js',
@@ -438,25 +471,21 @@ gulp.task('debug-login-js', function() {
         '!./public/resources/js/jquery-ui-*.js'
     ], { read: false });
 
-    return pipeline(
-        gulp.src('app/Views/login.php'),
-        inject(loginDebugJs, injectOptions('login:debug:js')),
-        gulp.dest('app/Views')
-    );
+    return writeAssetTags('login-debug', [
+        [loginDebugJs, 'login:debug:js']
+    ]);
 });
 
-// Production mode: Injects minified login scripts into app/Views/login.php
+// Production mode: Injects minified login scripts for app/Views/login.php
 gulp.task('prod-login-js', function() {
     const loginProdJs = gulp.src('./public/resources/jquery-*.min.js', { read: false });
 
-    return pipeline(
-        gulp.src('app/Views/login.php'),
-        inject(loginProdJs, injectOptions('login:prod:js')),
-        gulp.dest('app/Views')
-    );
+    return writeAssetTags('login-prod', [
+        [loginProdJs, 'login:prod:js']
+    ]);
 });
 
-// Development mode: Injects individual config stylesheets and scripts into app/Views/configs/manage.php
+// Development mode: Injects individual config stylesheets and scripts for app/Views/configs/manage.php
 gulp.task('debug-config', function() {
     const configDebugCss = gulp.src('./node_modules/bootstrap-tagsinput-2021/src/bootstrap-tagsinput.css')
         .pipe(rev())
@@ -467,12 +496,10 @@ gulp.task('debug-config', function() {
         './node_modules/clipboard/dist/clipboard.js'
     ]).pipe(rev()).pipe(gulp.dest('public/resources/js'));
 
-    return pipeline(
-        gulp.src('app/Views/configs/manage.php'),
-        inject(configDebugCss, injectOptions('config:debug:css')),
-        inject(configDebugJs, injectOptions('config:debug:js')),
-        gulp.dest('app/Views/configs')
-    );
+    return writeAssetTags('config-debug', [
+        [configDebugCss, 'config:debug:css'],
+        [configDebugJs, 'config:debug:js']
+    ]);
 });
 
 // Production mode: Bundles config CSS into config.min.css and JS into config.min.js for app/Views/configs/manage.php
@@ -491,15 +518,13 @@ gulp.task('prod-config', function() {
         .pipe(rev())
         .pipe(gulp.dest('public/resources'));
 
-    return pipeline(
-        gulp.src('app/Views/configs/manage.php'),
-        inject(configProdCss, injectOptions('config:prod:css')),
-        inject(configProdJs, injectOptions('config:prod:js')),
-        gulp.dest('app/Views/configs')
-    );
+    return writeAssetTags('config-prod', [
+        [configProdCss, 'config:prod:css'],
+        [configProdJs, 'config:prod:js']
+    ]);
 });
 
-// Development mode: Injects individual graphical report stylesheets and scripts into app/Views/reports/graphical.php
+// Development mode: Injects individual graphical report stylesheets and scripts for app/Views/reports/graphical.php
 gulp.task('debug-reportsgraphical', function() {
     const reportsGraphicalDebugCss = gulp.src([
         './node_modules/chartist/dist/chartist.css',
@@ -515,12 +540,10 @@ gulp.task('debug-reportsgraphical', function() {
         './public/js/hide_cost_profit.js'
     ]).pipe(rev()).pipe(gulp.dest('public/resources/js'));
 
-    return pipeline(
-        gulp.src('app/Views/reports/graphical.php'),
-        inject(reportsGraphicalDebugCss, injectOptions('reportsgraphical:debug:css')),
-        inject(reportsGraphicalDebugJs, injectOptions('reportsgraphical:debug:js')),
-        gulp.dest('app/Views/reports')
-    );
+    return writeAssetTags('reports-debug', [
+        [reportsGraphicalDebugCss, 'reportsgraphical:debug:css'],
+        [reportsGraphicalDebugJs, 'reportsgraphical:debug:js']
+    ]);
 });
 
 // Production mode: Bundles graphical report CSS into reportsgraphical.min.css and JS into reportsgraphical.min.js for app/Views/reports/graphical.php
@@ -550,12 +573,10 @@ gulp.task('prod-reportsgraphical', function() {
         .pipe(rev())
         .pipe(gulp.dest('public/resources'));
 
-    return pipeline(
-        gulp.src('app/Views/reports/graphical.php'),
-        inject(reportsGraphicalProdCss, injectOptions('reportsgraphical:prod:css')),
-        inject(reportsGraphicalProdJs, injectOptions('reportsgraphical:prod:js')),
-        gulp.dest('app/Views/reports')
-    );
+    return writeAssetTags('reports-prod', [
+        [reportsGraphicalProdCss, 'reportsgraphical:prod:css'],
+        [reportsGraphicalProdJs, 'reportsgraphical:prod:js']
+    ]);
 });
 
 
@@ -590,12 +611,14 @@ gulp.task('default',
                 )
             )
         ),
+        'verify-asset-tags',
         'verify-bootstrap3-security',
         'verify-offline-theme-assets'
     ));
 
 // Archive project sources and assets into distributable tar and zip packages in dist/
 gulp.task('compress', async function() {
+    await verifyAssetTags();
     await verifyBootstrap3Runtime();
     await verifyOfflineThemeAssets();
     const sources = [
