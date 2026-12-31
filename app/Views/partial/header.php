@@ -65,6 +65,12 @@ $activeModule = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()-
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
+    <?php if ($modern): ?>
+        <meta name="pos-form-required-message" content="<?= esc(lang('FormDesign.required_fields'), 'attr') ?>">
+        <meta name="pos-form-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-form-adoption.css'), 'attr') ?>">
+        <script src="<?= esc(base_url('js/pos-form-adoption.js'), 'attr') ?>" defer></script>
+    <?php endif; ?>
 
     <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
     <?= view('partial/header_js') ?>

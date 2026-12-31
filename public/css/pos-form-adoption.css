@@ -1,0 +1,248 @@
+/* Compatibility layer for existing forms. The core field/section/modal
+   primitives live in pos-form.css. This file does not affect receipt printing
+   or rearrange modern specialist forms (register, receivings, reports). */
+@media screen {
+    .pos-form-fields {
+        --pf-ink: var(--pos-ink, #142f27);
+        --pf-muted: var(--pos-muted, #456056);
+        --pf-brand: var(--pos-brand, #12664c);
+        --pf-deep: var(--pos-deep, #103d31);
+        --pf-line: var(--pos-line, #d5e1db);
+        --pf-soft: var(--pos-soft, #e3f2ea);
+        --pf-paper: var(--pos-paper, #fff);
+        --pf-error: #9f261c;
+        --pf-touch: var(--pos-touch, 44px);
+    }
+    .pos-form-fields[data-pos-form-variant="action"] { margin-block: 0; }
+
+    /* Some settings and report views nest a Bootstrap container in the
+       already-sized POS workspace. Do not exceed the actual parent. */
+    .pos-modern .pos-content main.container { width: auto; max-width: 100%; }
+
+    .pos-form-fields :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--pf-brand); }
+    .pos-form-fields:not([data-pos-form-variant="compact"], [data-pos-form-variant="action"]) label:has(> input[type="checkbox"], > input[type="radio"]) {
+        min-height: 44px;
+        overflow-wrap: anywhere;
+    }
+    /* Older partials sometimes use native inputs rather than Bootstrap's
+       form-control. Apply field visuals without changing their layout. */
+    .pos-form-fields :is(input:not([type]), input[type="text"], input[type="number"], input[type="email"], input[type="tel"], input[type="date"], input[type="time"], input[type="search"], input[type="password"], input[type="url"], select, textarea):not(.form-control,.select2-search__field,.bs-searchbox input) {
+        font-family: inherit;
+        color: var(--pf-ink);
+        border: 1px solid #a5b9ae;
+        border-radius: 9px;
+        background: var(--pf-paper);
+        max-inline-size: 100%;
+    }
+    .pos-form-fields:not([data-pos-form-variant="compact"], [data-pos-form-variant="action"]) :is(input:not([type]), input[type="text"], input[type="number"], input[type="email"], input[type="tel"], input[type="date"], input[type="time"], input[type="search"], input[type="password"], input[type="url"], select, textarea):not(.form-control,.select2-search__field,.bs-searchbox input) {
+        min-height: var(--pf-touch);
+        padding: 8px 11px;
+    }
+
+
+    .pos-form-fields :is(.control-label, label.required) {
+        color: var(--pf-ink);
+        font-weight: 650;
+        line-height: 1.45;
+    }
+    .pos-form-fields :is(.control-label.required, .control-label.text-danger.required)::after {
+        content: " *";
+        color: var(--pf-error);
+        font-weight: 700;
+    }
+    .pos-form-fields :is(.has-error, .error) .control-label,
+    .pos-form-fields :is(label.error, .help-block.error, .error_message_box) {
+        color: var(--pf-error);
+    }
+    .pos-form-fields .error_message_box:not(:empty) {
+        background: #fff0ed;
+        border: 1px solid #edc1b8;
+        border-radius: 10px;
+        padding: 10px 18px;
+    }
+
+    /* Use one common control rhythm without changing meaning of button
+       variants (primary, destructive, warning, or text link). */
+    .pos-form-fields:not([data-pos-form-variant="action"], [data-pos-form-variant="compact"]) :is(button.btn, input.btn[type="submit"]):not(.btn-link) {
+        min-height: var(--pf-touch);
+        border-radius: 9px;
+        font-weight: 650;
+    }
+    .pos-form-fields .btn-default:not(.dropdown-toggle, .toggle-on, .toggle-off) {
+        border-color: var(--pf-line);
+        color: var(--pf-deep);
+    }
+    .pos-form-fields .btn-default:not(.dropdown-toggle, .toggle-on, .toggle-off):hover {
+        border-color: var(--pf-brand);
+    }
+
+    /* Form-associated calculator controls may live outside their form tag.
+       Keep their existing table cell width and only harmonize the field. */
+    .pos-modern .pos-form-linked-control {
+        color: var(--pos-ink, #142f27);
+        border-color: #a5b9ae;
+        border-radius: 9px;
+    }
+    .pos-modern .pos-form-linked-control:focus {
+        border-color: var(--pos-brand, #12664c);
+        box-shadow: 0 0 0 2px var(--pos-soft, #e3f2ea);
+    }
+
+    /* Dense register/filters retain their desktop flow. */
+    .pos-form-fields[data-pos-form-variant="compact"] :is(input.form-control, select.form-control) {
+        min-height: 36px;
+        font-size: inherit;
+        padding-block: 4px;
+    }
+    .pos-form-fields[data-pos-form-variant="compact"] .input-group .form-control { width: 100%; }
+    .pos-form-fields[data-pos-form-variant="compact"] :is(.btn, .input-group-addon) { min-height: 36px; }
+    .pos-form-fields[data-pos-form-variant="action"] :is(.btn-link, .btn-xs, .btn-sm) { min-height: unset; }
+
+    /* Classic modal compatibility: deliberately scoped; existing custom form
+       layouts keep their own grid. Simple fieldsets get labels above inputs
+       and an auto-fitting desktop two-column grid. */
+    .pos-form-legacy { min-inline-size: 0; margin: 0; }
+    .pos-form-legacy .form-group {
+        margin-inline: 0;
+        margin-block: 0 13px;
+        min-inline-size: 0;
+    }
+    .pos-form-legacy .form-group > .control-label {
+        float: none;
+        display: block;
+        inline-size: 100%;
+        padding: 0;
+        margin: 0 0 6px;
+        text-align: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .pos-form-legacy .form-group > div[class*="col-"] {
+        float: none;
+        inline-size: 100%;
+        max-inline-size: 100%;
+        padding-inline: 0;
+        min-inline-size: 0;
+    }
+    .pos-form-fields .pos-form-legacy-grid {
+        min-inline-size: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(260px, 45%)), 1fr));
+        gap: 12px 16px;
+        align-items: start;
+        background: var(--pf-paper);
+        border: 1px solid var(--pf-line);
+        padding: clamp(12px, 2.5vw, 18px);
+        border-radius: 12px;
+        margin-block-end: 14px;
+    }
+    .pos-form-fields .pos-form-legacy-grid > .form-group { margin: 0; min-inline-size: 0; }
+    .pos-form-fields .pos-form-legacy-grid > .form-group > .control-label {
+        display: block; float: none; inline-size: 100%; padding: 0;
+        margin: 0 0 6px; text-align: start; overflow-wrap: anywhere;
+    }
+    .pos-form-fields .pos-form-legacy-grid > .form-group > div[class*="col-"] {
+        float: none; inline-size: 100%; max-inline-size: 100%; padding-inline: 0; min-inline-size: 0;
+    }
+    .pos-form-fields .pos-form-legacy-grid > :is(:not(.form-group), .pos-form-legacy-span) { grid-column: 1 / -1; }
+    .pos-form-fields .pos-form-legacy-grid > legend { border-block-end: 1px solid var(--pf-line); margin-block-end: 7px; color: var(--pf-deep); font-size: 16px; font-weight: 750; }
+    .pos-form-legacy textarea { min-height: 88px; }
+    .pos-form-legacy .form-control-static { overflow-wrap: anywhere; }
+    .pos-form-legacy .input-group { max-inline-size: 100%; }
+    .pos-form-legacy .input-group .input-group-addon {
+        color: var(--pf-brand);
+        background: var(--pf-soft);
+        border-color: #a5b9ae;
+        min-inline-size: 42px;
+    }
+    .pos-form-legacy .input-group > :first-child {
+        border-start-start-radius: 9px;
+        border-end-start-radius: 9px;
+    }
+    .pos-form-legacy .input-group > :last-child {
+        border-start-end-radius: 9px;
+        border-end-end-radius: 9px;
+    }
+    .pos-form-legacy .radio-inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: var(--pf-touch);
+        padding: 6px 10px;
+        border: 1px solid var(--pf-line);
+        border-radius: 9px;
+        cursor: pointer;
+        color: var(--pf-ink);
+        font-weight: 500;
+    }
+    .pos-form-legacy .radio-inline input[type="radio"] {
+        position: static;
+        margin: 0;
+        inline-size: 18px;
+        block-size: 18px;
+        accent-color: var(--pf-brand);
+    }
+    .pos-form-legacy .radio-inline:has(input:checked) { background: var(--pf-soft); border-color: #a8cbb9; }
+    :is(.pos-form-fields, .bootstrap-dialog:has(.pos-form-legacy)) #required_fields_message {
+        font-size: 13px;
+        font-style: normal;
+        color: var(--pf-muted, #456056);
+        margin-block: 0 12px;
+    }
+
+    .pos-form-legacy .row { margin-inline: 0; min-inline-size: 0; }
+    .pos-form-legacy > fieldset:not(.pos-form-legacy-grid),
+    .pos-form-legacy .tab-pane > fieldset:not(.pos-form-legacy-grid) {
+        background: var(--pf-paper);
+        border: 1px solid var(--pf-line);
+        border-radius: 12px;
+        padding: clamp(12px, 2.5vw, 18px);
+        min-inline-size: 0;
+        margin-block-end: 12px;
+    }
+    .bootstrap-dialog:has(.pos-form-legacy) .modal-content {
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100vh - 24px);
+        max-height: calc(100dvh - 24px);
+    }
+    .bootstrap-dialog:has(.pos-form-legacy) :is(.modal-header, .modal-footer) { flex: 0 0 auto; }
+    .bootstrap-dialog:has(.pos-form-legacy) .modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
+
+
+    /* Classic page forms use Bootstrap negative horizontal group margins.
+       Keep the grid columns, but prevent spill beyond the enclosing card. */
+    .pos-form-fields[data-pos-form-variant="classic-page"] .form-group {
+        margin-inline: 0;
+        min-inline-size: 0;
+    }
+
+    /* Bootstrap 5 login uses native floating labels; its geometry is
+       intentionally unchanged while it receives the common border/focus. */
+    .pos-login .pos-form-fields .form-floating > .form-control {
+        height: calc(3.5rem + 2px);
+        min-height: calc(3.5rem + 2px);
+        padding: 1rem .75rem;
+    }
+    .pos-login .pos-form-fields .form-floating > .form-control:focus,
+    .pos-login .pos-form-fields .form-floating > .form-control:not(:placeholder-shown) {
+        padding-top: 1.625rem;
+        padding-bottom: .625rem;
+    }
+}
+@media screen and (max-width: 767px) {
+    .pos-form-fields[data-pos-form-variant="compact"] :is(input.form-control, select.form-control, .btn, .input-group-addon) {
+        min-height: 44px;
+    }
+    .pos-modern .pos-form-linked-control { min-height: 44px; }
+    /* Page settings and legacy report inputs otherwise retain Bootstrap's
+       3/9 labels and unnecessarily tiny fields on narrow displays. */
+    .pos-form-fields[data-pos-form-variant="classic-page"] .form-group > .control-label,
+    .pos-form-fields[data-pos-form-variant="classic-page"] .form-group > div[class*="col-"] {
+        float: none;
+        width: 100%;
+        padding-inline: 12px;
+        text-align: start;
+    }
+    .pos-form-fields[data-pos-form-variant="classic-page"] .form-group > .control-label { padding-block-end: 5px; }
+}

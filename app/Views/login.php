@@ -44,6 +44,9 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
     <link rel="stylesheet" href="css/login.css">
     <?php if ($modern): ?>
         <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(base_url('css/pos-form-adoption.css'), 'attr') ?>">
+        <script src="<?= esc(base_url('js/pos-form-adoption.js'), 'attr') ?>" defer></script>
     <?php endif; ?>
     <meta name="theme-color" content="<?= $modern ? '#103d31' : '#2c3e50' ?>">
 </head>
