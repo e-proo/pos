@@ -1,18 +1,18 @@
 <?php
 
-use App\Libraries\CollectionFollowupInput;
-
 /**
  * @var string $controller_name
  * @var object $person_info
- * @var array $all_modules
- * @var array $all_subpermissions
- * @var int $employee_id
+ * @var array  $permissionGroups
+ * @var bool   $permissionChangesDisabled
+ * @var bool   $hasExistingGrants
+ * @var int    $employee_id
  */
 ?>
 
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
-<ul id="error_message_box" class="error_message_box"></ul>
+<ul id="error_message_box" class="error_message_box" role="alert"></ul>
+<div id="employee-save-error" class="alert alert-danger" role="alert" tabindex="-1" hidden></div>
 
 <?= form_open("$controller_name/save/$person_info->person_id", ['id' => 'employee_form', 'class' => 'form-horizontal']) ?>
 
@@ -24,7 +24,7 @@ use App\Libraries\CollectionFollowupInput;
             <a data-toggle="tab" href="#employee_login_info"><?= lang('Employees.login_info') ?></a>
         </li>
         <li role="presentation">
-            <a data-toggle="tab" href="#employee_permission_info"><?= lang('Employees.permission_info') ?></a>
+            <a data-toggle="tab" href="#employee_permission_info"><?= esc(lang('EmployeePermissions.tab')) ?></a>
         </li>
     </ul>
 
@@ -112,60 +112,7 @@ use App\Libraries\CollectionFollowupInput;
         </div>
 
         <div class="tab-pane" id="employee_permission_info">
-            <fieldset>
-                <p><?= lang('Employees.permission_desc') ?></p>
-
-                <ul id="permission_list">
-                    <?= form_hidden('module_validation', '1', 'class="module"') ?>
-                    <?php foreach ($all_modules as $module) { ?>
-                        <li>
-                            <?= form_checkbox("grant_$module->module_id", $module->module_id, $module->grant == 1, 'class="module-toggle"') ?>
-                            <?= form_dropdown(
-                                "menu_group_$module->module_id",
-                                [
-                                    'home'   => lang('Module.home'),
-                                    'office' => lang('Module.office'),
-                                    'both'   => lang('Module.both')
-                                ],
-                                $module->menu_group
-                            ) ?>
-
-                            <span class="medium"><?= lang("Module.$module->module_id") ?>:</span>
-                            <span class="small"><?= lang("Module.$module->module_id" . '_desc') ?></span>
-                            <?php
-                            foreach ($all_subpermissions as $permission) {
-                                $exploded_permission = explode('_', $permission->permission_id, 2);
-                                if ($permission->module_id == $module->module_id) {
-                                    $lang_key = $module->module_id . '.' . $exploded_permission[1];
-                                    $lang_line = lang(ucfirst($lang_key));
-                                    $lang_line = (lang(ucfirst($lang_key)) == $lang_line) ? ucwords(str_replace("_", " ", $exploded_permission[1])) : $lang_line;
-                                    if ($permission->permission_id === CollectionFollowupInput::PERMISSION) {
-                                        $lang_line = lang('CollectionFollowup.edit_permission');
-                                    } elseif ($permission->permission_id === \App\Models\PurchaseSupplierReport::PERMISSION) {
-                                        $lang_line = lang('PurchaseSupplierReports.permission');
-                                    } elseif ($permission->permission_id === \App\Models\SupplierPayable::PERMISSION) {
-                                        $lang_line = lang('SupplierPayables.permission');
-                                    } elseif ($permission->permission_id === 'sales_stock_exception') {
-                                        $lang_line = lang('InventoryScoped.exception_permission');
-                                    }
-                                    if (!empty($lang_line)) {
-                            ?>
-                                        <ul>
-                                            <li>
-                                                <?= form_checkbox("grant_$permission->permission_id", $permission->permission_id, $permission->grant == 1) ?>
-                                                <?= form_hidden("menu_group_$permission->permission_id", "--") ?>
-                                                <span class="medium"><?= esc($lang_line) ?></span>
-                                            </li>
-                                        </ul>
-                            <?php
-                                    }
-                                }
-                            }
-                            ?>
-                        </li>
-                    <?php } ?>
-                </ul>
-            </fieldset>
+            <?= view('employees/permissions', compact('permissionGroups', 'permissionChangesDisabled', 'hasExistingGrants', 'employee_id')) ?>
         </div>
     </div>
 
@@ -178,47 +125,51 @@ use App\Libraries\CollectionFollowupInput;
             ignore: []
         });
 
-        $.validator.addMethod('module', function() {
-            let result = $('#permission_list input').is(':checked');
-            $('.module-toggle').each(function(index, element) {
-                const parent = $(element);
-                const checked = $(element).is(':checked');
-                if ($('ul', parent).length > 0 && result) {
-                    result &= !checked || (checked && $('ul > li > input:checked', parent).length > 0);
-                }
-            });
-            return result;
-        }, "<?= lang('Employees.subpermission_required') ?>");
-
-        $('ul#permission_list > li > input.module-toggle').each(function() {
-            const $this = $(this);
-            $('ul > li > input,select', $this.parent()).each(function() {
-                const $that = $(this);
-                const updateInputs = function(checked) {
-                    $that.prop('disabled', !checked);
-                    !checked && $that.prop('checked', false);
-                }
-                $this.change(function() {
-                    updateInputs($this.is(':checked'));
-                });
-                updateInputs($this.is(':checked'));
-            });
-        });
+        const permissionPanel = document.getElementById('permission_list');
+        const permissionEditor = window.posEmployeePermissions.init(permissionPanel);
+        $.validator.addMethod('employeePermissions', function() {
+            return permissionEditor.valid();
+        }, <?= json_encode(lang('EmployeePermissions.min_one'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
 
         $('#employee_form').validate($.extend({
             submitHandler: function(form) {
+                const failure = function(message) {
+                    $('#employee-save-error').text(message).prop('hidden', false).focus();
+                    $('#submit').prop('disabled', false).css('opacity', '');
+                };
+                $('#employee-save-error').prop('hidden', true);
                 $(form).ajaxSubmit({
                     success: function(response) {
-                        dialog_support.hide();
-                        table_support.handle_submit("<?= esc($controller_name) ?>", response);
+                        if (response && response.success) {
+                            dialog_support.hide();
+                            table_support.handle_submit("<?= esc($controller_name) ?>", response);
+                        } else {
+                            failure(response?.message || <?= json_encode(lang('EmployeePermissions.save_failed'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+                        }
+                    },
+                    error: function() {
+                        failure(<?= json_encode(lang('EmployeePermissions.save_failed'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
                     },
                     dataType: 'json'
                 });
             },
 
             errorLabelContainer: '#error_message_box',
+            invalidHandler: function(event, validator) {
+                const firstInvalid = validator.errorList[0]?.element;
+                if (firstInvalid?.name === 'module_validation') {
+                    $('#employee_form a[href="#employee_permission_info"]').tab('show');
+                    permissionEditor.showError();
+                } else if (firstInvalid) {
+                    const pane = firstInvalid.closest('.tab-pane');
+                    if (pane) {
+                        $('#employee_form a[href="#' + pane.id + '"]').tab('show');
+                    }
+                }
+            },
 
             rules: {
+                module_validation: {employeePermissions: true},
                 first_name: 'required',
                 last_name: 'required',
                 username: {

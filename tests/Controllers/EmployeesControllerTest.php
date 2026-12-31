@@ -81,6 +81,43 @@ class EmployeesControllerTest extends CIUnitTestCase
         $this->withSession(EmployeeSessionFixture::data(['person_id' => $personId, 'menu_group' => 'home']));
     }
 
+    public function testPostSave_RejectsEmptyPermissionEditorDraftWithoutWrites(): void
+    {
+        $employeeId = $this->createEmployee(
+            username: 'permission_editor_target',
+            grants: [['permission_id' => 'home', 'menu_group' => 'home']]
+        );
+        $original = $this->fetchGrantSet($employeeId);
+        $person = $this->db->table('people')->where('person_id', $employeeId)->get()->getRowArray();
+        $fields = [
+            'first_name' => 'Changed',
+            'last_name' => 'Employee',
+            'username' => 'permission_editor_target',
+            'email' => '',
+            'language' => 'en:english',
+            'module_validation' => '1',
+        ];
+        $this->loginAsAdmin();
+        $response = $this->post('/employees/save/' . $employeeId, $fields);
+        $response->assertStatus(200);
+        $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($original, $this->fetchGrantSet($employeeId));
+        $this->assertSame($person, $this->db->table('people')->where('person_id', $employeeId)->get()->getRowArray());
+
+        $delegateId = $this->createEmployee(
+            username: 'permission_editor_delegate',
+            grants: [
+                ['permission_id' => 'employees', 'menu_group' => 'home'],
+                ['permission_id' => 'home', 'menu_group' => 'home'],
+            ]
+        );
+        $this->loginAsNonAdmin($delegateId);
+        $response = $this->post('/employees/save/' . $employeeId, $fields + ['grant_config' => 'config']);
+        $response->assertStatus(200);
+        $this->assertFalse(json_decode($response->getJSON(), true)['success']);
+        $this->assertSame($original, $this->fetchGrantSet($employeeId));
+    }
+
     public function testPostSave_RejectsMissingShortAndMalformedNewPasswords(): void
     {
         $this->loginAsAdmin();

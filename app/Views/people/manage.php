@@ -7,6 +7,11 @@
 ?>
 
 <?= view('partial/header') ?>
+<?php if ($controller_name === 'employees'): ?>
+    <link rel="stylesheet" href="<?= esc(base_url('css/pos-employee-permissions.css'), 'attr') ?>">
+    <script src="<?= esc(base_url('js/pos-employee-permissions.js'), 'attr') ?>" defer></script>
+<?php endif ?>
+
 
 <?php
 $peopleModern = env('POS_MODERN_UI', 'on') !== 'off';

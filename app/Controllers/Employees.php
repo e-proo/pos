@@ -1,12 +1,13 @@
 <?php
 
 namespace App\Controllers;
-use App\Models\Employee;
 
+use App\Libraries\EmployeePermissionPresentation;
+use App\Models\Employee;
 use App\Models\Module;
+use App\Models\Stock_location;
 use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\ResponseInterface;
-use Config\Services;
 
 /**
  *
@@ -93,23 +94,34 @@ class Employees extends Persons
         $data['person_info'] = $person_info;
         $data['employee_id'] = $employee_id;
 
+        $actorId                   = (int) $current_user->person_id;
+        $isAdmin                   = $this->employee->isAdmin($actorId);
+        $actorGrants               = array_column($this->employee->get_employee_grants($actorId), 'permission_id');
+        $targetGrants              = $employee_id === NEW_ENTRY ? [] : array_column($this->employee->get_employee_grants($employee_id), 'menu_group', 'permission_id');
+        $permissionChangesDisabled = filter_var(getenv('DISALLOW_GRANT_CHANGE'), FILTER_VALIDATE_BOOLEAN);
+
         $modules = [];
         foreach ($this->module->get_all_modules()->getResult() as $module) {
-            $module->grant = $this->employee->has_grant($module->module_id, $person_info->person_id);
-            $module->menu_group = $this->employee->get_menu_group($module->module_id, $person_info->person_id);
-
+            $module->grant      = array_key_exists($module->module_id, $targetGrants);
+            $module->menu_group = $targetGrants[$module->module_id] ?? 'home';
+            $module->assignable = $isAdmin || in_array($module->module_id, $actorGrants, true);
+            $module->required   = $isAdmin && $employee_id === $actorId && $module->grant
+                && in_array($module->module_id, ['employees', 'home', 'office'], true);
             $modules[] = $module;
         }
-        $data['all_modules'] = $modules;
 
         $permissions = [];
         foreach ($this->module->get_all_subpermissions()->getResult() as $permission) {
-            $permission->permission_id = str_replace(' ', '_', $permission->permission_id);
-            $permission->grant = $this->employee->has_grant($permission->permission_id, $person_info->person_id);
-
-            $permissions[] = $permission;
+            $permission->grant      = array_key_exists($permission->permission_id, $targetGrants);
+            $permission->menu_group = $targetGrants[$permission->permission_id] ?? '--';
+            $permission->assignable = $isAdmin || in_array($permission->permission_id, $actorGrants, true);
+            $permissions[]          = $permission;
         }
-        $data['all_subpermissions'] = $permissions;
+
+        $locations                         = array_column(model(Stock_location::class)->getUndeleted(), 'location_name', 'location_id');
+        $data['permissionGroups']          = EmployeePermissionPresentation::groups($modules, $permissions, $locations);
+        $data['permissionChangesDisabled'] = $permissionChangesDisabled;
+        $data['hasExistingGrants']         = $targetGrants !== [];
 
         return view('employees/form', $data);
     }
@@ -209,6 +221,16 @@ class Employees extends Persons
                 'success' => false,
                 'message' => lang('Employees.error_cannot_remove_own_minimum_grant'),
                 'id'      => $employeeId
+            ]);
+        }
+
+        if ($this->request->getPost('module_validation') === '1' && $grantsArray === []
+            && !filter_var(getenv('DISALLOW_GRANT_CHANGE'), FILTER_VALIDATE_BOOLEAN)
+            && ($employeeId === NEW_ENTRY || $this->employee->get_employee_grants($employeeId) !== [])) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => lang('EmployeePermissions.min_one'),
+                'id'      => $employeeId,
             ]);
         }
 
