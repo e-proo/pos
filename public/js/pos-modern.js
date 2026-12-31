@@ -2,6 +2,10 @@
 (() => {
     const shell = document.querySelector(".pos-modern");
     if (!shell) return;
+    // Some pages do not initialize table dialogs; the account action belongs to the shared header.
+    if (window.dialog_support && shell.querySelector(".pos-app-user a.modal-dlg")) {
+        window.dialog_support.init(".pos-app-user a.modal-dlg");
+    }
     const menu = shell.querySelector(".pos-nav-more");
     if (menu) {
         document.addEventListener("keydown", (event) => {

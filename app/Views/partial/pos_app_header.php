@@ -1,0 +1,75 @@
+<?php
+
+use App\Models\CashDrawer;
+use App\Models\Employee;
+use App\Models\Module;
+
+$personId      = (int) $user_info->person_id;
+$employee      = model(Employee::class);
+$modules       = model(Module::class)->getGlobalNavigationModules($personId);
+$canHome       = $employee->has_module_grant('home', $personId);
+$manager       = $employee->isAdmin($personId) && $employee->has_module_grant('office', $personId);
+$canDrawer     = $manager || $employee->has_module_grant('sales', $personId) || $employee->has_module_grant('cashups', $personId);
+$shift         = null;
+$drawerEnabled = false;
+
+if ($canDrawer) {
+    try {
+        $ledger        = new CashDrawer(db_connect());
+        $drawerEnabled = $ledger->enabled();
+        if ($drawerEnabled) {
+            foreach ($ledger->drawers($personId, $manager) as $drawer) {
+                if (!$manager || $drawer['sale_default']) {
+                    $shift = $drawer;
+                    break;
+                }
+            }
+        }
+    } catch (Throwable) {
+        // A failed lookup or unavailable schema cannot imply an open shift.
+        $drawerEnabled = false;
+        $shift         = null;
+    }
+}
+
+$name = html_entity_decode("{$user_info->first_name} {$user_info->last_name}", ENT_QUOTES | ENT_HTML5, 'UTF-8');
+?>
+<header class="pos-app-header" aria-label="epro POS">
+    <div class="pos-app-brand">
+        <?php if ($canHome): ?>
+            <a href="<?= esc(site_url(), 'attr') ?>" class="pos-app-brand-icon" aria-label="<?= esc(lang('Module.home'), 'attr') ?>"<?= $activeModule === 'home' ? ' aria-current="page"' : '' ?>><img src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>" alt=""></a>
+        <?php else: ?>
+            <span class="pos-app-brand-icon"><img src="<?= esc(base_url('images/storefront.svg'), 'attr') ?>" alt=""></span>
+        <?php endif ?>
+        <bdi>epro <span>POS</span></bdi>
+        <span class="pos-app-store" title="<?= esc($config['company'], 'attr') ?>"><?= esc($config['company']) ?></span>
+    </div>
+    <div class="pos-app-meta">
+        <?php if ($drawerEnabled): ?>
+            <a href="<?= esc(site_url('cash_drawers'), 'attr') ?>" class="pos-app-shift<?= !empty($shift['shift_id']) ? ' is-open' : '' ?>">
+                <span class="pos-app-shift-dot" aria-hidden="true"></span>
+                <?= esc(!empty($shift['shift_id']) ? lang('SalesWorkspace.shift_open') : lang('CashDrawers.inactive')) ?>
+            </a>
+        <?php endif ?>
+        <nav class="pos-app-menu" aria-label="<?= esc(lang('SalesWorkspace.modules'), 'attr') ?>">
+            <details class="pos-nav-more"><summary><?= esc(lang('SalesWorkspace.modules')) ?></summary>
+                <ul>
+                    <?php if ($canHome): ?><li><a href="<?= esc(site_url(), 'attr') ?>"<?= $activeModule === 'home' ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.home')) ?></a></li><?php endif ?>
+                    <?php foreach ($modules as $module): ?>
+                        <?php if ($module->module_id !== 'home'): ?>
+                            <li><a href="<?= esc(site_url($module->module_id), 'attr') ?>"<?= $module->module_id === $activeModule ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.' . $module->module_id)) ?></a></li>
+                        <?php endif ?>
+                    <?php endforeach ?>
+                    <?php if ($canDrawer): ?><li><a href="<?= esc(site_url('cash_drawers'), 'attr') ?>"<?= $activeModule === 'cash_drawers' ? ' aria-current="page"' : '' ?>><?= esc(lang('CashDrawers.title')) ?></a></li><?php endif ?>
+                </ul>
+            </details>
+        </nav>
+        <div class="pos-app-user">
+            <?= anchor("home/changePassword/{$personId}", esc($name), ['class' => 'modal-dlg', 'data-btn-submit' => lang('Common.submit'), 'aria-label' => lang('Employees.change_password') . ': ' . $name, 'title' => lang('Employees.change_password')]) ?>
+            <?php if (!empty($shift['name'])): ?><small title="<?= esc($shift['name'], 'attr') ?>"><?= esc($shift['name']) ?></small><?php endif ?>
+        </div>
+        <?= form_open('home/logout', ['id' => 'logout_form']) ?>
+            <button type="submit" class="btn btn-link" id="logout_button" title="<?= esc(lang('Login.logout'), 'attr') ?>"><span class="glyphicon glyphicon-log-out" aria-hidden="true"></span><span class="sr-only"><?= esc(lang('Login.logout')) ?></span></button>
+        <?= form_close() ?>
+    </div>
+</header>

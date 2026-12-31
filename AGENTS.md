@@ -346,6 +346,12 @@ No changes to `composer.json` are needed — `App\Plugins\{Name}\Tests\*` resolv
 - **Preserve newlines in HTML passed to Dompdf**: Pass rendered HTML directly to `$dompdf->loadHtml($html)` without stripping `\n` or `\r`, so `<pre>` blocks, `white-space: pre-line` styles, and multi-line comments in PDFs retain their line breaks.
 - **Prevent Server-Side Request Forgery (SSRF)**: Limit alphanumeric regex validation (`/^[a-z0-9]+$/i`) strictly to a single subdomain/datacenter label interpolated within a fixed, trusted host template (e.g. Mailchimp datacenter suffixes in `https://{$dc}.api.mailchimp.com/...`). Full outbound URLs or configurable hosts must be validated against an explicit destination allowlist rather than that regex.
 
+## Shared interface consistency
+
+- Treat the authenticated header, navigation, forms, tables, dialogs, typography and other common design-system components as system-wide contracts, not per-page styling. Implement changes once in the shared component and shared stylesheet. Do not fork a common component for a feature or load its styling only on that feature route.
+- Before modifying shared appearance or behavior, inventory every consumer and confirm the change scope with the owner if a system-wide change is not already authorized. Retain explicit legacy/print/login boundaries; never introduce a second modern header to match a single preview.
+- For the authenticated modern header use only `app/Views/partial/pos_app_header.php` via `partial/header.php`, styled in `public/css/pos-app-header.css`. Keep page-specific CSS from overriding its layout. Direct shared CSS/JS must use `BuiltAssetTags::versionedUrl` so markup and cached assets switch together on update. Before completion, verify shared navigation on sales, reports, home, office, items, customers, receiving, employee and settings routes, at desktop and mobile widths, including restricted role access, password action and logout/print boundaries.
+
 ## Engineering decisions and verification
 
 For nontrivial changes use [Principal Software Engineer](.agents/skills/principal-software-engineer/SKILL.md) to trace affected callers and invariants, then select relevant backend, database, application security and reliability guidance. Use [Product UX Architect](.agents/skills/product-ux-architect/SKILL.md) for visible behavior. Keep this file and applicable project rules authoritative. No personal plugin installation is required.

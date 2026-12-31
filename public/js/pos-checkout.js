@@ -2,7 +2,7 @@ window.PosCheckout = (() => {
     'use strict';
     let pageShow;
     function init() {
-    if (pageShow) window.removeEventListener('pageshow', pageShow);
+        if (pageShow) window.removeEventListener('pageshow', pageShow);
         const panel = document.getElementById('pos-checkout');
         if (!panel) return;
 
@@ -17,6 +17,7 @@ window.PosCheckout = (() => {
         const dueDate = document.getElementById('checkout-due-date');
         const intent = document.getElementById('checkout-intent');
         const shortNote = document.getElementById('checkout-short-note');
+        const fullCredit = document.getElementById('checkout-full-credit');
         const buttons = [...document.querySelectorAll('[data-checkout-submit]')];
         const scale = Number(panel.dataset.scale);
         const factor = 10 ** scale;
@@ -80,15 +81,17 @@ window.PosCheckout = (() => {
                 feedback.textContent = '';
             }
             if (modern) {
-                feedback.classList.toggle('is-error', entered === null || nonCashExcess || short);
+                const creditSelected = eligible && entered === 0;
+                feedback.classList.toggle('is-error', entered === null || nonCashExcess || short && !approved);
                 const due = formatter.format(Math.max(0, cashDue()) / factor) + (panel.dataset.currency ? ' ' + panel.dataset.currency : '');
                 const hero = document.getElementById('pos-sale-hero-value');
                 const finishAmount = document.getElementById('pos-sale-finish-amount');
                 if (hero) hero.querySelector('bdi').textContent = formatter.format(Math.max(0, cashDue()) / factor);
                 if (finishAmount) finishAmount.textContent = due;
                 for (const button of panel.querySelectorAll('[data-pos-checkout-method]')) {
-                    button.setAttribute('aria-pressed', String(button.dataset.posCheckoutMethod === method.value));
+                    button.setAttribute('aria-pressed', String(!creditSelected && button.dataset.posCheckoutMethod === method.value));
                 }
+                fullCredit?.setAttribute('aria-pressed', String(creditSelected));
             }
             amount.setAttribute('aria-invalid', String(entered === null));
 
@@ -119,6 +122,10 @@ window.PosCheckout = (() => {
         if (modern) {
             for (const button of panel.querySelectorAll('[data-pos-checkout-method]')) {
                 button.addEventListener('click', () => {
+                    // A prior zero tender means credit; choosing a payment method again
+                    // restores exact payment rather than leaving the credit state selected.
+                    if (fullCredit?.getAttribute('aria-pressed') === 'true') amount.value = '';
+                    if (confirm) confirm.checked = false;
                     method.value = button.dataset.posCheckoutMethod;
                     method.dispatchEvent(new Event('change', {bubbles:true}));
                 });
@@ -140,11 +147,20 @@ window.PosCheckout = (() => {
             });
         }
         confirm?.addEventListener('change', update);
-        document.getElementById('checkout-full-credit')?.addEventListener('click', () => {
+        fullCredit?.addEventListener('click', () => {
             amount.value = '0';
+            if (confirm) confirm.checked = false;
+            // A cash-rounded zero balance may still have an outstanding exact
+            // amount. Use the enabled non-cash basis for that rare case.
+            if (modern && cashDue() <= 0 && outstanding > 0 && [...method.options].some(option => option.value === 'bank')) {
+                method.value = 'bank';
+            }
             remember();
             update();
-            if (options && !options.hidden) confirm.focus();
+            if (options && !options.hidden) {
+                if (confirm?.disabled) document.getElementById('customer')?.focus();
+                else confirm?.focus();
+            }
         });
         panel.querySelector('.pos-checkout-customer')?.addEventListener('click', () => {
             document.getElementById('customer')?.focus();
@@ -160,6 +176,14 @@ window.PosCheckout = (() => {
         pageShow = () => { submitted = false; update(); };
         window.addEventListener('pageshow', pageShow);
         update();
+        // Keep the native selector and disclosure usable until all handlers
+        // and initial state are successfully installed.
+        if (modern) {
+            method.tabIndex = -1;
+            method.setAttribute('aria-hidden', 'true');
+            document.getElementById('checkout-method-label')?.removeAttribute('for');
+            panel.dataset.posCheckoutReady = '1';
+        }
     }
     return { init };
 })();

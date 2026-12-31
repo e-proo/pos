@@ -135,6 +135,27 @@ class Module extends Model
     }
 
     /**
+     * All visible, accessible modules for the shared authenticated header.
+     * Unlike the home/office tiles, the global menu does not depend on the
+     * last visited menu group. Route authorization remains authoritative.
+     */
+    public function getGlobalNavigationModules(int $personId): array
+    {
+        $modules = $this->db->table('modules')
+            ->join('permissions', 'permissions.permission_id = modules.module_id')
+            ->join('grants', 'permissions.permission_id = grants.permission_id')
+            ->where('person_id', $personId)
+            ->whereIn('menu_group', ['home', 'office', 'both'])
+            ->where('sort !=', 0)
+            ->orderBy('sort', 'asc')
+            ->orderBy('modules.module_id', 'asc')
+            ->get()->getResult();
+        $employee = model(Employee::class);
+
+        return array_values(array_filter($modules, static fn (object $module): bool => $employee->has_module_grant($module->module_id, $personId)));
+    }
+
+    /**
      * This method is used to set the show the office navigation icon on the home page
      * which happens when the sort value is greater than zero
      */

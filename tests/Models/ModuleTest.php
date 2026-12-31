@@ -112,6 +112,47 @@ class ModuleTest extends CIUnitTestCase
         $this->assertSame([], $modules);
     }
 
+    public function testGetGlobalNavigationModules_CombinesAuthorizedVisibleGroupsWithoutScopeLeaks(): void
+    {
+        $personId = $this->createEmployee(grants: [
+            ['permission_id' => 'home', 'menu_group' => 'home'],
+            ['permission_id' => 'sales', 'menu_group' => 'home'],
+            ['permission_id' => 'sales_stock', 'menu_group' => 'home'],
+            ['permission_id' => 'customers', 'menu_group' => 'both'],
+            ['permission_id' => 'reports', 'menu_group' => 'office'],
+            ['permission_id' => 'reports_sales', 'menu_group' => 'office'],
+            ['permission_id' => 'items', 'menu_group' => 'office'],
+        ]);
+
+        $module = model(Module::class);
+        $ids = array_column($module->getGlobalNavigationModules($personId), 'module_id');
+        $this->assertContains('sales', $ids);
+        $this->assertContains('customers', $ids);
+        $this->assertContains('reports', $ids);
+        $this->assertNotContains('items', $ids, 'A scoped module needs its actual child grant.');
+        $this->assertNotContains('employees', $ids);
+        $this->assertSame($ids, array_values(array_unique($ids)));
+    }
+
+    public function testGetGlobalNavigationModules_RespectsHiddenModuleAndNoGrants(): void
+    {
+        $module = model(Module::class);
+        $originalSort = $module->get_show_office_group();
+        $personId = $this->createEmployee(grants: [
+            ['permission_id' => 'office', 'menu_group' => 'both'],
+        ]);
+
+        try {
+            $module->set_show_office_group(true);
+            $this->assertContains('office', array_column($module->getGlobalNavigationModules($personId), 'module_id'));
+            $module->set_show_office_group(false);
+            $this->assertNotContains('office', array_column($module->getGlobalNavigationModules($personId), 'module_id'));
+            $this->assertSame([], $module->getGlobalNavigationModules(-1));
+        } finally {
+            $module->set_show_office_group($originalSort > 0);
+        }
+    }
+
     public function testRegisterModule_IsIdempotent(): void
     {
         $module = model(Module::class);

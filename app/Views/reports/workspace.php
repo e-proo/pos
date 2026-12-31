@@ -1,5 +1,6 @@
 <?php
 
+use App\Libraries\BuiltAssetTags;
 use App\Libraries\ReportWorkspace as RW;
 
 $groups       = RW::groups();
@@ -18,8 +19,8 @@ $desc         = $isHome ? RW::text('تابع المبيعات والربح ال�
 $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::text('أمس', 'Yesterday'), 'week' => RW::text('آخر 7 أيام', 'Last 7 days'), 'month' => RW::text('هذا الشهر', 'This month')];
 ?>
 <?= view('partial/header', ['reportsLayout' => true]) ?>
-<link rel="stylesheet" href="<?= esc(base_url('css/pos-reports-workspace.css'), 'attr') ?>">
-<script src="<?= esc(base_url('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
+<link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-reports-workspace.css'), 'attr') ?>">
+<script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
 <?= view('reports/workspace_icons') ?>
 <div class="rw-app<?= $workspaceView === 'listing' ? ' pos-report-directory' : '' ?>" id="reportWorkspace">
     <button type="button" class="rw-mobile-menu" id="rw-menu" aria-controls="rw-sidebar" aria-expanded="false"><?= $icon('menu') ?> <?= $tr('مركز التقارير', 'Reports center') ?></button>

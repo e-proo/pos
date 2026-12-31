@@ -48,22 +48,23 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
     <?php if ($modern): ?>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="theme-color" content="#103d31">
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern.css'), 'attr') ?>">
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-customers.css'), 'attr') ?>">
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-modern-stock.css'), 'attr') ?>">
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-tables.css'), 'attr') ?>">
-        <script src="<?= esc(base_url('js/pos-modern.js'), 'attr') ?>" defer></script>
-        <script src="<?= esc(base_url('js/pos-tables.js'), 'attr') ?>" defer></script>
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-modern.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-app-header.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-mobile-customers.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-modern-stock.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-tables.css'), 'attr') ?>">
+        <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-modern.js'), 'attr') ?>" defer></script>
+        <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-tables.js'), 'attr') ?>" defer></script>
     <?php endif; ?>
 
-    <link rel="stylesheet" href="<?= esc(base_url('css/pos-item-units.css'), 'attr') ?>">
-    <script src="<?= esc(base_url('js/pos-item-units.js'), 'attr') ?>" defer></script>
+    <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-item-units.css'), 'attr') ?>">
+    <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-item-units.js'), 'attr') ?>" defer></script>
 
     <?php if ($rtl): ?>
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-rtl.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-rtl.css'), 'attr') ?>">
     <?php endif; ?>
-    <link rel="stylesheet" href="<?= esc(base_url('css/pos-form.css'), 'attr') ?>">
-    <?php if ($salesLayout || $reportsLayout): ?><link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
+    <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-form.css'), 'attr') ?>">
+    <?php if ($salesLayout || $reportsLayout): ?><link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
     <?php if ($modern): ?>
         <meta name="pos-form-required-message" content="<?= esc(lang('FormDesign.required_fields'), 'attr') ?>">
         <meta name="pos-form-cancel" content="<?= esc(lang('FormDesign.cancel'), 'attr') ?>">
@@ -71,8 +72,8 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
         <meta name="pos-dialog-loading" content="<?= esc(lang('FormDesign.dialog_loading'), 'attr') ?>">
         <meta name="pos-dialog-failed" content="<?= esc(lang('FormDesign.dialog_failed'), 'attr') ?>">
         <meta name="pos-dialog-retry" content="<?= esc(lang('FormDesign.dialog_retry'), 'attr') ?>">
-        <link rel="stylesheet" href="<?= esc(base_url('css/pos-form-adoption.css'), 'attr') ?>">
-        <script src="<?= esc(base_url('js/pos-form-adoption.js'), 'attr') ?>" defer></script>
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-form-adoption.css'), 'attr') ?>">
+        <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-form-adoption.js'), 'attr') ?>" defer></script>
     <?php endif; ?>
 
     <?= view('partial/pos_print_font', ['printFont' => $printFont]) ?>
@@ -99,8 +100,8 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
         <a class="pos-skip" href="<?= esc(current_url() . '#pos-main', 'attr') ?>"><?= str_starts_with($locale, 'ar') ? 'انتقل إلى المحتوى' : 'Skip to content' ?></a>
     <?php endif; ?>
     <div class="wrapper">
-        <?php if ($salesLayout || $reportsLayout): ?>
-            <?= view('partial/pos_sales_topbar', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'user_info' => $user_info, 'config' => $config, 'reportsLayout' => $reportsLayout]) ?>
+        <?php if ($modern): ?>
+            <?= view('partial/pos_app_header', ['activeModule' => $activeModule, 'user_info' => $user_info, 'config' => $config]) ?>
         <?php else: ?>
         <div class="topbar">
             <div class="container">
@@ -122,9 +123,6 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
             </div>
         </div>
 
-        <?php if ($modern): ?>
-            <?= view('partial/pos_modern_navigation', ['allowed_modules' => $allowed_modules, 'activeModule' => $activeModule, 'personId' => (int) $user_info->person_id]) ?>
-        <?php else: ?>
         <div class="navbar navbar-default" role="navigation">
             <div class="container">
                 <div class="navbar-header">
@@ -156,8 +154,6 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
                 </div>
             </div>
         </div>
-
-        <?php endif; ?>
 
         <?php endif ?>
         <div class="container<?= $modern ? ' pos-content' : '' ?>">

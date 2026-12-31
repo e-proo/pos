@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Shared header acceptance on a disposable, seeded loopback installation."""
+import os
+from pathlib import Path
+from runpy import run_path
+from urllib.parse import urlsplit
+from uuid import uuid4
+from playwright.sync_api import sync_playwright, expect
+
+assert os.environ.get("POS_HEADER_TEST_LAB") == "disposable"
+h = run_path(str(Path(__file__).with_name("pos-phase1.py")))
+base, schema, db = h["base"], h["schema"], h["db"]
+assert urlsplit(base).hostname == "127.0.0.1"
+assert schema.startswith("pos_") and db("SELECT DATABASE()") == [[schema]]
+modern = os.environ.get("POS_MODERN_UI", "on") != "off"
+output = Path(os.environ.get("POS_HEADER_OUTPUT", "/tmp/pos-header-proof"))
+output.mkdir(parents=True, exist_ok=True)
+
+def check(ok, message):
+    assert ok, message
+    print("PASS", message, flush=True)
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.environ["POS_CHROMIUM_EXECUTABLE"],
+        args=["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage", "--disable-background-networking"])
+    def login(width, user, password):
+        c = browser.new_context(viewport={"width": width, "height": 900}, service_workers="block")
+        outside, errors = [], []
+        c.route("**/*", lambda r: r.continue_() if r.request.url.startswith((base+"/", "data:", "blob:")) else (outside.append(r.request.url), r.abort()))
+        p = c.new_page()
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        p.goto(base + "/login")
+        assert p.locator(".pos-app-header").count() == 0
+        p.fill("#input-username", user)
+        p.fill("[name=password]", password)
+        p.click("#submit-button")
+        p.wait_for_url("**/home")
+        return c,p,outside,errors
+    def visit(p, path):
+        r = p.goto(base + "/" + path.lstrip("/"), wait_until="load")
+        assert r and r.ok, (path,r.status if r else None)
+        assert "/no_access" not in p.url and "/login" not in p.url, (path,p.url)
+        return p
+    def appearance(p):
+        return p.locator(".pos-app-header").evaluate("""el=>{
+            const style=getComputedStyle(el),brand=el.querySelector('.pos-app-brand-icon').getBoundingClientRect();
+            return [Math.round(el.getBoundingClientRect().height),style.fontFamily,style.paddingInlineStart,style.paddingInlineEnd,Math.round(brand.width),Math.round(brand.height)];
+        }""")
+    def header(p):
+        expect(p.locator(".pos-app-header")).to_have_count(1)
+        assert p.locator(".topbar,.pos-nav,.navbar-default").count() == 0
+        assert p.locator('link[href*="/css/pos-app-header.css?v="]').count() == 1
+        box = p.locator(".pos-app-header").bounding_box()
+        viewport=p.viewport_size["width"]
+        assert box and box["x"] >= -1 and box["x"] + box["width"] <= viewport+1,(p.url,box,viewport)
+        assert p.locator(".pos-app-user a").is_visible()
+        assert p.locator("#logout_button").is_visible()
+        assert p.locator(".pos-app-header").evaluate("""el=>[...el.querySelectorAll('.pos-app-brand,.pos-app-meta,.pos-app-user,.pos-app-menu,#logout_button')].every(x=>{const b=x.getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1&&b.width>0})"""),p.url
+        assert p.locator(".pos-app-header").evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(16, 61, 50)"
+        return p.locator(".pos-app-menu ul a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")
+    admin=os.environ.get("POS_TEST_USERNAME","admin"); password=os.environ["POS_TEST_PASSWORD"]
+    if not modern:
+        c,p,_,_=login(390,admin,password)
+        for path in ("home","sales","reports","items"):
+            visit(p,path)
+            assert p.locator(".pos-app-header").count()==0 and p.locator(".navbar-default").count()==1
+        check(True,"legacy switch remains intact")
+        c.close();browser.close();raise SystemExit(0)
+    # Open a real synthetic shift so badge and drawer name are tested on every
+    # layout. Only close the shift created here; never touch a prior shift.
+    h["post"]("login",{"username":admin,"password":password},h["request"]("login"))
+    drawer_name="Header proof "+uuid4().hex[:8]
+    h["post"]("cash_drawers/configure",{"name":drawer_name,"sale_default":"1"},h["request"]("cash_drawers"))
+    drawer=db("SELECT id FROM T_pos_cash_drawers WHERE name='"+drawer_name+"'")
+    assert len(drawer)==1
+    drawer_id=drawer[0][0]
+    h["post"]("cash_drawers/open",{"drawer_id":drawer_id,"opening_cash":"0"},h["request"]("cash_drawers"))
+    shift=db("SELECT id,version FROM T_pos_cash_shifts WHERE open_drawer_id="+drawer_id)
+    assert len(shift)==1
+    for width in (320,390,768,1267,1440):
+        c,p,outside,errors=login(width,admin,password)
+        expected=header(p)
+        expected_appearance=appearance(p)
+        assert len(expected)==len(set(expected)),expected
+        # All actual top-level links, plus nested workspaces with their own layouts.
+        paths=list(dict.fromkeys([x.lstrip("/") or "home" for x in expected] + [
+            "sales","reports","items","customers","receivings","office","employees","config",
+            "customers/receivables","customers/collectionQueue","items/negativeStock",
+            "items/inventoryDeficitPeriods","receivings/stockControl",
+            "reports/summary_sales/2026-12-01/2026-12-31/complete/all/0",
+        ]))
+        # Full module and nested-route inventory at desktop and phone widths;
+        # the other sizes exercise the major workspace families.
+        if width not in (390,1440):
+            paths=["home","sales","reports","items","customers","receivings","office","employees","config","cash_drawers"]
+        for path in paths:
+            visit(p,path);assert header(p)==expected,(width,path,header(p),expected)
+            assert appearance(p)==expected_appearance,(width,path,appearance(p),expected_appearance)
+            assert p.locator(".pos-app-shift.is-open").is_visible() and drawer_name in p.locator(".pos-app-user").inner_text(),(width,path)
+            module="/"+path.split("/")[0]
+            if module in expected:
+                assert p.locator(".pos-app-menu a[aria-current=page]").evaluate("a=>new URL(a.href).pathname")==module,(width,path)
+        check(True,f"{width}px: {len(paths)} authenticated pages share header and same authorized menu")
+        for path in ("sales","items","reports","home","office","employees"):
+            visit(p,path)
+            menu=p.locator(".pos-nav-more summary")
+            menu.focus();menu.press("Enter")
+            expect(p.locator(".pos-nav-more")).to_have_attribute("open","")
+            box=p.locator(".pos-nav-more ul").bounding_box()
+            assert box and box["x"]>=-1 and box["x"]+box["width"]<=width+1,(width,path,box)
+            menu.press("Escape");assert p.locator(".pos-nav-more[open]").count()==0
+        check(True,f"{width}px: keyboard disclosure and menu bounds on six layouts")
+        visit(p,"home");p.locator(".pos-app-user a").click()
+        expect(p.locator(".modal:visible #employee_form")).to_be_visible()
+        p.locator(".bootstrap-dialog-close-button button:visible").click()
+        expect(p.locator(".modal:visible")).to_have_count(0)
+        visit(p,"reports");p.emulate_media(media="print")
+        assert not p.locator(".pos-app-header").is_visible()
+        p.emulate_media(media="screen")
+        if width in (390,1440):
+            for path in ("sales","items","customers","receivings","employees","reports","config"):
+                visit(p,path);p.screenshot(path=str(output/f"{width}-{path}.png"))
+        check(not outside and not errors,f"{width}px: account modal, print boundary, no external requests or JS errors: {(outside,errors)}")
+        c.close()
+    # Real restricted employee, created via the normal authenticated endpoint.
+    h["post"]("login",{"username":admin,"password":password},h["request"]("login"))
+    for lang in ("ar-EG:arabic","en:english"):
+        fields=h["fdata"](h["request"]("employees/view"),"employee_form")
+        user="header_"+uuid4().hex[:9]; secret="Header-Test-1234!"
+        fields.update(first_name="Header",last_name="Restricted",email="",username=user,password=secret,repeat_password=secret,language=lang,
+            grant_home="home",grant_sales="sales",grant_sales_stock="sales_stock")
+        h["json_ok"](h["post"]("employees/save",fields,h["request"]("employees/view")),"restricted header fixture")
+        c,p,outside,errors=login(390,user,secret)
+        expected=header(p)
+        assert not p.locator(".pos-app-shift.is-open").count() and drawer_name not in p.locator(".pos-app-header").inner_text()
+        assert (p.locator("html[dir=rtl]").count()==1)==lang.startswith("ar"),lang
+        assert "/sales" in expected and not {"/customers","/employees","/config","/reports","/office"}.intersection(expected),expected
+        visit(p,"sales");assert header(p)==expected
+        # URL guard still denies a direct attempt at a restricted workspace.
+        p.goto(base+"/employees");assert "/no_access" in p.url and header(p)==expected
+        p.locator("#logout_button").click();p.wait_for_url("**/login")
+        check(not errors and not outside,f"{lang}: restricted menu, direct denial, logout")
+        c.close()
+    h["post"]("cash_drawers/close",{"shift_id":shift[0][0],"version":shift[0][1],"counted_cash":"0","counted_bank":"0","counted_check":"0","note":"Header fixture"},h["request"]("cash_drawers"))
+    assert db("SELECT COUNT(*) FROM T_pos_cash_shifts WHERE open_drawer_id="+drawer_id)==[["0"]]
+    c,p,_,_=login(1440,admin,password)
+    assert p.locator(".pos-app-shift").is_visible() and p.locator(".pos-app-shift.is-open").count()==0
+    c.close()
+    check(True,"authenticated header accurately reflects open/closed synthetic shift state")
+    browser.close()

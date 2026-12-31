@@ -11,30 +11,6 @@
 .pos-modern :focus-visible,.pos-login :focus-visible {outline:3px solid #2370c9;outline-offset:2px}
 .pos-modern .pos-skip {position:fixed;z-index:2000;inset-block-start:.5rem;inset-inline-start:.5rem;background:var(--pos-paper);color:var(--pos-deep);padding:.75rem;transform:translateY(-200%)}
 .pos-modern .pos-skip:focus {transform:none}
-.pos-modern .topbar {background:var(--pos-deep);padding:.4rem 0;color:white}
-.pos-modern .topbar .container {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding-block:0}
-.pos-modern .topbar .container::before,.pos-modern .topbar .container::after,
-.pos-modern .pos-nav-inner::before,.pos-modern .pos-nav-inner::after {display:none}
-.pos-modern .topbar .navbar-left,.pos-modern .topbar .navbar-right,.pos-modern .topbar .navbar-center {float:none!important}
-.pos-modern .topbar .navbar-center {order:-1;min-inline-size:0;text-align:start!important;overflow-wrap:anywhere;font-size:1.25em;flex:1}
-.pos-modern .topbar .navbar-left {color:#c7e2d5;margin-inline-start:auto}
-.pos-modern .topbar .navbar-right {display:flex;align-items:center;gap:.4em;min-inline-size:0;overflow-wrap:anywhere}
-.pos-modern .topbar .navbar-right a {color:#fff}
-.pos-modern .topbar .navbar-right a,.pos-modern .topbar #logout_button {display:inline-flex;align-items:center;min-height:var(--pos-touch)}
-.pos-modern .pos-nav {position:relative;z-index:10;background:var(--pos-paper);border-block-end:1px solid var(--pos-line)}
-.pos-modern .pos-nav-inner {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding-block:7px}
-.pos-modern .pos-nav a,.pos-modern .pos-nav summary {display:flex;align-items:center;justify-content:center;gap:7px;min-height:var(--pos-touch);min-inline-size:var(--pos-touch);padding:6px 9px;border-radius:10px;color:var(--pos-deep);font-weight:650;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
-.pos-modern .pos-nav a:hover,.pos-modern .pos-nav [aria-current="page"],.pos-modern .pos-nav summary:hover {background:var(--pos-soft)}
-.pos-modern .pos-nav a[aria-current="page"] {box-shadow:inset 0 -2px var(--pos-brand)}
-.pos-modern .pos-nav-home {padding-inline-start:2px!important}
-.pos-modern .pos-mark {display:inline-grid;place-items:center;inline-size:28px;block-size:28px;border-radius:8px;background:var(--pos-brand);color:#fff}
-.pos-modern .pos-nav-quick {display:flex;flex-wrap:wrap;gap:4px;min-inline-size:0}
-.pos-modern .pos-nav-more {position:relative;margin-inline-start:auto}
-.pos-modern .pos-nav-more summary {cursor:pointer;background:var(--pos-page);list-style:none}
-.pos-modern .pos-nav-more summary::-webkit-details-marker {display:none}
-.pos-modern .pos-nav-more summary::after {content:"▾"}
-.pos-modern .pos-nav-more ul {position:absolute;z-index:2;inset-inline-end:0;min-inline-size:170px;max-inline-size:min(300px,calc(100vw - 24px));max-block-size:min(62vh,420px);overflow:auto;list-style:none;margin:5px 0 0;padding:6px;border:1px solid var(--pos-line);border-radius:12px;background:var(--pos-paper);box-shadow:var(--pos-shadow)}
-.pos-modern .pos-nav-more a {justify-content:flex-start}
 .pos-modern .pos-content {padding-block:20px 12px;min-inline-size:0}
 .pos-modern .pos-content>.row {margin-inline:0;min-inline-size:0}
 .pos-modern .pos-report-directory>.row {margin-inline:0}
@@ -81,13 +57,6 @@
 }
 @media screen and (max-width:767px) {
 .pos-modern .pos-content {padding:12px 12px 8px}
-.pos-modern .topbar .navbar-left {display:none}
-.pos-modern .topbar .navbar-center {min-inline-size:5rem}
-.pos-modern .pos-nav-inner {padding-inline:10px;gap:4px 8px}
-.pos-modern .pos-nav-quick {order:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(64px,100%),1fr));flex-basis:100%;gap:4px}
-.pos-modern .pos-nav-quick:empty {display:none}
-.pos-modern .pos-nav-quick a {padding:5px;background:var(--pos-page);font-size:.9em;text-align:center}
-.pos-modern .pos-nav-quick a[aria-current="page"] {background:var(--pos-soft)}
 .pos-modern #title_bar,.pos-modern #toolbar,.pos-modern .fixed-table-toolbar {height:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-block-end:8px}
 .pos-modern #title_bar>.pull-right,.pos-modern #toolbar>.pull-left,.pos-modern .fixed-table-toolbar>.pull-right,.pos-modern .fixed-table-toolbar>.pull-left {float:none!important}
 .pos-modern .fixed-table-toolbar .search {flex:1 1 150px;min-width:0;margin:0}
@@ -110,5 +79,5 @@
 .pos-modern .collapsing,.pos-modern .modal.fade .modal-dialog {transition:none}
 }
 @media print {
-.pos-modern .pos-nav,.pos-modern .pos-skip {display:none!important}
+.pos-modern .pos-skip {display:none!important}
 }

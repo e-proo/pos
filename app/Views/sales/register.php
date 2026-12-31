@@ -40,6 +40,7 @@
  * @var array     $config
  */
 
+use App\Libraries\BuiltAssetTags;
 use App\Libraries\ItemUnitMath;
 use App\Libraries\ReceiptPrint;
 use App\Models\Employee;
@@ -49,10 +50,10 @@ $modernRegister = env('POS_MODERN_UI', 'on') !== 'off';
 ?>
 
 <?= view('partial/header', ['salesLayout' => $modernRegister]) ?>
-<?php if (!$modernRegister): ?><link rel="stylesheet" href="<?= esc(base_url('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
-<script src="<?= esc(base_url('js/pos-register-update.js?v=csrf1'), 'attr') ?>"></script>
-<script src="<?= esc(base_url('js/pos-checkout.js'), 'attr') ?>"></script>
-<?php if ($modernRegister): ?><script src="<?= esc(base_url('js/pos-sales-workspace.js'), 'attr') ?>"></script><?php endif ?>
+<?php if (!$modernRegister): ?><link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-mobile-sales.css'), 'attr') ?>"><?php endif ?>
+<script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-register-update.js'), 'attr') ?>"></script>
+<script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-checkout.js'), 'attr') ?>"></script>
+<?php if ($modernRegister): ?><script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-sales-workspace.js'), 'attr') ?>"></script><?php endif ?>
 <section class="pos-sale-workspace" aria-labelledby="pos-sale-title" data-pos-register="sales"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
     data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($inventory_request_key ?? '', 'attr') ?>"
@@ -85,6 +86,9 @@ if (isset($success)) {
 
 helper('url');
 $quickCheckout = isset($checkout_terms) && empty($fx_price_changes);
+if ($quickCheckout) {
+    unset($payment_options[lang('Sales.due')]);
+}
 ?>
 
 <?php if (!empty($fx_price_changes)): ?>
@@ -343,7 +347,7 @@ if ($employee->has_grant('reports_sales', session('person_id'))) {
                                     <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => $item['discount']]) ?>
                                 <?php elseif ($modernRegister): ?>
                                     <?= form_input(['type' => 'hidden', 'form' => $lineForm, 'name' => 'discount', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount'])]) ?>
-                                    <button class="btn pos-sale-discount-button<?= (float) $item['discount'] > 0 ? ' has-discount' : '' ?>" type="button" data-pos-discount-line="<?= (int) $line ?>" aria-label="<?= esc(lang('Sales.discount') . ': ' . $item['name'], 'attr') ?>"><?= (float) $item['discount'] > 0 ? esc((int) $item['discount_type'] === 1 ? to_currency($item['discount']) : to_decimals($item['discount']) . '%') : '—' ?></button>
+                                    <button class="btn pos-sale-discount-button<?= (float) $item['discount'] > 0 ? ' has-discount' : '' ?>" type="button" data-pos-discount-line="<?= (int) $line ?>" data-discount-amount="<?= esc($item['discount'], 'attr') ?>" data-discount-unit-price="<?= esc($item['price'], 'attr') ?>" aria-haspopup="dialog" aria-label="<?= esc(lang('SalesWorkspace.discount_title') . ': ' . $item['name'], 'attr') ?>"><?= (float) $item['discount'] > 0 ? esc((int) $item['discount_type'] === 1 ? to_currency($item['discount']) : to_decimals($item['discount']) . '%') : '—' ?></button>
                                 <?php else: ?>
                                 <div class="input-group">
                                     <?= form_input(['form' => $lineForm, 'name' => 'discount', 'aria-label' => lang('Sales.discount'), 'class' => 'form-control input-sm', 'value' => $item['discount_type'] ? to_currency_no_money($item['discount']) : to_decimals($item['discount']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
@@ -853,11 +857,43 @@ if ($employee->has_grant('reports_sales', session('person_id'))) {
     </nav>
 <?php endif; ?>
 <?php if ($modernRegister): ?>
-<dialog id="pos-sale-discount-dialog" class="pos-sale-discount-dialog" aria-labelledby="pos-sale-discount-title">
-    <div class="pos-sale-modal-heading"><h2 id="pos-sale-discount-title"><?= esc(lang('Sales.discount')) ?></h2><button type="button" class="btn btn-link" data-pos-discount-cancel aria-label="<?= esc(lang('Common.close'), 'attr') ?>">×</button></div>
-    <div class="pos-sale-modal-body"><p id="pos-discount-product"></p><label for="pos-discount-value"><?= esc(lang('SalesWorkspace.discount_value')) ?></label><input id="pos-discount-value" class="form-control" inputmode="decimal" type="text">
-    <label for="pos-discount-type"><?= esc(lang('SalesWorkspace.discount_type')) ?></label><select id="pos-discount-type" class="form-control"><option value="0">%</option><option value="1"><?= esc($config['currency_symbol'] . ' / ' . lang('SalesWorkspace.unit')) ?></option></select></div>
-    <div class="pos-sale-modal-actions"><button type="button" class="btn btn-default" data-pos-discount-cancel><?= esc(lang('Common.cancel')) ?></button><button type="button" class="btn btn-success" id="pos-discount-apply"><?= esc(lang('Common.submit')) ?></button></div>
+<dialog id="pos-sale-discount-dialog" class="pos-sale-discount-dialog" aria-labelledby="pos-sale-discount-title"
+        data-number-locale="<?= esc($config['number_locale'], 'attr') ?>"
+        data-currency="<?= esc($config['currency_symbol'], 'attr') ?>"
+        data-percent-label="<?= esc(lang('SalesWorkspace.discount_percent'), 'attr') ?>"
+        data-fixed-label="<?= esc(lang('SalesWorkspace.discount_fixed'), 'attr') ?>"
+        data-percent-help="<?= esc(lang('SalesWorkspace.discount_percent_help'), 'attr') ?>"
+        data-fixed-help="<?= esc(lang('SalesWorkspace.discount_fixed_help'), 'attr') ?>"
+        data-invalid="<?= esc(lang('SalesWorkspace.discount_invalid'), 'attr') ?>"
+        data-percent-max="<?= esc(lang('SalesWorkspace.discount_percent_max'), 'attr') ?>"
+        data-fixed-max="<?= esc(lang('SalesWorkspace.discount_fixed_max'), 'attr') ?>">
+    <div class="pos-sale-modal-heading">
+        <h2 id="pos-sale-discount-title"><?= esc(lang('SalesWorkspace.discount_title')) ?></h2>
+        <button type="button" class="btn btn-link" data-pos-discount-cancel aria-label="<?= esc(lang('Common.close'), 'attr') ?>">×</button>
+    </div>
+    <div class="pos-sale-modal-body">
+        <p class="pos-sale-discount-product"><span class="glyphicon glyphicon-tag" aria-hidden="true"></span><strong id="pos-discount-product"></strong></p>
+        <div class="pos-sale-discount-field">
+            <label for="pos-discount-type"><?= esc(lang('SalesWorkspace.discount_type')) ?></label>
+            <select id="pos-discount-type" class="form-control">
+                <option value="0"><?= esc(lang('SalesWorkspace.discount_percent')) ?> (%)</option>
+                <option value="1"><?= esc(lang('SalesWorkspace.discount_fixed')) ?></option>
+            </select>
+        </div>
+        <div class="pos-sale-discount-field">
+            <label for="pos-discount-value" id="pos-discount-label"><?= esc(lang('SalesWorkspace.discount_value')) ?></label>
+            <div class="pos-sale-discount-input">
+                <input id="pos-discount-value" class="form-control" inputmode="decimal" type="text" dir="ltr" autocomplete="off" maxlength="24" aria-describedby="pos-discount-help pos-discount-error">
+                <span id="pos-discount-suffix" aria-hidden="true">%</span>
+            </div>
+            <small id="pos-discount-help"><?= esc(lang('SalesWorkspace.discount_percent_help')) ?></small>
+            <p id="pos-discount-error" role="alert" hidden></p>
+        </div>
+    </div>
+    <div class="pos-sale-modal-actions">
+        <button type="button" class="btn btn-success" id="pos-discount-apply"><?= esc(lang('Common.submit')) ?></button>
+        <button type="button" class="btn btn-default" data-pos-discount-cancel><?= esc(lang('FormDesign.cancel')) ?></button>
+    </div>
 </dialog>
 <?php endif ?>
 <script data-pos-register-init>

@@ -72,7 +72,7 @@ with sync_playwright() as playwright:
                 route(p,path)
             check(not errors,f"{width}px authenticated module matrix without page errors: {errors}")
             route(p,"sales")
-            check(p.locator(".pos-sale-intro").is_visible() and not p.locator(".pos-sale-quick-actions").is_visible(),f"{width}px correct register controls")
+            check(p.locator(".pos-sale-intro").is_visible() and p.locator(".pos-app-header").is_visible() and not p.locator(".pos-sale-quick-actions").is_visible(),f"{width}px correct register controls")
             c.close()
 
         c,p=page_at(browser,390)
@@ -98,10 +98,10 @@ with sync_playwright() as playwright:
         navigation = p.locator(".pos-nav-more a").evaluate_all("(links) => links.map(link => link.pathname)")
         cards = p.locator(".pos-home-grid a").evaluate_all("(links) => links.map(link => link.pathname)")
         ids = {path.rstrip("/").rsplit("/",1)[-1] for path in navigation}
-        check(set(navigation)==set(cards) and not ids.intersection({"config","customers","employees"}),
+        check(set(cards).issubset(set(navigation)) and not ids.intersection({"config","customers","employees"}),
               f"restricted cashier navigation matches authorized home modules: {sorted(ids)}")
-        quick=p.locator(".pos-nav-quick a").evaluate_all("(links) => links.map(link => link.pathname.split('/').filter(Boolean).pop())")
-        check("sales" in quick and "customers" not in quick, "cashier can quickly open sales without exposing customer tools")
+        quick=p.locator(".pos-nav-more a").evaluate_all("(links) => links.map(link => link.pathname.split('/').filter(Boolean).pop())")
+        check("sales" in quick and "customers" not in quick, "cashier can open sales from the shared menu without exposing customer tools")
         route(p,"sales",".pos-sale-workspace")
         denial=p.goto(base+"/customers/receivables?format=json")
         check(denial.status in (403,404) or "/no_access/" in urlsplit(p.url).path,
