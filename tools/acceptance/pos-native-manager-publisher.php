@@ -86,7 +86,10 @@ if(file_put_contents($out.'/php-runtime-2/catalog.json',$both)!==strlen($both))t
 // After manager + independent runtime updates, exercise a genuine signed
 // app-only schema migration over the same protected Beta trust in the lab.
 $rtMin['vc']='14.52.37025.0';
-$newSchema=20261225020000;
+// Derive the disposable migration after the checked-out source ledger.
+$schemaTime=DateTimeImmutable::createFromFormat('!YmdHis',(string)$schema,new DateTimeZone('UTC'));
+if($schemaTime===false||$schemaTime->format('YmdHis')!==(string)$schema)throw new RuntimeException('Fixture schema is not a valid migration timestamp.');
+$newSchema=(int)$schemaTime->modify('+1 second')->format('YmdHis');
 if($schema>=$newSchema)throw new RuntimeException('Fixture migration timestamp must be newer than existing ledger.');
 $migration=$source.'/app/Database/Migrations/'.$newSchema.'_Pos56LabOnly.php';
 try{

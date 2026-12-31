@@ -51,7 +51,7 @@ $menuOptions = [
                     <?php
                     $moduleId     = $module->module_id;
                     $moduleLocked = $permissionChangesDisabled || !$module->assignable || $module->required;
-                    $menuLocked   = $permissionChangesDisabled   || !$module->assignable;
+                    $menuLocked   = $permissionChangesDisabled || !$module->assignable;
                     $options      = $menuOptions;
                     if (!array_key_exists($module->menu_group, $options)) {
                         $options[$module->menu_group] = esc($module->menu_group);
