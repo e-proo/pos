@@ -46,12 +46,12 @@ class Customers extends Persons
 
     public function getIndex(): string
     {
-        $data['show_receivables'] = $this->canReadReceivables();
+        $data['show_receivables']  = $this->canReadReceivables();
         $data['can_open_balances'] = $this->canOpenBalances();
-        $data['table_headers'] = get_customer_manage_table_headers($data['show_receivables']);
+        $data['table_headers']     = get_customer_manage_table_headers($data['show_receivables']);
         if ($data['show_receivables'] && env('POS_MODERN_UI', 'on') !== 'off') {
             $this->response->setHeader('Cache-Control', 'private, no-store');
-            $summary = model(Customer_receivable::class)->agingOverview(date('Y-m-d'), '', 'all', 'overdue', 1);
+            $summary                     = model(Customer_receivable::class)->agingOverview(date('Y-m-d'), '', 'all', 'overdue', 1);
             $data['people_debt_summary'] = array_intersect_key($summary, array_flip(['count', 'outstanding', 'overdue']));
         }
 
@@ -187,11 +187,11 @@ class Customers extends Persons
         }
 
         return view('customers/profile', [
-            'customer' => $customer,
-            'canRead' => $canRead,
+            'customer'        => $customer,
+            'canRead'         => $canRead,
             'canOpenBalances' => (int) $customer->deleted === 0 && $this->canOpenBalances(),
-            'canCollect' => $canRead && $this->employee->has_grant('sales', $this->session->get('person_id')),
-            'summary' => $summary,
+            'canCollect'      => $canRead && $this->employee->has_grant('sales', $this->session->get('person_id')),
+            'summary'         => $summary,
         ]);
     }
 
@@ -205,12 +205,12 @@ class Customers extends Persons
             return $this->response->setStatusCode(404);
         }
 
-        $customer = $this->customer->getInfo($customerId);
-        $data = model(Customer_receivable::class)->statement($customerId);
-        $data['customer_name'] = $customer->first_name . ' ' . $customer->last_name;
+        $customer                  = $this->customer->getInfo($customerId);
+        $data                      = model(Customer_receivable::class)->statement($customerId);
+        $data['customer_name']     = $customer->first_name . ' ' . $customer->last_name;
         $data['can_open_balances'] = (int) $customer->deleted === 0 && $this->canOpenBalances();
         $data['can_edit_due_date'] = $this->canEditDueDate();
-        $data['can_collect'] = $this->employee->has_grant('sales', $this->session->get('person_id'));
+        $data['can_collect']       = $this->employee->has_grant('sales', $this->session->get('person_id'));
         if ($this->request->getGet('format') === 'json') {
             return $this->response->setJSON($data);
         }
@@ -334,24 +334,24 @@ class Customers extends Persons
             if ($itemized && !$flatMode) $page = min($page, max(1, (int) ceil(count($purchases) / CustomerStatementFlat::PAGE_SIZE)));
         }
         $customer = $this->customer->getInfo($customerId);
-        $data = [
-            'customerId' => $customerId,
+        $data     = [
+            'customerId'      => $customerId,
             'canOpenBalances' => (int) $customer->deleted === 0 && $this->canOpenBalances(),
-            'customerName' => trim($customer->first_name . ' ' . $customer->last_name),
-            'storeName' => $this->config['company'] ?? '',
-            'currencyCode' => $this->config['currency_code'] ?? '',
-            'from' => $from,
-            'to' => $to,
-            'today' => $today,
-            'period' => $period,
-            'itemized' => $itemized,
-            'purchases' => $purchases,
-            'flat' => $flat, 'layout' => $layout, 'columns' => $columns, 'search' => $search,
-            'accountTab' => $accountTab, 'splitWorkspace' => $splitWorkspace, 'purchaseSummary' => $purchaseSummary,
-            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
-            'all' => $all,
-            'state' => $state,
-            'xlsxEnabled' => class_exists(\ZipArchive::class),
+            'customerName'    => trim($customer->first_name . ' ' . $customer->last_name),
+            'storeName'       => $this->config['company'] ?? '',
+            'currencyCode'    => $this->config['currency_code'] ?? '',
+            'from'            => $from,
+            'to'              => $to,
+            'today'           => $today,
+            'period'          => $period,
+            'itemized'        => $itemized,
+            'purchases'       => $purchases,
+            'flat'            => $flat, 'layout' => $layout, 'columns' => $columns, 'search' => $search,
+            'accountTab'      => $accountTab, 'splitWorkspace' => $splitWorkspace, 'purchaseSummary' => $purchaseSummary,
+            'sort'            => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
+            'all'             => $all,
+            'state'           => $state,
+            'xlsxEnabled'     => class_exists(ZipArchive::class),
         ];
         if ($pdfData) {
             if ($state !== null) {
@@ -504,16 +504,16 @@ class Customers extends Persons
         }
 
         return view('customers/receivables', $data + [
-            'search' => $search,
-            'filter' => $filter,
-            'sort' => $sort,
-            'buckets' => Customer_receivable::BUCKETS,
-            'can_collect' => $this->employee->has_grant('sales', $this->session->get('person_id')),
+            'search'            => $search,
+            'filter'            => $filter,
+            'sort'              => $sort,
+            'buckets'           => Customer_receivable::BUCKETS,
+            'can_collect'       => $this->employee->has_grant('sales', $this->session->get('person_id')),
             'can_open_balances' => $this->canOpenBalances(),
         ]);
     }
 
-    public function getCollectionQueue(): string|ResponseInterface
+    public function getCollectionQueue(): ResponseInterface|string
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if (!$this->canReadReceivables()) {
@@ -715,11 +715,12 @@ class Customers extends Persons
 
         $people = $this->customer->search($search, $limit, $offset, $sort, $order)->getResult();
         $totalRows = $this->customer->get_found_rows($search);
-        $canRead = $this->canReadReceivables();
-        $balances = $canRead ? model(Customer_receivable::class)->outstandingForCustomers(array_column($people, 'person_id')) : [];
+        $canRead   = $this->canReadReceivables();
+        $balances  = $canRead ? model(Customer_receivable::class)->outstandingForCustomers(array_column($people, 'person_id')) : [];
 
-        $rows = [];
+        $rows    = [];
         $canOpen = $this->canOpenBalances();
+
         foreach ($people as $person) {
             $rows[] = get_customer_data_row($person, $canRead ? ($balances[$person->person_id] ?? '0') : null, $canOpen);
         }

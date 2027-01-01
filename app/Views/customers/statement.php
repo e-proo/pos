@@ -16,7 +16,7 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
 <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id]) ?><?php endif ?>
 <p class="pos-credit-actions">
     <?php if (!empty($can_open_balances)): ?>
-        <a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
+        <a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int) $customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
     <?php endif ?>
     <?php if ($openInvoices !== []): ?>
         <a class="btn btn-primary" href="<?= esc(site_url('collections/account/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>

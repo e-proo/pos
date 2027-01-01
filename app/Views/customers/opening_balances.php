@@ -1,11 +1,15 @@
-<?= view('partial/header', ['pageTitle' => lang('OpeningBalances.title'), 'responsivePage' => true]) ?>
-<?= view('partial/pos_workspace_styles') ?>
-<link rel="stylesheet" href="<?= esc(\App\Libraries\BuiltAssetTags::versionedUrl('css/pos-opening-balances.css'), 'attr') ?>">
 <?php
-$id = (int) ($values['customer_id'] ?? $customer ?? 0);
+
+use App\Libraries\BuiltAssetTags;
+
+?><?= view('partial/header', ['pageTitle' => lang('OpeningBalances.title'), 'responsivePage' => true]) ?>
+<?= view('partial/pos_workspace_styles') ?>
+<link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-opening-balances.css'), 'attr') ?>">
+<?php
+$id       = (int) ($values['customer_id'] ?? $customer ?? 0);
 $selected = $id > 0 && !empty($customerName);
-$back = $selected ? site_url('customers/profile/' . $id) : site_url('customers');
-$review = $preview ?? $approved ?? null;
+$back     = $selected ? site_url('customers/profile/' . $id) : site_url('customers');
+$review   = $preview ?? $approved ?? null;
 ?>
 <main class="pos-workspace opening-workspace" aria-labelledby="opening-heading">
     <header class="pw-head">
@@ -17,7 +21,7 @@ $review = $preview ?? $approved ?? null;
     </header>
     <?= view('customers/workspace_nav', ['section' => $selected ? 'profile' : 'directory', 'customerId' => $selected ? $id : 0]) ?>
     <?php if (isset($error)): ?>
-        <div class="alert alert-danger" role="alert"><?= esc($error) ?><?= !empty($line) ? ' · ' . esc(lang('OpeningBalances.line')) . ' ' . (int)$line : '' ?></div>
+        <div class="alert alert-danger" role="alert"><?= esc($error) ?><?= !empty($line) ? ' · ' . esc(lang('OpeningBalances.line')) . ' ' . (int) $line : '' ?></div>
     <?php endif ?>
     <?php if ($review !== null): ?>
         <section class="pw-panel opening-card" aria-labelledby="opening-review-heading">
@@ -64,7 +68,7 @@ $review = $preview ?? $approved ?? null;
                     <div class="opening-selected">
                         <span><?= esc(lang('OpeningBalances.customer_label')) ?></span>
                         <strong><bdi><?= esc($customerName) ?></bdi></strong>
-                        <input type="hidden" id="opening-customer_id" name="customer_id" value="<?= esc((string)$id, 'attr') ?>">
+                        <input type="hidden" id="opening-customer_id" name="customer_id" value="<?= esc((string) $id, 'attr') ?>">
                     </div>
                 <?php else: ?>
                     <div class="form-group opening-customer">
