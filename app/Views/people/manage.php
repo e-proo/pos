@@ -32,7 +32,12 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
                 <h1 id="people-heading"><?= esc(lang('Module.' . $controller_name)) ?></h1>
             </div>
             <?php if ($customerDirectory): ?>
-                <?= view('people/new_button', ['controller' => $controller_name, 'primary' => true]) ?>
+                <div class="pw-actions">
+                    <?php if (!empty($can_open_balances)): ?>
+                        <a class="pw-btn pw-secondary" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
+                    <?php endif ?>
+                    <?= view('people/new_button', ['controller' => $controller_name, 'primary' => true]) ?>
+                </div>
             <?php endif ?>
         </header>
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>

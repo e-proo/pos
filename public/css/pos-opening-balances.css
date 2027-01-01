@@ -1,0 +1,36 @@
+.opening-workspace { max-width: 920px; }
+.opening-workspace .opening-description { color: var(--muted); margin-block: 4px 12px; }
+.opening-workspace .opening-card { max-width: 760px; margin-inline: auto; }
+.opening-workspace .opening-card h2 { margin-block: 0 18px; }
+.opening-workspace .opening-form { display: grid; gap: 14px; margin: 0; }
+.opening-workspace .opening-form .form-group { margin: 0; min-width: 0; }
+.opening-workspace .opening-form label { display: block; margin-block-end: 6px; }
+.opening-workspace .opening-form .help-block { color: var(--muted); font-size: 14px; margin-block: 5px 0; }
+.opening-workspace .opening-selected { display: grid; gap: 4px; border-radius: 12px; background: var(--soft); padding: 12px 16px; }
+.opening-workspace .opening-selected span { color: var(--muted); }
+.opening-workspace .opening-selected strong { font-size: 18px; }
+.opening-workspace .opening-amount { max-width: 360px; }
+.opening-workspace .opening-amount input { font-size: 24px; font-weight: 750; min-height: 52px; }
+.opening-workspace .opening-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.opening-workspace .opening-extra { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+.opening-workspace .opening-extra-fields { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); padding-block: 8px; }
+.opening-workspace .opening-reference { min-width: 0; }
+.opening-workspace .opening-upload { max-width: 760px; margin: 16px auto 0; }
+.opening-workspace .opening-upload code { overflow-wrap: anywhere; white-space: normal; }
+.opening-workspace .opening-total { display: grid; gap: 4px; background: var(--soft); border-radius: 12px; padding: 16px; }
+.opening-workspace .opening-total strong { font-size: 26px; color: var(--brand); }
+.opening-workspace .opening-review-list { margin-block: 14px; }
+.opening-workspace .opening-review-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.opening-workspace .opening-review-row dt { color: var(--muted); font-weight: 500; }
+.opening-workspace .opening-review-row dd { margin: 2px 0 0; font-weight: 700; }
+.opening-workspace .opening-review-row div { min-width: 0; }
+.opening-workspace .opening-review { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-block: 8px 14px; }
+.opening-workspace .opening-review input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--brand); }
+.opening-workspace .opening-status { padding: 12px; background: var(--soft); border-radius: 10px; color: var(--brand); }
+.opening-workspace .opening-receipt { display: block; font-size: 13px; color: var(--muted); margin-block-start: 12px; }
+@media (max-width: 540px) {
+    .opening-workspace .opening-fields, .opening-workspace .opening-extra-fields { grid-template-columns: minmax(0, 1fr); }
+    .opening-workspace .opening-amount { max-width: none; }
+    .opening-workspace .opening-card .pw-actions > .pw-btn { flex: 1 1 100%; }
+    .opening-workspace .opening-review-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

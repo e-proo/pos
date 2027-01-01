@@ -8,6 +8,9 @@ $label = static fn (string $key): string => esc(CustomerStatementExport::label($
         <h1 id="statement-heading"><?= esc(lang('Receivables.statement')) ?></h1>
         <p class="statement-name"><bdi><?= esc($customerName) ?></bdi></p>
     </div>
+    <?php if (!empty($canOpenBalances)): ?>
+        <a class="pw-btn pw-secondary print_hide" href="<?= esc(site_url('opening-balances?customer=' . (int) $customerId), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
+    <?php endif ?>
     <?php if ($canExport): ?>
         <div class="pw-actions statement-export-actions print_hide">
             <button class="pw-btn" type="button" id="print-statement" aria-haspopup="dialog"><?= $label('print') ?></button>

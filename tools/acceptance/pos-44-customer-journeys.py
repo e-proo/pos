@@ -127,6 +127,7 @@ with sync_playwright() as app:
         page.fill("#opening-customer-search", "Test-P1")
         page.locator(".ui-autocomplete:visible .ui-menu-item").first.click()
         expect(page.locator("#opening-customer_id")).to_have_value(cid)
+        page.locator(".opening-extra summary").click()
         page.fill("#opening-source_ref", "POS44-PREVIEW")
         page.fill("#opening-amount", "500")
         page.click(".pos-credit-entry button[type=submit]")

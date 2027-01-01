@@ -32,7 +32,7 @@ $csvEnabled = TableExportPolicy::showsExtraFormats();
 <?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-customer-statement.css'), 'attr') ?>">
 <main class="pos-workspace customer-statement" aria-labelledby="statement-heading">
-    <?= view('customers/account_workspace_header', compact('customerId','customerName','storeName','exportUrl','xlsxEnabled','csvEnabled') + ['canExport' => $period !== null]) ?>
+    <?= view('customers/account_workspace_header', compact('customerId','customerName','storeName','exportUrl','xlsxEnabled','csvEnabled') + ['canExport' => $period !== null, 'canOpenBalances' => $canOpenBalances ?? false]) ?>
     <?= view('customers/account_workspace_tabs', compact('statementUrl','periodOptions','accountTab')) ?>
     <?= view('customers/account_workspace_period', compact('statementUrl','periodOptions','viewOptions','all','from','to','today')) ?>
     <?php if ($accountTab === 'purchases'): ?>

@@ -284,7 +284,7 @@ function get_customer_manage_table_headers(bool $showBalance): string
 /**
  * Get the html data row for the customer
  */
-function get_customer_data_row(object $person, ?string $outstanding): array
+function get_customer_data_row(object $person, ?string $outstanding, bool $canOpen = false): array
 {
     $controller = get_controller();
 
@@ -313,6 +313,9 @@ function get_customer_data_row(object $person, ?string $outstanding): array
         if ($outstanding !== null) {
             $links .= anchor('customers/statement/' . $id, esc(lang('Receivables.statement')))
                 . anchor('customers/collectionFollowup/' . $id, esc(lang('CollectionFollowup.title')));
+        }
+        if ($canOpen && (int) $person->deleted === 0) {
+            $links .= anchor('opening-balances?customer=' . $id, esc(lang('OpeningBalances.add_debt')));
         }
         $edit = '<button type="button" class="people-row-trigger" popovertarget="' . $menu . '" aria-label="'
             . esc($label . ': ' . ($name !== '' ? $name : '#' . $id), 'attr') . '">'

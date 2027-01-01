@@ -15,6 +15,9 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
 </header>
 <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id]) ?><?php endif ?>
 <p class="pos-credit-actions">
+    <?php if (!empty($can_open_balances)): ?>
+        <a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
+    <?php endif ?>
     <?php if ($openInvoices !== []): ?>
         <a class="btn btn-primary" href="<?= esc(site_url('collections/account/' . $customer_id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
     <?php endif ?>
@@ -27,9 +30,6 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
     </a>
     <?php endif ?>
 </p>
-<?php if (!empty($can_open_balances)): ?>
-    <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int)$customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
-<?php endif ?>
 <?php if ($workspaceNav && !empty($collect_mode) && !empty($can_collect)): ?>
     <section id="choose-balance" class="pos-credit-entry customer-collect-picker" tabindex="-1" aria-labelledby="collect-picker-title">
         <h3 id="collect-picker-title"><?= esc(lang('CustomerExperience.collect_now')) ?></h3>

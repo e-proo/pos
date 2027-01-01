@@ -29,27 +29,45 @@ class Customer_opening_balance extends Model
                 throw new DomainException('row', $number);
             }
             [$customerId, $reference, $amount, $due] = array_map('trim', $line);
-            if (!preg_match('/\A[1-9][0-9]{0,9}\z/D', $customerId) || (int)$customerId > 2147483647
-                || $reference === '' || !mb_check_encoding($reference, 'UTF-8') || mb_strlen($reference) > 80
-                || preg_match('/[\p{Cc}\p{Cf}]/u', $reference)
-                || !preg_match('/\A(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?\z/D', $amount) || bccomp($amount, '0', 2) <= 0) {
-                throw new DomainException('row', $number);
+            // Accept Arabic keyboard digits and unambiguous thousands grouping without rounding.
+            $amount = strtr($amount, [
+                '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+                '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+                '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+                '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+                '٫' => '.', '٬' => ',',
+            ]);
+            if (preg_match('/\A[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?\z/D', $amount)) {
+                $amount = str_replace(',', '', $amount);
+            }
+            if (!preg_match('/\A[1-9][0-9]{0,9}\z/D', $customerId) || (int)$customerId > 2147483647) {
+                throw new DomainException('invalid_customer', $number);
+            }
+            if ($reference === '' || !mb_check_encoding($reference, 'UTF-8') || mb_strlen($reference) > 80
+                || preg_match('/[\p{Cc}\p{Cf}]/u', $reference)) {
+                throw new DomainException('invalid_reference', $number);
+            }
+            if (!preg_match('/\A(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?\z/D', $amount) || bccomp($amount, '0', 2) <= 0) {
+                throw new DomainException('invalid_amount', $number);
             }
             if (bccomp($amount, bcadd($amount, '0', $decimals), 2) !== 0) {
-                throw new DomainException('row', $number);
+                throw new DomainException('invalid_amount', $number);
             }
             try {
                 $due = ReceivableDueDate::parse($due);
             } catch (InvalidArgumentException) {
-                throw new DomainException('row', $number);
+                throw new DomainException('invalid_due', $number);
             }
             $customer = $this->db->table('customers c')->select('p.first_name, p.last_name')
                 ->join('people p', 'p.person_id = c.person_id')->where('c.person_id', (int)$customerId)
                 ->where('c.deleted', 0)->get()->getRowArray();
             $key = $customerId . ':' . mb_strtolower($reference);
-            if (!$customer || isset($seen[$key]) || $this->builder()->where('customer_id', (int)$customerId)
+            if (!$customer) {
+                throw new DomainException('invalid_customer', $number);
+            }
+            if (isset($seen[$key]) || $this->builder()->where('customer_id', (int)$customerId)
                 ->where('source_ref', $reference)->countAllResults() > 0) {
-                throw new DomainException('customer_or_ref', $number);
+                throw new DomainException('duplicate_reference', $number);
             }
             $seen[$key] = true;
             $amount = bcadd($amount, '0', 2);

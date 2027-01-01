@@ -26,6 +26,9 @@ $inactive = (int) $customer->deleted === 1;
             <div class="pw-panel"><dt><?= esc(lang('ReceivableAging.overdue')) ?></dt><dd><bdi><?= esc(to_currency($summary['overdue'])) ?></bdi></dd></div>
         </dl>
         <div class="pw-actions profile-shortcuts">
+            <?php if (!empty($canOpenBalances)): ?>
+                <a class="pw-btn <?= $summary['open_count'] > 0 ? 'pw-secondary' : '' ?>" href="<?= esc(site_url('opening-balances?customer=' . $id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>
+            <?php endif ?>
             <?php if ($canCollect && $summary['open_count'] > 0): ?>
                 <a class="pw-btn" href="<?= esc(site_url('collections/account/' . $id), 'attr') ?>"><?= esc(lang('CustomerExperience.collect_now')) ?></a>
             <?php endif ?>

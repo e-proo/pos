@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Models;
 
 use App\Models\Customer_collection;
+use App\Models\Customer_opening_balance;
+use App\Models\Customer_receivable;
 use App\Models\Sale;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -134,4 +136,45 @@ final class CustomerCollectionTest extends CIUnitTestCase
         self::assertSame(1, (int) $result[0]['count']);
         self::assertSame(125.75, (float) $result[0]['payment_amount']);
     }
+    public function testOpeningDebtPreviewNormalizesExactAmountAndApprovalIsIdempotent(): void
+    {
+        $this->db->table('people')->insert([
+            'first_name' => 'Opening debt', 'last_name' => 'Fixture', 'phone_number' => '',
+            'email' => '', 'address_1' => '', 'address_2' => '', 'city' => '',
+            'state' => '', 'zip' => '', 'country' => '', 'comments' => '',
+        ]);
+        $id = (int) $this->db->insertID();
+        $this->db->table('customers')->insert(['person_id' => $id, 'employee_id' => 1]);
+        $count = fn (): int => $this->db->table('customer_opening_balances')->where('customer_id', $id)->countAllResults();
+        $snapshot = fn (): array => array_map(fn ($table): int => $this->db->table($table)->countAllResults(),
+            ['sales', 'sales_payments', 'inventory', 'pos_cash_movements']);
+        $before = $snapshot();
+        $model = new Customer_opening_balance($this->db);
+        $today = date('Y-m-d');
+        $row = [(string) $id, 'OPENING', '٥٠٬٠٠٠', ''];
+        foreach (['0', '-50', '5,0', '50,00', '1e3'] as $invalid) {
+            try {
+                $model->preview([[(string) $id, 'OPENING', $invalid, '']], $today);
+                self::fail('Invalid opening amount accepted');
+            } catch (DomainException $error) {
+                self::assertSame('invalid_amount', $error->getMessage());
+            }
+        }
+        $preview = $model->preview([$row], $today);
+        self::assertSame('50000.00', $preview['total']);
+        self::assertSame(0, $count());
+        $key = bin2hex(random_bytes(16));
+        $model->approve($key, 1, $preview['rows']);
+        $model->approve($key, 1, $preview['rows']);
+        self::assertSame(1, $count());
+        self::assertSame('50000.00', (new Customer_receivable($this->db))->statement($id)['outstanding']);
+        try {
+            $model->preview([$row], $today);
+            self::fail('Duplicate opening reference accepted');
+        } catch (DomainException $error) {
+            self::assertSame('duplicate_reference', $error->getMessage());
+        }
+        self::assertSame($before, $snapshot());
+    }
+
 }

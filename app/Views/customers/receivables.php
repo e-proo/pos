@@ -11,7 +11,7 @@
 </header>
 <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'receivables']) ?><?php endif ?>
 <?php if (!empty($can_open_balances)): ?>
-    <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.title')) ?></a></p>
+    <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a></p>
 <?php endif ?>
 <form method="get" action="<?= esc(site_url('customers/receivables'), 'attr') ?>" class="form-inline pos-credit-filters">
     <div class="form-group">
