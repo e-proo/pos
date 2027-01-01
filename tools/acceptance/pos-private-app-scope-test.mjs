@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {classifyApplicationPaths as scope,exactReleaseScope} from './pos-private-app-scope.mjs';
+
+test('exact application scope selects current private runtime and affected suites',()=>{
+ const p=scope(['app/Controllers/Items.php','app/Models/ItemUnitProfile.php','app/Views/items/form.php','tests/Models/ItemUnitProfileTest.php','tools/acceptance/pos-item-units.py','tools/acceptance/pos-release-candidate.json']);
+ assert.equal(p.profile,'private-app-business');
+ assert.deepEqual(p.database_matrix,[{php:'8.4',database:'mariadb:11.8.9'}]);
+ assert.equal(p.runtime.php,'8.4.29');
+ assert.ok(p.php_tests.includes('tests/Controllers/ItemsControllerTest.php'));
+ assert.ok(p.php_tests.includes('tests/Controllers/SalesControllerTest.php'));
+ assert.ok(p.browser_tests.includes('tools/acceptance/pos-item-units.py'));
+ assert.equal(p.release_authorized,false);
+ const u=scope(['app/Views/items/form.php','tools/acceptance/pos-release-candidate.json']);
+ assert.equal(u.profile,'private-app-presentation');
+ assert.ok(u.browser_tests.includes('tools/acceptance/pos-item-units.py'));
+ const css=scope(['public/css/pos-mobile-sales.css','tools/acceptance/pos-release-candidate.json']);
+ assert.equal(css.profile,'private-app-presentation');assert.deepEqual(css.groups,['register']);assert.deepEqual(css.php_tests,[]);
+ assert.equal(scope(['public/css/pos-unknown.css']).profile,'full');
+});
+test('protected or unknown files fail closed, including accidental marker-only plan',()=>{
+ for(const p of ['composer.lock','package-lock.json','app/Config/Routes.php','app/Database/Migrations/new.php','app/Filters/Auth.php','.github/workflows/pos-private-application-release.yml','tools/deployment/PosPublisherReview.php','update-gateway/core.mjs','app/Models/Unknown.php','public/resources/js/built.js','../file.php','tools/acceptance/pos-release-candidate.json']){
+  assert.equal(scope([p]).profile,'full',p);
+ }
+ assert.equal(scope(['app/Views/items/form.php','app/Database/Migrations/new.php']).profile,'full');
+ assert.equal(scope(['tests/Controllers/ItemsControllerTest.php']).profile,'full');
+ assert.equal(scope(['app/Views/items/form.php','app/Views/items/form.php']).profile,'full');
+});
+test('real git delta includes all changes since accepted base, not just marker commit',()=>{
+ const d=mkdtempSync(join(tmpdir(),'pos-private-scope-'));
+ try{
+  const g=(...args)=>execFileSync('git',args,{cwd:d,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+  g('init');g('config','user.email','test@example.invalid');g('config','user.name','Fixture');
+  mkdirSync(join(d,'tools/acceptance'),{recursive:true});mkdirSync(join(d,'app/Views/items'),{recursive:true});
+  const marker=join(d,'tools/acceptance/pos-release-candidate.json');
+  writeFileSync(marker,JSON.stringify({format:1,version:'1.0.0',sequence:1,nonce:'a'.repeat(32)}));
+  writeFileSync(join(d,'app/Views/items/form.php'),'one');
+  g('add','.');g('commit','-m','base');const base=g('rev-parse','HEAD');
+  writeFileSync(join(d,'app/Views/items/form.php'),'two');
+  g('add','.');g('commit','-m','view change');
+  writeFileSync(marker,JSON.stringify({format:1,version:'1.0.1',sequence:2,nonce:'b'.repeat(32)}));g('add','.');g('commit','-m','marker');const head=g('rev-parse','HEAD');
+  const p=exactReleaseScope(d,base,head);assert.equal(p.profile,'private-app-presentation');assert.ok(p.paths.includes('app/Views/items/form.php'));
+  assert.equal(exactReleaseScope(d,head,base).profile,'full');
+  mkdirSync(join(d,'app/Config'),{recursive:true});writeFileSync(join(d,'app/Config/Routes.php'),'protected');g('add','.');g('commit','-m','protected');
+  assert.equal(exactReleaseScope(d,base,g('rev-parse','HEAD')).profile,'full');
+ }finally{rmSync(d,{recursive:true,force:true});}
+});
