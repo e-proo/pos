@@ -63,6 +63,9 @@ done
 php spark migrate -n App
 php spark env:provision
 if [[ "$seed" == 1 ]]; then
+  # The existing-mode demo seeder intentionally preserves shop config. Match
+  # the Arabic/Yemen owner fixture explicitly, only in this disposable DB.
+  "$dbcli" -e "INSERT INTO ospos_app_config (\`key\`,value) VALUES ('language','arabic'),('language_code','ar-EG'),('number_locale','en_US'),('currency_symbol','ر.ي'),('currency_code','YER'),('timezone','Asia/Aden'),('dateformat','Y-m-d'),('timeformat','H:i:s'),('currency_decimals','0'),('cash_decimals','0'),('quantity_decimals','0'),('invoice_enable','1'),('country_codes','YE'),('sales_show_purchase_cost','1') ON DUPLICATE KEY UPDATE value=VALUES(value); UPDATE ospos_employees SET language='arabic',language_code='ar-EG' WHERE username='admin';"
   POS_DEMO_SEED=existing POS_DEMO_DATABASE="$schema" php spark db:seed PosDemoSeeder
 fi
 php spark cache:clear
