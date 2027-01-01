@@ -206,9 +206,6 @@ class ItemUnitProfile extends Model
     }
 
     /**
-     * Project present prices for item editing/import without mutating catalogue anchors.
-     */
-    /**
      * Older form/import writers accept more than two decimal places. Validate
      * exactly the rounded DECIMAL(15,2) value MariaDB will store.
      */
@@ -233,6 +230,9 @@ class ItemUnitProfile extends Model
         }
     }
 
+    /**
+     * Project present prices for item editing/import without mutating catalogue anchors.
+     */
     public static function effectiveForBase(?array $profile, string $basePrice): ?array
     {
         if ($profile !== null) {
