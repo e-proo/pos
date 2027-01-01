@@ -12,6 +12,12 @@ case "$script" in
   tools/acceptance/pos-customer-financial-exceptions.py|tools/acceptance/pos-linked-return-browser.py) schema=pos_finance_test; seed=0 ;;
   tools/acceptance/pos-sales-mode-browser.py|tools/acceptance/pos-sales-workspace-browser.py|tools/acceptance/pos-app-header-browser.py|tools/acceptance/pos-reports-workspace-browser.py) schema=pos_workspace_test; seed=1 ;;
   tools/acceptance/pos-purchase-preview-browser.py) schema=ospos_demo; seed=1 ;;
+  tools/acceptance/pos-inventory-currency-browser.py) schema=ospos_demo; seed=1 ;;
+  tools/acceptance/pos-package-currency-repricing-browser.py|tools/acceptance/pos-fx-proposal-layout-browser.py) schema=pos_units_test; seed=0 ;;
+  tools/acceptance/pos-opening-debt-browser.py) schema=pos_opening_acceptance_test; seed=0 ;;
+  tools/acceptance/pos-fx-auto-tracking.py|tools/acceptance/pos-34-payables.py) schema=pos_scoped_acceptance_test; seed=0 ;;
+  tools/acceptance/pos-cash-shifts.py) schema=pos_cash_test; seed=0 ;;
+  tools/acceptance/pos-44-customer-journeys.py) schema="pos40_workspace_${GITHUB_RUN_ID}_test"; seed=0 ;;
   *) echo 'Unreviewed browser fixture refused'; exit 92 ;;
 esac
 [[ -f "$source_root/$script" && ! -L "$source_root/$script" && ! -e "$app_root/.env" ]] || exit 93
@@ -64,6 +70,10 @@ ENV
 done
 php spark migrate -n App
 php spark env:provision
+export ENCRYPTION_KEY="$(openssl rand -hex 32)"
+if [[ "$script" == tools/acceptance/pos-34-payables.py ]]; then
+  "$dbcli" -e "INSERT INTO ospos_app_config (\`key\`,value) VALUES ('language','arabic'),('language_code','ar-EG'),('number_locale','en_US'),('currency_symbol','ر.ي'),('currency_code','YER'),('timezone','Asia/Aden'),('dateformat','Y-m-d'),('timeformat','H:i:s'),('currency_decimals','0'),('cash_decimals','0'),('quantity_decimals','0'),('invoice_enable','1'),('country_codes','YE') ON DUPLICATE KEY UPDATE value=VALUES(value);"
+fi
 if [[ "$seed" == 1 ]]; then
   # The existing-mode demo seeder intentionally preserves shop config. Match
   # the Arabic/Yemen owner fixture explicitly, only in this disposable DB.
@@ -83,4 +93,9 @@ PY
 php -S "127.0.0.1:$webport" -t public > "$RUNNER_TEMP/pos-browser-server.log" 2>&1 &
 server=$!
 for _ in {1..30}; do if curl --fail --silent --max-time 2 "$POS_URL/login" >/dev/null; then break; fi; sleep 1; done
+export POS_REPO_ROOT="$source_root"
+if [[ "$script" == tools/acceptance/pos-44-customer-journeys.py ]]; then
+  python "$source_root/tools/acceptance/pos-phase2.py"
+  python "$source_root/tools/acceptance/pos-customer-workspace.py"
+fi
 python "$source_root/$script"

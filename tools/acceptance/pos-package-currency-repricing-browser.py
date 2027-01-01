@@ -83,5 +83,7 @@ form.update(checkout_amount='4275',checkout_method='cash',checkout_intent='pay')
 receipt=old['post']('sales/complete',form,accepted)
 sale_rows=db(f'SELECT sale_id,unit_key,base_quantity,item_unit_price FROM T_sales_items WHERE item_id={cid}')
 assert len(sale_rows)==1 and sale_rows[0][1:]==['u1','10.000','4275.00'],sale_rows
+assert db(f'SELECT a.unit_price_base FROM T_pos_sale_unit_price_anchors a JOIN T_sales_items s USING(sale_id,item_id,line) WHERE s.item_id={cid}')==[['400.00']]
+assert db(f"SELECT sale_price_base FROM T_pos_item_unit_price_anchors WHERE item_id={cid} AND unit_key='u1'")==[['400.00']]
 assert stock()==90,stock()
 print('PASS completed sale persisted exact package price and deducted ten base pieces')

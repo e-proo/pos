@@ -27,12 +27,16 @@ export async function verifyPolicyPins(checkout,commit){
  return pins;
 }
 export async function chooseRoute({plan,prior,checkout,provider}){
- if(!prior||!checkout||prior.commit!==plan.beta_prior.application.split('-').at(-1)||prior.commit!==plan.stable_prior.application.split('-').at(-1)||prior.sequence!==plan.from_sequence_min||prior.schema!==plan.schema_from_min||prior.manifest_sha256!==plan.beta_prior.manifest||plan.migration!=='none')return {profile:'full',reason:'No exact independently verified prior'};
+ if(!prior||!checkout||prior.commit!==plan.beta_prior.application.split('-').at(-1)||prior.commit!==plan.stable_prior.application.split('-').at(-1)||prior.sequence!==plan.from_sequence_min||prior.schema!==plan.schema_from_min||prior.manifest_sha256!==plan.beta_prior.manifest)return {profile:'full',reason:'No exact independently verified prior'};
  try{
   const head=git(checkout,'rev-parse','HEAD').toString().trim();if(head!==plan.source)return {profile:'full',reason:'Checkout is not exact candidate'};
   const before=git(checkout,'rev-parse',head+'^').toString().trim();
   const route=await selectReleaseRoute({cwd:checkout,repository:repo,ref:'refs/heads/'+branch,event:'push',before,head,provider});
   if(!route.profile.startsWith('private-app-'))return route;
+  const schemaMode=route.profile==='private-app-schema';
+  const targets=route.schema_migrations?.map(m=>Number(/^app\/Database\/Migrations\/(\d{14})_/.exec(m.path)?.[1]))??[];
+  check(plan.from_sequence_max===prior.sequence&&plan.schema_from_max===prior.schema&&
+        (schemaMode?plan.migration==='schema'&&targets.length>0&&targets.every(v=>Number.isSafeInteger(v)&&v>prior.schema)&&plan.schema_to===Math.max(...targets):plan.migration==='none'&&plan.schema_to===prior.schema),'Reviewed schema compatibility differs');
   check(route.base===prior.commit&&route.base_artifact.sha256===prior.artifact_sha256,'Selected private base differs');
   const pins=await verifyPolicyPins(checkout,head);
   if(route.policy_overlay){check(route.policy_overlay.commit===pins.policy_commit&&route.policy_overlay.paths.every(p=>Object.hasOwn(pins.files,p)),'Unapproved initial tooling overlay');}

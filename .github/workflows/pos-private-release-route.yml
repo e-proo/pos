@@ -35,6 +35,6 @@ jobs:
           cat route.json
           value=$(jq -r .profile route.json)
           case "$value" in
-            private-app-business|private-app-presentation) echo "profile=$value" >> "$GITHUB_OUTPUT"; echo "base_commit=$(jq -r .base route.json)" >> "$GITHUB_OUTPUT";;
+            private-app-business|private-app-presentation|private-app-schema|private-dev-business|private-dev-presentation) echo "profile=$value" >> "$GITHUB_OUTPUT"; echo "base_commit=$(jq -r .base route.json)" >> "$GITHUB_OUTPUT";;
             *) echo "profile=full" >> "$GITHUB_OUTPUT";;
           esac

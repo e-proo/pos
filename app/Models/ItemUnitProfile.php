@@ -27,7 +27,7 @@ class ItemUnitProfile extends Model
         if (!$profile) {
             return null;
         }
-        $query               = $this->db->table('pos_item_unit_options')->where('item_id', $id)->orderBy('unit_key')->getCompiledSelect();
+        $query               = $this->unitOptions()->where('u.item_id', $id)->orderBy('u.unit_key')->getCompiledSelect();
         $profile['units']    = array_column($this->db->query($query . ' LOCK IN SHARE MODE')->getResultArray(), null, 'unit_key');
         $profile['revision'] = (int) $profile['revision'];
 
@@ -53,11 +53,18 @@ class ItemUnitProfile extends Model
             return [];
         }
 
-        foreach ($this->db->table('pos_item_unit_options')->whereIn('item_id', array_keys($profiles))->orderBy('unit_key')->get()->getResultArray() as $unit) {
+        foreach ($this->unitOptions()->whereIn('u.item_id', array_keys($profiles))->orderBy('u.unit_key')->get()->getResultArray() as $unit) {
             $profiles[(int) $unit['item_id']]['units'][$unit['unit_key']] = $unit;
         }
 
         return $profiles;
+    }
+
+    private function unitOptions(): \CodeIgniter\Database\BaseBuilder
+    {
+        return $this->db->table('pos_item_unit_options u')
+            ->select('u.*, a.sale_price_base')
+            ->join('pos_item_unit_price_anchors a', 'a.item_id = u.item_id AND a.unit_key = u.unit_key', 'left');
     }
 
     public static function parse(mixed $json): ?array
@@ -198,10 +205,20 @@ class ItemUnitProfile extends Model
         if (!$ok || !$this->db->table('pos_item_unit_options')->where('item_id', $id)->delete()) {
             throw new RuntimeException('Cannot save item unit profile');
         }
-        if ($profile['units'] && !$this->db->table('pos_item_unit_options')->insertBatch(
-            array_map(static fn ($u) => ['item_id' => $id] + $u, array_values($profile['units'])),
-        )) {
-            throw new RuntimeException('Cannot save item units');
+        // Cascading foreign keys remove the previous anchors with their options.
+        // Both sets are recreated in the same item transaction.
+        $options = [];
+        $anchors = [];
+        foreach ($profile['units'] as $unit) {
+            if ($unit['sale_price_base'] !== null) {
+                $anchors[] = ['item_id' => $id, 'unit_key' => $unit['unit_key'], 'sale_price_base' => $unit['sale_price_base']];
+            }
+            unset($unit['sale_price_base']);
+            $options[] = ['item_id' => $id] + $unit;
+        }
+        if (($options && !$this->db->table('pos_item_unit_options')->insertBatch($options))
+            || ($anchors && !$this->db->table('pos_item_unit_price_anchors')->insertBatch($anchors))) {
+            throw new RuntimeException('Cannot save item units and price anchors');
         }
     }
 

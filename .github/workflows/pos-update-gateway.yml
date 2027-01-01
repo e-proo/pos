@@ -19,7 +19,7 @@ jobs:
     uses: ./.github/workflows/pos-private-release-route.yml
   isolated-gateway:
     needs: scope-route
-    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-') && !startsWith(needs.scope-route.outputs.profile, 'private-dev-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

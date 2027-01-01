@@ -947,7 +947,7 @@ class Sale extends Model
                 $snapshot     = $itemData['unit_snapshot'] ?? null;
                 if ($snapshot !== null) {
                     $salesItemsData += ItemUnitProfile::snapshotColumns($snapshot) + [
-                        'unit_factor'   => $snapshot['factor'], 'unit_fixed_price' => $snapshot['fixed_price'], 'unit_price_base' => $snapshot['price_base'] ?? null,
+                        'unit_factor'   => $snapshot['factor'], 'unit_fixed_price' => $snapshot['fixed_price'],
                         'base_quantity' => $baseQuantity, 'base_cost_price' => $itemData['base_cost_price'],
                     ];
                 }
@@ -956,6 +956,15 @@ class Sale extends Model
                 }
                 $builder = $this->db->table('sales_items');
                 if (!$builder->insert($salesItemsData)) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+
+                if (($snapshot['price_base'] ?? null) !== null && !$this->db->table('pos_sale_unit_price_anchors')->insert([
+                    'sale_id' => $saleId, 'item_id' => $itemData['item_id'], 'line' => $itemData['line'],
+                    'unit_price_base' => $snapshot['price_base'],
+                ])) {
                     $this->db->transRollback();
 
                     return NEW_ENTRY;
@@ -1437,9 +1446,9 @@ class Sale extends Model
             sales_items.item_id,
             sales_items.description,
             serialnumber,
-            line,
+            sales_items.line,
             quantity_purchased,
-            unit_label, unit_key, unit_base_code, unit_revision, unit_factor, unit_fixed_price, unit_price_base, base_quantity, base_cost_price,
+            unit_label, unit_key, unit_base_code, unit_revision, unit_factor, unit_fixed_price, unit_anchor.unit_price_base, base_quantity, base_cost_price,
             item_cost_price,
             item_unit_price,
             historical_return_net,
@@ -1455,11 +1464,12 @@ class Sale extends Model
             item_type,
             stock_type');
         $builder->join('items AS items', 'sales_items.item_id = items.item_id');
+        $builder->join('pos_sale_unit_price_anchors unit_anchor', 'unit_anchor.sale_id = sales_items.sale_id AND unit_anchor.item_id = sales_items.item_id AND unit_anchor.line = sales_items.line', 'left');
         $builder->where('sales_items.sale_id', $saleId);
 
         // Entry sequence (this will render kits in the expected sequence)
         if ($config['line_sequence'] == '0') {
-            $builder->orderBy('line', 'asc');
+            $builder->orderBy('sales_items.line', 'asc');
         }
         // Group by Stock Type (nonstock first - type 1, stock next - type 0)
         elseif ($config['line_sequence'] == '1') {
@@ -1477,7 +1487,7 @@ class Sale extends Model
         }
         // Group by entry sequence in descending sequence (the Standard)
         else {
-            $builder->orderBy('line', 'desc');
+            $builder->orderBy('sales_items.line', 'desc');
         }
 
         return $builder->get();

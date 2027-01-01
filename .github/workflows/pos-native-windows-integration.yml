@@ -93,7 +93,7 @@ jobs:
     uses: ./.github/workflows/pos-private-release-route.yml
   center-primitives:
     needs: scope-route
-    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-') && !startsWith(needs.scope-route.outputs.profile, 'private-dev-')) }}
     runs-on: windows-latest
     timeout-minutes: 5
     steps:

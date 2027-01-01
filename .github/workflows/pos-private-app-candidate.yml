@@ -20,6 +20,7 @@ jobs:
       static_tests: ${{ steps.plan.outputs.static_tests }}
       changed_paths: ${{ steps.plan.outputs.changed_paths }}
       base_commit: ${{ needs.scope-route.outputs.base_commit }}
+      profile: ${{ needs.scope-route.outputs.profile }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -82,8 +83,12 @@ jobs:
         env:
           BASE: ${{ needs.scope-plan.outputs.base_commit }}
           HEAD: ${{ github.sha }}
+          PROFILE: ${{ needs.scope-plan.outputs.profile }}
         run: |
-          php tools/acceptance/pos-private-fast-fixture.php verify "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
+          mode=verify
+          if [[ "$PROFILE" == private-app-schema ]]; then mode=verify-schema; fi
+          php tools/acceptance/pos-private-schema-pair-test.php
+          php tools/acceptance/pos-private-fast-fixture.php "$mode" "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
       - uses: actions/upload-artifact@v6
         with:
           name: pos-private-rehearsal-pair
@@ -162,7 +167,7 @@ jobs:
           node --input-type=module - <<'JS'
           import {execFileSync} from 'node:child_process';
           const tests=JSON.parse(process.env.TESTS);
-          if(!tests.length||tests.some(t=>!/^tests\/(?:Controllers|Models|Libraries)\/[A-Za-z0-9_]+Test\.php$/.test(t)&&t!=='tests/LanguageFilesTest.php'))throw Error('Invalid selected test suite');
+          if(!tests.length||tests.some(t=>!/^tests\/(?:Controllers|Models|Libraries)\/(?:[A-Za-z0-9_]+\/)*[A-Za-z0-9_]+Test\.php$/.test(t)&&t!=='tests/LanguageFilesTest.php'))throw Error('Invalid selected test suite');
           execFileSync('php',['vendor/bin/phpunit','--no-coverage','--log-junit','test-results/junit.xml',...tests],{stdio:'inherit',timeout:600000});
           JS
       - uses: actions/upload-artifact@v6
@@ -203,9 +208,12 @@ jobs:
         env:
           BASE: ${{ needs.scope-plan.outputs.base_commit }}
           HEAD: ${{ github.sha }}
+          PROFILE: ${{ needs.scope-plan.outputs.profile }}
         run: |
+          mode=verify
+          if [[ "$PROFILE" == private-app-schema ]]; then mode=verify-schema; fi
           python3 harness/tools/acceptance/pos-private-extract-artifact.py "$RUNNER_TEMP/pos-pair"
-          php harness/tools/acceptance/pos-private-fast-fixture.php verify "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
+          php harness/tools/acceptance/pos-private-fast-fixture.php "$mode" "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
           mkdir "$RUNNER_TEMP/pos-app-lab"
           unzip -q "$RUNNER_TEMP/pos-pair/candidate/release.zip" -d "$RUNNER_TEMP/pos-app-lab"
       - name: Install browser support for disposable local acceptance
@@ -239,12 +247,13 @@ jobs:
         env:
           BASE: ${{ needs.scope-plan.outputs.base_commit }}
           HEAD: ${{ github.sha }}
+          PROFILE: ${{ needs.scope-plan.outputs.profile }}
         run: |
           $ErrorActionPreference='Stop'
           $env:PYTHONUTF8=1;$env:PYTHONIOENCODING='utf-8'
           python ./tools/acceptance/pos-private-extract-artifact.py (Join-Path $env:RUNNER_TEMP 'pos-pair')
           if($LASTEXITCODE -ne 0){throw 'Artifact extraction failed'}
-          & ./tools/acceptance/pos-private-fast-apply.ps1 -Base (Join-Path $env:RUNNER_TEMP 'pos-pair\base') -Candidate (Join-Path $env:RUNNER_TEMP 'pos-pair\candidate') -BaseCommit $env:BASE -HeadCommit $env:HEAD
+          & ./tools/acceptance/pos-private-fast-apply.ps1 -Base (Join-Path $env:RUNNER_TEMP 'pos-pair\base') -Candidate (Join-Path $env:RUNNER_TEMP 'pos-pair\candidate') -BaseCommit $env:BASE -HeadCommit $env:HEAD -SchemaMigration:($env:PROFILE -ceq 'private-app-schema')
       - uses: actions/upload-artifact@v6
         with:
           name: pos-private-rehearsal-fast-proof

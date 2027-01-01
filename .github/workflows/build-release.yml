@@ -196,7 +196,7 @@ jobs:
     name: Validate Docker Image (no registry publication)
     runs-on: ubuntu-22.04
     needs: [build, scope-route]
-    if: ${{ always() && needs.build.result == 'success' && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    if: ${{ always() && needs.build.result == 'success' && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-') && !startsWith(needs.scope-route.outputs.profile, 'private-dev-')) }}
 
     steps:
       - name: Download build context

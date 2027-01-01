@@ -14,6 +14,17 @@ test('native proof binds exact base/candidate and all actual protected outcomes'
  assert.throws(()=>validatePrivateProof({...proof,runtime:{...scope.runtime,vc:'14.52.37024.0'}},scope,old,next),/VC runtime/);
  assert.throws(()=>validatePrivateProof(proof,scope,old,{...next,schema:old.schema+1}),/schema/);
 });
+test('reviewed schema pair requires positive migration, rollback and old DB proof',()=>{
+ const schemaScope={...scope,profile:'private-app-schema',schema_migrations:[{path:'app/Database/Migrations/20270101153000_ItemUnitRelativePrices.php',sha256:hash},{path:'app/Database/Migrations/20270101160700_ItemUnitAnchorTables.php',sha256:hash}]};
+ const candidate={...next,schema:20270101160700};
+ const {schema,no_migration,...other}=proof;
+ const schemaProof={...other,state:'private_schema_application_lab_passed_not_release_authority',schema_from:old.schema,schema_to:candidate.schema,schema_migrations:schemaScope.schema_migrations,migration_executed:true,old_database_unchanged:true,precommit_rollback_verified:true};
+ assert.equal(validatePrivateProof(schemaProof,schemaScope,old,candidate).schema_to,candidate.schema);
+ for(const k of ['migration_executed','old_database_unchanged','precommit_rollback_verified','backup_verified','protected_tables_verified']) assert.throws(()=>validatePrivateProof({...schemaProof,[k]:false},schemaScope,old,candidate),/protection missing/);
+ assert.throws(()=>validatePrivateProof({...schemaProof,schema_to:old.schema},schemaScope,old,candidate),/schema/);
+ assert.throws(()=>validatePrivateProof({...schemaProof,no_migration:true},schemaScope,old,candidate),/schema/);
+ assert.throws(()=>validatePrivateProof(proof,schemaScope,old,candidate),/proof/);
+});
 const time=1798800000;
 function provider({run={},jobs=undefined,artifacts=undefined}={}){
  const names=[...scope.required_jobs,...scope.browser_tests.map(p=>'browser-regression ('+p+')')];

@@ -87,7 +87,7 @@ jobs:
     uses: ./.github/workflows/pos-private-release-route.yml
   package-and-journal:
     needs: scope-route
-    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-') && !startsWith(needs.scope-route.outputs.profile, 'private-dev-')) }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-24.04]

@@ -33,7 +33,7 @@ jobs:
     uses: ./.github/workflows/pos-private-release-route.yml
   test:
     needs: scope-route
-    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-') && !startsWith(needs.scope-route.outputs.profile, 'private-dev-')) }}
     name: PHP ${{ matrix.php-version }} / ${{ matrix.db-image }} Tests
     runs-on: ubuntu-latest
 

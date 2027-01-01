@@ -52,7 +52,7 @@ function fixtureRootReference(string $dir, string $commit): string
     return $normalized;
 }
 
-function fixturePair(string $base, string $candidate, string $baseCommit, string $headCommit): array
+function fixturePair(string $base, string $candidate, string $baseCommit, string $headCommit, bool $schemaMigration = false): array
 {
     $old = fixtureManifest($base, $baseCommit);
     $new = fixtureManifest($candidate, $headCommit);
@@ -62,20 +62,45 @@ function fixturePair(string $base, string $candidate, string $baseCommit, string
         fixtureRequire(isset($old['files'][$path], $new['files'][$path]), 'Required protected file missing.');
     }
     $schema = 0;
+    $targetSchema = 0;
+    $policy = [];
+    $additions = [];
+    if ($schemaMigration) {
+        $contract = json_decode(file_get_contents(dirname(__DIR__) . '/deployment/pos-private-app-scope-policy.json'), true, flags: JSON_THROW_ON_ERROR);
+        $policy = $contract['schema_migrations'] ?? [];
+        fixtureRequire(is_array($policy) && count($policy) > 0, 'Missing reviewed schema migration policy.');
+    }
     foreach (array_unique(array_merge(array_keys($old['files']), array_keys($new['files']))) as $path) {
         if (in_array($path, $required, true) || str_starts_with($path, 'app/Config/') || str_starts_with($path, 'app/Database/') || str_starts_with($path, 'vendor/')) {
             if ($path === 'vendor/composer/installed.php' && ($old['files'][$path] ?? null) !== ($new['files'][$path] ?? null)) {
                 fixtureRequire(fixtureRootReference($base, $baseCommit) === fixtureRootReference($candidate, $headCommit), 'Dependency metadata changed beyond exact application root reference.');
+            } elseif ($schemaMigration && !isset($old['files'][$path]) && isset($new['files'][$path], $policy[$path])
+                && preg_match('~\Aapp/Database/Migrations/\d{14}_[A-Za-z0-9_]+\.php\z~D', $path)) {
+                $digest = $policy[$path]['sha256'] ?? null;
+                fixtureRequire(is_string($digest) && preg_match('/\A[a-f0-9]{64}\z/D', $digest) === 1
+                    && $new['files'][$path]['sha256'] === $digest, 'Added migration differs from reviewed bytes: ' . $path);
+                $additions[] = ['path' => $path, 'sha256' => $digest];
             } else {
                 fixtureRequire(($old['files'][$path] ?? null) === ($new['files'][$path] ?? null), 'Protected application contract differs: ' . $path);
             }
         }
         if (preg_match('~\Aapp/Database/Migrations/(\d{14})_~D', $path, $match)) {
-            $schema = max($schema, (int) $match[1]);
+            if (isset($old['files'][$path])) $schema = max($schema, (int) $match[1]);
+            if (isset($new['files'][$path])) $targetSchema = max($targetSchema, (int) $match[1]);
         }
     }
     fixtureRequire($schema > 0, 'Missing source migration identity.');
-    return ['base' => $old, 'candidate' => $new, 'schema' => $schema];
+    if ($schemaMigration) {
+        fixtureRequire(count($additions) > 0 && $targetSchema > $schema, 'Schema migration does not advance reviewed prior schema.');
+        foreach ($additions as $addition) {
+            $stamp = (int) substr($addition['path'], strlen('app/Database/Migrations/'), 14);
+            fixtureRequire($stamp > $schema, 'Added migration does not follow installed schema.');
+        }
+        usort($additions, static fn(array $a, array $b): int => strcmp($a['path'], $b['path']));
+    } else {
+        fixtureRequire($schema === $targetSchema, 'Fast update changes schema.');
+    }
+    return ['base' => $old, 'candidate' => $new, 'schema' => $schema, 'schema_to' => $targetSchema, 'schema_migrations' => $additions];
 }
 
 // Test key material is generated in memory; never load owner or provider keys.
@@ -111,14 +136,20 @@ function fixtureWindowsLab(string $lab): void
 }
 
 [$script, $mode, $base, $candidate, $baseCommit, $headCommit] = array_pad($argv, 6, '');
+$schemaMigration = str_ends_with($mode, '-schema');
+if ($schemaMigration) $mode = substr($mode, 0, -7);
 fixtureRequire(in_array($mode, ['verify', 'stage-base', 'stage-update'], true), 'Invalid lab fixture request.');
-$pair = fixturePair($base, $candidate, $baseCommit, $headCommit);
+$pair = fixturePair($base, $candidate, $baseCommit, $headCommit, $schemaMigration);
 $old = $pair['base']; $new = $pair['candidate'];
 $result = ['state' => 'private_fast_pair_verified_not_release_authority', 'prior_commit' => $old['commit'], 'candidate_commit' => $new['commit'],
     'prior_sequence' => $old['sequence'], 'candidate_sequence' => $new['sequence'], 'schema' => $pair['schema'],
     'prior_archive_sha256' => $old['archive_sha256'], 'candidate_archive_sha256' => $new['archive_sha256'],
     'prior_manifest_sha256' => fixtureHash($base . '/manifest.json'), 'candidate_manifest_sha256' => fixtureHash($candidate . '/manifest.json'),
     'protected_contract_unchanged' => true];
+if ($schemaMigration) {
+    $result['state'] = 'private_schema_pair_verified_not_release_authority';
+    $result += ['schema_from' => $pair['schema'], 'schema_to' => $pair['schema_to'], 'schema_migrations' => $pair['schema_migrations']];
+}
 if ($mode === 'verify') {
     fixtureRequire($argc === 6, 'Unexpected verify arguments.');
     echo json_encode($result, JSON_THROW_ON_ERROR), PHP_EOL;
@@ -178,10 +209,10 @@ $approval = ['format' => 1, 'source_commit' => $headCommit, 'archive_sha256' => 
     'file_manifest_sha256' => fixtureHash($candidate . '/manifest.json'), 'build_evidence_sha256' => fixtureHash($candidate . '/build-evidence.json'),
     'sbom_sha256' => fixtureHash($candidate . '/sbom.cdx.json'), 'domain' => 'beta', 'root_version' => 1,
     'issued_at' => $now - 30, 'expires_at' => $now + 3600, 'visibility' => 'private',
-    'notes' => 'Disposable fast-apply fixture; NEVER publisher evidence or production approval.',
+    'notes' => 'Disposable exact-application fixture; NEVER publisher evidence or production approval.',
     'compatibility' => ['platform' => 'windows', 'architecture' => 'x64', 'manager_min' => '1.0.0', 'manager_max' => '1.0.0',
         'runtime_min' => $rt, 'runtime_max' => $rt, 'schema_from_min' => $pair['schema'], 'schema_from_max' => $pair['schema'],
-        'schema_to' => $pair['schema'], 'migration' => 'none', 'from_sequence_min' => $old['sequence'], 'from_sequence_max' => $old['sequence']]];
+        'schema_to' => $pair['schema_to'], 'migration' => $schemaMigration ? 'schema' : 'none', 'from_sequence_min' => $old['sequence'], 'from_sequence_max' => $old['sequence']]];
 $approvalPath = $lab . '/fixture-approval.json';
 fixturePut($approvalPath, PosUpdateTrust::canonical($approval));
 $package = PosApplicationPackage::compose($candidate, $approvalPath);

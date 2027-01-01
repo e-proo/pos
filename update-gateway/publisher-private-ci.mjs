@@ -14,21 +14,28 @@ const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
 const same=(a,b)=>canonical(a)===canonical(b);
 
 export function validatePrivateProof(proof,scope,base,candidate){
-  requireThat(proof?.format===1&&proof.state==='private_fast_application_lab_passed_not_release_authority'&&proof.release_authorized===false,'Missing native application proof');
+  const schemaMode=scope.profile==='private-app-schema';
+  const expectedState=schemaMode?'private_schema_application_lab_passed_not_release_authority':'private_fast_application_lab_passed_not_release_authority';
+  requireThat(proof?.format===1&&proof.state===expectedState&&proof.release_authorized===false,'Missing native application proof');
   requireThat(proof.base_commit===scope.base&&proof.head_commit===scope.head,'Native proof source differs');
   for(const [name,artifact] of [['prior',base],['candidate',candidate]]){
     for(const key of ['archive_sha256','manifest_sha256']){
       requireThat(hex(artifact[key])&&proof[name+'_'+key]===artifact[key],'Native proof package differs');
     }
   }
-  requireThat(positive(base.sequence)&&candidate.sequence===base.sequence+1&&positive(base.schema)&&candidate.schema===base.schema&&proof.schema===base.schema,'Native proof schema or sequence differs');
+  requireThat(positive(base.sequence)&&candidate.sequence===base.sequence+1&&positive(base.schema),'Native proof schema or sequence differs');
+  if(schemaMode){
+    const versions=scope.schema_migrations?.map(m=>Number(/^app\/Database\/Migrations\/(\d{14})_/.exec(m.path)?.[1]));
+    requireThat(versions?.length>0&&versions.every(v=>Number.isSafeInteger(v)&&v>base.schema)&&candidate.schema===Math.max(...versions)&&proof.schema_from===base.schema&&proof.schema_to===candidate.schema&&same(proof.schema_migrations,scope.schema_migrations)&&!('no_migration' in proof),'Native proof schema or sequence differs');
+  }else requireThat(candidate.schema===base.schema&&proof.schema===base.schema&&!('migration_executed' in proof),'Native proof schema or sequence differs');
   const rt=proof.runtime,expected=scope.runtime;
   requireThat(rt&&rt.apache===expected.apache&&rt.php===expected.php&&rt.mariadb===expected.mariadb&&typeof rt.vc==='string'&&/^\d+\.\d+\.\d+\.\d+$/.test(rt.vc),'Native proof runtime differs');
   const vc=rt.vc.split('.').map(Number),min=expected.vc.split('.').map(Number);
   const compared=vc.findIndex((a,i)=>a!==min[i]);
   requireThat(compared===-1||vc[compared]>min[compared],'Native VC runtime below accepted minimum');
-  for(const key of ['open_shift_refused','backup_verified','no_migration','protected_tables_verified','runtime_unchanged','post_update_sale_and_stock_verified'])requireThat(proof[key]===true,'Native protection missing: '+key);
-  return {base_commit:proof.base_commit,head_commit:proof.head_commit,prior_archive_sha256:proof.prior_archive_sha256,candidate_archive_sha256:proof.candidate_archive_sha256,prior_manifest_sha256:proof.prior_manifest_sha256,candidate_manifest_sha256:proof.candidate_manifest_sha256,schema:proof.schema,runtime:rt,open_shift_refused:true,backup_verified:true,no_migration:true,protected_tables_verified:true,runtime_unchanged:true,post_update_sale_and_stock_verified:true};
+  const keys=['open_shift_refused','backup_verified','protected_tables_verified','runtime_unchanged','post_update_sale_and_stock_verified',...(schemaMode?['migration_executed','old_database_unchanged','precommit_rollback_verified']:['no_migration'])];
+  for(const key of keys)requireThat(proof[key]===true,'Native protection missing: '+key);
+  return {base_commit:proof.base_commit,head_commit:proof.head_commit,prior_archive_sha256:proof.prior_archive_sha256,candidate_archive_sha256:proof.candidate_archive_sha256,prior_manifest_sha256:proof.prior_manifest_sha256,candidate_manifest_sha256:proof.candidate_manifest_sha256,...(schemaMode?{schema_from:proof.schema_from,schema_to:proof.schema_to,schema_migrations:proof.schema_migrations}:{schema:proof.schema}),runtime:rt,...Object.fromEntries(keys.map(k=>[k,true]))};
 }
 export async function verifyScopedJobs(provider,scope,{harnessCommit,harnessBranch},now=Math.floor(Date.now()/1000)){
   requireThat(hex(harnessCommit,40)&&typeof harnessBranch==='string'&&/^pos\/(?:development|fast-rehearsal-[0-9]+)$/.test(harnessBranch),'Unreviewed rehearsal identity');

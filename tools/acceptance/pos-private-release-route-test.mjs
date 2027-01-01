@@ -17,6 +17,9 @@ test('only exact marker push comparing whole reviewed baseline may select privat
   mark({format:1,version:'1.0.0',nonce:'a'.repeat(32),sequence:1});
   writeFileSync(join(d,'app/Views/items/form.php'),'one');const base=commit('base');
   writeFileSync(join(d,'app/Views/items/form.php'),'two');const before=commit('view only');
+  const dev=await selectReleaseRoute({cwd:d,repository:'e-proo/pos',ref:'refs/heads/pos/development',event:'push',before:base,head:before,provider:{runs:async()=>{throw Error('No build required for development')}}});
+  assert.equal(dev.profile,'private-dev-presentation');
+  assert.equal(dev.release_authorized,false);
   const m={format:2,base_commit:base,base_artifact_sha256:hash,version:'1.0.1',nonce:'b'.repeat(32),sequence:2};
   mark(m);const head=commit('exact private marker');
   const run={path:'.github/workflows/build-release.yml',head_sha:base,head_branch:'pos/development',head_repository:{full_name:'e-proo/pos'},event:'push',id:7,run_attempt:1,status:'completed',conclusion:'success'};

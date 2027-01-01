@@ -6,18 +6,16 @@
     "register": {
       "php": [
         "tests/Controllers/SalesControllerTest.php",
-        "tests/Controllers/CustomersCsvImportTest.php",
         "tests/Models/SaleTest.php",
-        "tests/Models/CustomerCollectionTest.php",
         "tests/Libraries/SaleTenderPolicyTest.php",
         "tests/Libraries/Sale_libPaymentTest.php",
-        "tests/Libraries/SaleSourceCostTest.php"
+        "tests/Libraries/SaleSourceCostTest.php",
+        "tests/LanguageFilesTest.php"
       ],
       "browser": [
         "tools/acceptance/pos-sales-workspace-browser.py",
         "tools/acceptance/pos-sales-mode-browser.py",
-        "tools/acceptance/pos-linked-return-browser.py",
-        "tools/acceptance/pos-customer-financial-exceptions.py"
+        "tools/acceptance/pos-linked-return-browser.py"
       ]
     },
     "inventory": {
@@ -30,30 +28,15 @@
         "tests/Models/ItemBulkUpdateTest.php",
         "tests/Models/ItemQuantityTest.php",
         "tests/Models/ItemUnitProfileTest.php",
+        "tests/Models/ItemUnitAnchorMigrationTest.php",
         "tests/Models/ReceivingTest.php",
-        "tests/Models/FxRetailTest.php",
-        "tests/Models/SupplierPayableTest.php",
         "tests/Libraries/ItemUnitMathTest.php",
-        "tests/Libraries/PurchaseFxTest.php",
-        "tests/Libraries/Barcode_libTest.php"
+        "tests/Libraries/Barcode_libTest.php",
+        "tests/LanguageFilesTest.php"
       ],
       "browser": [
         "tools/acceptance/pos-item-units.py",
         "tools/acceptance/pos-purchase-preview-browser.py"
-      ]
-    },
-    "shared_ui": {
-      "php": [
-        "tests/Controllers/EmployeesControllerTest.php",
-        "tests/Controllers/LoginTest.php",
-        "tests/Controllers/SalesControllerTest.php",
-        "tests/Controllers/ItemsControllerTest.php",
-        "tests/Controllers/NoAccessControllerTest.php",
-        "tests/LanguageFilesTest.php"
-      ],
-      "browser": [
-        "tools/acceptance/pos-app-header-browser.py",
-        "tools/acceptance/pos-form-system-browser.py"
       ]
     },
     "item_import": {
@@ -70,14 +53,74 @@
         "tools/acceptance/pos-item-import-custom-browser.py"
       ]
     },
+    "fx": {
+      "php": [
+        "tests/Models/FxRetailTest.php",
+        "tests/Models/PurchaseFxRateTest.php",
+        "tests/Models/ItemUnitProfileTest.php",
+        "tests/Libraries/ItemUnitMathTest.php",
+        "tests/Libraries/FxRetailMathTest.php",
+        "tests/Libraries/PurchaseFxTest.php",
+        "tests/Libraries/SaleSourceCostTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-fx-auto-tracking.py",
+        "tools/acceptance/pos-fx-proposal-layout-browser.py",
+        "tools/acceptance/pos-package-currency-repricing-browser.py"
+      ]
+    },
+    "customer_debts": {
+      "php": [
+        "tests/Controllers/CustomersCsvImportTest.php",
+        "tests/Models/CustomerCollectionTest.php",
+        "tests/Libraries/ReceivableDueDateTest.php",
+        "tests/Models/SaleTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-customer-financial-exceptions.py",
+        "tools/acceptance/pos-opening-debt-browser.py",
+        "tools/acceptance/pos-44-customer-journeys.py"
+      ]
+    },
+    "supplier_payables": {
+      "php": [
+        "tests/Models/SupplierPayableTest.php",
+        "tests/Controllers/CashupControllerTest.php",
+        "tests/Models/PurchaseFxRateTest.php",
+        "tests/Libraries/PurchaseFxTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-34-payables.py",
+        "tools/acceptance/pos-cash-shifts.py"
+      ]
+    },
     "reporting": {
       "php": [
         "tests/Controllers/ReportsControllerTest.php",
         "tests/Libraries/ReportWorkspaceTest.php",
-        "tests/Models/SaleTest.php"
+        "tests/Models/Reports/Inventory_summaryTest.php",
+        "tests/Models/Reports/Inventory_lowTest.php",
+        "tests/Models/SaleTest.php",
+        "tests/LanguageFilesTest.php"
       ],
       "browser": [
-        "tools/acceptance/pos-reports-workspace-browser.py"
+        "tools/acceptance/pos-reports-workspace-browser.py",
+        "tools/acceptance/pos-inventory-currency-browser.py"
+      ]
+    },
+    "shared_ui": {
+      "php": [
+        "tests/Controllers/EmployeesControllerTest.php",
+        "tests/Controllers/LoginTest.php",
+        "tests/Controllers/NoAccessControllerTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-app-header-browser.py",
+        "tools/acceptance/pos-form-system-browser.py"
       ]
     }
   },
@@ -86,6 +129,13 @@
       "pattern": "^app\\/Helpers\\/importfile_helper\\.php$",
       "groups": [
         "item_import"
+      ]
+    },
+    {
+      "pattern": "^app\\/Helpers\\/tabular_helper\\.php$",
+      "groups": [
+        "reporting",
+        "shared_ui"
       ]
     },
     {
@@ -110,28 +160,202 @@
       "pattern": "^app\\/Controllers\\/Sales\\.php$",
       "groups": [
         "register",
-        "inventory"
+        "inventory",
+        "customer_debts",
+        "reporting"
       ]
     },
     {
-      "pattern": "^app\\/Controllers\\/(?:Items|Item_kits|Receivings)\\.php$",
+      "pattern": "^app\\/Controllers\\/Items\\.php$",
+      "groups": [
+        "register",
+        "inventory",
+        "item_import",
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Controllers\\/Item_kits\\.php$",
       "groups": [
         "register",
         "inventory"
       ]
     },
     {
-      "pattern": "^app\\/Models\\/(?:Item|ItemUnitProfile|Item_quantity|Sale|Receiving)\\.php$",
+      "pattern": "^app\\/Controllers\\/Receivings\\.php$",
+      "groups": [
+        "inventory",
+        "fx",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/(?:Item|ItemUnitProfile)\\.php$",
+      "groups": [
+        "register",
+        "inventory",
+        "item_import",
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/Item_quantity\\.php$",
       "groups": [
         "register",
         "inventory"
       ]
     },
     {
-      "pattern": "^app\\/Libraries\\/(?:ItemUnitMath|SaleSourceCost|Token_lib|Barcode_lib|Sale_lib|Receiving_lib)\\.php$",
+      "pattern": "^app\\/Models\\/Sale\\.php$",
+      "groups": [
+        "register",
+        "inventory",
+        "customer_debts",
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/(?:Receiving|PurchaseCurrencyInvoice)\\.php$",
+      "groups": [
+        "inventory",
+        "fx",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/ItemUnitMath\\.php$",
+      "groups": [
+        "register",
+        "inventory",
+        "item_import",
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/(?:Barcode_lib|Token_lib)\\.php$",
       "groups": [
         "register",
         "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/(?:Sale_lib|SaleTenderPolicy|Linked_sale_return)\\.php$",
+      "groups": [
+        "register",
+        "inventory",
+        "customer_debts",
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/SaleSourceCost\\.php$",
+      "groups": [
+        "register",
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/Receiving_lib\\.php$",
+      "groups": [
+        "inventory",
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/FxRetail\\.php$",
+      "groups": [
+        "fx",
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/(?:Controllers\\/(?:Fx_retail|Purchase_fx)|Libraries\\/(?:FxRetailMath|PurchaseFx))\\.php$",
+      "groups": [
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/PurchaseFxRate\\.php$",
+      "groups": [
+        "fx",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Controllers\\/(?:Customers|Collections|Opening_balances)\\.php$",
+      "groups": [
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/Customer\\.php$",
+      "groups": [
+        "customer_debts",
+        "register"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/Customer_(?:activity|collection|collection_followup|opening_balance|receivable|receivable_due_change|rewards)\\.php$",
+      "groups": [
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/(?:CollectionFollowupInput|ReceivableDueDate|CustomerActivityReport|CustomerStatement(?:Export|Flat|Print))\\.php$",
+      "groups": [
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^app\\/Controllers\\/(?:Supplier_payables|Suppliers)\\.php$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/(?:SupplierPayable|Supplier)\\.php$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/(?:Controllers\\/(?:Cash_drawers|Cashups)|Models\\/(?:CashDrawer|Cashup))\\.php$",
+      "groups": [
+        "register",
+        "customer_debts",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Controllers\\/Reports\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/Reports\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/(?:Controllers\\/Purchase_supplier_reports|Models\\/PurchaseSupplierReport)\\.php$",
+      "groups": [
+        "reporting",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/ReportWorkspace\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/GridDocument\\.php$",
+      "groups": [
+        "reporting",
+        "shared_ui"
       ]
     },
     {
@@ -147,7 +371,32 @@
       ]
     },
     {
-      "pattern": "^app\\/Views\\/(?:items\\/(?!form_csv_import\\.php$)|receivings\\/)[A-Za-z0-9_/-]+\\.php$",
+      "pattern": "^app\\/Views\\/items\\/(?!form_csv_import\\.php$)[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/receivings\\/(?:supplier_payables|supplier_payable_invoice|supplier_payment_voucher)\\.php$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/receivings\\/(?:fx_retail|fx_retail_nav|purchase_fx|fx_cost_dialog|purchase_inline_cost)\\.php$",
+      "groups": [
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/receivings\\/purchase_supplier_reports\\.php$",
+      "groups": [
+        "reporting",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/receivings\\/(?!(?:supplier_payables|supplier_payable_invoice|supplier_payment_voucher|fx_retail|fx_retail_nav|purchase_fx|fx_cost_dialog|purchase_inline_cost|purchase_supplier_reports)\\.php$)[A-Za-z0-9_/-]+\\.php$",
       "groups": [
         "inventory"
       ]
@@ -155,7 +404,13 @@
     {
       "pattern": "^app\\/Views\\/customers\\/[A-Za-z0-9_/-]+\\.php$",
       "groups": [
-        "register"
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/suppliers\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "supplier_payables"
       ]
     },
     {
@@ -168,6 +423,19 @@
       "pattern": "^app\\/Views\\/partial\\/(?:pos_app_header|header|pos_modern_navigation|footer)\\.php$",
       "groups": [
         "shared_ui"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/partial\\/visibility_js\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/people\\/manage\\.php$",
+      "groups": [
+        "shared_ui",
+        "customer_debts"
       ]
     },
     {
@@ -190,21 +458,66 @@
       ]
     },
     {
+      "pattern": "^public\\/js\\/pos-supplier-payment\\.js$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^public\\/js\\/pos-reports-workspace\\.js$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
       "pattern": "^public\\/css\\/pos-(?:app-header|form-adoption|form|modern|rtl|tables|workspace|people|employee-permissions)\\.css$",
       "groups": [
         "shared_ui"
       ]
     },
     {
-      "pattern": "^public\\/css\\/pos-(?:mobile-sales|cash-drawers|mobile-customers|customer-statement)\\.css$",
+      "pattern": "^public\\/css\\/pos-mobile-sales\\.css$",
       "groups": [
         "register"
       ]
     },
     {
-      "pattern": "^public\\/css\\/pos-(?:item-units|modern-stock|receiving|fx-cost-dialog|supplier-reports)\\.css$",
+      "pattern": "^public\\/css\\/pos-(?:mobile-customers|customer-statement|opening-balances)\\.css$",
+      "groups": [
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-cash-drawers\\.css$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-(?:item-units|modern-stock)\\.css$",
       "groups": [
         "inventory"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-receiving\\.css$",
+      "groups": [
+        "inventory",
+        "fx",
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-fx-cost-dialog\\.css$",
+      "groups": [
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-supplier-reports\\.css$",
+      "groups": [
+        "reporting",
+        "supplier_payables"
       ]
     },
     {
@@ -214,7 +527,43 @@
       ]
     },
     {
-      "pattern": "^app\\/Language\\/(?:ar-EG|ar-LB|en)\\/(?:ItemUnits|SalesWorkspace|Items|Sales|Customers|Receivings|FormDesign|Reports)\\.php$",
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:ItemUnits|Items|Receivings)\\.php$",
+      "groups": [
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:SalesWorkspace|Sales)\\.php$",
+      "groups": [
+        "register"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:Customers|OpeningBalances|Collections|ReceivableStatement|CollectionCorrections|AccountPayment)\\.php$",
+      "groups": [
+        "customer_debts"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:FxRetail|PurchaseFx)\\.php$",
+      "groups": [
+        "fx"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:SupplierPayables|CashDrawers)\\.php$",
+      "groups": [
+        "supplier_payables"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/(?:Reports|PurchaseSupplierReports)\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/FormDesign\\.php$",
       "groups": [
         "shared_ui"
       ]
@@ -223,26 +572,18 @@
   "protected_pattern": "^(?:app\\/(?:Config|Database|Filters|Commands|Events|Hooks)\\/|app\\/(?:Controllers|Models|Libraries)\\/.*(?:Auth|Security|Employee|Permission|Session|Csrf|TokenStore)|tools\\/deployment\\/|update-gateway\\/|\\.github\\/|\\.agents\\/|composer\\.(?:json|lock)$|package(?:-lock)?\\.json$|gulpfile\\.js$|spark$|\\.env|public\\/(?:index\\.php|\\.htaccess|resources\\/))",
   "protected_flags": "i",
   "overlay_rules": [
-    "^\\.github\\/workflows\\/(?:pos-private-release-route|pos-private-app-candidate|phpunit|main|php-linter|pos-windows-deployment|pos-native-windows-integration|pos-update-gateway|build-release)\\.yml$",
-    "^tools\\/acceptance\\/pos-private-(?:app-scope(?:-test)?\\.mjs|artifacts(?:-test)?\\.mjs|release-route(?:-test)?\\.mjs|review-evidence-test\\.mjs|review-policy-test\\.php|signed-review-test\\.php|provider-test\\.mjs|prior-review-test\\.mjs|browser-lab\\.sh|extract-artifact\\.py|fast-apply\\.ps1|fast-fixture\\.php|fast-ui\\.py)$",
+    "^\\.github\\/workflows\\/(?:pos-private-release-route|pos-private-app-candidate|pos-development-focused|phpunit|main|php-linter|pos-windows-deployment|pos-native-windows-integration|pos-update-gateway|build-release)\\.yml$",
+    "^tools\\/acceptance\\/pos-private-(?:app-scope(?:-test)?\\.mjs|artifacts(?:-test)?\\.mjs|release-route(?:-test)?\\.mjs|review-evidence-test\\.mjs|review-policy-test\\.php|schema-pair-test\\.php|signed-review-test\\.php|provider-test\\.mjs|prior-review-test\\.mjs|browser-lab\\.sh|extract-artifact\\.py|fast-apply\\.ps1|fast-fixture\\.php|fast-ui\\.py)$",
     "^tools\\/deployment\\/(?:PosPrivateAppReview\\.php|PosPublisherReview\\.php|pos-private-app-scope-policy\\.json|pos-private-proof-artifact\\.php|pos-private-package-artifact\\.php|pos-candidate-request\\.mjs)$",
     "^tools\\/publisher-v2\\/[A-Za-z0-9_.-]+\\.(?:ps1|psm1|mjs|txt)$",
     "^update-gateway\\/publisher-private-ci\\.mjs$",
-    "^docs\\/POS-85-PRIVATE-FAST-RELEASE\\.md$"
+    "^docs\\/(?:POS-85-PRIVATE-FAST-RELEASE|POS-95-SCOPED-TESTING)\\.md$"
   ],
   "static_tests": {
     "tests/Controllers/SalesControllerTest.php": [
-      "register",
-      "shared_ui"
-    ],
-    "tests/Controllers/CustomersCsvImportTest.php": [
       "register"
     ],
     "tests/Models/SaleTest.php": [
-      "register",
-      "reporting"
-    ],
-    "tests/Models/CustomerCollectionTest.php": [
       "register"
     ],
     "tests/Libraries/SaleTenderPolicyTest.php": [
@@ -254,6 +595,9 @@
     "tests/Libraries/SaleSourceCostTest.php": [
       "register"
     ],
+    "tests/LanguageFilesTest.php": [
+      "shared_ui"
+    ],
     "tools/acceptance/pos-sales-workspace-browser.py": [
       "register"
     ],
@@ -263,13 +607,8 @@
     "tools/acceptance/pos-linked-return-browser.py": [
       "register"
     ],
-    "tools/acceptance/pos-customer-financial-exceptions.py": [
-      "register"
-    ],
     "tests/Controllers/ItemsControllerTest.php": [
-      "inventory",
-      "shared_ui",
-      "item_import"
+      "inventory"
     ],
     "tests/Controllers/ItemKitsControllerTest.php": [
       "inventory"
@@ -290,24 +629,15 @@
       "inventory"
     ],
     "tests/Models/ItemUnitProfileTest.php": [
-      "inventory",
-      "item_import"
+      "inventory"
+    ],
+    "tests/Models/ItemUnitAnchorMigrationTest.php": [
+      "inventory"
     ],
     "tests/Models/ReceivingTest.php": [
       "inventory"
     ],
-    "tests/Models/FxRetailTest.php": [
-      "inventory",
-      "item_import"
-    ],
-    "tests/Models/SupplierPayableTest.php": [
-      "inventory"
-    ],
     "tests/Libraries/ItemUnitMathTest.php": [
-      "inventory",
-      "item_import"
-    ],
-    "tests/Libraries/PurchaseFxTest.php": [
       "inventory"
     ],
     "tests/Libraries/Barcode_libTest.php": [
@@ -319,6 +649,84 @@
     "tools/acceptance/pos-purchase-preview-browser.py": [
       "inventory"
     ],
+    "tests/Libraries/ItemImportProfileTest.php": [
+      "item_import"
+    ],
+    "tests/Models/FxRetailTest.php": [
+      "item_import"
+    ],
+    "tools/acceptance/pos-item-import-browser.py": [
+      "item_import"
+    ],
+    "tools/acceptance/pos-item-import-custom-browser.py": [
+      "item_import"
+    ],
+    "tests/Models/PurchaseFxRateTest.php": [
+      "fx"
+    ],
+    "tests/Libraries/FxRetailMathTest.php": [
+      "fx"
+    ],
+    "tests/Libraries/PurchaseFxTest.php": [
+      "fx"
+    ],
+    "tools/acceptance/pos-fx-auto-tracking.py": [
+      "fx"
+    ],
+    "tools/acceptance/pos-fx-proposal-layout-browser.py": [
+      "fx"
+    ],
+    "tools/acceptance/pos-package-currency-repricing-browser.py": [
+      "fx"
+    ],
+    "tests/Controllers/CustomersCsvImportTest.php": [
+      "customer_debts"
+    ],
+    "tests/Models/CustomerCollectionTest.php": [
+      "customer_debts"
+    ],
+    "tests/Libraries/ReceivableDueDateTest.php": [
+      "customer_debts"
+    ],
+    "tools/acceptance/pos-customer-financial-exceptions.py": [
+      "customer_debts"
+    ],
+    "tools/acceptance/pos-opening-debt-browser.py": [
+      "customer_debts"
+    ],
+    "tools/acceptance/pos-44-customer-journeys.py": [
+      "customer_debts"
+    ],
+    "tests/Models/SupplierPayableTest.php": [
+      "supplier_payables"
+    ],
+    "tests/Controllers/CashupControllerTest.php": [
+      "supplier_payables"
+    ],
+    "tools/acceptance/pos-34-payables.py": [
+      "supplier_payables"
+    ],
+    "tools/acceptance/pos-cash-shifts.py": [
+      "supplier_payables"
+    ],
+    "tests/Controllers/ReportsControllerTest.php": [
+      "reporting"
+    ],
+    "tests/Libraries/ReportWorkspaceTest.php": [
+      "reporting"
+    ],
+    "tests/Models/Reports/Inventory_summaryTest.php": [
+      "reporting"
+    ],
+    "tests/Models/Reports/Inventory_lowTest.php": [
+      "reporting"
+    ],
+    "tools/acceptance/pos-reports-workspace-browser.py": [
+      "reporting"
+    ],
+    "tools/acceptance/pos-inventory-currency-browser.py": [
+      "reporting"
+    ],
     "tests/Controllers/EmployeesControllerTest.php": [
       "shared_ui"
     ],
@@ -328,33 +736,11 @@
     "tests/Controllers/NoAccessControllerTest.php": [
       "shared_ui"
     ],
-    "tests/LanguageFilesTest.php": [
-      "shared_ui",
-      "item_import"
-    ],
     "tools/acceptance/pos-app-header-browser.py": [
       "shared_ui"
     ],
     "tools/acceptance/pos-form-system-browser.py": [
       "shared_ui"
-    ],
-    "tests/Libraries/ItemImportProfileTest.php": [
-      "item_import"
-    ],
-    "tools/acceptance/pos-item-import-browser.py": [
-      "item_import"
-    ],
-    "tools/acceptance/pos-item-import-custom-browser.py": [
-      "item_import"
-    ],
-    "tests/Controllers/ReportsControllerTest.php": [
-      "reporting"
-    ],
-    "tests/Libraries/ReportWorkspaceTest.php": [
-      "reporting"
-    ],
-    "tools/acceptance/pos-reports-workspace-browser.py": [
-      "reporting"
     ],
     "tools/acceptance/pos-app-header-contract.py": [
       "shared_ui"
@@ -362,5 +748,33 @@
     "tools/acceptance/pos-item-import-workbook.mjs": [
       "item_import"
     ]
+  },
+  "group_static_tests": {
+    "shared_ui": [
+      "tools/acceptance/pos-app-header-contract.py"
+    ],
+    "item_import": [
+      "tools/acceptance/pos-item-import-workbook.mjs"
+    ]
+  },
+  "schema_migrations": {
+    "app/Database/Migrations/20270101153000_ItemUnitRelativePrices.php": {
+      "sha256": "a5ec47c93b8270dcd7020428b6c60e3f447eb39a8098320cde1ac8b3a703e9bb",
+      "groups": [
+        "inventory",
+        "fx",
+        "register",
+        "item_import"
+      ]
+    },
+    "app/Database/Migrations/20270101160700_ItemUnitAnchorTables.php": {
+      "sha256": "535029d173fe4d716d20e0cfa557637642b1c90d973c1afd8c865234d1aa75d9",
+      "groups": [
+        "inventory",
+        "fx",
+        "register",
+        "item_import"
+      ]
+    }
   }
 }

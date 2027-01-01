@@ -1,0 +1,162 @@
+name: POS focused development tests (non-release)
+on:
+  push:
+    branches: ['pos/development']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  scope-plan:
+    needs: scope-route
+    if: ${{ startsWith(needs.scope-route.outputs.profile, 'private-dev-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      php_tests: ${{ steps.plan.outputs.php_tests }}
+      browser_tests: ${{ steps.plan.outputs.browser_tests }}
+      static_tests: ${{ steps.plan.outputs.static_tests }}
+      changed_paths: ${{ steps.plan.outputs.changed_paths }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Resolve exact development scope; no release authority
+        id: plan
+        env:
+          POS_RELEASE_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tools/acceptance/pos-private-release-route.mjs > scope.json
+          jq -e '.profile|startswith("private-dev-")' scope.json
+          cat scope.json
+          echo "php_tests=$(jq -c .php_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "browser_tests=$(jq -c .browser_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "static_tests=$(jq -c .static_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "changed_paths=$(jq -c .paths scope.json)" >> "$GITHUB_OUTPUT"
+  application-regression:
+    needs: scope-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, mysqli, bcmath, zip, gd
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Lint changed application source and selected structural checks
+        env:
+          HEAD: ${{ github.sha }}
+          CHANGED: ${{ needs.scope-plan.outputs.changed_paths }}
+          STATIC_TESTS: ${{ needs.scope-plan.outputs.static_tests }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          node --input-type=module - <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {existsSync} from 'node:fs';
+          for(const p of JSON.parse(process.env.CHANGED)){
+            if(!/^(app|public|tests)\//.test(p)||!existsSync(p))continue;
+            if(p.endsWith('.php'))execFileSync('php',['-l',p],{stdio:'inherit'});
+            else if(p.endsWith('.js'))execFileSync('node',['--check',p],{stdio:'inherit'});
+          }
+          for(const p of JSON.parse(process.env.STATIC_TESTS)){
+            if(p==='tools/acceptance/pos-app-header-contract.py')execFileSync('python3',[p],{stdio:'inherit'});
+            else if(p==='tools/acceptance/pos-item-import-workbook.mjs'){
+              execFileSync('npm',['ci','--ignore-scripts','--no-audit','--no-fund'],{stdio:'inherit',timeout:300000});
+              execFileSync('node',['--test',p],{stdio:'inherit'});
+            }else throw Error('Unknown static check');
+          }
+          JS
+      - name: Install the locked application dependencies
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        run: composer install --no-interaction --no-progress
+      - name: Isolated single-runtime database
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        run: |
+          set -euo pipefail
+          php -r 'if(PHP_MAJOR_VERSION!==8||PHP_MINOR_VERSION!==4)exit(1);echo PHP_VERSION,PHP_EOL;'
+          docker run -d --name pos-private-db -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=ospos_test -e MARIADB_USER=admin -e MARIADB_PASSWORD=pointofsale -p 127.0.0.1:3306:3306 mariadb:11.8.9 --skip-log-bin
+          for i in {1..60}; do if docker exec pos-private-db mariadb-admin ping -h127.0.0.1 -uroot -proot --silent; then break; fi; sleep 2; done
+          test "$(docker exec pos-private-db mariadb -uroot -proot -Nse 'SELECT @@GLOBAL.log_bin')" = 0
+          docker exec pos-private-db mariadb -uroot -proot -Nse 'SELECT VERSION()' | grep '^11\.8\.9-'
+          grants=$(docker exec pos-private-db mariadb -uroot -proot -Nse "SHOW GRANTS FOR 'admin'@'%';")
+          if grep -F ' ON *.* ' <<< "$grants" | grep -Eqv '^GRANT USAGE ON \*\.\* TO '; then exit 1; fi
+          probe=$(docker exec pos-private-db mariadb -u admin -ppointofsale -D ospos_test -Nse "CREATE TABLE pos_ci_trigger_probe (probe_result INT NOT NULL); CREATE TRIGGER pos_ci_trigger_probe_insert BEFORE INSERT ON pos_ci_trigger_probe FOR EACH ROW SET NEW.probe_result=1; INSERT INTO pos_ci_trigger_probe (probe_result) VALUES (0); SELECT probe_result FROM pos_ci_trigger_probe; DROP TABLE pos_ci_trigger_probe;")
+          test "$probe" = 1
+          cp .env.example .env
+          printf 'ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          sed -i "s/^throttle\.key=''/throttle.key='$(openssl rand -hex 32)'/" .env
+      - name: Run the selected regression test files on PHP 8.4 and MariaDB 11.8.9
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        env:
+          CI_ENVIRONMENT: testing
+          MYSQL_HOST_NAME: 127.0.0.1
+          TESTS: ${{ needs.scope-plan.outputs.php_tests }}
+        run: |
+          node --input-type=module - <<'JS'
+          import {execFileSync} from 'node:child_process';
+          const tests=JSON.parse(process.env.TESTS);
+          if(!tests.length||tests.some(t=>!/^tests\/(?:Controllers|Models|Libraries)\/(?:[A-Za-z0-9_]+\/)*[A-Za-z0-9_]+Test\.php$/.test(t)&&t!=='tests/LanguageFilesTest.php'))throw Error('Invalid selected test suite');
+          execFileSync('php',['vendor/bin/phpunit','--no-coverage','--log-junit','test-results/junit.xml',...tests],{stdio:'inherit',timeout:600000});
+          JS
+      - uses: actions/upload-artifact@v6
+        if: ${{ always() && needs.scope-plan.outputs.php_tests != '[]' }}
+        with:
+          name: pos-private-rehearsal-phpunit
+          path: test-results/
+          if-no-files-found: error
+      - name: Dispose of isolated DB
+        if: ${{ always() && needs.scope-plan.outputs.php_tests != '[]' }}
+        run: docker rm -f pos-private-db || true
+  browser-regression:
+    needs: scope-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: ${{ fromJSON(needs.scope-plan.outputs.browser_tests) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: source
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, mysqli, bcmath, zip, gd, sodium, openssl
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build exact local development checkout once in this isolated job
+        run: |
+          set -euo pipefail
+          cd source
+          composer install --no-dev --no-interaction --optimize-autoloader
+          npm ci
+          npm run build
+          mkdir "$RUNNER_TEMP/pos-app-lab"
+          cp -a app public vendor spark composer.json composer.lock .env.example "$RUNNER_TEMP/pos-app-lab/"
+          mkdir -p "$RUNNER_TEMP/pos-app-lab/writable/"{cache,logs,session,uploads} "$RUNNER_TEMP/pos-app-lab/public/uploads"
+      - name: Browser support for disposable local acceptance
+        run: |
+          python3 -m pip install playwright openpyxl
+          python3 -m playwright install --with-deps chromium
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Execute only this selected real fixture
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: source/tools/acceptance/pos-private-browser-lab.sh "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/pos-app-lab" "$FIXTURE"

@@ -112,7 +112,27 @@ function MakeNextPlan($prior,[string]$priorWork,[string]$version,[string]$target
     }else{throw 'Release marker differs from previous published application.'}
     $remote=((Invoke-ReleaseGit @('ls-remote','origin','refs/heads/pos/development')) -split '\s+')[0]
     if($remote -cne $head -or $head -cnotmatch '^[a-f0-9]{40}$'){throw 'Exact release request push not confirmed.'}
-    $new=[ordered]@{format=1;source=$head;version=$version;sequence=$seq;catalog=([int]$prior.catalog+1);schema_from_min=$prior.schema_to;schema_from_max=$prior.schema_to;schema_to=$prior.schema_to;migration='none';from_sequence_min=$prior.sequence;from_sequence_max=$prior.sequence;beta_prior=$old.beta;stable_prior=$old.stable;catalog_prior=$prior.catalog}
+    # The exact reviewed source delta determines schema compatibility; a
+    # release marker itself never authorizes or silently excludes migrations.
+    $policy=Json (Join-Path $PSScriptRoot 'POLICY-SHA256.json')
+    foreach($pin in $policy.files.PSObject.Properties){
+        if($pin.Name -cnotmatch '^[a-zA-Z0-9_./-]+$' -or $pin.Name -match '(^|/)\.\.?(/|$)' -or $pin.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid policy pin.'}
+    }
+    $scopeScript=Join-Path $PSScriptRoot 'tools\acceptance\pos-private-app-scope.mjs'
+    Push-Location -LiteralPath $RepoRoot
+    try{$scope=(& node $scopeScript $verified.commit $head|Out-String)|ConvertFrom-Json;if($LASTEXITCODE -ne 0){throw 'Exact scope classification failed.'}}
+    finally{Pop-Location}
+    $migration='none';$targetSchema=[long]$prior.schema_to
+    $migrationPaths=@(Invoke-ReleaseGit @('diff','--name-only',$verified.commit,$head,'--','app/Database/Migrations') | Where-Object {$_})
+    if($migrationPaths.Count){
+        if($scope.profile -cne 'private-app-schema' -or @($scope.schema_migrations).Count -lt 1){throw 'Unreviewed schema change requires independently reviewed -PlanPath; no implicit approval.'}
+        foreach($step in $scope.schema_migrations){
+            if($step.path -cnotmatch '^app/Database/Migrations/(\d{14})_[A-Za-z0-9_]+\.php$' -or [long]$Matches[1] -le [long]$prior.schema_to){throw 'Reviewed migration is not newer than installed schema.'}
+            $targetSchema=[Math]::Max($targetSchema,[long]$Matches[1])
+        }
+        $migration='schema'
+    }
+    $new=[ordered]@{format=1;source=$head;version=$version;sequence=$seq;catalog=([int]$prior.catalog+1);schema_from_min=$prior.schema_to;schema_from_max=$prior.schema_to;schema_to=$targetSchema;migration=$migration;from_sequence_min=$prior.sequence;from_sequence_max=$prior.sequence;beta_prior=$old.beta;stable_prior=$old.stable;catalog_prior=$prior.catalog}
     SaveJson $target $new
     NativePlan $target
 }
@@ -126,17 +146,24 @@ try{
         $active=NativePlan (Join-Path $activeWork 'PLAN.json')
         if($cursor.tag -cne (Tag $active)){throw 'Publisher cursor plan differs.'}
     }
-    if($active -and -not (Test-Path -LiteralPath (Join-Path $activeWork 'Prepare-ScopedCandidate.mjs')) -and ($Mode -eq 'stable' -or -not $NextVersion -or $NextVersion -ceq $active.version)){throw 'Complete this already prepared release using its original v1 publisher. Use v2 for the next version.'}
+    if($active -and -not (Test-Path -LiteralPath (Join-Path $activeWork 'Prepare-ScopedCandidate.mjs'))){
+        $newPlanRequest=$false
+        if($Mode -eq 'beta' -and $PlanPath){
+            $reviewedPlan=NativePlan ((Resolve-Path -LiteralPath $PlanPath).ProviderPath)
+            $newPlanRequest=([version]$reviewedPlan.version -gt [version]$active.version -and $reviewedPlan.sequence -eq ($active.sequence+1) -and $reviewedPlan.beta_prior.application -ceq ($active.version+'-'+$active.source) -and $reviewedPlan.stable_prior.application -ceq ($active.version+'-'+$active.source))
+        }
+        if($Mode -eq 'stable' -or (-not $newPlanRequest -and (-not $NextVersion -or [version]$NextVersion -le [version]$active.version))){throw 'Complete this already prepared release using its original v1 publisher. Use v3 for the next version.'}
+    }
     # One-time review of the exact new engine and routing policy. Existing
     # publisher, original operator and cryptographic custody remain untouched.
-    $policyApproval=Join-Path $state 'PRIVATE-FAST-POLICY-V2.json'
+    $policyApproval=Join-Path $state 'PRIVATE-FAST-POLICY-V3.json'
     $engineHash=Sha (Join-Path $PSScriptRoot 'ENGINE-SHA256.json');$policyHash=Sha (Join-Path $PSScriptRoot 'POLICY-SHA256.json')
     if(Test-Path -LiteralPath $policyApproval){
         $approved=Json $policyApproval
         if($approved.engine_sha256 -cne $engineHash -or $approved.policy_sha256 -cne $policyHash){throw 'Different policy engine; do not silently replace approved publisher.'}
     }else{
-        Write-Host 'One-time approval: focused private application releases only. Reviewed scope, exact artifact, backup, separate signatures and actual Beta acceptance remain mandatory. Protected/unknown changes retain full CI.'
-        if((Read-Host 'Type APPROVE-PRIVATE-FAST-POLICY-V2') -cne 'APPROVE-PRIVATE-FAST-POLICY-V2'){throw 'Policy approval declined.'}
+        Write-Host 'One-time approval: focused private application and exact reviewed schema migration releases only. Reviewed scope, exact artifact, backup, separate signatures and actual Beta acceptance remain mandatory. Protected/unknown changes retain full CI.'
+        if((Read-Host 'Type APPROVE-PRIVATE-FAST-POLICY-V3') -cne 'APPROVE-PRIVATE-FAST-POLICY-V3'){throw 'Policy approval declined.'}
         SaveJson $policyApproval ([ordered]@{format=1;engine_sha256=$engineHash;policy_sha256=$policyHash;approved_at=[DateTime]::UtcNow.ToString('o')})
     }
     if($Mode -eq 'stable'){
