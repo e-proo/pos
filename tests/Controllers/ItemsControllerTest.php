@@ -2471,6 +2471,110 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertSame([$newId], array_map('intval', $captured[0]['context']['new_item_ids']));
     }
 
+
+    private function extendedImport(array $headers, array $rows, int $employeeId = 1): array
+    {
+        $this->loginAsItemsEmployee($employeeId);
+        session()->set(EmployeeSessionFixture::data(['person_id' => $employeeId]));
+        $file   = tempnam(sys_get_temp_dir(), 'pos_extended_import_');
+        $stream = fopen($file, 'wb');
+        fputcsv($stream, $headers, ',', '"', '');
+
+        foreach ($rows as $row) {
+            fputcsv($stream, array_map(static fn ($field) => $row[$field] ?? '', $headers), ',', '"', '');
+        }
+        fclose($stream);
+        $_FILES['file_path'] = ['name' => 'items.csv', 'type' => 'text/csv', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => filesize($file)];
+        $previousTimeLimit   = (int) ini_get('max_execution_time');
+
+        try {
+            $response = $this->post('/items/importCsvFile', ['item_import_schema' => 'extended-v1']);
+
+            return json_decode($response->getJSON(), true);
+        } finally {
+            set_time_limit($previousTimeLimit);
+            unset($_FILES['file_path']);
+            unlink($file);
+        }
+    }
+
+    public function testExtendedImportCreatesOneStockWithIndependentPackageBarcodesAndAutoPrice(): void
+    {
+        $name   = 'ImportUnits_' . uniqid();
+        $base   = '000' . random_int(100000, 999999);
+        $pack   = 'P' . uniqid();
+        $carton = 'C' . uniqid();
+        $this->loginAsItemsEmployee(1);
+        session()->set(EmployeeSessionFixture::data(['person_id' => 1]));
+        $locationName = array_values($this->stock_location->get_allowed_locations())[0];
+        $fields       = ['Item Name', 'Cost Price', 'Unit Price', 'Barcode', 'Base Unit', 'Purchase Unit', 'Unit 1 Name', 'Unit 1 Factor', 'Unit 1 Barcode',
+            'Unit 2 Name', 'Unit 2 Factor', 'Unit 2 Price', 'Unit 2 Barcode', 'location_' . $locationName];
+        $result = $this->extendedImport($fields, [['Item Name' => $name, 'Cost Price' => '80', 'Unit Price' => '100', 'Barcode' => $base,
+            'Base Unit'                                        => 'حبة', 'Purchase Unit' => '2', 'Unit 1 Name' => 'باكيت', 'Unit 1 Factor' => '10', 'Unit 1 Barcode' => $pack,
+            'Unit 2 Name'                                      => 'كرتون', 'Unit 2 Factor' => '100', 'Unit 2 Price' => '9500', 'Unit 2 Barcode' => $carton, 'location_' . $locationName => '600']]);
+        $this->assertTrue($result['success'], $result['message'] ?? '');
+        $db      = Database::connect();
+        $id      = (int) $db->table('items')->where('name', $name)->get()->getRow()->item_id;
+        $item    = $this->item->getInfo($id);
+        $profile = model(ItemUnitProfile::class)->forItem($id);
+        $this->assertSame($base, $item->item_number);
+        $this->assertSame('100.000', (string) $item->receiving_quantity);
+        $this->assertSame('piece', $profile['base_code']);
+        $this->assertSame('u2', $profile['purchase_key']);
+        $this->assertSame('10.000', $profile['units']['u1']['factor']);
+        $this->assertNull($profile['units']['u1']['sale_price']);
+        $this->assertSame($pack, $profile['units']['u1']['barcode']);
+        $this->assertSame('9500.00', $profile['units']['u2']['sale_price']);
+        $this->assertSame($carton, $profile['units']['u2']['barcode']);
+        $this->assertSame('1000.00', ItemUnitMath::sellingPrice('100', ItemUnitProfile::snapshot($profile, 'u1')));
+        $this->assertSame('600.000', (string) $db->table('item_quantities')->where('item_id', $id)->get()->getRow()->quantity);
+        $update = $this->extendedImport(['Id', 'Unit Price'], [['Id' => (string) $id, 'Unit Price' => '120']]);
+        $this->assertTrue($update['success'], $update['message'] ?? '');
+        $this->assertSame($name, $this->item->getInfo($id)->name);
+        $this->assertSame($profile, model(ItemUnitProfile::class)->forItem($id));
+        $this->assertSame('600.000', (string) $db->table('item_quantities')->where('item_id', $id)->get()->getRow()->quantity);
+    }
+
+    public function testExtendedImportUsesApprovedForeignRateAndRetainsOriginalSource(): void
+    {
+        $now = new DateTimeImmutable();
+        model(PurchaseFxRate::class)->recordManual('SAR', '450', $now, 'Import fixture', 1, 'import-rate-' . uniqid(), $now);
+        $name   = 'ImportFX_' . uniqid();
+        $result = $this->extendedImport(['Item Name', 'Cost SAR', 'Unit Price', 'HSN'], [['Item Name' => $name, 'Cost SAR' => '2', 'Unit Price' => '1100', 'HSN' => '0102']]);
+        $this->assertTrue($result['success'], $result['message'] ?? '');
+        $id   = (int) Database::connect()->table('items')->where('name', $name)->get()->getRow()->item_id;
+        $item = $this->item->getInfo($id);
+        $this->assertSame('900.00', (string) $item->cost_price);
+        $this->assertSame('1100.00', (string) $item->unit_price);
+        $this->assertSame('0102', $item->hsn_code);
+        $source = model(FxRetail::class)->itemCardSource($id);
+        $this->assertSame('SAR', $source['currency_code']);
+        $this->assertSame(0, bccomp($source['source_cost'], '2', 8));
+    }
+
+    public function testExtendedImportRejectsDuplicateUnitBarcodeAndRollsBackAllRows(): void
+    {
+        $name1   = 'ImportRollbackA_' . uniqid();
+        $name2   = 'ImportRollbackB_' . uniqid();
+        $barcode = 'D' . uniqid();
+        $fields  = ['Item Name', 'Cost Price', 'Unit Price', 'Unit 1 Name', 'Unit 1 Factor', 'Unit 1 Barcode'];
+        $result  = $this->extendedImport($fields, [
+            ['Item Name' => $name1, 'Cost Price' => '10', 'Unit Price' => '20', 'Unit 1 Name' => 'باكيت', 'Unit 1 Factor' => '10', 'Unit 1 Barcode' => $barcode],
+            ['Item Name' => $name2, 'Cost Price' => '10', 'Unit Price' => '20', 'Unit 1 Name' => 'كرتون', 'Unit 1 Factor' => '100', 'Unit 1 Barcode' => $barcode],
+        ]);
+        $this->assertFalse($result['success']);
+        $this->assertSame(0, Database::connect()->table('items')->whereIn('name', [$name1, $name2])->countAllResults());
+        $this->assertSame(0, Database::connect()->table('pos_item_unit_options')->where('barcode', $barcode)->countAllResults());
+    }
+
+    public function testExtendedImportDeniesUnitConfigurationForNonAdmin(): void
+    {
+        $name   = 'ImportRestricted_' . uniqid();
+        $result = $this->extendedImport(['Item Name', 'Cost Price', 'Unit Price', 'Unit 1 Name', 'Unit 1 Factor'], [['Item Name' => $name, 'Cost Price' => '10', 'Unit Price' => '20', 'Unit 1 Name' => 'كرتون', 'Unit 1 Factor' => '20']], $this->createItemsEmployee());
+        $this->assertFalse($result['success']);
+        $this->assertSame(0, Database::connect()->table('items')->where('name', $name)->countAllResults());
+    }
+
     public function testArabicWorkbookHeadersMatchCanonicalSchema(): void
     {
         $locations  = ['مخزن رئيسي', 'مخزن "فرعي"'];

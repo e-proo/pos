@@ -6,6 +6,8 @@ use App\Libraries\Barcode_lib;
 use App\Libraries\FxRetailMath;
 use App\Libraries\GridDocument;
 use App\Libraries\Item_lib;
+use App\Libraries\ItemImportProfile;
+use App\Libraries\ItemUnitMath;
 use App\Libraries\OnlineBackupMediaLock;
 use App\Libraries\SafeCsvUpload;
 use App\Libraries\SafeMedia;
@@ -35,6 +37,7 @@ use DateTimeImmutable;
 use DomainException;
 use InvalidArgumentException;
 use ReflectionException;
+use RuntimeException;
 use Throwable;
 
 require_once 'Secure_Controller.php';
@@ -1481,7 +1484,12 @@ class Items extends Secure_Controller
         helper('importfile');
 
         return view('items/form_csv_import', [
-            'importHeaders' => itemImportArabicHeaders($this->stock_location->get_allowed_locations(), $this->attribute->getDefinitionNames()),
+            'importHeaders' => itemImportArabicHeaders(
+                $this->stock_location->get_allowed_locations(),
+                $this->attribute->getDefinitionNames(),
+                $this->employee->isAdmin((int) $this->session->get('person_id')),
+            ),
+            'importUnitsAvailable' => $this->employee->isAdmin((int) $this->session->get('person_id')),
         ]);
     }
 
@@ -1492,6 +1500,9 @@ class Items extends Secure_Controller
     public function postImportCsvFile(): ResponseInterface
     {
         helper('importfile');
+        if ($this->request->getPost('item_import_schema') === 'extended-v1') {
+            return $this->importExtendedItems();
+        }
         $db = null;
         $committed = false;
         try {
@@ -1650,6 +1661,293 @@ class Items extends Secure_Controller
             return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
         }
 
+    }
+
+
+    /** The generated Excel templates submit a bounded subset of reviewed CSV fields.
+     *  Missing/blank update fields never rewrite the existing catalogue or stock.
+     */
+    private function importExtendedItems(): ResponseInterface
+    {
+        $file = $_FILES['file_path'] ?? null;
+        if (!SafeCsvUpload::validFileArray($file)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
+        }
+        set_time_limit(240);
+        $failed      = [];
+        $headers     = [];
+        $rows        = getCsvFile($file['tmp_name'], $failed, $headers);
+        $locations   = $this->stock_location->get_allowed_locations();
+        $definitions = $this->attribute->getDefinitionNames();
+        if ($failed || !$rows || !itemImportExtendedHeadersValid($headers, $locations, $definitions)) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('ItemImport.headers')]);
+        }
+        $employeeId   = (int) $this->employee->get_logged_in_employee_info()->person_id;
+        $admin        = $this->employee->isAdmin($employeeId);
+        $db           = db_connect();
+        $started      = false;
+        $initialDepth = $db->transDepth;
+        $committed    = false;
+        $line         = 2;
+        $ids          = [];
+        $newIds       = [];
+        $seenIds      = [];
+        $seenBarcodes = [];
+        $rates        = [];
+        $now          = new DateTimeImmutable();
+        $fx           = null;
+
+        try {
+            $legacy = array_fill_keys(array_keys(itemImportArabicHeaders($locations, $definitions)), '');
+            unset($definitions[NEW_ENTRY]);
+            $attributeData = [];
+
+            foreach ($definitions as $name) {
+                $attributeData[$name] = $this->attribute->getDefinitionByName($name);
+                if ($attributeData[$name]['definition_type'] === DROPDOWN) {
+                    $attributeData[$name]['dropdown_values'] = $this->attribute->getDefinitionValues($attributeData[$name]['definition_id']);
+                }
+            }
+
+            foreach ($rows as $key => $row) {
+                $line    = $key + 2;
+                $foreign = ItemImportProfile::foreign($row);
+                if (($foreign !== null || ItemImportProfile::hasUnits($row)) && !$admin) {
+                    return $this->response->setStatusCode(403)->setJSON(['success' => false, 'message' => lang('Items.not_authorized')]);
+                }
+                if ($foreign !== null) {
+                    if (!$this->itemCardFxAvailable()) {
+                        throw new DomainException('foreign_cost');
+                    }
+                    $fx ??= model(FxRetail::class);
+                }
+            }
+            if (!$db->transBegin()) {
+                throw new RuntimeException('Cannot begin item import');
+            }
+            $started = true;
+            if ($fx !== null) {
+                // Same lock order as item-card and invoice pricing writes.
+                $fx->settings(true);
+            }
+            $profiles = model(ItemUnitProfile::class);
+
+            foreach ($rows as $key => $raw) {
+                $line   = $key + 2;
+                $row    = array_replace($legacy, $raw);
+                $idText = trim($row['Id']);
+                if ($idText !== '' && (!preg_match('/\A\d{1,10}\z/D', $idText) || (int) $idText > 2147483647)) {
+                    throw new DomainException('invalid_id');
+                }
+                $id        = (int) $idText;
+                $update    = $id > 0;
+                $row['Id'] = $update ? (string) $id : '';
+                $existing  = null;
+                if ($update) {
+                    if (isset($seenIds[$id]) || $this->item->lockInventoryItem($id, true) === null) {
+                        throw new DomainException('invalid_id');
+                    }
+                    $seenIds[$id] = true;
+                    $existing     = $this->item->getInfo($id);
+                    if ((int) $existing->item_id !== $id || (bool) $existing->deleted) {
+                        throw new DomainException('invalid_id');
+                    }
+                }
+                $foreign          = ItemImportProfile::foreign($raw);
+                $profile          = $profiles->forItem($id, $update);
+                $unitInput        = ItemImportProfile::units($raw, $profile);
+                $effectiveProfile = $unitInput ?? $profile;
+                $name             = trim($row['Item Name']);
+                $cost             = trim($row['Cost Price']);
+                $price            = trim($row['Unit Price']);
+                if (!$update && ($name === '' || $price === '' || ($cost === '' && $foreign === null))) {
+                    throw new DomainException('required');
+                }
+                $itemData = $update ? ['item_id' => $id] : [
+                    'name'    => $name, 'category' => '', 'description' => '', 'allow_alt_description' => 0, 'is_serialized' => 0,
+                    'deleted' => false, 'item_type' => ITEM, 'stock_type' => HAS_STOCK, 'qty_per_pack' => '1', 'receiving_quantity' => '1',
+                ];
+                if ($foreign !== null && $cost === '') {
+                    $currency = $foreign[0];
+                    $rates[$currency] ??= model(PurchaseFxRate::class)->snapshot($currency, $now, $now)['yer_per_unit'];
+                    $cost = bcadd(bcmul($foreign[1], $rates[$currency], 8), '0.005', 2);
+                }
+
+                foreach (['Item Name' => 'name', 'Category' => 'category', 'Description' => 'description', 'HSN' => 'hsn_code', 'Image' => 'pic_filename'] as $field => $storage) {
+                    $value = trim($row[$field]);
+                    if ($value === '') {
+                        continue;
+                    }
+                    $limit = $storage === 'hsn_code' ? 32 : 255;
+                    if (mb_strlen($value) > $limit || preg_match('/[\x00-\x1f\x7f]/u', $value)
+                                                   || ($storage === 'pic_filename' && !SafeMedia::validReference($value, true))) {
+                        throw new DomainException('format');
+                    }
+                    $itemData[$storage] = $storage === 'description' ? filter_var($value, FILTER_SANITIZE_FULL_SPECIAL_CHARS) : $value;
+                }
+
+                foreach (['cost_price' => $cost, 'unit_price' => $price, 'reorder_level' => trim($row['Reorder Level'])] as $field => $val) {
+                    if ($val !== '') {
+                        $itemData[$field] = ItemImportProfile::number($val, $field === 'reorder_level' ? 12 : 13, $field === 'reorder_level' ? 3 : 2);
+                    }
+                }
+
+                foreach (['Allow Alt Description' => 'allow_alt_description', 'Item has Serial Number' => 'is_serialized'] as $field => $storage) {
+                    if ($row[$field] !== '') {
+                        if (!in_array($row[$field], ['0', '1'], true)) {
+                            throw new DomainException('number');
+                        }
+                        $itemData[$storage] = (int) $row[$field];
+                    }
+                }
+                if (trim($row['Supplier ID']) !== '') {
+                    if (!ctype_digit(trim($row['Supplier ID'])) || !$this->supplier->exists((int) $row['Supplier ID'])) {
+                        throw new DomainException('invalid_id');
+                    }
+                    $itemData['supplier_id'] = (int) $row['Supplier ID'];
+                }
+                $barcode = trim($row['Barcode']);
+                if ($barcode !== '') {
+                    if (!(new FormatRules())->alpha_numeric_punct($barcode) || mb_strlen($barcode) > 128
+                                                                            || isset($seenBarcodes[strtolower($barcode)]) || $this->item->item_number_exists($barcode, (string) $id)
+                                                                            || $db->table('item_kits')->where('item_kit_number', $barcode)->countAllResults()) {
+                        throw new DomainException('barcode_conflict');
+                    }
+                    $seenBarcodes[strtolower($barcode)] = true;
+                    $itemData['item_number']            = $barcode;
+                }
+                if ($unitInput !== null) {
+                    $itemData['receiving_quantity'] = ItemUnitProfile::purchaseFactor($unitInput);
+
+                    foreach ($unitInput['units'] as $unit) {
+                        if ($unit['barcode'] !== null) {
+                            if (isset($seenBarcodes[strtolower($unit['barcode'])])) {
+                                throw new DomainException('barcode_conflict');
+                            }
+                            $seenBarcodes[strtolower($unit['barcode'])] = true;
+                        }
+                    }
+                }
+                if ($effectiveProfile !== null && ((bool) ($itemData['is_serialized'] ?? $existing->is_serialized ?? false)
+                    || ((int) ($existing->item_type ?? ITEM) !== ITEM) || ((int) ($existing->stock_type ?? HAS_STOCK) !== HAS_STOCK))) {
+                    throw new DomainException('legacy_or_nonstock');
+                }
+
+                foreach ($locations as $locationName) {
+                    $field = 'location_' . $locationName;
+                    if (trim($row[$field]) !== '') {
+                        $row[$field] = ItemUnitMath::quantity(ItemImportProfile::number($row[$field], 12, 3), false, ($effectiveProfile['base_code'] ?? null) === 'piece');
+                    }
+                }
+
+                foreach (['Tax 1 Percent', 'Tax 2 Percent'] as $field) {
+                    if (trim($row[$field]) !== '') {
+                        $row[$field] = ItemImportProfile::number($row[$field], 3, 4);
+                    }
+                }
+                $forValidation = $itemData + ['name' => '', 'category' => '', 'cost_price' => '', 'unit_price' => '', 'reorder_level' => ''];
+                if ($this->validateCSVData($row, $forValidation, $locations, $definitions, $attributeData)) {
+                    throw new DomainException('format');
+                }
+                if (!$this->item->save_value($itemData, $id)) {
+                    throw new DomainException('save_failed');
+                }
+                $id = (int) $itemData['item_id'];
+
+                // Only explicitly supplied absolute quantities change existing stock.
+                foreach ($locations as $locationId => $locationName) {
+                    $value = trim($row['location_' . $locationName]);
+                    if ($value === '' && $update) {
+                        continue;
+                    }
+                    $value = $value === '' ? '0.000' : $value;
+                    $old   = (string) ($this->item_quantity->get_item_quantity($id, (int) $locationId)->quantity ?? '0');
+                    if (!$update || bccomp($old, $value, 3) !== 0) {
+                        if (!$this->item_quantity->save_value(['item_id' => $id, 'location_id' => $locationId, 'quantity' => $value], $id, (int) $locationId)
+                            || !$this->inventory->insert(['trans_items' => $id, 'trans_user' => $employeeId, 'trans_location' => $locationId,
+                                'trans_comment'                         => lang('Items.inventory_CSV_import_quantity'), 'trans_inventory' => bcsub($value, $old, 3)], false)) {
+                            throw new DomainException('save_failed');
+                        }
+                    }
+                }
+                if ($unitInput !== null) {
+                    $profiles->saveProfile($id, $unitInput, $this->item->getInfo($id));
+                }
+                if ($foreign !== null) {
+                    $prior = $fx->itemCardSource($id);
+                    $fx->saveItemCardSource($id, $foreign[0], $foreign[1], (int) ($prior['revision'] ?? 0), $employeeId);
+                }
+                if (!$this->saveExtendedImportTaxes($row, $id)
+                    || !$this->attribute->saveCSVRowAttributeData($this->extractAttributeData($raw), $itemData, $attributeData)) {
+                    throw new DomainException('save_failed');
+                }
+                $ids[] = $id;
+                if (!$update) {
+                    $newIds[] = $id;
+                }
+            }
+            if ($db->transDepth !== $initialDepth + 1 || !$db->transStatus() || !$db->transCommit()) {
+                throw new DomainException('save_failed');
+            }
+            $committed = true;
+            $this->attribute->deleteOrphanedValues();
+            triggerPluginEvent('item_saved', $ids, decodePluginData($this->request->getPost('plugin_data')), ['source' => 'csv_import', 'new_item_ids' => $newIds]);
+
+            return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids)]);
+        } catch (Throwable $e) {
+            if ($started && !$committed) {
+                while ($db->transDepth > $initialDepth) {
+                    if (!$db->transRollback()) {
+                        break;
+                    }
+                }
+            }
+            if ($committed) {
+                log_message('error', 'Extended item import committed; post-commit hook failed ({type}).', ['type' => $e::class]);
+
+                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids)]);
+            }
+            $key        = $e instanceof DomainException ? $e->getMessage() : 'save_failed';
+            $unitKeys   = ['barcode_conflict', 'invalid_profile', 'invalid_factor', 'invalid_price', 'invalid_quantity', 'duplicate_unit', 'base_locked', 'legacy_or_nonstock', 'stale_profile', 'precision_or_capacity'];
+            $importKeys = ['number', 'required', 'format', 'invalid_id', 'foreign_cost', 'save_failed'];
+            $fxKeys     = ['item_source_locked', 'item_source_stale', 'excluded', 'purchase_rate_missing'];
+            $reason     = in_array($key, $unitKeys, true) ? lang('ItemUnits.' . $key)
+                : (in_array($key, $importKeys, true) ? lang('ItemImport.' . $key)
+                    : (in_array($key, $fxKeys, true) ? lang('ItemImport.foreign_cost') : lang('ItemImport.save_failed')));
+            log_message('error', 'Extended item import rejected at row {row} ({type}).', ['row' => $line, 'type' => $e::class]);
+
+            return $this->response->setJSON(['success' => false, 'message' => lang('ItemImport.row') . ' ' . $line . ': ' . $reason . ' ' . lang('ItemImport.rolled_back')]);
+        }
+    }
+
+    /**
+     * Updating one tax slot must not remove another unselected tax.
+     */
+    private function saveExtendedImportTaxes(array $row, int $id): bool
+    {
+        $taxes   = array_map(static fn ($tax) => ['name' => $tax['name'], 'percent' => $tax['percent']], $this->item_taxes->get_info($id));
+        $changed = false;
+
+        foreach ([1, 2] as $slot) {
+            $name    = trim($row["Tax {$slot} Name"]);
+            $percent = trim($row["Tax {$slot} Percent"]);
+            if ($name === '' && $percent === '') {
+                continue;
+            }
+            if ($name === '' || $percent === '' || mb_strlen($name) > 255 || preg_match('/[<>\x00-\x1f\x7f]/u', $name)) {
+                throw new DomainException('format');
+            }
+            $taxes[$slot - 1] = ['name' => $name, 'percent' => $percent];
+            $changed          = true;
+        }
+        if (!$changed) {
+            return true;
+        }
+        if (count(array_unique(array_column($taxes, 'name'))) !== count($taxes)) {
+            throw new DomainException('format');
+        }
+
+        return $this->item_taxes->save_value($taxes, $id);
     }
 
     private function extractAttributeData(array $row): array

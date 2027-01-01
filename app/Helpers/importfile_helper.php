@@ -14,7 +14,7 @@ function generateImportItemsCsv(array $stockLocations, array $attributes): strin
  * Arabic headings follow the canonical item import schema, including
  * authorized stock locations and current attribute definitions.
  */
-function itemImportArabicHeaders(array $locations, array $attributes): array
+function itemImportArabicHeaders(array $locations, array $attributes, bool $extended = false): array
 {
     $labels = [
         'Id'                     => 'معرف الصنف',
@@ -45,7 +45,48 @@ function itemImportArabicHeaders(array $locations, array $attributes): array
             : 'خاصية: ' . substr($header, 10));
     }
 
+    if ($extended) {
+        $result['Cost SAR']      = 'تكلفة الوحدة الأساسية (ريال سعودي)';
+        $result['Cost USD']      = 'تكلفة الوحدة الأساسية (دولار)';
+        $result['Base Unit']     = 'وحدة المخزون الأساسية';
+        $result['Purchase Unit'] = 'رقم وحدة الشراء الافتراضية';
+
+        for ($slot = 1; $slot <= 12; $slot++) {
+            $result["Unit {$slot} Name"]    = "الوحدة {$slot} - الاسم";
+            $result["Unit {$slot} Factor"]  = "الوحدة {$slot} - عدد وحدات الأساس";
+            $result["Unit {$slot} Price"]   = "الوحدة {$slot} - سعر البيع";
+            $result["Unit {$slot} Barcode"] = "الوحدة {$slot} - الباركود";
+        }
+    }
+
     return $result;
+}
+
+/**
+ * Explicit extended columns only; legacy CSV remains accepted unchanged.
+ */
+function itemImportExtendedHeadersValid(array $headers, array $locations, array $attributes): bool
+{
+    $allowed = array_keys(itemImportArabicHeaders($locations, $attributes, true));
+
+    if (!$headers || count($headers) !== count(array_unique($headers)) || array_diff($headers, $allowed)) {
+        return false;
+    }
+    if (!in_array('Id', $headers, true) && !in_array('Item Name', $headers, true)) {
+        return false;
+    }
+
+    for ($slot = 1; $slot <= 12; $slot++) {
+        $name   = "Unit {$slot} Name";
+        $factor = "Unit {$slot} Factor";
+
+        if ((in_array("Unit {$slot} Price", $headers, true) || in_array("Unit {$slot} Barcode", $headers, true) || in_array($factor, $headers, true))
+            && !in_array($name, $headers, true)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function generateStockLocationHeaders(array $locations): string

@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import tempfile
+from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,12 +12,12 @@ from playwright.sync_api import sync_playwright, expect
 
 base = os.environ['POS_URL'].rstrip('/')
 assert re.fullmatch(r'http://127\.0\.0\.1:81[0-9]{2}', base)
-assert os.environ['POS_ACCEPTANCE_DATABASE'] == 'ospos_demo'
+schema=os.environ['POS_ACCEPTANCE_DATABASE']; assert schema=='ospos_demo' or schema.startswith(('pos_import_','pos_units_'))
 
 def sql(query):
     return subprocess.check_output([os.environ['POS_DB_CLI'], '-N', '-B', '-e', query], text=True).strip()
 
-assert sql('SELECT DATABASE()') == 'ospos_demo'
+assert sql('SELECT DATABASE()') == schema
 with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     browser = p.chromium.launch(executable_path=os.environ['POS_CHROMIUM_EXECUTABLE'],
                                 args=['--no-zygote', '--disable-dev-shm-usage', '--disable-background-networking'])
@@ -76,21 +77,21 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
                 assert len(posts) == before
 
         open_import()
-        expect(page.locator('#item_import_template_full')).not_to_be_visible()
-        assert page.locator('.modal-dialog').evaluate('(el) => el.getBoundingClientRect().width <= innerWidth + 1')
+        expect(page.locator('#item_import_template_full')).to_be_visible()
+        assert page.locator('.modal:visible .modal-dialog').evaluate('(el) => el.getBoundingClientRect().width <= innerWidth + 1')
         if width == 390 and os.environ.get('POS_IMPORT_SCREENSHOT'):
             page.wait_for_timeout(350)
             page.screenshot(path=os.environ['POS_IMPORT_SCREENSHOT'], animations='disabled')
         short = Path(tmp) / f'short-{width}.xlsx'
         wb, ws, labels = download('#item_import_template', short, 'المختصر')
-        assert list(labels)[:4] == ['اسم الصنف','التصنيف','سعر التكلفة','سعر البيع']
-        assert list(labels)[-1] == 'الباركود'
+        assert list(labels)[:5] == ['اسم الصنف','التصنيف','سعر التكلفة','تكلفة الوحدة الأساسية (ريال سعودي)','سعر البيع']
         locations = [key for key in labels if key.startswith('الكمية في: ')]
-        assert set(labels) == set(['اسم الصنف','التصنيف','سعر التكلفة','سعر البيع','الباركود'] + locations)
+        assert set(labels) == set(['اسم الصنف','التصنيف','سعر التكلفة','سعر البيع','الباركود','تكلفة الوحدة الأساسية (ريال سعودي)','وحدة المخزون الأساسية','الوحدة 1 - الاسم','الوحدة 1 - عدد وحدات الأساس','الوحدة 1 - سعر البيع','الوحدة 1 - الباركود'] + locations)
         assert ws.cell(2, labels['الباركود']).number_format == '@'
-        name = f'صنف مختصر بلا باركود {width}'
-        second = f'صنف مختصر بباركود {width}'
-        barcode = f'000123456789{width}'
+        token=uuid4().hex[:8]
+        name = f'صنف مختصر بلا باركود {width} {token}'
+        second = f'صنف مختصر بباركود {width} {token}'
+        barcode = f'000123456789{width}{token}'
         for row, item, code in [(2,name,None),(3,second,barcode)]:
             for key, val in {'اسم الصنف': item, 'الباركود': code, 'التصنيف': 'ألبان',
                              'سعر التكلفة': 200, 'سعر البيع': 300}.items():
@@ -116,9 +117,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert [float(n) for n in other[2:]] == [200, 300]
         assert float(sql(f'SELECT SUM(quantity) FROM ospos_item_quantities WHERE item_id={first_id}')) == 0
         assert float(sql(f'SELECT SUM(quantity) FROM ospos_item_quantities WHERE item_id={second_id}')) == 5 * len(locations)
-        # Advanced template remains collapsed until opened and retains original editing capability.
+        # The comprehensive template is directly accessible and retains editing capability.
         open_import()
-        page.locator('.pos-item-import-advanced summary').click()
         expect(page.locator('#item_import_template_full')).to_be_visible()
         full = Path(tmp) / f'full-{width}.xlsx'
         wb, ws, labels = download('#item_import_template_full', full, 'الكامل')
