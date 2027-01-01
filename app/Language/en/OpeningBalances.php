@@ -8,7 +8,7 @@ return [
     'approved'                => 'Opening balances recorded.',
     'cancel'                  => 'Cancel',
     'cash'                    => 'Cash: opening debt collections',
-    'check'                   => 'I matched these balances against the old ledger.',
+    'check'                   => 'I confirm the previous debt amount is correct.',
     'choose_customer'         => 'Search by name or phone, then select a customer from the results.',
     'csv'                     => 'Use a UTF-8 CSV with the exact columns shown, or enter a single row, not both.',
     'csv_label'               => 'Or import CSV (up to 500 rows)',

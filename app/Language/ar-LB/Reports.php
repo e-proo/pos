@@ -134,7 +134,7 @@ return [
     'total_inventory_value'                   => 'إجمالى قيمة المخزن',
     'total_low_sell_quantity'                 => 'مجموع الكميات حسب الصنف الاولي',
     'total_quantity'                          => 'الكمية/العدد',
-    'total_retail'                            => 'قيمة المبيع',
+    'total_retail'                            => 'قيمة البيع المتوقعة',
     'trans_amount'                            => 'قيمة العملية التجارية',
     'trans_due'                               => 'مستحق',
     'trans_group'                             => 'مجموعة العمليات التجارية',

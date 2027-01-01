@@ -134,7 +134,7 @@ return [
     'total_inventory_value'                   => 'Total Inventory Value',
     'total_low_sell_quantity'                 => 'Total Low Sell Quantity',
     'total_quantity'                          => 'Total Quantity',
-    'total_retail'                            => 'Total Inv. Retail Value',
+    'total_retail'                            => 'Expected retail value',
     'trans_amount'                            => 'Transaction Amount',
     'trans_due'                               => 'Due',
     'trans_group'                             => 'Transaction Group',
