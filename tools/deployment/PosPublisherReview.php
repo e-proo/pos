@@ -77,6 +77,24 @@ final class PosPublisherReview
         }
         if($a['run_id']!==$mapped['.github/workflows/build-release.yml']['run_id'])self::fail('Candidate artifact does not belong to accepted build.');
     }
+    private static function privateEvidence(array $ci,int $now):array
+    {
+        require_once __DIR__.'/PosPrivateAppReview.php';
+        if(!self::keys($ci,['format','kind','repository','branch','commit','verified_at','artifact','scoped'])||$ci['format']!==2||$ci['kind']!=='pos-ci-evidence'||$ci['repository']!=='e-proo/pos'||$ci['branch']!=='pos/development'||!self::hex($ci['commit'],40)||!is_int($ci['verified_at'])||$ci['verified_at']>$now+60||$ci['verified_at']<$now-172800)self::fail('Invalid scoped reviewer evidence.');
+        // The operator must install this separately reviewed policy context in a
+        // new protected versioned directory. It is deliberately absent from the
+        // repository, old publisher, CI, candidate package and download worker.
+        $policyFile=__DIR__.'/pos-private-app-reviewed-context.json';
+        if(!is_file($policyFile)||is_link($policyFile))self::fail('No independently provisioned private scope policy context.');
+        $p=PosUpdateTrust::decodeCanonical(PosUpdateTrust::read($policyFile,65536));
+        if(!self::keys($p,['format','kind','base','candidate','harness_commit','harness_branch','approved_scope_sha256','approved_policy_commit'])||$p['format']!==1||$p['kind']!=='pos-private-app-reviewed-context'||!self::hex($p['approved_scope_sha256'])||$p['harness_branch']!=='pos/development'||$p['harness_commit']!==$ci['commit']||!self::hex($p['approved_policy_commit'],40))self::fail('Invalid reviewed private scope context.');
+        $a=$ci['artifact'];$s=$ci['scoped'];
+        if(!is_array($a)||!self::keys($a,['id','run_id','name','sha256','bytes','expires_at'])||$a['name']!=='pos-unsigned-candidate-'.$ci['commit']||!self::hex($a['sha256'])||!is_int($a['bytes'])||$a['bytes']<1||$a['bytes']>self::MAX||!is_int($a['expires_at'])||$a['expires_at']<=$now||!is_int($a['id'])||$a['id']<1||!is_int($a['run_id'])||$a['run_id']<1||!is_array($s)||($s['commit']??null)!==$ci['commit']||($s['scope_sha256']??null)!==$p['approved_scope_sha256'])self::fail('Incomplete scoped artifact evidence.');
+        if(isset($s['scope']['policy_overlay'])&&($s['scope']['policy_overlay']['commit']??null)!==$p['approved_policy_commit'])self::fail('Policy overlay differs from separately approved tooling.');
+        PosPrivateAppReview::evidence($s,$p['base'],$p['candidate'],$p['harness_commit'],$p['harness_branch'],$now);
+        $b=$s['candidate']['artifact'];if($b['id']!==$a['id']||$b['run_id']!==$a['run_id']||$b['sha256']!==$a['sha256']||$b['bytes']!==$a['bytes'])self::fail('Scoped candidate build differs.');
+        return $p;
+    }
     private static function artifact(array $ci,string $zipPath,string $build):array
     {
         $a=$ci['artifact'];if(filesize($zipPath)!==$a['bytes']||!hash_equals($a['sha256'],self::digest($zipPath)))self::fail('Exact CI artifact ZIP digest mismatch.');
@@ -105,14 +123,16 @@ final class PosPublisherReview
     public static function authorize(string $ciRaw,string $decisionRaw,?string $betaRaw,string $reviewPem,string $reviewPin,string $ownerPem,string $ownerPin,string $zipPath,string $build,int $now):array
     {
         if($reviewPin===$ownerPin)self::fail('CI verifier and publisher owner must be distinct.');
-        $ci=self::verify($ciRaw,$reviewPem,$reviewPin,'pos-ci-evidence');self::evidence($ci,$now);
+        $ci=self::verify($ciRaw,$reviewPem,$reviewPin,'pos-ci-evidence');$scoped=null;if(($ci['format']??null)===2)$scoped=self::privateEvidence($ci,$now);else self::evidence($ci,$now);
         $decision=self::verify($decisionRaw,$ownerPem,$ownerPin,'pos-owner-decision');
         if(!self::keys($decision,['format','kind','ci_sha256','source_commit','archive_sha256','file_manifest_sha256','build_evidence_sha256','sbom_sha256','domain','root_version','issued_at','expires_at','visibility','notes','compatibility','rollout','beta_acceptance_sha256'])||$decision['format']!==1||$decision['ci_sha256']!==hash('sha256',$ciRaw)||$decision['source_commit']!==$ci['commit']||!in_array($decision['domain'],['beta','stable'],true)||!in_array($decision['visibility'],['private','public'],true)||!is_int($decision['issued_at'])||!is_int($decision['expires_at'])||$decision['issued_at']>$now+60||$decision['expires_at']<=$now||$decision['expires_at']-$decision['issued_at']>86400*30||!is_string($decision['notes'])||trim($decision['notes'])===''||strlen($decision['notes'])>8192)self::fail('Invalid owner decision or exact CI binding.');
         $rollout=$decision['rollout'];
         if(!is_array($rollout)||!self::keys($rollout,['mode','customers'])||!in_array($rollout['mode'],['pilot','all'],true)||!is_array($rollout['customers'])||!array_is_list($rollout['customers'])||count($rollout['customers'])>100||($rollout['mode']==='pilot'&&$rollout['customers']===[])||($rollout['mode']==='all'&&$rollout['customers']!==[]))self::fail('Invalid owner rollout.');
         $unique=[];foreach($rollout['customers'] as $id){if(!is_string($id)||!preg_match('/\A[a-zA-Z0-9_-]{1,100}\z/D',$id)||isset($unique[$id]))self::fail('Invalid pilot scope.');$unique[$id]=true;}
         if($decision['visibility']==='public'&&($decision['domain']!=='stable'||$rollout['mode']!=='all'))self::fail('Public distribution requires explicit Stable all-scope review.');
+        if($scoped!==null)PosPrivateAppReview::privateDecision($decision,$scoped['base']['sequence'],$scoped['base']['schema']);
         $m=self::artifact($ci,$zipPath,$build);
+        if($scoped!==null&&($m['sequence']!==$scoped['candidate']['sequence']||$m['archive_sha256']!==$scoped['candidate']['archive_sha256']||self::digest($build.'/manifest.json')!==$scoped['candidate']['manifest_sha256']))self::fail('Scoped file manifest or candidate archive differs.');
         foreach(['archive_sha256'=>$m['archive_sha256'],'file_manifest_sha256'=>self::digest($build.'/manifest.json'),'build_evidence_sha256'=>self::digest($build.'/build-evidence.json'),'sbom_sha256'=>self::digest($build.'/sbom.cdx.json')] as $field=>$digest)if($decision[$field]!==$digest)self::fail('Owner decision does not bind exact build.');
         if($decision['domain']==='beta'){
             if($decision['beta_acceptance_sha256']!==null||$betaRaw!==null)self::fail('Beta acceptance unexpected on initial Beta review.');
@@ -129,7 +149,7 @@ final class PosPublisherReview
         try{$approvalBytes=PosUpdateTrust::canonical($approval);if(file_put_contents($tmp,$approvalBytes)!==strlen($approvalBytes))self::fail('Cannot write reviewed approval.');$package=PosApplicationPackage::compose($build,$tmp);if($package['approval_sha256']!==hash('sha256',$approvalBytes))self::fail('Review staging was changed.');}
         finally{unlink($tmp);}
         $package['approval_sha256']=hash('sha256',$decisionRaw);
-        return ['package'=>$package,'rollout'=>$rollout,'decision_sha256'=>$package['approval_sha256'],'ci_sha256'=>hash('sha256',$ciRaw)];
+        return ['package'=>$package,'rollout'=>$rollout,'decision_sha256'=>$package['approval_sha256'],'ci_sha256'=>hash('sha256',$ciRaw)]+($scoped===null?[]:['scope_profile'=>'private-app-v2']);
     }
     /**
      * Publication-side verification with an independently provisioned root.
@@ -157,6 +177,7 @@ final class PosPublisherReview
     /** Scope-only expansion must not change a previously observed package envelope. */
     public static function expansion(array $review,string $extensionRaw,string $ownerPem,string $ownerPin,string $rootRaw,string $rootPin,string $priorCatalogRaw,string $catalogRaw,string $packageRaw,string $build,int $now,int $catalogCount=1,int $priorCount=1):array
     {
+        if(($review['scope_profile']??null)==='private-app-v2')self::fail('Scoped application acceptance cannot expand to all customers.');
         $v=self::verify($extensionRaw,$ownerPem,$ownerPin,'pos-scope-expansion');
         $old=self::publication($review,$rootRaw,$rootPin,$priorCatalogRaw,$packageRaw,$build,$now,$priorCount);
         $next=self::publication($review,$rootRaw,$rootPin,$catalogRaw,$packageRaw,$build,$now,$catalogCount);

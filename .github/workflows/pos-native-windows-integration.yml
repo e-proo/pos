@@ -89,7 +89,11 @@ permissions:
   contents: read
   actions: read
 jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
   center-primitives:
+    needs: scope-route
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
     runs-on: windows-latest
     timeout-minutes: 5
     steps:

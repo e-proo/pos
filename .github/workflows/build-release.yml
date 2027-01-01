@@ -22,8 +22,11 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
   build:
     name: Build
     runs-on: ubuntu-22.04
@@ -155,7 +158,7 @@ jobs:
           name: pos-unsigned-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/pos-candidate-upload/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
       - name: Update commit hash for legacy distribution only
         run: |
@@ -192,7 +195,8 @@ jobs:
   docker:
     name: Validate Docker Image (no registry publication)
     runs-on: ubuntu-22.04
-    needs: build
+    needs: [build, scope-route]
+    if: ${{ always() && needs.build.result == 'success' && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
 
     steps:
       - name: Download build context

@@ -1,0 +1,260 @@
+name: POS private app fast acceptance (private candidate evidence only)
+on:
+  push:
+    branches: ['pos/development']
+    paths: ['tools/acceptance/pos-release-candidate.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  scope-plan:
+    needs: scope-route
+    if: ${{ startsWith(needs.scope-route.outputs.profile, 'private-app-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      php_tests: ${{ steps.plan.outputs.php_tests }}
+      browser_tests: ${{ steps.plan.outputs.browser_tests }}
+      static_tests: ${{ steps.plan.outputs.static_tests }}
+      changed_paths: ${{ steps.plan.outputs.changed_paths }}
+      base_commit: ${{ needs.scope-route.outputs.base_commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Exact source scope and negative-control tests
+        run: node --test tools/acceptance/pos-private-app-scope-test.mjs tools/acceptance/pos-private-artifacts-test.mjs tools/acceptance/pos-private-release-route-test.mjs tools/acceptance/pos-private-review-evidence-test.mjs
+      - name: Require a bounded private application delta
+        id: plan
+        env:
+          BASE: ${{ needs.scope-route.outputs.base_commit }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = e-proo/pos
+          test "$GITHUB_REF" = refs/heads/pos/development
+          git merge-base --is-ancestor "$HEAD" "$GITHUB_SHA"
+          node tools/acceptance/pos-private-app-scope.mjs "$BASE" "$HEAD" > scope.json
+          cat scope.json
+          jq -e '.profile|startswith("private-app-")' scope.json
+          echo "php_tests=$(jq -c .php_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "browser_tests=$(jq -c .browser_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "static_tests=$(jq -c .static_tests scope.json)" >> "$GITHUB_OUTPUT"
+          echo "changed_paths=$(jq -c .paths scope.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pos-private-rehearsal-scope
+          path: scope.json
+          if-no-files-found: error
+          retention-days: 7
+  candidate-build:
+    # Exact build bytes already exist; no rebuilding, publishing or registry writes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    needs: scope-plan
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Retrieve only the exact successful unsigned prior and candidate artifacts
+        env:
+          BASE: ${{ needs.scope-plan.outputs.base_commit }}
+          HEAD: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          POS_WAIT_CANDIDATE_BUILD: '1'
+        run: |
+          set -euo pipefail
+          node tools/acceptance/pos-private-artifacts.mjs "$BASE" "$HEAD" "$RUNNER_TEMP/pos-pair" > "$RUNNER_TEMP/pos-pair-evidence.json"
+          mv "$RUNNER_TEMP/pos-pair-evidence.json" "$RUNNER_TEMP/pos-pair/evidence.json"
+          python3 tools/acceptance/pos-private-extract-artifact.py "$RUNNER_TEMP/pos-pair"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, bcmath
+          coverage: none
+      - name: Independently inspect both packages and protected contract
+        env:
+          BASE: ${{ needs.scope-plan.outputs.base_commit }}
+          HEAD: ${{ github.sha }}
+        run: |
+          php tools/acceptance/pos-private-fast-fixture.php verify "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pos-private-rehearsal-pair
+          path: |
+            ${{ runner.temp }}/pos-pair/base.zip
+            ${{ runner.temp }}/pos-pair/candidate.zip
+            ${{ runner.temp }}/pos-pair/evidence.json
+          if-no-files-found: error
+          retention-days: 7
+  application-regression:
+    needs: scope-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, mysqli, bcmath, zip, gd
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Lint changed application source and selected structural checks
+        env:
+          HEAD: ${{ github.sha }}
+          CHANGED: ${{ needs.scope-plan.outputs.changed_paths }}
+          STATIC_TESTS: ${{ needs.scope-plan.outputs.static_tests }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          node --input-type=module - <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {existsSync} from 'node:fs';
+          for(const p of JSON.parse(process.env.CHANGED)){
+            if(!/^(app|public|tests)\//.test(p)||!existsSync(p))continue;
+            if(p.endsWith('.php'))execFileSync('php',['-l',p],{stdio:'inherit'});
+            else if(p.endsWith('.js'))execFileSync('node',['--check',p],{stdio:'inherit'});
+          }
+          for(const p of JSON.parse(process.env.STATIC_TESTS)){
+            if(p==='tools/acceptance/pos-app-header-contract.py')execFileSync('python3',[p],{stdio:'inherit'});
+            else if(p==='tools/acceptance/pos-item-import-workbook.mjs'){
+              execFileSync('npm',['ci','--ignore-scripts','--no-audit','--no-fund'],{stdio:'inherit',timeout:300000});
+              execFileSync('node',['--test',p],{stdio:'inherit'});
+            }else throw Error('Unknown static check');
+          }
+          JS
+      - name: Install the locked application dependencies
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        run: composer install --no-interaction --no-progress
+      - name: Isolated single-runtime database
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        run: |
+          set -euo pipefail
+          php -r 'if(PHP_MAJOR_VERSION!==8||PHP_MINOR_VERSION!==4)exit(1);echo PHP_VERSION,PHP_EOL;'
+          docker run -d --name pos-private-db -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=ospos_test -e MARIADB_USER=admin -e MARIADB_PASSWORD=pointofsale -p 127.0.0.1:3306:3306 mariadb:11.8.9 --skip-log-bin
+          for i in {1..60}; do if docker exec pos-private-db mariadb-admin ping -h127.0.0.1 -uroot -proot --silent; then break; fi; sleep 2; done
+          test "$(docker exec pos-private-db mariadb -uroot -proot -Nse 'SELECT @@GLOBAL.log_bin')" = 0
+          docker exec pos-private-db mariadb -uroot -proot -Nse 'SELECT VERSION()' | grep '^11\.8\.9-'
+          grants=$(docker exec pos-private-db mariadb -uroot -proot -Nse "SHOW GRANTS FOR 'admin'@'%';")
+          if grep -F ' ON *.* ' <<< "$grants" | grep -Eqv '^GRANT USAGE ON \*\.\* TO '; then exit 1; fi
+          probe=$(docker exec pos-private-db mariadb -u admin -ppointofsale -D ospos_test -Nse "CREATE TABLE pos_ci_trigger_probe (probe_result INT NOT NULL); CREATE TRIGGER pos_ci_trigger_probe_insert BEFORE INSERT ON pos_ci_trigger_probe FOR EACH ROW SET NEW.probe_result=1; INSERT INTO pos_ci_trigger_probe (probe_result) VALUES (0); SELECT probe_result FROM pos_ci_trigger_probe; DROP TABLE pos_ci_trigger_probe;")
+          test "$probe" = 1
+          cp .env.example .env
+          printf 'ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          sed -i "s/^throttle\.key=''/throttle.key='$(openssl rand -hex 32)'/" .env
+      - name: Run the selected regression test files on PHP 8.4 and MariaDB 11.8.9
+        if: ${{ needs.scope-plan.outputs.php_tests != '[]' }}
+        env:
+          CI_ENVIRONMENT: testing
+          MYSQL_HOST_NAME: 127.0.0.1
+          TESTS: ${{ needs.scope-plan.outputs.php_tests }}
+        run: |
+          node --input-type=module - <<'JS'
+          import {execFileSync} from 'node:child_process';
+          const tests=JSON.parse(process.env.TESTS);
+          if(!tests.length||tests.some(t=>!/^tests\/(?:Controllers|Models|Libraries)\/[A-Za-z0-9_]+Test\.php$/.test(t)&&t!=='tests/LanguageFilesTest.php'))throw Error('Invalid selected test suite');
+          execFileSync('php',['vendor/bin/phpunit','--no-coverage','--log-junit','test-results/junit.xml',...tests],{stdio:'inherit',timeout:600000});
+          JS
+      - uses: actions/upload-artifact@v6
+        if: ${{ always() && needs.scope-plan.outputs.php_tests != '[]' }}
+        with:
+          name: pos-private-rehearsal-phpunit
+          path: test-results/
+          if-no-files-found: error
+      - name: Dispose of isolated DB
+        if: ${{ always() && needs.scope-plan.outputs.php_tests != '[]' }}
+        run: docker rm -f pos-private-db || true
+  browser-regression:
+    needs: [scope-plan,candidate-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: ${{ fromJSON(needs.scope-plan.outputs.browser_tests) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: harness
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: source
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, mysqli, bcmath, zip, gd, sodium, openssl
+          coverage: none
+      - uses: actions/download-artifact@v6
+        with:
+          name: pos-private-rehearsal-pair
+          path: ${{ runner.temp }}/pos-pair
+      - name: Check artifact bytes and use the packaged application
+        env:
+          BASE: ${{ needs.scope-plan.outputs.base_commit }}
+          HEAD: ${{ github.sha }}
+        run: |
+          python3 harness/tools/acceptance/pos-private-extract-artifact.py "$RUNNER_TEMP/pos-pair"
+          php harness/tools/acceptance/pos-private-fast-fixture.php verify "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate" "$BASE" "$HEAD"
+          mkdir "$RUNNER_TEMP/pos-app-lab"
+          unzip -q "$RUNNER_TEMP/pos-pair/candidate/release.zip" -d "$RUNNER_TEMP/pos-app-lab"
+      - name: Install browser support for disposable local acceptance
+        run: |
+          python3 -m pip install playwright openpyxl
+          python3 -m playwright install --with-deps chromium
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Execute the selected real browser fixture on a fresh isolated database
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: harness/tools/acceptance/pos-private-browser-lab.sh "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/pos-app-lab" "$FIXTURE"
+  native-fast-update:
+    needs: [scope-plan,candidate-build]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring, intl, mysqli, gd, bcmath, sodium
+          coverage: none
+      - uses: actions/download-artifact@v6
+        with:
+          name: pos-private-rehearsal-pair
+          path: ${{ runner.temp }}/pos-pair
+      - name: Verify and apply the exact application archive on the actual pinned Windows runtime
+        shell: powershell
+        env:
+          BASE: ${{ needs.scope-plan.outputs.base_commit }}
+          HEAD: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8=1;$env:PYTHONIOENCODING='utf-8'
+          python ./tools/acceptance/pos-private-extract-artifact.py (Join-Path $env:RUNNER_TEMP 'pos-pair')
+          if($LASTEXITCODE -ne 0){throw 'Artifact extraction failed'}
+          & ./tools/acceptance/pos-private-fast-apply.ps1 -Base (Join-Path $env:RUNNER_TEMP 'pos-pair\base') -Candidate (Join-Path $env:RUNNER_TEMP 'pos-pair\candidate') -BaseCommit $env:BASE -HeadCommit $env:HEAD
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pos-private-rehearsal-fast-proof
+          path: ${{ runner.temp }}/pos-private-fast-lab/private-fast-proof.json
+          if-no-files-found: error
+          retention-days: 7
+  review-exact-candidate:
+    needs: [scope-plan,candidate-build,application-regression,browser-regression,native-fast-update]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Report the distinct private release rehearsal result
+        run: echo 'All selected exact private candidate checks passed. Evidence only; independent signed policy and actual Beta acceptance remain required.'

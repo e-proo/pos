@@ -1,0 +1,40 @@
+name: POS candidate release scope routing
+on:
+  workflow_call:
+    outputs:
+      profile:
+        value: ${{ jobs.route.outputs.profile }}
+      base_commit:
+        value: ${{ jobs.route.outputs.base_commit }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profile: ${{ steps.route.outputs.profile }}
+      base_commit: ${{ steps.route.outputs.base_commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - id: route
+        name: Classify exact release delta; uncertainty selects full tests
+        env:
+          POS_RELEASE_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tools/acceptance/pos-private-release-route.mjs > route.json
+          cat route.json
+          value=$(jq -r .profile route.json)
+          case "$value" in
+            private-app-business|private-app-presentation) echo "profile=$value" >> "$GITHUB_OUTPUT"; echo "base_commit=$(jq -r .base route.json)" >> "$GITHUB_OUTPUT";;
+            *) echo "profile=full" >> "$GITHUB_OUTPUT";;
+          esac

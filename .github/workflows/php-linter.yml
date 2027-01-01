@@ -8,9 +8,14 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
   phplint:
+    needs: scope-route
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
     name: PHP Lint ${{ matrix.php-version }}
     runs-on: ubuntu-latest
     strategy:
@@ -42,6 +47,8 @@ jobs:
           php -l spark
 
   rector:
+    needs: scope-route
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
     name: Rector
     runs-on: ubuntu-latest
 
