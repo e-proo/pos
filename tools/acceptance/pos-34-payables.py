@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import os
+import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -190,4 +191,88 @@ with sync_playwright() as p:
             expect(tab.locator('html')).to_have_attribute('dir', 'rtl')
             check(response.ok and tab.evaluate('document.documentElement.scrollWidth <= innerWidth'),
                   f'{width}px Arabic payment form and history fit viewport')
+    browser.close()
+
+# Actual browser entry for the new optional first-payment and conditional currency UX.
+unpaid_id, unpaid_path = invoice_fixture('POS34-UX-UNPAID')
+cash_id, cash_path = invoice_fixture('POS34-UX-CASH')
+foreign_id, foreign_path = invoice_fixture('POS34-UX-FOREIGN')
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('POS_CHROMIUM_EXECUTABLE'),
+                               args=['--no-proxy-server', '--disable-background-networking'])
+    tab = browser.new_page(viewport={'width': 390, 'height': 844})
+    tab.goto(base + '/login')
+    tab.locator('#input-username').fill(user)
+    tab.locator('input[name=password]').fill(password)
+    tab.locator('#submit-button').click()
+    tab.wait_for_url('**/home')
+    tab.goto(base + '/' + unpaid_path)
+    expect(tab.locator('#supplier-invoice-amount')).to_be_hidden()
+    expect(tab.locator('#supplier-payment-submit')).to_have_text('تسجيل فاتورة غير مدفوعة')
+    tab.locator('#supplier-payment-submit').click()
+    expect(tab.locator('[data-testid=supplier-balance]')).to_contain_text('100.0000 SAR')
+    check(db(f'SELECT COUNT(*) FROM T_purchase_supplier_payments WHERE invoice_id={unpaid_id}') == [['0']],
+          'unpaid browser route opens only terms')
+
+    # A deliberately missing applied amount cannot open unpaid terms if first-payment intent is selected.
+    tab.goto(base + '/' + cash_path)
+    tab.locator('#supplier-first-payment summary').click()
+    expect(tab.locator('#supplier-invoice-amount')).to_be_visible()
+    expect(tab.locator('#supplier-foreign-field')).to_be_hidden()
+    tab.locator('#supplier-invoice-amount').fill('20')
+    tab.locator('#supplier-method').select_option('cash')
+    expect(tab.locator('#supplier-currency')).to_have_value('YER')
+    expect(tab.locator('#supplier-paid-field')).to_be_visible()
+    tab.locator('#supplier-amount').fill('10000')
+    tab.locator('#supplier-ref').fill('POS34-UX-CASH-20')
+    if tab.locator('#supplier-drawer').count():
+        tab.locator('#supplier-drawer').select_option(str(drawer2))
+    drawer_before_ux = fdata(request(f'cashups/view/{drawer2}'), 'cashups_edit_form')
+    tab.locator('#supplier-payment-submit').click()
+    expect(tab).to_have_url(re.compile(r'/voucher/\d+$'))
+    movements = db(f'SELECT invoice_amount,payment_currency,payment_amount,actual_yer_amount,cash_up_id FROM T_purchase_supplier_payments WHERE invoice_id={cash_id}')
+    check(movements == [['20.0000', 'YER', '10000.0000', '10000.0000', str(drawer2)]],
+          'actual browser 20 SAR reduces debt; only 10000 YER debited to open drawer')
+    drawer_after_ux = fdata(request(f'cashups/view/{drawer2}'), 'cashups_edit_form')
+    check(Decimal(drawer_before_ux['closed_amount_cash'].replace(',','')) -
+          Decimal(drawer_after_ux['closed_amount_cash'].replace(',','')) == Decimal('10000'),
+          'cash drawer closing calculation decreases by exactly 10000 YER')
+    tab.reload()
+    check(db(f'SELECT COUNT(*) FROM T_purchase_supplier_payments WHERE invoice_id={cash_id}') == [['1']],
+          'voucher refresh creates no duplicate payment')
+    tab.goto(base + '/' + cash_path)
+    expect(tab.locator('[data-testid=supplier-balance]')).to_contain_text('80.0000 SAR')
+    # Switch to paying in the invoice currency: derive matching actual amount; require explicit YER equivalent.
+    tab.set_viewport_size({'width': 1280, 'height': 900})
+    tab.goto(base + '/' + foreign_path)
+    tab.locator('#supplier-first-payment summary').click()
+    tab.locator('#supplier-pay-full').click()
+    expect(tab.locator('#supplier-invoice-amount')).to_have_value('100.0000')
+    tab.locator('#supplier-currency').select_option('SAR')
+    expect(tab.locator('#supplier-paid-field')).to_be_hidden()
+    expect(tab.locator('#supplier-amount')).to_have_value('100.0000')
+    expect(tab.locator('#supplier-foreign-field')).to_be_visible()
+    tab.locator('#supplier-yereq').fill('50000')
+    tab.locator('#supplier-ref').fill('POS34-FULL-SAR')
+    tab.screenshot(path='/tmp/pos93-supplier-foreign-1280.png')
+    tab.locator('#supplier-payment-submit').click()
+    expect(tab).to_have_url(re.compile(r'/voucher/\d+$'))
+    check(db(f'SELECT invoice_amount,payment_currency,payment_amount,actual_yer_amount,cash_up_id FROM T_purchase_supplier_payments WHERE invoice_id={foreign_id}') ==
+          [['100.0000','SAR','100.0000','50000.0000','NULL']],
+          'same-currency full payment submits derived amount and entered YER equivalent exactly')
+    tab.goto(base + '/' + foreign_path)
+    expect(tab.locator('[data-testid=supplier-balance]')).to_contain_text('0.0000 SAR')
+
+    # Overpayment keeps the operator's draft and no write.
+    tab.goto(base + '/' + unpaid_path)
+    tab.locator('#supplier-invoice-amount').fill('120')
+    tab.locator('#supplier-amount').fill('60000')
+    tab.locator('#supplier-ref').fill('POS34-OVERPAY-DRAFT')
+    tab.locator('#supplier-payment-submit').click()
+    expect(tab.locator('.alert-danger')).to_be_visible()
+    expect(tab.locator('#supplier-invoice-amount')).to_have_value('120')
+    expect(tab.locator('#supplier-amount')).to_have_value('60000')
+    expect(tab.locator('#supplier-ref')).to_have_value('POS34-OVERPAY-DRAFT')
+    check(db(f'SELECT COUNT(*) FROM T_purchase_supplier_payments WHERE invoice_id={unpaid_id}') == [['0']],
+          'rejected browser overpayment preserves inputs and writes nothing')
     browser.close()

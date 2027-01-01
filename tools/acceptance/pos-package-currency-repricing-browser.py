@@ -72,3 +72,16 @@ with sync_playwright() as p:
   print('PASS barcode UI',w)
   c.close()
  b.close()
+
+# Finish an actual sale at the approved package price and reconcile its base quantity.
+drawer_name='INTEG drawer '+suffix
+post('cash_drawers/configure',{'name':drawer_name,'sale_default':'1','withdraw_default':'1'},request('cash_drawers'))
+drawer=int(db(f"SELECT id FROM T_pos_cash_drawers WHERE name='{drawer_name}'")[0][0])
+post('cash_drawers/open',{'drawer_id':drawer,'opening_cash':'10000'},request('cash_drawers'))
+form=fdata(accepted,'buttons_form')
+form.update(checkout_amount='4275',checkout_method='cash',checkout_intent='pay')
+receipt=old['post']('sales/complete',form,accepted)
+sale_rows=db(f'SELECT sale_id,unit_key,base_quantity,item_unit_price FROM T_sales_items WHERE item_id={cid}')
+assert len(sale_rows)==1 and sale_rows[0][1:]==['u1','10.000','4275.00'],sale_rows
+assert stock()==90,stock()
+print('PASS completed sale persisted exact package price and deducted ten base pieces')

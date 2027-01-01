@@ -167,6 +167,29 @@ h.check(total(shift_b,"cash") == Decimal(60), "supplier cash payment is counted 
 payment = int(scalar(f"SELECT payment_id FROM T_purchase_supplier_payments WHERE invoice_id={invoice}"))
 h.post(f'{path}/reverse/{payment}', {'request_key':secrets.token_hex(24), 'payment_date':today, 'reason':'Fixture supplier cash reversal'})
 h.check(total(shift_b,"cash") == Decimal(80), "supplier cash reversal offsets the correct shift")
+# A foreign invoice must allocate in SAR but debit only actual YER from the configured withdrawal shift.
+act("movement", {"shift_id":shift_b,"kind":"deposit","amount":"10000","note":"SAR payment fixture funding","operation_key":uuid.uuid4().hex})
+reference = 'SHIFT-SUPPLIER-SAR'
+values = [f"'{reference}'",str(supplier),f"'{today}'",'100','45000',"'SAR'","'posted'",'450','NOW()','1','NOW()']
+h.db(f"INSERT INTO T_purchase_currency_invoices ({','.join(fields)}) VALUES ({','.join(values)})")
+invoice = int(scalar(f"SELECT invoice_id FROM T_purchase_currency_invoices WHERE invoice_reference='{reference}'"))
+path = f'supplier-payables/invoice/{invoice}'
+form = h.fdata(h.request(path), 'supplier-payment-form')
+form.update(first_payment_mode='1', invoice_amount='20', payment_amount='10000', payment_method='cash',
+            payment_currency='YER', reference='Fixture supplier SAR cash')
+form.pop('actual_yer_amount', None)  # JS disables this irrelevant field when the actual tender is YER.
+h.post(path + '/open', form)
+h.post(path + '/open', form)
+h.check(total(shift_b, "cash") == Decimal(80) and
+        h.db(f"SELECT invoice_amount,payment_amount,actual_yer_amount FROM T_purchase_supplier_payments WHERE invoice_id={invoice}") ==
+        [['20.0000','10000.0000','10000.0000']],
+        "20 SAR reduces supplier debt; actual cash reduces withdrawal shift by exactly 10000 YER once")
+h.check('80.0000 SAR' in h.request(path), "supplier SAR balance is 80 after allocating 20 SAR")
+payment = int(scalar(f"SELECT payment_id FROM T_purchase_supplier_payments WHERE invoice_id={invoice}"))
+h.post(f'{path}/reverse/{payment}', {'request_key':secrets.token_hex(24), 'payment_date':today, 'reason':'Fixture supplier SAR cash reversal'})
+h.check(total(shift_b, "cash") == Decimal(10080), "SAR cash payment reversal restores exact YER movement")
+act("movement", {"shift_id":shift_b,"kind":"withdraw","amount":"10000","note":"Remove SAR fixture funding","operation_key":uuid.uuid4().hex})
+
 h.db("INSERT INTO T_expense_categories (category_name,category_description,deleted) VALUES ('Shift fixture','Test',0)")
 category = scalar("SELECT expense_category_id FROM T_expense_categories WHERE category_name='Shift fixture'")
 expense_form_page = h.request("expenses/view")

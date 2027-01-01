@@ -348,3 +348,26 @@
         grid-column: 1 / -1;
     }
 }
+
+/* Supplier payment fields share the workspace controls, with compact numeric inputs.
+   The outer form is one column; only the deliberate field group uses two columns. */
+.pos-modern .recv-workspace .pos-stock-form.supplier-payment-form { grid-template-columns: minmax(0,1fr); align-items: start; }
+.supplier-payment-form .supplier-reference { grid-column: 1 / -1; }
+.supplier-payment-form .supplier-payment-grid .supplier-field select { text-overflow: ellipsis; }
+
+.supplier-payment-form .supplier-field { min-width: 0; display: grid; gap: 5px; align-content: start; }
+.supplier-payment-form .supplier-field label { margin: 0; }
+.supplier-payment-form .supplier-field small { color: var(--muted, #60736b); line-height: 1.6; }
+.supplier-payment-form .supplier-payment-fields { display: grid; gap: 14px; }
+.supplier-payment-form .supplier-payment-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.supplier-payment-form .supplier-amount-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+.supplier-payment-form .supplier-amount-row input { flex: 1 1 120px; max-width: 240px; }
+.supplier-payment-form .supplier-date input { max-width: 240px; }
+.supplier-payment-form .supplier-first-payment { margin: 12px 0; }
+.supplier-payment-form .supplier-first-payment[open] > summary { margin-bottom: 12px; }
+.supplier-payment-form [hidden] { display: none !important; }
+.supplier-payment-form #supplier-payment-submit { width: 100%; }
+@media(max-width:640px) {
+    .supplier-payment-form .supplier-payment-grid { grid-template-columns: minmax(0,1fr); }
+    .supplier-payment-form .supplier-date input { max-width: 100%; }
+}
