@@ -23,7 +23,14 @@ UPDATE ospos_item_quantities SET quantity=0;
 UPDATE ospos_items SET cost_price=14400 WHERE item_id={item};
 REPLACE INTO ospos_item_quantities (item_id, location_id, quantity) VALUES ({item},{location},2);
 REPLACE INTO ospos_fx_retail_sources (item_id,currency_code,source_cost,source_reference,source_unit_label,source_unit_qty,margin_kind,margin_target,revision,actor_id,changed_at)
-SELECT item_id,'SAR',33,'Currency browser fixture',pack_name,1,'fixed',600,1,1,NOW() FROM ospos_items WHERE item_id={item};
+SELECT item_id,'SAR',33,'Item card',pack_name,1,'fixed',600,1,1,NOW() FROM ospos_items WHERE item_id={item};
+-- History in a different currency and pending repricing are not purchase currency conflicts.
+INSERT INTO ospos_purchase_currency_invoices (supplier_id,invoice_reference,invoice_date,currency_code,yer_per_unit,invoice_total,historical_yer_total,status,recorded_at,recorded_by,posted_at)
+SELECT MIN(person_id),'Currency proof historical YER',CURRENT_DATE,'YER',1,14400,14400,'posted',NOW(),1,NOW() FROM ospos_suppliers;
+SET @currency_invoice=LAST_INSERT_ID();
+INSERT INTO ospos_purchase_currency_invoice_lines (invoice_id,item_id,location_id,base_quantity,original_unit_price,discount_type,discount_value,allocated_charges,original_line_total,historical_yer_total,historical_yer_unit_cost)
+VALUES (@currency_invoice,{item},{location},1,14400,'fixed',0,0,14400,14400,14400);
+REPLACE INTO ospos_fx_retail_attention (item_id,line_id,reason) VALUES ({item},LAST_INSERT_ID(),'tracking_manual');
 INSERT INTO ospos_stock_locations (deleted,location_name,is_default,sort_order) VALUES (0,'Unpermitted currency fixture',0,99);
 INSERT INTO ospos_item_quantities (item_id,location_id,quantity) VALUES ({item},LAST_INSERT_ID(),999);
 """)
@@ -54,6 +61,8 @@ with sync_playwright() as playwright:
         assert "66" in normalize(cards.nth(1).locator("strong").inner_text())
         assert "28,800" in normalize(total.locator("strong").inner_text())
         assert "28,800" in normalize(cards.nth(1).locator("small").inner_text())
+        assert "0" in normalize(cards.nth(3).locator("strong").inner_text())
+        assert "28,800" not in normalize(cards.nth(3).locator("strong").inner_text())
         assert "Unpermitted currency fixture" not in page.locator("body").inner_text()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert breakdown.locator(".rw-kpi").evaluate_all("cards => cards.every(c => c.scrollWidth <= c.clientWidth)")
@@ -65,6 +74,15 @@ with sync_playwright() as playwright:
         expect(total).to_be_visible()
         page.screenshot(path=f"/tmp/pos-inventory-currency-{width}.png")
         print(f"PASS {width}px currency totals, no horizontal overflow, hide/show")
+    sql(f"UPDATE ospos_fx_retail_sources SET source_unit_qty=3 WHERE item_id={item}")
+    response = page.goto(base + "/reports/inventory_summary/all/more_than_zero")
+    assert response.status == 200
+    sar = breakdown.locator(".rw-kpi").nth(1)
+    expect(sar.locator("small")).to_have_count(2)
+    expect(sar.locator("strong")).to_have_text("غير مكتمل")
+    assert "28,800" in normalize(sar.locator("small").nth(1).inner_text())
+    assert "28,800" not in normalize(breakdown.locator(".rw-kpi").nth(3).locator("strong").inner_text())
+    print("PASS known SAR currency remains classified if unit reference cannot be evaluated")
     page.goto(base + f"/reports/inventory_summary/{private_location}/all")
     expect(breakdown).to_be_visible()
     expect(breakdown.locator(".rw-kpi").nth(1).locator("strong")).to_have_text("0.00 SAR")

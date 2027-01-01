@@ -121,7 +121,7 @@ class Inventory_summary extends Report
         }
         $ids        = array_values(array_unique(array_column($rows, 'item_id')));
         $locations  = array_values(array_unique(array_column($rows, 'location_id')));
-        $references = model(FxRetail::class)->saleDisplayData($ids);
+        $references = model(FxRetail::class)->inventoryDisplayData($ids);
         $sources    = [];
         if ($this->db->tableExists('fx_retail_sources')) {
             $sources = array_column($this->db->table('fx_retail_sources')->select('item_id,currency_code,margin_kind')
@@ -147,15 +147,16 @@ class Inventory_summary extends Report
     }
 
     /**
-     * A reference is catalog-level, not a lot-level valuation. Conflicting
-     * purchase currencies are intentionally unclassified, not guessed.
+     * Classification follows the currently recorded purchase currency, not
+     * its historical invoices or retail-price review state. Foreign estimates
+     * require a compatible validated reference; missing values are explicit.
      */
     public static function summarizeCurrencies(array $rows, array $references, array $sources, array $history): array
     {
         $result = [
             'YER'     => ['accounting' => '0', 'documented' => '0', 'undocumented' => '0'],
-            'SAR'     => ['accounting' => '0', 'estimate' => '0'],
-            'USD'     => ['accounting' => '0', 'estimate' => '0'],
+            'SAR'     => ['accounting' => '0', 'estimate' => '0', 'missing_accounting' => '0', 'missing_count' => 0],
+            'USD'     => ['accounting' => '0', 'estimate' => '0', 'missing_accounting' => '0', 'missing_count' => 0],
             'unknown' => ['accounting' => '0'],
         ];
 
@@ -170,15 +171,23 @@ class Inventory_summary extends Report
             $group      = 'unknown';
             $documented = false;
 
-            if (count($observed) <= 1) {
-                if ($currency !== null && in_array($currency, ['YER', 'SAR', 'USD'], true)
-                    && ($observed === [] || $observed === [$currency])) {
-                    $group      = $currency;
-                    $documented = $currency === 'YER';
-                } elseif ($currency === null && ($source === null || ($source['currency_code'] === 'YER' && $source['margin_kind'] === 'manual'))
-                    && ($observed === [] || $observed === ['YER'])) {
-                    $group      = 'YER';
-                    $documented = $observed === ['YER'];
+            // A foreign reference and its rounded accounting cost in YER
+            // are two values of the same item, not competing currencies.
+            $recordedCurrency = $source['currency_code'] ?? null;
+            if (in_array($currency, ['YER', 'SAR', 'USD'], true)) {
+                $group      = $currency;
+                $documented = $currency === 'YER';
+            } elseif (in_array($recordedCurrency, ['SAR', 'USD'], true) && ($source['margin_kind'] ?? '') !== 'manual') {
+                $group = $recordedCurrency;
+            } elseif ($recordedCurrency === 'YER') {
+                $group      = 'YER';
+                $documented = $source['margin_kind'] !== 'manual' || $observed === ['YER'];
+            } elseif ($source === null) {
+                if (count($observed) === 1 && in_array($observed[0], ['YER', 'SAR', 'USD'], true)) {
+                    $group      = $observed[0];
+                    $documented = $group === 'YER';
+                } elseif ($observed === []) {
+                    $group = 'YER';
                 }
             }
 
@@ -187,8 +196,13 @@ class Inventory_summary extends Report
                 $key                  = $documented ? 'documented' : 'undocumented';
                 $result[$group][$key] = bcadd($result[$group][$key], $value, 12);
             } elseif ($group === 'SAR' || $group === 'USD') {
-                $estimate                   = bcmul((string) $reference['original_cost'], (string) $row['quantity'], 12);
-                $result[$group]['estimate'] = bcadd($result[$group]['estimate'], $estimate, 12);
+                if ($currency === $group && isset($reference['original_cost'])) {
+                    $estimate                   = bcmul((string) $reference['original_cost'], (string) $row['quantity'], 12);
+                    $result[$group]['estimate'] = bcadd($result[$group]['estimate'], $estimate, 12);
+                } elseif (bccomp((string) $row['quantity'], '0', 12) !== 0) {
+                    $result[$group]['missing_accounting'] = bcadd($result[$group]['missing_accounting'], $value, 12);
+                    $result[$group]['missing_count']++;
+                }
             }
         }
 

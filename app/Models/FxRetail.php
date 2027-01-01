@@ -101,6 +101,21 @@ final class FxRetail extends Model
      */
     public function saleDisplayData(array $ids): array
     {
+        return $this->originalCostDisplayData($ids, false);
+    }
+
+    /**
+     * The recorded purchase reference remains useful for inventory estimates
+     * even when the next retail price requires review. The same unit/document
+     * validation still applies and sales display is deliberately unchanged.
+     */
+    public function inventoryDisplayData(array $ids): array
+    {
+        return $this->originalCostDisplayData($ids, true);
+    }
+
+    private function originalCostDisplayData(array $ids, bool $allowPending): array
+    {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
         if ($ids === []) {
             return [];
@@ -152,13 +167,13 @@ final class FxRetail extends Model
             $item = $items[$id];
             // Legacy linked multi-packs and changed source units cannot be safely
             // inferred as equivalent. Use the existing accounting cost instead.
-            if ($source['pending_item'] !== null || $source['margin_kind'] === 'manual'
-                                                 || !in_array($source['currency_code'], ['YER', 'SAR', 'USD'], true)
-                                                 || $source['source_reference'] === '' || bccomp($source['source_cost'], '0', 8) <= 0
-                                                 || (int) $item['item_type'] !== ITEM || (int) $item['stock_type'] !== HAS_STOCK
-                                                 || bccomp($item['qty_per_pack'], '1', 3) !== 0
-                                                 || !in_array((int) $item['low_sell_item_id'], [0, $id], true)
-                                                 || !self::compatibleSourceUnit($source, $item)) {
+            if ((!$allowPending && $source['pending_item'] !== null) || $source['margin_kind'] === 'manual'
+                                                                     || !in_array($source['currency_code'], ['YER', 'SAR', 'USD'], true)
+                                                                     || $source['source_reference'] === '' || bccomp($source['source_cost'], '0', 8) <= 0
+                                                                     || (int) $item['item_type'] !== ITEM || (int) $item['stock_type'] !== HAS_STOCK
+                                                                     || bccomp($item['qty_per_pack'], '1', 3) !== 0
+                                                                     || !in_array((int) $item['low_sell_item_id'], [0, $id], true)
+                                                                     || !self::compatibleSourceUnit($source, $item)) {
                 continue;
             }
             if ($source['source_invoice_line_id'] !== null) {
