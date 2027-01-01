@@ -20,6 +20,10 @@ const GROUPS=Object.freeze({
     php:['tests/Controllers/EmployeesControllerTest.php','tests/Controllers/LoginTest.php','tests/Controllers/SalesControllerTest.php','tests/Controllers/ItemsControllerTest.php','tests/Controllers/NoAccessControllerTest.php','tests/LanguageFilesTest.php'],
     browser:['tools/acceptance/pos-app-header-browser.py','tools/acceptance/pos-form-system-browser.py']
   }),
+  item_import:Object.freeze({
+    php:['tests/Controllers/ItemsControllerTest.php','tests/Libraries/ItemImportProfileTest.php','tests/Models/ItemUnitProfileTest.php','tests/Libraries/ItemUnitMathTest.php','tests/Models/FxRetailTest.php','tests/LanguageFilesTest.php'],
+    browser:['tools/acceptance/pos-item-import-browser.py','tools/acceptance/pos-item-import-custom-browser.py']
+  }),
   reporting:Object.freeze({
     php:['tests/Controllers/ReportsControllerTest.php','tests/Libraries/ReportWorkspaceTest.php','tests/Models/SaleTest.php'],
     browser:['tools/acceptance/pos-reports-workspace-browser.py']
@@ -27,12 +31,17 @@ const GROUPS=Object.freeze({
 });
 const R=['register'], I=['inventory'], RI=['register','inventory'], UI=['shared_ui'];
 const sourceRules=Object.freeze([
+  [/^app\/Helpers\/importfile_helper\.php$/,['item_import']],
+  [/^app\/Libraries\/ItemImportProfile\.php$/,['item_import']],
+  [/^public\/js\/pos-item-import\.js$/,['item_import']],
+  [/^app\/Language\/[A-Za-z-]+\/ItemImport\.php$/,['item_import']],
   [/^app\/Controllers\/Sales\.php$/,RI],
   [/^app\/Controllers\/(?:Items|Item_kits|Receivings)\.php$/,RI],
   [/^app\/Models\/(?:Item|ItemUnitProfile|Item_quantity|Sale|Receiving)\.php$/,RI],
   [/^app\/Libraries\/(?:ItemUnitMath|SaleSourceCost|Token_lib|Barcode_lib|Sale_lib|Receiving_lib)\.php$/,RI],
   [/^app\/Views\/sales\/[A-Za-z0-9_/-]+\.php$/,R],
-  [/^app\/Views\/(?:items|receivings)\/[A-Za-z0-9_/-]+\.php$/,I],
+  [/^app\/Views\/items\/form_csv_import\.php$/,['item_import']],
+  [/^app\/Views\/(?:items\/(?!form_csv_import\.php$)|receivings\/)[A-Za-z0-9_/-]+\.php$/,I],
   [/^app\/Views\/customers\/[A-Za-z0-9_/-]+\.php$/,R],
   [/^app\/Views\/reports\/[A-Za-z0-9_/-]+\.php$/,['reporting']],
   [/^app\/Views\/partial\/(?:pos_app_header|header|pos_modern_navigation|footer)\.php$/,UI],
@@ -51,6 +60,7 @@ for(const [group,tests] of Object.entries(GROUPS)){
   for(const p of [...tests.php,...tests.browser])testRules.set(p,[...new Set([...(testRules.get(p)??[]),group])]);
 }
 testRules.set('tools/acceptance/pos-app-header-contract.py',UI);
+testRules.set('tools/acceptance/pos-item-import-workbook.mjs',['item_import']);
 
 // Only this separately reviewed publisher/CI tooling overlay may be excluded
 // from the initial application delta. No application, runtime, manager, DB,
@@ -71,7 +81,7 @@ export function exportPrivateScopeContract(){
 const validPath=p=>typeof p==='string'&&p.length<=500&&!/[\x00-\x1f\x7f\\]/.test(p)&&p.split('/').every(q=>q&&q!=='.'&&q!=='..');
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const unique=v=>[...new Set(v)].sort();
-const groupStaticTests=(selected,changed)=>unique([...(selected.includes('shared_ui')?['tools/acceptance/pos-app-header-contract.py']:[]),...changed.filter(p=>p.endsWith('-contract.py'))]);
+const groupStaticTests=(selected,changed)=>unique([...(selected.includes('shared_ui')?['tools/acceptance/pos-app-header-contract.py']:[]),...(selected.includes('item_import')?['tools/acceptance/pos-item-import-workbook.mjs']:[]),...changed.filter(p=>p.endsWith('-contract.py'))]);
 const full=(reason,base=null,head=null)=>({format:1,policy:'private-app-v1-draft',profile:'full',base,head,reason,release_authorized:false});
 export function classifyApplicationPaths(paths,{base=null,head=null}={}){
   if(!Array.isArray(paths)||!paths.length||paths.length>500||paths.some(p=>!validPath(p))||new Set(paths).size!==paths.length)return full('Missing or ambiguous path inventory',base,head);

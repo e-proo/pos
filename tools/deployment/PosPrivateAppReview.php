@@ -41,6 +41,7 @@ final class PosPrivateAppReview
         $groups=self::sorted($groups);$php=[];$browser=[];$static=[];
         foreach($groups as $g){$php=array_merge($php,$policy['groups'][$g]['php']);$browser=array_merge($browser,$policy['groups'][$g]['browser']);}
         if(in_array('shared_ui',$groups,true))$static[]='tools/acceptance/pos-app-header-contract.py';
+        if(in_array('item_import',$groups,true))$static[]='tools/acceptance/pos-item-import-workbook.mjs';
         foreach($tests as $test)if(str_ends_with($test,'-contract.py'))$static[]=$test;
         $expected=['format'=>1,'policy'=>'private-app-v1-draft','profile'=>$logic?'private-app-business':'private-app-presentation','base'=>$base,'head'=>$head,
             'path_inventory_sha256'=>hash('sha256',json_encode($paths,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)),

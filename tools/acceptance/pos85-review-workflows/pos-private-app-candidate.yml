@@ -126,8 +126,11 @@ jobs:
             else if(p.endsWith('.js'))execFileSync('node',['--check',p],{stdio:'inherit'});
           }
           for(const p of JSON.parse(process.env.STATIC_TESTS)){
-            if(p!=='tools/acceptance/pos-app-header-contract.py')throw Error('Unknown static check');
-            execFileSync('python3',[p],{stdio:'inherit'});
+            if(p==='tools/acceptance/pos-app-header-contract.py')execFileSync('python3',[p],{stdio:'inherit'});
+            else if(p==='tools/acceptance/pos-item-import-workbook.mjs'){
+              execFileSync('npm',['ci','--ignore-scripts','--no-audit','--no-fund'],{stdio:'inherit',timeout:300000});
+              execFileSync('node',['--test',p],{stdio:'inherit'});
+            }else throw Error('Unknown static check');
           }
           JS
       - name: Install the locked application dependencies
@@ -207,7 +210,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/pos-pair/candidate/release.zip" -d "$RUNNER_TEMP/pos-app-lab"
       - name: Install browser support for disposable local acceptance
         run: |
-          python3 -m pip install playwright
+          python3 -m pip install playwright openpyxl
           python3 -m playwright install --with-deps chromium
           sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Execute the selected real browser fixture on a fresh isolated database

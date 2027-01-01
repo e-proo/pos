@@ -56,6 +56,20 @@
         "tools/acceptance/pos-form-system-browser.py"
       ]
     },
+    "item_import": {
+      "php": [
+        "tests/Controllers/ItemsControllerTest.php",
+        "tests/Libraries/ItemImportProfileTest.php",
+        "tests/Models/ItemUnitProfileTest.php",
+        "tests/Libraries/ItemUnitMathTest.php",
+        "tests/Models/FxRetailTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-item-import-browser.py",
+        "tools/acceptance/pos-item-import-custom-browser.py"
+      ]
+    },
     "reporting": {
       "php": [
         "tests/Controllers/ReportsControllerTest.php",
@@ -68,6 +82,30 @@
     }
   },
   "source_rules": [
+    {
+      "pattern": "^app\\/Helpers\\/importfile_helper\\.php$",
+      "groups": [
+        "item_import"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/ItemImportProfile\\.php$",
+      "groups": [
+        "item_import"
+      ]
+    },
+    {
+      "pattern": "^public\\/js\\/pos-item-import\\.js$",
+      "groups": [
+        "item_import"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/[A-Za-z-]+\\/ItemImport\\.php$",
+      "groups": [
+        "item_import"
+      ]
+    },
     {
       "pattern": "^app\\/Controllers\\/Sales\\.php$",
       "groups": [
@@ -103,7 +141,13 @@
       ]
     },
     {
-      "pattern": "^app\\/Views\\/(?:items|receivings)\\/[A-Za-z0-9_/-]+\\.php$",
+      "pattern": "^app\\/Views\\/items\\/form_csv_import\\.php$",
+      "groups": [
+        "item_import"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/(?:items\\/(?!form_csv_import\\.php$)|receivings\\/)[A-Za-z0-9_/-]+\\.php$",
       "groups": [
         "inventory"
       ]
@@ -224,7 +268,8 @@
     ],
     "tests/Controllers/ItemsControllerTest.php": [
       "inventory",
-      "shared_ui"
+      "shared_ui",
+      "item_import"
     ],
     "tests/Controllers/ItemKitsControllerTest.php": [
       "inventory"
@@ -245,19 +290,22 @@
       "inventory"
     ],
     "tests/Models/ItemUnitProfileTest.php": [
-      "inventory"
+      "inventory",
+      "item_import"
     ],
     "tests/Models/ReceivingTest.php": [
       "inventory"
     ],
     "tests/Models/FxRetailTest.php": [
-      "inventory"
+      "inventory",
+      "item_import"
     ],
     "tests/Models/SupplierPayableTest.php": [
       "inventory"
     ],
     "tests/Libraries/ItemUnitMathTest.php": [
-      "inventory"
+      "inventory",
+      "item_import"
     ],
     "tests/Libraries/PurchaseFxTest.php": [
       "inventory"
@@ -281,13 +329,23 @@
       "shared_ui"
     ],
     "tests/LanguageFilesTest.php": [
-      "shared_ui"
+      "shared_ui",
+      "item_import"
     ],
     "tools/acceptance/pos-app-header-browser.py": [
       "shared_ui"
     ],
     "tools/acceptance/pos-form-system-browser.py": [
       "shared_ui"
+    ],
+    "tests/Libraries/ItemImportProfileTest.php": [
+      "item_import"
+    ],
+    "tools/acceptance/pos-item-import-browser.py": [
+      "item_import"
+    ],
+    "tools/acceptance/pos-item-import-custom-browser.py": [
+      "item_import"
     ],
     "tests/Controllers/ReportsControllerTest.php": [
       "reporting"
@@ -300,6 +358,9 @@
     ],
     "tools/acceptance/pos-app-header-contract.py": [
       "shared_ui"
+    ],
+    "tools/acceptance/pos-item-import-workbook.mjs": [
+      "item_import"
     ]
   }
 }

@@ -77,3 +77,12 @@ test('separately reviewed policy-only overlay does not require unrelated applica
   assert.equal(exactReleaseScope(d,base,badHead).profile,'full');
  }finally{rmSync(d,{recursive:true,force:true})}
 });
+
+test('custom Excel feature selects only its real regression group plus related sales and inventory',()=>{
+  const s=scope(['app/Helpers/importfile_helper.php','app/Libraries/ItemImportProfile.php','public/js/pos-item-import.js','app/Language/ar-EG/ItemImport.php','app/Language/zh-Hant/ItemImport.php','app/Views/items/form_csv_import.php','tools/acceptance/pos-item-import-workbook.mjs','tools/acceptance/pos-item-import-custom-browser.py']);
+  assert.equal(s.profile,'private-app-business');
+  assert.ok(s.groups.includes('item_import'));
+  assert.ok(s.php_tests.includes('tests/Libraries/ItemImportProfileTest.php'));
+  assert.ok(s.static_tests.includes('tools/acceptance/pos-item-import-workbook.mjs'));
+  assert.ok(s.browser_tests.includes('tools/acceptance/pos-item-import-custom-browser.py'));
+});

@@ -6,6 +6,8 @@ source_root=$(realpath "$1"); app_root=$(realpath "$2"); script="$3"
 [[ "$source_root" == "$GITHUB_WORKSPACE/"* && "$app_root" == "$RUNNER_TEMP/"* ]] || exit 91
 case "$script" in
   tools/acceptance/pos-item-units.py) schema=pos_units_test; seed=0 ;;
+  tools/acceptance/pos-item-import-browser.py) schema=pos_import_test; seed=1 ;;
+  tools/acceptance/pos-item-import-custom-browser.py) schema=pos_import_test; seed=0 ;;
   tools/acceptance/pos-form-system-browser.py) schema=pos_forms_test; seed=0 ;;
   tools/acceptance/pos-customer-financial-exceptions.py|tools/acceptance/pos-linked-return-browser.py) schema=pos_finance_test; seed=0 ;;
   tools/acceptance/pos-sales-mode-browser.py|tools/acceptance/pos-sales-workspace-browser.py|tools/acceptance/pos-app-header-browser.py|tools/acceptance/pos-reports-workspace-browser.py) schema=pos_workspace_test; seed=1 ;;
