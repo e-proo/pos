@@ -1,0 +1,87 @@
+name: POS 85 isolated publisher policy review (no publication)
+on:
+  push:
+    branches: ['pos/fast-policy-v2-review']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  policy-and-provider:
+    needs: scope-route
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip,openssl,bcmath,mbstring,sodium
+          coverage: none
+      - name: Prove non-development branch cannot select scoped release
+        env:
+          PROFILE: ${{ needs.scope-route.outputs.profile }}
+        run: test "$PROFILE" = full
+      - name: Restore reviewed workflow source only for the kit-build fixture
+        run: cp tools/acceptance/pos85-review-workflows/* .github/workflows/
+      - name: Scope route and reviewer tests
+        run: |
+          node --test tools/acceptance/pos-private-app-scope-test.mjs tools/acceptance/pos-private-artifacts-test.mjs tools/acceptance/pos-private-release-route-test.mjs tools/acceptance/pos-private-review-evidence-test.mjs
+          node tools/acceptance/pos-private-app-scope.mjs bc7a8d29a4b6bcd74e77677a49b5f1e7e0a1cc11 38d41c5fa5be920e2a96567dec2885ee489580e0 > "$RUNNER_TEMP/scope.json"
+          php tools/acceptance/pos-private-review-policy-test.php "$RUNNER_TEMP/scope.json"
+          php tools/acceptance/pos-publisher-review.php
+      - name: Verify reproducible v2 kit and unchanged publisher full fallback
+        run: |
+          POS_PUBLISHER_REVIEW_FIXTURE=1 node tools/publisher-v2/build-kit.mjs "$RUNNER_TEMP/pos-v2-kit"
+          cd "$RUNNER_TEMP/pos-v2-kit"
+          node --test publisher-engine.test.mjs
+      - name: Retrieve exact already-built private test pair
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node tools/acceptance/pos-private-artifacts.mjs bc7a8d29a4b6bcd74e77677a49b5f1e7e0a1cc11 38d41c5fa5be920e2a96567dec2885ee489580e0 "$RUNNER_TEMP/pos-pair" > "$RUNNER_TEMP/pair.json"
+          mv "$RUNNER_TEMP/pair.json" "$RUNNER_TEMP/pos-pair/evidence.json"
+          python3 tools/acceptance/pos-private-extract-artifact.py "$RUNNER_TEMP/pos-pair"
+      - name: Exact scoped signing and isolated provider plus predecessor verification
+        run: |
+          set -euo pipefail
+          D=$(mktemp -d /tmp/pos85-review-fixture-XXXXXX)
+          O=$(mktemp -d /tmp/pos85-review-fixture-output-XXXXXX)
+          cp tools/deployment/{PosPublisherReview.php,PosPrivateAppReview.php,PosApplicationPackage.php,PosRelease.php,PosUpdateTrust.php,PosUpdateTrustStore.php,pos-private-app-scope-policy.json} "$D/"
+          php tools/acceptance/pos-private-signed-review-test.php "$RUNNER_TEMP/scope.json" "$D" "$RUNNER_TEMP/pos-pair/base.zip" "$RUNNER_TEMP/pos-pair/base" "$RUNNER_TEMP/pos-pair/candidate.zip" "$RUNNER_TEMP/pos-pair/candidate" "$O"
+          POS85_SCOPED_FIXTURE="$O" node tools/acceptance/pos-private-provider-test.mjs
+          POS85_SCOPED_FIXTURE="$O" node tools/acceptance/pos-private-prior-review-test.mjs
+  windows-publisher-source:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Parse every owner publisher PowerShell script on actual Windows
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Copy-Item tools/acceptance/pos85-review-workflows/* .github/workflows/
+          $env:POS_PUBLISHER_REVIEW_FIXTURE='1'
+          $out=Join-Path $env:RUNNER_TEMP 'pos-v2-kit'
+          node tools/publisher-v2/build-kit.mjs $out
+          if($LASTEXITCODE -ne 0){throw 'Fixture kit build failed'}
+          foreach($f in Get-ChildItem $out -Recurse -File|Where-Object Extension -in '.ps1','.psm1'){
+            $tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|Format-List|Out-String|Write-Host;throw ('PowerShell parse failed '+$f.Name)}
+          }
+          node --test (Join-Path $out 'publisher-engine.test.mjs')
+          if($LASTEXITCODE -ne 0){throw 'Publisher tests failed'}
+          Write-Host 'PASS reviewed owner-local scripts parse without running any real signing or deployment.'

@@ -1,0 +1,476 @@
+name: POS native Windows integration lab
+on:
+  push:
+    paths:
+      - 'tools/acceptance/pos-release-candidate.json'
+      - '.github/workflows/phpunit.yml'
+      - 'app/Database/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'gulpfile.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tools/assets/**'
+      - 'tools/acceptance/pos-offline-theme-fonts.mjs'
+      - 'tools/deployment/**'
+      - 'tools/acceptance/pos-native-windows.ps1'
+      - 'tools/acceptance/pos-native-app-package.php'
+      - 'tools/acceptance/pos-native-runtime-package.php'
+      - 'tools/acceptance/pos-native-update-publisher.php'
+      - 'tools/acceptance/pos-native-signed-apply.ps1'
+      - 'tools/acceptance/pos-native-manager.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate.ps1'
+      - 'tools/acceptance/pos-native-manager-candidate-input.php'
+      - 'tools/acceptance/windows/Measure-PosFieldHost.ps1'
+      - 'tools/acceptance/pos-native-runtime-sale.py'
+      - 'tools/acceptance/pos-prior-php-windows.ps1'
+      - 'tools/acceptance/pos-prior-mariadb-windows.ps1'
+      - 'tools/acceptance/pos-prior-apache-windows.ps1'
+      - 'tools/acceptance/pos-native-vc-skip.ps1'
+      - 'tools/acceptance/pos-native-runtime-review-artifact.ps1'
+      - 'tools/acceptance/pos-db-logical-fingerprint.php'
+      - 'tools/acceptance/pos-native-cashier-boundary.ps1'
+      - 'tools/acceptance/pos-native-gateway.ps1'
+      - 'update-gateway/**'
+      - 'tools/acceptance/pos-native-manager-publisher.php'
+      - 'tools/acceptance/pos-native-schema-acceptance.ps1'
+      - 'tools/acceptance/pos56-financial-rehearsal.py'
+      - 'tools/acceptance/pos-native-field-publisher.php'
+      - 'tools/acceptance/pos-native-postcommit-sale.py'
+      - 'tools/acceptance/pos-phase1.py'
+      - 'tools/acceptance/pos-native-app-package.ps1'
+      - 'tools/acceptance/pos-app-build-audit.mjs'
+      - 'tools/acceptance/pos-native-recovery.ps1'
+      - 'tools/acceptance/pos-native-schedule.ps1'
+      - 'tools/acceptance/pos-native-media.ps1'
+      - 'tools/acceptance/pos-native-media.php'
+      - 'tools/acceptance/pos-native-uninstall.ps1'
+      - 'tools/acceptance/pos-native-existing-apache.ps1'
+      - 'tools/acceptance/pos-full-backup.php'
+      - 'tools/acceptance/pos-candidate-database.php'
+      - '.github/workflows/pos-native-windows-integration.yml'
+  workflow_dispatch:
+    inputs:
+      manager_base_artifact_id:
+        description: 'Optional independently approved prior manager/bootstrap evidence artifact ID'
+        required: false
+        type: string
+      manager_base_artifact_sha256:
+        description: 'Independently pinned artifact ZIP SHA-256'
+        required: false
+        type: string
+      manager_base_root_sha256:
+        description: 'Independently pinned currently valid prior root SHA-256'
+        required: false
+        type: string
+      manager_base_reviewer_pin:
+        description: 'Independent prior review public-key fingerprint'
+        required: false
+        type: string
+      manager_base_owner_pin:
+        description: 'Independent prior owner public-key fingerprint'
+        required: false
+        type: string
+      manager_base_domain:
+        description: 'Prior trust domain'
+        required: false
+        type: choice
+        options: [beta, stable]
+        default: beta
+      manager_target_version:
+        description: 'Exact separately owner-requested candidate manager version'
+        required: false
+        type: string
+      manager_target_sequence:
+        description: 'Exact preceding approved manager sequence plus one'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  center-primitives:
+    needs: scope-route
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fast native WinForms layout and background event smoke (synthetic status, not integration)
+        env:
+          POS_CENTER_LAYOUT_SCREENSHOT: 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLabMgr'+$env:GITHUB_RUN_ID
+          if(Test-Path -LiteralPath $root){throw 'Unexpected existing UI fixture root.'}
+          New-Item -ItemType Directory -Path $root|Out-Null
+          & icacls.exe $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'|Out-Null
+          if($LASTEXITCODE -ne 0){throw 'UI fixture protected ACL failed.'}
+          try {
+            New-Item -ItemType Directory -Path (Join-Path $root 'control')|Out-Null
+            $launcher=Join-Path $root 'fixture-launcher.ps1'
+            @'
+          #Requires -RunAsAdministrator
+          param([string]$InstallRoot,[ValidateSet('CenterStatus','Check')][string]$Action)
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_ACTIONS -ne 'true' -or $InstallRoot -cne ('C:\POSLabMgr'+$env:GITHUB_RUN_ID)){throw 'Not an isolated UI fixture.'}
+          Start-Sleep -Milliseconds 700
+          if($Action -eq 'Check'){@{state='not_connected';offers=@()}|ConvertTo-Json -Compress;return}
+          @{state='center_status';application='fixture';application_sequence=1;manager='2.0.0';domain='beta';runtime=@{apache='2.4.0';php='8.4.0';mariadb='11.8.0';vc='14.52.0'};services=@('Running','Running');http_ready=$true;last_backup_utc=$null;last_check_utc=$null;open_shifts=0;pending=$false;gateway_configured=$false}|ConvertTo-Json -Compress
+          '@ | Set-Content -LiteralPath $launcher -Encoding ASCII
+            Import-Module ./tools/deployment/windows/PosMaintenanceNative.psm1 -Force
+            & ./tools/acceptance/pos-native-cashier-boundary.ps1 -Root $root -Launcher $launcher
+            $result=Show-PosMaintenanceCenter -InstallRoot $root -Launcher $launcher -LayoutProbe
+            if(@($result.layout).Count -ne 6 -or -not $result.background_status -or -not $result.offline_check -or -not $result.busy_close_blocked){throw 'UI primitive acceptance not completed.'}
+            Write-Host 'PASS isolated native controls and real event/runspace with fixture responses; full HTTPS/live service integration remains separate.'
+          } finally {
+            if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+          }
+      - name: Upload synthetic Arabic maintenance center preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-center-ui-preview
+          path: ${{ runner.temp }}/pos-center-ui-preview.png
+          if-no-files-found: error
+          retention-days: 3
+  native-install:
+    needs: center-primitives
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: 'utf-8'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: zip, openssl, mbstring, intl, mysqli, gd, bcmath, sodium
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build production application assets
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          composer install --no-dev --no-interaction --optimize-autoloader
+          if($LASTEXITCODE -ne 0){throw 'Composer failed'}
+          npm ci
+          if($LASTEXITCODE -ne 0){throw 'npm ci failed'}
+          npm run build
+          if($LASTEXITCODE -ne 0){throw 'Frontend build failed'}
+          node tools/acceptance/pos-offline-theme-fonts.mjs
+          if($LASTEXITCODE -ne 0){throw 'Offline theme asset acceptance failed'}
+      - name: Verify canonical application contract checkout
+        shell: powershell
+        run: |
+          node tools/acceptance/pos-contract-checkout.mjs
+          if($LASTEXITCODE -ne 0){throw 'Application contract checkout differs from reviewed source.'}
+      - name: Audit application production dependencies (do not suppress known backports)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          node tools/acceptance/pos-app-build-audit.mjs
+          if($LASTEXITCODE -ne 0){throw 'Application dependency audit requires review.'}
+      - name: Assemble pinned offline Windows runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          New-Item -ItemType Directory -Path $lab | Out-Null
+          $runtime=Join-Path $lab 'runtime'
+          $result=& ./tools/deployment/windows/Get-PosPinnedRuntime.ps1 -OutputDirectory $runtime | Out-String | ConvertFrom-Json
+          $result.manifest_sha256 | Set-Content -LiteralPath (Join-Path $lab 'runtime-sha.txt') -Encoding ASCII
+      - name: Build and validate separate unsigned packages from actual reviewed vendor runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $out=Join-Path $lab 'runtime-package-fixtures';New-Item -ItemType Directory -Path $out|Out-Null
+          php tools/acceptance/pos-native-runtime-package.php (Join-Path $lab 'runtime') ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) $out $env:GITHUB_SHA
+          if($LASTEXITCODE -ne 0){throw 'Actual vendor runtime component package failed.'}
+      - name: Run actual reviewed Apache and PHP x64 module on isolated loopback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $runtime=Join-Path $lab 'runtime'
+          $m=Import-Module ./tools/deployment/windows/PosRuntimeNative.psm1 -Force -PassThru
+          $evidence=& $m { param($runtime,$scratch)
+            Invoke-PosWebBinaryProbe (Join-Path $runtime 'apache') (Join-Path $runtime 'php') $scratch '2.4.72' '8.4.29'
+          } $runtime (Join-Path $lab 'web-runtime-smoke')
+          if(-not $evidence.loopback_http -or $evidence.database_tested){throw 'Unexpected native web runtime smoke evidence.'}
+          Write-Host 'PASS actual Apache/PHP x64 thread-safe module and ten required extensions over owned loopback HTTP; no app/database connected.'
+          $prior=Join-Path $lab 'prior-php-8.4.28'
+          & ./tools/acceptance/pos-prior-php-windows.ps1 -OutputDirectory $prior
+          $oldEvidence=& $m { param($apache,$php,$scratch)
+            Invoke-PosWebBinaryProbe $apache $php $scratch '2.4.72' '8.4.28'
+          } (Join-Path $runtime 'apache') $prior (Join-Path $lab 'prior-web-runtime-smoke')
+          if(-not $oldEvidence.loopback_http -or $oldEvidence.php -cne '8.4.28'){throw 'Prior PHP isolated module health failed.'}
+          Write-Host 'PASS actual earlier PHP 8.4.28 paired with Apache in isolated loopback HTTP; upgrade not yet executed.'
+      - name: Sign disposable lab package
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $env:POS_LAB_DIR=$lab
+          Import-Module ./tools/deployment/windows/PosNative.psm1 -Force
+          $keyCode='$d=getenv("POS_LAB_DIR");$k=openssl_pkey_new(["private_key_bits"=>3072,"private_key_type"=>OPENSSL_KEYTYPE_RSA]);if(!$k||!openssl_pkey_export($k,$p))exit(1);file_put_contents($d."/lab-private.pem",$p);file_put_contents($d."/lab-public.pem",openssl_pkey_get_details($k)["key"]);'
+          Invoke-PosNative -Exe (Get-Command php).Source -Arguments @('-r',$keyCode) | Out-Null
+          $out=Join-Path $lab 'packages';New-Item -ItemType Directory -Path $out | Out-Null
+          php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-lab $env:GITHUB_SHA 1 $out (Join-Path $lab 'lab-private.pem')
+          if($LASTEXITCODE -ne 0){throw 'Lab package failed'}
+      - name: Assemble standalone offline distribution
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
+          & ./tools/deployment/windows/New-PosOfflineInstaller.ps1 -RuntimeBundle (Join-Path $lab 'runtime') -RuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -PackageDirectory $package.FullName -PublisherPublicKey (Join-Path $lab 'lab-public.pem') -PublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -OutputDirectory (Join-Path $lab 'distribution') -LabOnly
+      - name: Existing unrelated Apache and port collision fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Start
+      - name: Native services fresh-install smoke test (isolated runner only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $package=Get-ChildItem -LiteralPath (Join-Path $lab 'packages') -Directory | Select-Object -First 1
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $prefix='POSLab'+$env:GITHUB_RUN_ID
+          $password=ConvertTo-SecureString 'Fixture-Admin-Only-2026!' -AsPlainText -Force
+          & (Join-Path $lab 'distribution\Install-POS.ps1') -ExpectedRuntimeManifestSha256 ((Get-Content (Join-Path $lab 'runtime-sha.txt') -Raw).Trim()) -ExpectedPublisherKeySha256 (Get-FileHash (Join-Path $lab 'lab-public.pem')).Hash -InstallRoot $root -ServicePrefix $prefix -HttpPort 18091 -DatabasePort 13307 -AdminPassword $password -ConfirmFreshInstall -ConfirmLabUse
+          & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
+          if($LASTEXITCODE -ne 0){throw 'Native install readiness failed'}
+          if((Get-Service "$prefix-Apache").Status -ne 'Running' -or (Get-Service "$prefix-MariaDB").Status -ne 'Running'){throw 'Native service failed'}
+          $hostReport=& ./tools/acceptance/windows/Measure-PosFieldHost.ps1 -ServicePrefix $prefix -HttpPort 18091 -Samples 3
+          $hostProof=$hostReport|ConvertFrom-Json
+          if($hostProof.acceptance_certificate -or $hostProof.browser_rendering_verified -or @($hostProof.services|Where-Object{-not $_.running -or -not $_.automatic}).Count -or @($hostProof.anonymous_login_measurements|Where-Object{$_.http -ne 200 -or -not $_.pos_login_marker}).Count -or @($hostProof.anonymous_login_measurements).Count -ne 3){throw 'Field host read-only diagnostic failed in hosted lab.'}
+          [IO.File]::WriteAllText((Join-Path $lab 'pos56-field-host-lab.json'),[string]$hostReport,(New-Object Text.UTF8Encoding($false)))
+          Write-Host 'PASS read-only host diagnostic; actual hosted login timing and services, NOT physical field acceptance.'
+      - name: Native persistent logo smoke over HTTP and loopback-only LAN TLS fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./tools/acceptance/pos-native-media.ps1 -Root ('C:\POSLab'+$env:GITHUB_RUN_ID)
+      - name: Stage two signed independent application packages under one Beta trust root
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          & ./tools/acceptance/pos-native-app-package.ps1 -Root $root -Lab $lab
+      - name: Encrypted backup and side-by-side update in disposable Windows lab
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          & (Join-Path $root 'management\windows\Invoke-PosFullBackup.ps1') -InstallRoot $root -ConfirmMaintenance
+          $out=Join-Path $lab 'updates';New-Item -ItemType Directory -Path $out | Out-Null
+          php tools/deployment/pos-release.php build (Get-Location).Path 3.4.5-native-update-lab $env:GITHUB_SHA 2 $out (Join-Path $lab 'lab-private.pem')
+          if($LASTEXITCODE -ne 0){throw 'Candidate package failed'}
+          $candidate=Get-ChildItem -LiteralPath $out -Directory | Select-Object -First 1
+          & (Join-Path $root 'management\windows\Update-PosWindows.ps1') -InstallRoot $root -PackageDirectory $candidate.FullName -ProbePort 18123 -ConfirmMaintenance
+          & (Join-Path $root 'management\windows\Get-PosWindowsStatus.ps1') -InstallRoot $root
+          if($LASTEXITCODE -ne 0){throw 'Updated native service is not healthy'}
+          $state=Get-Content "$root\control\installed.json" -Raw | ConvertFrom-Json
+          if($state.sequence -ne 2 -or $state.database -notmatch '^pos_candidate_'){throw 'Wrong committed generation'}
+      - name: Independent restore and induced precommit rollback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-recovery.ps1 -Root $root -Lab $lab
+      - name: Apply independently signed fast and comprehensive updates; prove post-commit sale and rollback
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-signed-apply.ps1 -Root $root -Lab $lab
+      - name: Native scheduled backup under SYSTEM
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-schedule.ps1 -Root $root -Lab $lab
+      - name: Verify preexisting Apache untouched
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Remove only the isolated test installation and recheck unrelated Apache
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-uninstall.ps1 -Root $root -Lab $lab
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Fresh independent manager install, self-update, HTTPS app and actual PHP/Apache/MariaDB independent runtime upgrades/recovery
+        timeout-minutes: 65
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-manager.ps1 -Lab $lab
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Native independently approved previous manager and prior fixed bootstrap candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.manager_base_artifact_id != ''
+        timeout-minutes: 35
+        shell: powershell
+        env:
+          POS_MANAGER_ARTIFACT_TOKEN: ${{ github.token }}
+          POS_MANAGER_BASE_ARTIFACT_ID: ${{ inputs.manager_base_artifact_id }}
+          POS_MANAGER_BASE_ARTIFACT_SHA: ${{ inputs.manager_base_artifact_sha256 }}
+          POS_MANAGER_BASE_ROOT_SHA: ${{ inputs.manager_base_root_sha256 }}
+          POS_MANAGER_REVIEWER_PIN: ${{ inputs.manager_base_reviewer_pin }}
+          POS_MANAGER_OWNER_PIN: ${{ inputs.manager_base_owner_pin }}
+          POS_MANAGER_BASE_DOMAIN: ${{ inputs.manager_base_domain }}
+          POS_MANAGER_TARGET_VERSION: ${{ inputs.manager_target_version }}
+          POS_MANAGER_TARGET_SEQUENCE: ${{ inputs.manager_target_sequence }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-manager-candidate.ps1 -Lab $lab -BaseArtifactId $env:POS_MANAGER_BASE_ARTIFACT_ID -BaseArtifactSha256 $env:POS_MANAGER_BASE_ARTIFACT_SHA -BaseRootSha256 $env:POS_MANAGER_BASE_ROOT_SHA -ReviewerPin $env:POS_MANAGER_REVIEWER_PIN -OwnerPin $env:POS_MANAGER_OWNER_PIN -BaseDomain $env:POS_MANAGER_BASE_DOMAIN -TargetVersion $env:POS_MANAGER_TARGET_VERSION -TargetSequence $env:POS_MANAGER_TARGET_SEQUENCE
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Check
+      - name: Upload exact unsigned manager candidate review artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.manager_base_artifact_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-manager-review-candidate-${{ github.sha }}-${{ inputs.manager_target_sequence }}
+          path: ${{ runner.temp }}/pos-native-lab/manager-review-candidate/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Stop isolated old Apache fixture
+        if: always()
+        shell: powershell
+        run: |
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          & ./tools/acceptance/pos-native-existing-apache.ps1 -Lab $lab -Action Stop
+      - name: Inspect safe installation failure summary
+        if: always()
+        shell: powershell
+        run: |
+          $root='C:\POSLab'+$env:GITHUB_RUN_ID
+          $managerRoot='C:\POSLabMgr'+$env:GITHUB_RUN_ID
+          foreach($file in @("$managerRoot\logs\installer\maintenance.log","$managerRoot\logs\apache\error.log","$managerRoot\logs\apache\php-error.log")){
+            if(Test-Path -LiteralPath $file){Write-Host ('Manager runtime diagnostics: '+[IO.Path]::GetFileName($file));Get-Content -LiteralPath $file -Tail 60 | ForEach-Object {($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'}}
+          }
+          if(Test-Path "$root\control\FAILED.json"){Get-Content "$root\control\FAILED.json"}
+          if(Test-Path "$root\logs\installer\install.log"){Get-Content "$root\logs\installer\install.log" -Tail 75}
+          if(Test-Path "$root\logs\installer\maintenance.log"){
+            Get-Content "$root\logs\installer\maintenance.log" -Tail 35 | ForEach-Object {$_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]'}
+          }
+          Get-ChildItem "$root\control" -Filter 'failed-*.log' -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {Get-Content -LiteralPath $_.FullName -Tail 5 | ForEach-Object {$_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]'}}
+          if(Test-Path "$root\logs\apache\error.log"){Get-Content "$root\logs\apache\error.log" -Tail 15}
+          if(Test-Path "$root\logs\apache\access.log"){Get-Content "$root\logs\apache\access.log" -Tail 8}
+          # Disposable fixture only. Show exception locations, with credential-like hex and quoted values masked.
+          $diagnostics=@(Get-Item "$root\logs\apache\php-error.log" -ErrorAction SilentlyContinue;Get-ChildItem "$root\writable\logs" -Filter '*.log' -File -ErrorAction SilentlyContinue)
+          foreach($file in $diagnostics){
+            Write-Host ("Diagnostics: "+$file.Name)
+            Get-Content -LiteralPath $file.FullName -Tail 50 | Where-Object {$_ -match 'Fatal error|Warning:|CRITICAL|Exception|Error:'} | ForEach-Object {
+              ($_ -replace '(?i)[a-f0-9]{32,}','[redacted]' -replace '(?i)(password|secret|token|authorization|cookie|key)\s*[=:]\s*\S+','$1=[redacted]') -replace '([\x22\x27]).*?\1','[quoted]'
+            }
+          }
+      - name: Build current-runtime private field manager and app fixtures
+        if: success()
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lab=Join-Path $env:RUNNER_TEMP 'pos-native-lab'
+          $epoch=(git show -s --format=%ct $env:GITHUB_SHA).Trim()
+          php ./tools/acceptance/pos-native-field-publisher.php (Get-Location).Path $lab $env:GITHUB_SHA $epoch
+          if($LASTEXITCODE -ne 0){throw 'Field-only fixture build failed.'}
+      - name: Upload public-only field lab manager and app kit
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-field-wizard-kit-not-commercial
+          path: |
+            ${{ runner.temp }}/pos-native-lab/field-public-kit
+          if-no-files-found: error
+          retention-days: 3
+      - name: Publish lab evidence (no private keys or DB credentials)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-native-lab-package-not-commercial
+          path: |
+            ${{ runner.temp }}/pos-native-lab/distribution
+            ${{ runner.temp }}/pos-native-lab/runtime-sha.txt
+            ${{ runner.temp }}/pos-native-lab/updates
+            ${{ runner.temp }}/pos-native-lab/lab-public.pem
+            ${{ runner.temp }}/pos-native-lab/recovery-evidence.json
+            ${{ runner.temp }}/pos-native-lab/schedule-evidence.json
+            ${{ runner.temp }}/pos-native-lab/uninstall-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos48-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos49-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos50-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos56-manager-lab-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos56-schema-finance-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos56-field-host-lab.json
+            ${{ runner.temp }}/pos-native-lab/pos52-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos54-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-web-runtime-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-apache-runtime-evidence.json
+            ${{ runner.temp }}/pos-native-lab/pos55-maria-runtime-evidence.json
+            ${{ runner.temp }}/pos-native-lab/runtime-package-fixtures/vendor-package-evidence.json
+          retention-days: 5
+      - name: Upload unsigned exact php runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-php
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-php/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact apache runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-apache
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-apache/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact mariadb runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-mariadb
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-mariadb/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5
+      - name: Upload unsigned exact vc runtime acceptance review artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-runtime-review-candidate-${{ github.sha }}-vc
+          path: |
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/manifest.json
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/release.zip
+            ${{ runner.temp }}/pos-native-lab/runtime-review-vc/runtime-acceptance.json
+          if-no-files-found: error
+          retention-days: 5

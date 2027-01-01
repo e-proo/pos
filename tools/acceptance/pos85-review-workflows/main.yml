@@ -1,0 +1,108 @@
+name: Coding Standards
+
+on:
+  push:
+    paths:
+      - 'tools/acceptance/pos-release-candidate.json'
+      - '**.php'
+      - 'spark'
+      - '.github/workflows/main.yml'
+      - 'tools/quality/**'
+      - 'tools/acceptance/pos-style-gate-test.py'
+      - 'composer.lock'
+  pull_request:
+    paths:
+      - 'tools/acceptance/pos-release-candidate.json'
+      - '**.php'
+      - 'spark'
+      - '.github/workflows/main.yml'
+      - 'tools/quality/**'
+      - 'tools/acceptance/pos-style-gate-test.py'
+      - 'composer.lock'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  lint:
+    needs: scope-route
+    if: ${{ always() && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+    name: PHP ${{ matrix.php-version }} Style (no new legacy debt)
+    runs-on: ubuntu-22.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version:
+          - '8.2'
+          - '8.3'
+          - '8.4'
+          - '8.5'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: tokenizer
+          coverage: none
+
+      - name: Get composer cache directory
+        run: echo "COMPOSER_CACHE_FILES_DIR=$(composer config cache-files-dir)" >> $GITHUB_ENV
+
+      - name: Cache dependencies
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.COMPOSER_CACHE_FILES_DIR }}
+          key: ${{ runner.os }}-${{ matrix.php-version }}-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.php-version }}-
+            ${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --ansi --no-interaction --no-progress
+
+      - name: Test the style regression gate
+        run: python3 tools/acceptance/pos-style-gate-test.py
+
+      - name: Report full style findings and enforce no new debt
+        env:
+          # Exact, audited POS-46 source; do not move this ref just to pass a build.
+          STYLE_BASELINE: 329e1cc257b0ad0324c8ebf857ec416c45216c16
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pos-style-report"
+          git worktree add --detach "$RUNNER_TEMP/pos-style-baseline" "$STYLE_BASELINE"
+          ln -s "$GITHUB_WORKSPACE/vendor" "$RUNNER_TEMP/pos-style-baseline/vendor"
+          run_fixer() {
+            local source=$1 report=$2 rc=0
+            (cd "$source"; php vendor/bin/php-cs-fixer fix --dry-run --config=.php-cs-fixer.no-header.php --using-cache=no --format=json --diff --show-progress=none) > "$report" || rc=$?
+            if [ "$rc" != '0' ] && [ "$rc" != '8' ]; then
+              echo "::error::PHP-CS-Fixer exited unexpectedly (code $rc)."
+              exit "$rc"
+            fi
+          }
+          run_fixer "$RUNNER_TEMP/pos-style-baseline" "$RUNNER_TEMP/pos-style-report/baseline.json"
+          run_fixer "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pos-style-report/current.json"
+          python3 tools/quality/check-style-regression.py "$RUNNER_TEMP/pos-style-report/baseline.json" "$RUNNER_TEMP/pos-style-report/current.json" "$RUNNER_TEMP/pos-style-report/summary.json" \
+            --baseline-source "$RUNNER_TEMP/pos-style-baseline" --current-source "$GITHUB_WORKSPACE"
+
+      - name: Retain complete legacy and current findings
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pos-style-report-php-${{ matrix.php-version }}
+          path: ${{ runner.temp }}/pos-style-report/
+          retention-days: 30

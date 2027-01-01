@@ -1,0 +1,305 @@
+{
+  "format": 1,
+  "policy": "private-app-v1-draft",
+  "marker": "tools/acceptance/pos-release-candidate.json",
+  "groups": {
+    "register": {
+      "php": [
+        "tests/Controllers/SalesControllerTest.php",
+        "tests/Controllers/CustomersCsvImportTest.php",
+        "tests/Models/SaleTest.php",
+        "tests/Models/CustomerCollectionTest.php",
+        "tests/Libraries/SaleTenderPolicyTest.php",
+        "tests/Libraries/Sale_libPaymentTest.php",
+        "tests/Libraries/SaleSourceCostTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-sales-workspace-browser.py",
+        "tools/acceptance/pos-sales-mode-browser.py",
+        "tools/acceptance/pos-linked-return-browser.py",
+        "tools/acceptance/pos-customer-financial-exceptions.py"
+      ]
+    },
+    "inventory": {
+      "php": [
+        "tests/Controllers/ItemsControllerTest.php",
+        "tests/Controllers/ItemKitsControllerTest.php",
+        "tests/Controllers/ReceivingsControllerTest.php",
+        "tests/Models/ItemTest.php",
+        "tests/Models/ItemSearchTest.php",
+        "tests/Models/ItemBulkUpdateTest.php",
+        "tests/Models/ItemQuantityTest.php",
+        "tests/Models/ItemUnitProfileTest.php",
+        "tests/Models/ReceivingTest.php",
+        "tests/Models/FxRetailTest.php",
+        "tests/Models/SupplierPayableTest.php",
+        "tests/Libraries/ItemUnitMathTest.php",
+        "tests/Libraries/PurchaseFxTest.php",
+        "tests/Libraries/Barcode_libTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-item-units.py",
+        "tools/acceptance/pos-purchase-preview-browser.py"
+      ]
+    },
+    "shared_ui": {
+      "php": [
+        "tests/Controllers/EmployeesControllerTest.php",
+        "tests/Controllers/LoginTest.php",
+        "tests/Controllers/SalesControllerTest.php",
+        "tests/Controllers/ItemsControllerTest.php",
+        "tests/Controllers/NoAccessControllerTest.php",
+        "tests/LanguageFilesTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-app-header-browser.py",
+        "tools/acceptance/pos-form-system-browser.py"
+      ]
+    },
+    "reporting": {
+      "php": [
+        "tests/Controllers/ReportsControllerTest.php",
+        "tests/Libraries/ReportWorkspaceTest.php",
+        "tests/Models/SaleTest.php"
+      ],
+      "browser": [
+        "tools/acceptance/pos-reports-workspace-browser.py"
+      ]
+    }
+  },
+  "source_rules": [
+    {
+      "pattern": "^app\\/Controllers\\/Sales\\.php$",
+      "groups": [
+        "register",
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Controllers\\/(?:Items|Item_kits|Receivings)\\.php$",
+      "groups": [
+        "register",
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Models\\/(?:Item|ItemUnitProfile|Item_quantity|Sale|Receiving)\\.php$",
+      "groups": [
+        "register",
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Libraries\\/(?:ItemUnitMath|SaleSourceCost|Token_lib|Barcode_lib|Sale_lib|Receiving_lib)\\.php$",
+      "groups": [
+        "register",
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/sales\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "register"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/(?:items|receivings)\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/customers\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "register"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/reports\\/[A-Za-z0-9_/-]+\\.php$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Views\\/partial\\/(?:pos_app_header|header|pos_modern_navigation|footer)\\.php$",
+      "groups": [
+        "shared_ui"
+      ]
+    },
+    {
+      "pattern": "^public\\/js\\/(?:manage_tables|pos-form-system)\\.js$",
+      "groups": [
+        "shared_ui"
+      ]
+    },
+    {
+      "pattern": "^public\\/js\\/pos-item-units\\.js$",
+      "groups": [
+        "register",
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^public\\/js\\/pos-(?:sales-workspace|checkout)\\.js$",
+      "groups": [
+        "register"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-(?:app-header|form-adoption|form|modern|rtl|tables|workspace|people|employee-permissions)\\.css$",
+      "groups": [
+        "shared_ui"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-(?:mobile-sales|cash-drawers|mobile-customers|customer-statement)\\.css$",
+      "groups": [
+        "register"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-(?:item-units|modern-stock|receiving|fx-cost-dialog|supplier-reports)\\.css$",
+      "groups": [
+        "inventory"
+      ]
+    },
+    {
+      "pattern": "^public\\/css\\/pos-(?:reports-workspace|barcode-sheet|print-dialog|print-font|receipt-print|thermal-receipt)\\.css$",
+      "groups": [
+        "reporting"
+      ]
+    },
+    {
+      "pattern": "^app\\/Language\\/(?:ar-EG|ar-LB|en)\\/(?:ItemUnits|SalesWorkspace|Items|Sales|Customers|Receivings|FormDesign|Reports)\\.php$",
+      "groups": [
+        "shared_ui"
+      ]
+    }
+  ],
+  "protected_pattern": "^(?:app\\/(?:Config|Database|Filters|Commands|Events|Hooks)\\/|app\\/(?:Controllers|Models|Libraries)\\/.*(?:Auth|Security|Employee|Permission|Session|Csrf|TokenStore)|tools\\/deployment\\/|update-gateway\\/|\\.github\\/|\\.agents\\/|composer\\.(?:json|lock)$|package(?:-lock)?\\.json$|gulpfile\\.js$|spark$|\\.env|public\\/(?:index\\.php|\\.htaccess|resources\\/))",
+  "protected_flags": "i",
+  "overlay_rules": [
+    "^\\.github\\/workflows\\/(?:pos-private-release-route|pos-private-app-candidate|phpunit|main|php-linter|pos-windows-deployment|pos-native-windows-integration|pos-update-gateway|build-release)\\.yml$",
+    "^tools\\/acceptance\\/pos-private-(?:app-scope(?:-test)?\\.mjs|artifacts(?:-test)?\\.mjs|release-route(?:-test)?\\.mjs|review-evidence-test\\.mjs|review-policy-test\\.php|signed-review-test\\.php|provider-test\\.mjs|prior-review-test\\.mjs|browser-lab\\.sh|extract-artifact\\.py|fast-apply\\.ps1|fast-fixture\\.php|fast-ui\\.py)$",
+    "^tools\\/deployment\\/(?:PosPrivateAppReview\\.php|PosPublisherReview\\.php|pos-private-app-scope-policy\\.json|pos-private-proof-artifact\\.php|pos-private-package-artifact\\.php|pos-candidate-request\\.mjs)$",
+    "^tools\\/publisher-v2\\/[A-Za-z0-9_.-]+\\.(?:ps1|psm1|mjs|txt)$",
+    "^update-gateway\\/publisher-private-ci\\.mjs$",
+    "^docs\\/POS-85-PRIVATE-FAST-RELEASE\\.md$"
+  ],
+  "static_tests": {
+    "tests/Controllers/SalesControllerTest.php": [
+      "register",
+      "shared_ui"
+    ],
+    "tests/Controllers/CustomersCsvImportTest.php": [
+      "register"
+    ],
+    "tests/Models/SaleTest.php": [
+      "register",
+      "reporting"
+    ],
+    "tests/Models/CustomerCollectionTest.php": [
+      "register"
+    ],
+    "tests/Libraries/SaleTenderPolicyTest.php": [
+      "register"
+    ],
+    "tests/Libraries/Sale_libPaymentTest.php": [
+      "register"
+    ],
+    "tests/Libraries/SaleSourceCostTest.php": [
+      "register"
+    ],
+    "tools/acceptance/pos-sales-workspace-browser.py": [
+      "register"
+    ],
+    "tools/acceptance/pos-sales-mode-browser.py": [
+      "register"
+    ],
+    "tools/acceptance/pos-linked-return-browser.py": [
+      "register"
+    ],
+    "tools/acceptance/pos-customer-financial-exceptions.py": [
+      "register"
+    ],
+    "tests/Controllers/ItemsControllerTest.php": [
+      "inventory",
+      "shared_ui"
+    ],
+    "tests/Controllers/ItemKitsControllerTest.php": [
+      "inventory"
+    ],
+    "tests/Controllers/ReceivingsControllerTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ItemTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ItemSearchTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ItemBulkUpdateTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ItemQuantityTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ItemUnitProfileTest.php": [
+      "inventory"
+    ],
+    "tests/Models/ReceivingTest.php": [
+      "inventory"
+    ],
+    "tests/Models/FxRetailTest.php": [
+      "inventory"
+    ],
+    "tests/Models/SupplierPayableTest.php": [
+      "inventory"
+    ],
+    "tests/Libraries/ItemUnitMathTest.php": [
+      "inventory"
+    ],
+    "tests/Libraries/PurchaseFxTest.php": [
+      "inventory"
+    ],
+    "tests/Libraries/Barcode_libTest.php": [
+      "inventory"
+    ],
+    "tools/acceptance/pos-item-units.py": [
+      "inventory"
+    ],
+    "tools/acceptance/pos-purchase-preview-browser.py": [
+      "inventory"
+    ],
+    "tests/Controllers/EmployeesControllerTest.php": [
+      "shared_ui"
+    ],
+    "tests/Controllers/LoginTest.php": [
+      "shared_ui"
+    ],
+    "tests/Controllers/NoAccessControllerTest.php": [
+      "shared_ui"
+    ],
+    "tests/LanguageFilesTest.php": [
+      "shared_ui"
+    ],
+    "tools/acceptance/pos-app-header-browser.py": [
+      "shared_ui"
+    ],
+    "tools/acceptance/pos-form-system-browser.py": [
+      "shared_ui"
+    ],
+    "tests/Controllers/ReportsControllerTest.php": [
+      "reporting"
+    ],
+    "tests/Libraries/ReportWorkspaceTest.php": [
+      "reporting"
+    ],
+    "tools/acceptance/pos-reports-workspace-browser.py": [
+      "reporting"
+    ],
+    "tools/acceptance/pos-app-header-contract.py": [
+      "shared_ui"
+    ]
+  }
+}

@@ -1,0 +1,335 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      prepare_legacy_preview_draft:
+        description: 'Prepare a separate legacy preview draft (never the commercial POS update channel)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scope-route:
+    uses: ./.github/workflows/pos-private-release-route.yml
+  build:
+    name: Build
+    runs-on: ubuntu-22.04
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version-tag: ${{ steps.version.outputs.version-tag }}
+      short-sha: ${{ steps.version.outputs.short-sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, mbstring, mysqli, gd, bcmath, zip
+          coverage: none
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Get composer cache directory
+        run: echo "COMPOSER_CACHE_FILES_DIR=$(composer config cache-files-dir)" >> $GITHUB_ENV
+
+      - name: Cache composer dependencies
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.COMPOSER_CACHE_FILES_DIR }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      - name: Get npm cache directory
+        run: echo "NPM_CACHE_DIR=$(npm config get cache)" >> $GITHUB_ENV
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.NPM_CACHE_DIR }}
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install composer dependencies
+        run: composer install --no-dev --optimize-autoloader
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Test Excel item template and import conversion
+        run: node --test tools/acceptance/pos-item-import-workbook.mjs
+
+      - name: Install gulp globally
+        run: npm install -g gulp-cli
+
+      - name: Get version info
+        id: version
+        run: |
+          VERSION=$(grep "application_version" app/Config/App.php | sed "s/.*= '\(.*\)';/\1/g")
+          BRANCH=$(echo "${GITHUB_REF#refs/heads/}" | sed 's/feature\///' | tr '/' '_')
+          TAG=$(echo "${GITHUB_TAG:-$BRANCH}" | tr '/' '_')
+          SHORT_SHA="${GITHUB_SHA:0:6}"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version-tag=$VERSION-$BRANCH-$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "short-sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "branch=$BRANCH" >> $GITHUB_OUTPUT
+        env:
+          GITHUB_TAG: ${{ github.ref_name }}
+
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          # The ZIP below is named from App.php, while the draft-release job
+          # globs by the tag name. A manually-pushed tag that does not match
+          # App.php would silently produce a draft release with no archive, so
+          # fail fast instead.
+          if [ "${GITHUB_REF_NAME}" != "${{ steps.version.outputs.version }}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match App.php version ${{ steps.version.outputs.version }}"
+            exit 1
+          fi
+
+      - name: Create .env file
+        run: |
+          cp .env.example .env
+          sed -i 's/production/development/g' .env
+
+      - name: Build frontend assets
+        run: |
+          npm run build
+          git diff --exit-code
+
+      - name: Detect explicit unsigned POS release candidate request
+        id: pos_candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/pos/development'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          FILE=tools/acceptance/pos-release-candidate.json
+          if [ ! -f "$FILE" ]; then echo "requested=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "Missing before-commit for explicit build request"; exit 1; fi
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$FILE"; then echo "requested=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          node tools/deployment/pos-candidate-request.mjs "$FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned application candidate from exact reviewed source
+        if: steps.pos_candidate.outputs.requested == 'true'
+        env:
+          VERSION: ${{ steps.pos_candidate.outputs.version }}
+          SEQUENCE: ${{ steps.pos_candidate.outputs.sequence }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node tools/acceptance/pos-contract-checkout.mjs
+          mkdir -p "$RUNNER_TEMP/pos-candidate-build" "$RUNNER_TEMP/pos-candidate-upload"
+          php tools/deployment/pos-application-package.php build "$PWD" "$VERSION" "$GITHUB_SHA" "$SEQUENCE" "$RUNNER_TEMP/pos-candidate-build" "$(git show -s --format=%ct "$GITHUB_SHA")" > "$RUNNER_TEMP/pos-candidate-result.json"
+          DIRECTORY=$(php -r '$d=json_decode(file_get_contents($argv[1]),true,flags:JSON_THROW_ON_ERROR); if(!$d["unsigned"]||!$d["approval_required"]) exit(1); echo $d["directory"];' "$RUNNER_TEMP/pos-candidate-result.json")
+          for FILE in release.zip manifest.json build-evidence.json sbom.cdx.json; do cp "$DIRECTORY/$FILE" "$RUNNER_TEMP/pos-candidate-upload/$FILE"; done
+
+      - name: Store unsigned candidate only (not an approved release)
+        if: steps.pos_candidate.outputs.requested == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: pos-unsigned-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/pos-candidate-upload/*
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Update commit hash for legacy distribution only
+        run: |
+          SHORT_SHA="${{ steps.version.outputs.short-sha }}"
+          sed -i "s/commit_sha1 = 'dev'/commit_sha1 = '$SHORT_SHA'/g" app/Config/OSPOS.php
+
+      - name: Create distribution archives
+        run: |
+          set -euo pipefail
+          gulp compress
+          VERSION="${{ steps.version.outputs.version }}"
+          SHORT_SHA="${{ steps.version.outputs.short-sha }}"
+          mv dist/opensourcepos.tar "dist/opensourcepos.$VERSION.$SHORT_SHA.tar"
+          mv dist/opensourcepos.zip "dist/opensourcepos.$VERSION.$SHORT_SHA.zip"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: dist-${{ steps.version.outputs.short-sha }}
+          path: dist/
+          retention-days: 7
+
+      - name: Upload build context for Docker
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-context-${{ steps.version.outputs.short-sha }}
+          path: |
+            .
+            !.git
+            !node_modules
+          include-hidden-files: true
+          retention-days: 1
+
+  docker:
+    name: Validate Docker Image (no registry publication)
+    runs-on: ubuntu-22.04
+    needs: [build, scope-route]
+    if: ${{ always() && needs.build.result == 'success' && (needs.scope-route.result != 'success' || !startsWith(needs.scope-route.outputs.profile, 'private-app-')) }}
+
+    steps:
+      - name: Download build context
+        uses: actions/download-artifact@v7
+        with:
+          name: build-context-${{ needs.build.outputs.short-sha }}
+          path: .
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Native POS release approval is separate (POS-45). A source push must
+      # only validate the legacy Docker image, never require registry write
+      # credentials or publish an image to a client channel.
+      - name: Build Docker image without pushing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ospos
+          platforms: linux/amd64
+          pull: true
+          push: false
+          tags: opensourcepos:ci-${{ needs.build.outputs.short-sha }}
+
+  unstable-release:
+    name: Prepare Legacy Preview Draft
+    needs: build
+    runs-on: ubuntu-22.04
+    if: github.event_name == 'workflow_dispatch' && inputs.prepare_legacy_preview_draft && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: dist-${{ needs.build.outputs.short-sha }}
+          path: dist/
+
+      - name: Get version info
+        id: version
+        run: |
+          VERSION="${{ needs.build.outputs.version }}"
+          SHORT_SHA=$(git rev-parse --short=6 HEAD)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "short-sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+
+      - name: Prepare separate legacy preview draft
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: legacy-preview-${{ steps.version.outputs.short-sha }}
+          name: Legacy OpenSourcePOS preview (draft)
+          body: |
+            This unsigned legacy archive is not a signed POS customer update.
+            Commercial POS releases follow the separate approved POS release process.
+          files: |
+            dist/opensourcepos.${{ steps.version.outputs.version }}.${{ steps.version.outputs.short-sha }}.zip
+          prerelease: true
+          draft: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  official-release:
+    name: Create Official Release (Draft)
+    needs: [build, docker]
+    runs-on: ubuntu-22.04
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: dist-${{ needs.build.outputs.short-sha }}
+          path: dist/
+
+      - name: Build release notes
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          # Extract this version's changelog section (header + entries) from CHANGELOG.md.
+          SECTION=$(awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\] - " {insec=1; print; next}
+            insec && $0 ~ "^## \\[" {insec=0; next}
+            insec {print}
+          ' CHANGELOG.md)
+          if [ -z "$SECTION" ]; then
+            echo "WARNING: no changelog section found for $VERSION"
+            SECTION="Changelog section for ${VERSION} is not present in CHANGELOG.md."
+          fi
+          {
+            echo "## Upgrade instructions"
+            echo ""
+            echo "**Legacy unsigned archive (draft):** this is not a signed native POS customer update."
+            echo "Do not extract it over an installed native POS store. Use its verified maintenance updater."
+            echo "Docker publication is separate from CI validation."
+            echo ""
+            echo "---"
+            echo ""
+            echo "$SECTION"
+          } > /tmp/release_notes.md
+          echo "=== release notes (first 12 lines) ==="
+          head -12 /tmp/release_notes.md
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+
+      - name: Create draft release
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          ZIP=$(ls dist/opensourcepos."${VERSION}".*.zip 2>/dev/null | head -1)
+          if [ -n "$ZIP" ]; then
+            gh release create "$VERSION" \
+              --draft \
+              --title "OpenSourcePOS ${VERSION}" \
+              --notes-file /tmp/release_notes.md \
+              "$ZIP"
+          else
+            gh release create "$VERSION" \
+              --draft \
+              --title "OpenSourcePOS ${VERSION}" \
+              --notes-file /tmp/release_notes.md
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
