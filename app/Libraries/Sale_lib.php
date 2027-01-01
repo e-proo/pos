@@ -854,7 +854,7 @@ class Sale_lib
             try {
                 $quantity = ItemUnitMath::quantity((string) $quantity, true);
                 ItemUnitMath::selectedQuantity($quantity, $unitSnapshot, true);
-                $price      = ItemUnitMath::sellingPrice((string) $price, $unitSnapshot);
+                $price      = $price_override ?? ItemUnitMath::sellingPrice((string) $price, $unitSnapshot);
                 $cost_price = bcmul($baseCost, (string) $unitSnapshot['factor'], 8);
             } catch (DomainException) {
                 return false;
@@ -950,7 +950,7 @@ class Sale_lib
         }
 
         if ($itemalreadyinsale && !$item_info->is_serialized && $price_mode === PRICE_MODE_STANDARD
-            && $price_override === null && ($item_info->fx_retail_managed ?? false)) {
+            && $price_override === null && (($item_info->fx_retail_managed ?? false) || $unitSnapshot !== null)) {
             // Adding another unit cannot silently update a line waiting for price review.
             $price = $items[$updatekey]['price'];
             $applied_discount = $items[$updatekey]['discount'];
@@ -1191,12 +1191,24 @@ class Sale_lib
         return $result;
     }
 
-    public function copy_entire_sale(int $sale_id): void
+    public function copy_entire_sale(int $sale_id, bool $resume = false): void
     {
         $this->empty_cart();
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
+            $snapshot = ItemUnitProfile::storedSnapshot($row);
+            // Pre-upgrade suspended drafts retain their quoted price. Upgrade
+            // only their catalogue anchor, never a completed historical receipt.
+            if ($resume && $snapshot !== null && $snapshot['fixed_price'] !== null && $snapshot['price_base'] === null) {
+                $profile = model(ItemUnitProfile::class)->forItem((int) $row->item_id);
+                if ($profile && $profile['revision'] === $snapshot['revision'] && isset($profile['units'][$snapshot['key']])) {
+                    $current = ItemUnitProfile::snapshot($profile, $snapshot['key']);
+                    if ($current['factor'] === $snapshot['factor'] && $current['base_code'] === $snapshot['base_code'] && $current['fixed_price'] === $snapshot['fixed_price']) {
+                        $snapshot = $current;
+                    }
+                }
+            }
             $added = $this->add_item(
                 $row->item_id,
                 $row->item_location,
@@ -1214,7 +1226,7 @@ class Sale_lib
                 $row->print_option,
                 catalogSnapshot: ['skip' => (bool) $row->fx_catalog_exempt, 'revision' => $row->fx_catalog_revision, 'price' => $row->fx_catalog_price],
                 separateLine: true,
-                unitSnapshot: ItemUnitProfile::storedSnapshot($row),
+                unitSnapshot: $snapshot,
                 historicalBaseCost: $row->base_cost_price ?? null,
             );
             if ($added) {
@@ -1235,12 +1247,13 @@ class Sale_lib
         // Establish cash_mode for this sale by inspecting the payments
         if ($this->session->get('cash_rounding')) {
             $cash_types_only = true;
+
             foreach ($this->sale->getSalePayments($sale_id)->getResult() as $row) {
-                if ($row->payment_type != lang('Sales.cash') && $row->payment_type != lang('Sales.cash_adjustment')) {
+                if ($row->payment_type !== lang('Sales.cash') && $row->payment_type !== lang('Sales.cash_adjustment')) {
                     $cash_types_only = false;
                 }
             }
-            //$cash_types_only
+            // $cash_types_only
             // ? $this->session->set('cash_mode', CASH_MODE_TRUE)
             // : $this->session->set('cash_mode', CASH_MODE_FALSE);
             if ($cash_types_only) {

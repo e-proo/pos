@@ -51,3 +51,11 @@
 .rw-result #table_holder,.rw-result #table_holder>.bootstrap-table{width:100%!important;max-width:100%!important}.rw-detail-dialog{position:fixed;inset:0;margin:auto;width:min(1060px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 28px);height:fit-content}.rw-detail-dialog #rw-detail-content{max-width:100%;overflow:auto}.rw-detail-dialog .fixed-table-body{overflow-x:auto}.rw-result .rw-detail-dialog .fixed-table-container{min-width:0}
 @media(max-width:640px){.rw-top-actions>.rw-mode{width:100%;display:flex}.rw-top-actions>.rw-mode>a{flex:1;justify-content:center}.rw-top-actions>button{flex:1;justify-content:center}.rw-detail-dialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px)}.rw-detail-dialog #rw-detail-content{padding:8px}}
 @media(max-width:640px){.rw-detail-dialog .card-view{display:flex!important;align-items:start;justify-content:space-between;gap:12px;padding:4px 0}.rw-detail-dialog .card-view-title,.rw-detail-dialog .card-view-value{width:auto!important;display:block!important;min-width:0;overflow-wrap:anywhere}.rw-detail-dialog .card-view-value{flex:1;text-align:end}.rw-detail-dialog .card-views{padding:8px}.rw-detail-dialog table.table td{white-space:normal!important}}
+
+/* Separate accounting and reference-currency values without a second UI system. */
+.rw-inventory-currency h2{font-size:16px;font-weight:700;margin:0 0 6px}
+.rw-inventory-currency p{font-size:12px;color:#496653;line-height:1.7;margin:0 0 12px}
+.rw-inventory-currency .rw-kpi small{line-height:1.6}
+.rw-inventory-currency[hidden]{display:none!important}
+
+.rw-inventory-currency{--rw-line:#dae5df;--rw-shadow:0 4px 18px #1d42340e}

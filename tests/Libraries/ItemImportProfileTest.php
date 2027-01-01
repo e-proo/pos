@@ -36,7 +36,8 @@ final class ItemImportProfileTest extends CIUnitTestCase
         $this->assertSame(3, $update['revision']);
         $this->assertNull($update['units']['u1']['sale_price']);
         $this->assertSame('0001', $update['units']['u1']['barcode']);
-        $this->assertSame($old['units']['u2'], $update['units']['u2']);
+        $this->assertSame(array_replace($old['units']['u2'], ['price_unchanged' => true]), $update['units']['u2']);
+        $this->assertFalse($update['units']['u1']['price_unchanged']);
     }
 
     public function testDifferentBaseCannotRewriteStockProfile(): void

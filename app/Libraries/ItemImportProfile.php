@@ -76,7 +76,7 @@ final class ItemImportProfile
 
         foreach ($existing['units'] ?? [] as $key => $u) {
             $units[$key] = ['key' => $key, 'label' => $u['label'], 'factor' => (string) $u['factor'],
-                'sale_price'      => $u['sale_price'] === null ? null : (string) $u['sale_price'], 'barcode' => $u['barcode']];
+                'sale_price'      => $u['sale_price'] === null ? null : (string) $u['sale_price'], 'barcode' => $u['barcode'], 'price_unchanged' => true];
             $byName[mb_strtolower($u['label'])] = $key;
         }
 
@@ -117,7 +117,8 @@ final class ItemImportProfile
                 $units[$key]['factor'] = ItemUnitMath::factor(self::number($factor, 12, 3), $base);
             }
             if ($price !== '') {
-                $units[$key]['sale_price'] = in_array(mb_strtolower($price), ['auto', 'تلقائي'], true) ? null : self::number($price);
+                $units[$key]['price_unchanged'] = false;
+                $units[$key]['sale_price']      = in_array(mb_strtolower($price), ['auto', 'تلقائي'], true) ? null : self::number($price);
             }
             if ($barcode !== '') {
                 $units[$key]['barcode'] = $barcode;

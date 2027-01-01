@@ -86,7 +86,7 @@ final class FxRetail extends Model
                 'currency_code' => $kind === 'manual' ? 'YER' : $currency,
                 'source_cost' => $cost, 'source_reference' => $kind === 'manual' ? '' : $reference,
                 'source_invoice_line_id' => $lineId,
-                'source_unit_label' => (string)$item['pack_name'], 'source_unit_qty' => (string)$item['qty_per_pack'],
+                'source_unit_label'      => self::sourceUnitLabel($item), 'source_unit_qty' => (string) $item['qty_per_pack'],
                 'margin_kind' => $kind, 'margin_target' => $margin, 'actor_id' => $actor,
                 'revision' => (int)($prior['revision'] ?? 0) + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
             ];
@@ -116,6 +116,11 @@ final class FxRetail extends Model
             return $items;
         }
 
+        if ($this->db->tableExists('pos_item_unit_profiles')) {
+            foreach ($this->db->table('pos_item_unit_profiles')->select('item_id,base_code')->whereIn('item_id', array_keys($items))->get()->getResultArray() as $profile) {
+                $items[$profile['item_id']]['base_code'] = $profile['base_code'];
+            }
+        }
         $sources = $this->db->table('fx_retail_sources s')
             ->select('s.*,a.item_id AS pending_item,l.invoice_id,l.item_id AS anchor_item,h.status AS document_status,h.currency_code AS document_currency,qr.invoice_line_id AS reversed_anchor')
             ->join('fx_retail_attention a', 'a.item_id = s.item_id', 'left')
@@ -153,8 +158,7 @@ final class FxRetail extends Model
                                                  || (int) $item['item_type'] !== ITEM || (int) $item['stock_type'] !== HAS_STOCK
                                                  || bccomp($item['qty_per_pack'], '1', 3) !== 0
                                                  || !in_array((int) $item['low_sell_item_id'], [0, $id], true)
-                                                 || $source['source_unit_label'] !== (string) $item['pack_name']
-                                                 || bccomp($source['source_unit_qty'], $item['qty_per_pack'], 3) !== 0) {
+                                                 || !self::compatibleSourceUnit($source, $item)) {
                 continue;
             }
             if ($source['source_invoice_line_id'] !== null) {
@@ -231,7 +235,7 @@ final class FxRetail extends Model
 
         $record = [
             'currency_code' => $currency, 'source_cost' => $cost, 'source_reference' => self::ITEM_CARD_REFERENCE,
-            'source_invoice_line_id' => null, 'source_unit_label' => (string) $item['pack_name'],
+            'source_invoice_line_id' => null, 'source_unit_label' => self::sourceUnitLabel($item),
             'source_unit_qty' => (string) $item['qty_per_pack'], 'margin_kind' => 'fixed', 'margin_target' => $margin,
             'actor_id' => $actor, 'revision' => $revision + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
         ];
@@ -279,9 +283,8 @@ final class FxRetail extends Model
                 $source !== null && $source['margin_kind'] === 'manual' => 'tracking_manual',
                 $source !== null && ($prior === null || (int) $header['supplier_id'] !== (int) $prior['supplier_id']
                     || $currency !== $source['currency_code']) => 'tracking_source',
-                $source !== null && ($source['source_unit_label'] !== (string) $item['pack_name']
-                    || bccomp($source['source_unit_qty'], $item['qty_per_pack'], 3) !== 0) => 'source_unit_changed',
-                default => null,
+                $source !== null && !self::compatibleSourceUnit($source, $item)                 => 'source_unit_changed',
+                default                                                                         => null,
             };
 
             $kind = $source['margin_kind'] ?? 'fixed';
@@ -326,7 +329,7 @@ final class FxRetail extends Model
             $this->write($this->db->table('fx_retail_sources')->upsert([
                 'item_id' => $id, 'currency_code' => $currency, 'source_invoice_line_id' => $lineId,
                 'source_cost' => $cost, 'source_reference' => '#' . $invoiceId . ' / ' . $header['invoice_reference'],
-                'source_unit_label' => (string) $item['pack_name'], 'source_unit_qty' => $item['qty_per_pack'],
+                'source_unit_label' => self::sourceUnitLabel($item), 'source_unit_qty' => $item['qty_per_pack'],
                 'margin_kind' => $kind, 'margin_target' => $margin, 'actor_id' => $actor,
                 'revision' => (int) ($source['revision'] ?? 0) + 1, 'changed_at' => gmdate('Y-m-d H:i:s'),
             ]) !== false);
@@ -569,7 +572,7 @@ final class FxRetail extends Model
 
         foreach ($candidates as $index => $line) {
             $item = $catalog[$line['item_id']] ?? null;
-            if ($item === null || !(bool) $item['fx_retail_managed']) {
+            if ($item === null || (!(bool) $item['fx_retail_managed'] && !isset($line['unit_snapshot']))) {
                 continue;
             }
             $baseline = $line['fx_catalog_price'] ?? (string) $line['price'];
@@ -623,10 +626,9 @@ final class FxRetail extends Model
                 $source === null => 'missing_source',
                 array_key_exists($id, $documents) && $documents[$id] === null => 'invoice_unavailable',
                 $source['margin_kind'] === 'manual' || $source['currency_code'] === 'YER' => 'unchanged',
-                $source['source_unit_label'] !== (string)$item['pack_name']
-                    || bccomp($source['source_unit_qty'], (string)$item['qty_per_pack'], 3) !== 0 => 'source_unit_changed',
-                $rate === null => 'missing_rate',
-                default => 'ready',
+                !self::compatibleSourceUnit($source, $item)                               => 'source_unit_changed',
+                $rate === null                                                            => 'missing_rate',
+                default                                                                   => 'ready',
             };
             if ($line['status'] === 'ready') {
                 $line['rate'] = $rate;
@@ -705,11 +707,55 @@ final class FxRetail extends Model
             ? array_replace($line + $invoice, ['base_quantity' => $quantity, 'original_line_total' => $total]) : null;
     }
 
+    private static function sourceUnitLabel(array $item): string
+    {
+        return bccomp((string) $item['qty_per_pack'], '1', 3) === 0 && isset($item['base_code'])
+            ? (string) $item['base_code'] : (string) $item['pack_name'];
+    }
+
+    private static function canonicalUnit(string $label): ?string
+    {
+        return match (mb_strtolower(trim($label))) {
+            'piece', 'each', 'unit', 'pcs', 'pc', 'كل', 'حبة', 'حبه', 'قطعة', 'قطعه', 'وحدة', 'وحده' => 'piece',
+            'kg', 'kilogram', 'kilograms', 'كيلو', 'كيلوغرام', 'كيلوجرام', 'كجم', 'كغ'               => 'kg',
+            'litre', 'liter', 'litres', 'liters', 'لتر'                                              => 'litre',
+            'metre', 'meter', 'metres', 'meters', 'متر'                                              => 'metre',
+            default                                                                                  => null,
+        };
+    }
+
+    private static function compatibleSourceUnit(array $source, array $item): bool
+    {
+        if (bccomp((string) $source['source_unit_qty'], (string) $item['qty_per_pack'], 3) !== 0) {
+            return false;
+        }
+
+        $prior   = (string) $source['source_unit_label'];
+        $current = self::sourceUnitLabel($item);
+        if ($prior === $current) {
+            return true;
+        }
+        // Only known aliases are equivalent. A new package does not change the
+        // underlying selling measure; a real piece-to-kg change remains fenced.
+        $canonical = self::canonicalUnit($prior);
+
+        return bccomp((string) $item['qty_per_pack'], '1', 3) === 0
+            && $canonical !== null && $canonical === self::canonicalUnit($current);
+    }
+
     private function item(int $id, bool $lock): ?array
     {
         $table = $this->db->prefixTable('items');
-        return $this->db->query("SELECT item_id,name,item_number,pack_name,qty_per_pack,unit_price,cost_price,item_type,stock_type,deleted,fx_retail_revision
-            FROM `$table` WHERE item_id = ?" . ($lock ? ' FOR UPDATE' : ''), [$id])->getRowArray();
+        $item  = $this->db->query("SELECT item_id,name,item_number,pack_name,qty_per_pack,unit_price,cost_price,item_type,stock_type,deleted,fx_retail_revision
+            FROM `{$table}` WHERE item_id = ?" . ($lock ? ' FOR UPDATE' : ''), [$id])->getRowArray();
+        if ($item !== null && $this->db->tableExists('pos_item_unit_profiles')) {
+            $profile = $this->db->table('pos_item_unit_profiles')->select('base_code')->where('item_id', $id)->get()->getRowArray();
+            if ($profile !== null) {
+                $item['base_code'] = $profile['base_code'];
+            }
+        }
+
+        return $item;
     }
 
     private function eligible(?array $item): bool
@@ -732,6 +778,14 @@ final class FxRetail extends Model
 
     private function updatePrice(int $id, string $price): void
     {
+        $profile = model(ItemUnitProfile::class)->forItem($id, true);
+        if ($profile !== null) {
+            try {
+                ItemUnitProfile::validatePrices($profile, $price);
+            } catch (DomainException) {
+                throw new InvalidArgumentException('invalid');
+            }
+        }
         $this->write($this->db->table('items')->where('item_id', $id)->update(['unit_price' => $price, 'fx_retail_managed' => 1]));
     }
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Libraries\BuiltAssetTags;
 use App\Libraries\ReportWorkspace;
 use App\Libraries\TableExportPolicy;
 
@@ -23,6 +24,11 @@ use App\Libraries\TableExportPolicy;
 <div id="page_title"><?= esc($title) ?></div>
 
 <div id="page_subtitle"><?= esc($subtitle) ?></div>
+
+<?php if (empty($workspaceEmbedded) && isset($inventoryCurrencyBreakdown)): ?>
+    <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-reports-workspace.css'), 'attr') ?>">
+    <?= view('reports/inventory_currency_breakdown', ['breakdown' => $inventoryCurrencyBreakdown]) ?>
+<?php endif ?>
 
 <div id="toolbar">
     <?= view('partial/financial_tabular_print', ['title' => $title, 'subtitle' => $subtitle, 'config' => $config, 'headers' => $headers, 'summary_data' => $summary_data], ['saveData' => false]) ?>

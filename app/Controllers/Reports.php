@@ -2047,12 +2047,13 @@ class Reports extends Secure_Controller
         }
 
         $data = [
-            'title'            => lang('Reports.inventory_summary_report'),
-            'subtitle'         => '',
-            'headers'          => $this->inventory_summary->getDataColumns(),
-            'data'             => $tabular_data,
-            'summary_data'     => $this->inventory_summary->getSummaryData($report_data),
-            'workspaceMetrics' => $this->inventory_summary->getSummaryData($report_data) + ['stock_items' => count(array_unique(array_column($report_data, 'item_id'))), 'low_items' => count(array_unique(array_column(array_filter($report_data, static fn (array $row): bool => (float) $row['quantity'] <= (float) $row['reorder_level']), 'item_id')))],
+            'title'                      => lang('Reports.inventory_summary_report'),
+            'subtitle'                   => '',
+            'headers'                    => $this->inventory_summary->getDataColumns(),
+            'data'                       => $tabular_data,
+            'summary_data'               => $this->inventory_summary->getSummaryData($report_data),
+            'inventoryCurrencyBreakdown' => $this->inventory_summary->getCurrencyBreakdown($report_data),
+            'workspaceMetrics'           => $this->inventory_summary->getSummaryData($report_data) + ['stock_items' => count(array_unique(array_column($report_data, 'item_id'))), 'low_items' => count(array_unique(array_column(array_filter($report_data, static fn (array $row): bool => (float) $row['quantity'] <= (float) $row['reorder_level']), 'item_id')))],
         ];
 
         return $this->renderReport('tabular', $data);

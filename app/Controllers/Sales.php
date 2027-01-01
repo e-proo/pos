@@ -2766,7 +2766,7 @@ class Sales extends Secure_Controller
                 return $this->response->setStatusCode(404);
             }
             $this->sale_lib->clear_all();
-            $this->sale_lib->copy_entire_sale($saleId);
+            $this->sale_lib->copy_entire_sale($saleId, true);
         }
 
         // Set current register mode to reflect that of unsuspended order type

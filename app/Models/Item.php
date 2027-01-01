@@ -7,8 +7,10 @@ use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
 use Config\OSPOS;
 use DateTime;
+use DomainException;
 use ReflectionException;
 use stdClass;
+use Throwable;
 
 /**
  * Item class
@@ -892,10 +894,47 @@ class Item extends Model
             return false;
         }
 
+        $ids     = explode(':', $itemIds);
         $builder = $this->db->table('items');
-        $builder->whereIn('item_id', explode(':', $itemIds));
+        $builder->whereIn('item_id', $ids);
 
-        return $builder->update($itemData);
+        if (!isset($itemData['unit_price']) || !$this->db->tableExists('pos_item_unit_profiles')) {
+            return $builder->update($itemData);
+        }
+
+        // Lock all affected item rows in stable order before inspecting their
+        // package profiles. No partial catalogue update on a rejected price.
+        if (!$this->db->transBegin()) {
+            return false;
+        }
+
+        try {
+            $query    = $this->db->table('items')->select('item_id')->whereIn('item_id', $ids)->orderBy('item_id')->getCompiledSelect();
+            $rows     = $this->db->query($query . ' FOR UPDATE')->getResultArray();
+            $profiles = new ItemUnitProfile($this->db);
+
+            foreach ($rows as $row) {
+                $profile = $profiles->forItem((int) $row['item_id'], true);
+                if ($profile !== null) {
+                    ItemUnitProfile::validatePrices($profile, ItemUnitProfile::canonicalCatalogPrice($itemData['unit_price']));
+                }
+            }
+            if (!$builder->update($itemData) || !$this->db->transStatus() || !$this->db->transCommit()) {
+                $this->db->transRollback();
+
+                return false;
+            }
+
+            return true;
+        } catch (DomainException) {
+            $this->db->transRollback();
+
+            return false;
+        } catch (Throwable $error) {
+            $this->db->transRollback();
+
+            throw $error;
+        }
     }
 
     /**

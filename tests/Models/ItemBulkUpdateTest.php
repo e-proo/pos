@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Models;
 
 use App\Models\Item;
+use App\Models\ItemUnitProfile;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\DatabaseBootstrapTrait;
@@ -148,6 +149,26 @@ class ItemBulkUpdateTest extends CIUnitTestCase
         $this->assertSame(0, (int)$row['deleted'], 'Injected deleted must be ignored');
         $this->assertSame(0, (int)$row['item_type'], 'Injected item_type must be ignored');
         $this->assertSame(0, (int)$row['stock_type'], 'Injected stock_type must be ignored');
+    }
+
+    public function testPriceBulkUpdateRejectsPackageOverflowForEntireSelection(): void
+    {
+        $first = $this->createItem(['unit_price' => '1.00']);
+        $second = $this->createItem(['unit_price' => '1.00']);
+        $profile = ItemUnitProfile::parse(json_encode(['base_code' => 'piece', 'revision' => 0, 'units' => [
+            ['key' => 'u1', 'label' => 'Large pack', 'factor' => '100000000000'],
+        ]]));
+        $this->db->transBegin();
+        $this->item->lockInventoryItem($second, true);
+        model(ItemUnitProfile::class)->saveProfile($second, $profile, $this->item->getInfo($second));
+        self::assertTrue($this->db->transCommit());
+        self::assertFalse($this->item->updateMultiple(['unit_price' => '100.00'], "$first:$second"));
+        self::assertSame('1.00', $this->fetchItem($first)['unit_price']);
+        self::assertSame('1.00', $this->fetchItem($second)['unit_price']);
+        self::assertTrue($this->item->updateMultiple(['unit_price' => '2.005'], "$first:$second"));
+        self::assertSame('2.01', $this->fetchItem($second)['unit_price']);
+        // Remove only this synthetic fixture's profile before normal item cleanup.
+        $this->db->table('pos_item_unit_profiles')->where('item_id', $second)->delete();
     }
 
     public function testUpdateMultipleWithOnlyNonWhitelistedColumnsIsNoOp(): void

@@ -1,4 +1,4 @@
-<?php // used in reports ?>
+<?php // used in reports?>
 // Utility functions for safe localStorage access
 function safeSetItem(key, value) {
     try {
@@ -60,6 +60,7 @@ let summaryVisibility = JSON.parse(safeGetItem('summaryVisibility')) || { cost: 
 
 // Function to apply visibility for cost and profit rows
 function applySummaryVisibility() {
+    $('[data-rw-summary="inventory_currency_breakdown"]').prop('hidden', summaryVisibility.cost === false);
     const rows = $('#report_summary .summary_row');
     const costRow = rows.eq(rows.length - 2); // Second-to-last row
     const profitRow = rows.eq(rows.length - 1); // Last row
@@ -92,7 +93,7 @@ applySummaryVisibility();
 // Initialize dialog (if editable)
 const init_dialog = function () {
 <?php if (isset($editable)): ?>
-        table_support.submit_handler('<?php echo site_url("reports/get_detailed_{$editable}_row") ?>');
+        table_support.submit_handler('<?= site_url("reports/get_detailed_{$editable}_row") ?>');
     dialog_support.init("a.modal-dlg");
 <?php endif; ?>
 };

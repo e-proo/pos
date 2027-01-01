@@ -111,7 +111,7 @@ class ItemUnitProfile extends Model
             }
             $labels[mb_strtolower($label)] = true;
             $units[$key]                   = ['unit_key' => $key, 'label' => $label, 'factor' => $factor,
-                'sale_price'                             => $price === null ? null : bcadd($price, '0', 2), 'barcode' => $barcode];
+                'sale_price'                             => $price === null ? null : bcadd($price, '0', 2), 'barcode' => $barcode, 'price_unchanged' => ($unit['price_unchanged'] ?? false) === true];
         }
         $purchase = $data['purchase_key'] ?? 'base';
         if (!is_string($purchase) || ($purchase !== 'base' && !isset($units[$purchase]))) {
@@ -124,7 +124,7 @@ class ItemUnitProfile extends Model
     /**
      * Caller owns the item transaction and its write lock. No stock/financial rows are changed here.
      */
-    public function saveProfile(int $id, array $profile, object $item): void
+    public function saveProfile(int $id, array $profile, object $item, ?string $previousBasePrice = null): void
     {
         $old = $this->forItem($id, true);
         if (($old['revision'] ?? 0) !== $profile['revision']) {
@@ -151,11 +151,42 @@ class ItemUnitProfile extends Model
                 throw new DomainException('barcode_conflict');
             }
         }
+        $basePrice = (string) $item->unit_price;
+        $previousBasePrice ??= $basePrice;
+
+        foreach ($profile['units'] as $key => &$unit) {
+            $unchanged = $unit['price_unchanged'] ?? false;
+            unset($unit['price_unchanged']);
+            $unit['sale_price_base'] = null;
+            $prior                   = $old['units'][$key] ?? null;
+            if ($unit['sale_price'] !== null) {
+                if ($prior && $prior['sale_price'] !== null && $prior['factor'] === $unit['factor']
+                    && ($unchanged || bccomp($unit['sale_price'], ItemUnitMath::sellingPrice($previousBasePrice, self::snapshot($old, $key)), 2) === 0)) {
+                    $unit['sale_price']      = $prior['sale_price'];
+                    $unit['sale_price_base'] = $prior['sale_price_base'];
+                }
+                if ($unit['sale_price_base'] === null && bccomp($basePrice, '0', 2) > 0) {
+                    $unit['sale_price_base'] = $basePrice;
+                }
+            }
+        }
+        unset($unit);
+        self::validatePrices($profile, $basePrice);
         if ($old && $old['purchase_key'] === $profile['purchase_key']) {
-            $oldUnits = array_map(static fn ($unit) => array_intersect_key($unit, array_flip(['unit_key', 'label', 'factor', 'sale_price', 'barcode'])), $old['units']);
+            $oldUnits = array_map(static fn ($unit) => array_intersect_key($unit, array_flip(['unit_key', 'label', 'factor', 'sale_price', 'barcode', 'sale_price_base'])), $old['units']);
             $newUnits = $profile['units'];
             ksort($oldUnits);
             ksort($newUnits);
+
+            foreach ($oldUnits as &$unit) {
+                ksort($unit);
+            }
+            unset($unit);
+
+            foreach ($newUnits as &$unit) {
+                ksort($unit);
+            }
+            unset($unit);
             if ($oldUnits === $newUnits) {
                 return;
             }
@@ -172,6 +203,52 @@ class ItemUnitProfile extends Model
         )) {
             throw new RuntimeException('Cannot save item units');
         }
+    }
+
+    /**
+     * Project present prices for item editing/import without mutating catalogue anchors.
+     */
+    /**
+     * Older form/import writers accept more than two decimal places. Validate
+     * exactly the rounded DECIMAL(15,2) value MariaDB will store.
+     */
+    public static function canonicalCatalogPrice(mixed $value): string
+    {
+        $raw = trim((string) $value);
+        if (!preg_match('/\A\d{1,13}(?:\.\d+)?\z/D', $raw)) {
+            throw new DomainException('invalid_price');
+        }
+        $price = bcadd($raw, '0.005', 2);
+        if (!preg_match('/\A\d{1,13}\.\d{2}\z/D', $price)) {
+            throw new DomainException('invalid_price');
+        }
+
+        return $price;
+    }
+
+    public static function validatePrices(array $profile, string $basePrice): void
+    {
+        foreach (array_keys($profile['units']) as $key) {
+            ItemUnitMath::sellingPrice($basePrice, self::snapshot($profile, $key));
+        }
+    }
+
+    public static function effectiveForBase(?array $profile, string $basePrice): ?array
+    {
+        if ($profile !== null) {
+            foreach ($profile['units'] as $key => &$unit) {
+                if ($unit['sale_price'] !== null) {
+                    $unit['anchor_price'] = $unit['sale_price'];
+                    $unit['sale_price']   = ItemUnitMath::sellingPrice($basePrice, [
+                        'factor'     => $unit['factor'], 'fixed_price' => $unit['sale_price'],
+                        'price_base' => $unit['sale_price_base'],
+                    ]);
+                }
+            }
+            unset($unit);
+        }
+
+        return $profile;
     }
 
     public static function primaryPack(?array $profile, string $legacyFactor = '1'): ?array
@@ -214,7 +291,7 @@ class ItemUnitProfile extends Model
         return [
             'key'      => $key, 'label' => $unit['label'] ?? self::baseLabel($profile),
             'factor'   => $unit['factor'] ?? '1.000', 'base_code' => $profile['base_code'],
-            'revision' => (int) $profile['revision'], 'fixed_price' => $unit['sale_price'] ?? null,
+            'revision' => (int) $profile['revision'], 'fixed_price' => $unit['sale_price'] ?? null, 'price_base' => $unit['sale_price_base'] ?? null,
         ];
     }
 
@@ -227,7 +304,7 @@ class ItemUnitProfile extends Model
 
         return ['key'  => $row['unit_key'], 'label' => $row['unit_label'],
             'factor'   => $row['unit_factor'] ?? $row['receiving_quantity'], 'base_code' => $row['unit_base_code'],
-            'revision' => (int) $row['unit_revision'], 'fixed_price' => $row['unit_fixed_price'] ?? null];
+            'revision' => (int) $row['unit_revision'], 'fixed_price' => $row['unit_fixed_price'] ?? null, 'price_base' => $row['unit_price_base'] ?? null];
     }
 
     public static function snapshotColumns(?array $snapshot): array

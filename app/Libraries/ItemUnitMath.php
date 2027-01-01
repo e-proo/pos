@@ -92,7 +92,18 @@ final class ItemUnitMath
 
     public static function sellingPrice(string $basePrice, array $snapshot): string
     {
-        $price = $snapshot['fixed_price'] ?? bcadd(bcmul($basePrice, $snapshot['factor'], 5), '0.005', 2);
+        $factor = self::factor($snapshot['factor'] ?? null, $snapshot['base_code'] ?? 'kg');
+        if (!preg_match('/\A\d{1,13}(?:\.\d{1,2})?\z/D', $basePrice)) {
+            throw new DomainException('invalid_price');
+        }
+        $price  = $snapshot['fixed_price'] ?? null;
+        $anchor = $snapshot['price_base'] ?? null;
+        if ($price === null) {
+            $price = bcadd(bcmul($basePrice, $factor, 5), '0.005', 2);
+        } elseif ($anchor !== null && bccomp($anchor, '0', 2) > 0) {
+            // Exact ratio of original package price to original base sale price.
+            $price = bcadd(bcdiv(bcmul($basePrice, $price, 4), $anchor, 3), '0.005', 2);
+        }
         if (!preg_match('/\A\d{1,13}(?:\.\d{1,2})?\z/D', $price)) {
             throw new DomainException('invalid_price');
         }

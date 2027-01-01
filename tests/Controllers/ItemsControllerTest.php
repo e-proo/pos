@@ -2477,6 +2477,56 @@ class ItemsControllerTest extends CIUnitTestCase
     }
 
 
+    public function testLegacyImportRejectsPackageOverflowAndRollsBackAllRows(): void
+    {
+        $employeeId = $this->createItemsEmployee();
+        $this->loginAsItemsEmployee($employeeId);
+        session()->set(EmployeeSessionFixture::data(['person_id' => $employeeId]));
+        $first = $this->createTestItem();
+        $second = $this->createTestItem();
+        $db = Database::connect();
+        $db->table('items')->whereIn('item_id', [$first, $second])->update(['unit_price' => '1.00']);
+        $profile = \App\Models\ItemUnitProfile::parse(json_encode(['base_code' => 'piece', 'revision' => 0, 'units' => [
+            ['key' => 'u1', 'label' => 'Large pack', 'factor' => '100000000000'],
+        ]]));
+        $db->transBegin();
+        $this->item->lockInventoryItem($second, true);
+        model(\App\Models\ItemUnitProfile::class)->saveProfile($second, $profile, $this->item->getInfo($second));
+        self::assertTrue($db->transCommit());
+        $definitions = $this->attribute->getDefinitionNames();
+        unset($definitions[NEW_ENTRY]);
+        $header = trim(substr(generateImportItemsCsv($this->stock_location->get_allowed_locations(), $definitions), 3));
+        $fields = str_getcsv($header);
+        $file = tempnam(sys_get_temp_dir(), 'legacy_relative_import_');
+        $writeCsv = static function (array $prices) use ($file, $fields, $first, $second): void {
+            $stream = fopen($file, 'wb');
+            fputcsv($stream, $fields);
+            foreach ([[$first, $prices[0]], [$second, $prices[1]]] as [$id, $price]) {
+                $row = ['Id' => (string) $id, 'Unit Price' => $price];
+                fputcsv($stream, array_map(static fn ($field) => $row[$field] ?? '', $fields));
+            }
+            fclose($stream);
+            $_FILES['file_path'] = ['name' => 'items.csv', 'type' => 'text/csv', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => filesize($file)];
+        };
+        $previousTimeLimit = (int) ini_get('max_execution_time');
+        try {
+            $writeCsv(['2.005', '2']);
+            $valid = json_decode($this->post('/items/importCsvFile')->getJSON(), true);
+            self::assertTrue($valid['success'], $valid['message'] ?? '');
+            self::assertSame('2.01', $this->item->getInfo($first)->unit_price);
+            self::assertSame('2.00', $this->item->getInfo($second)->unit_price);
+            $writeCsv(['3.005', '100']);
+            $body = json_decode($this->post('/items/importCsvFile')->getJSON(), true);
+        } finally {
+            set_time_limit($previousTimeLimit);
+            unset($_FILES['file_path']);
+            unlink($file);
+        }
+        self::assertFalse($body['success']);
+        self::assertSame('2.01', $this->item->getInfo($first)->unit_price);
+        self::assertSame('2.00', $this->item->getInfo($second)->unit_price);
+    }
+
     private function extendedImport(array $headers, array $rows, int $employeeId = 1): array
     {
         $this->loginAsItemsEmployee($employeeId);

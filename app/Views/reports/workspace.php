@@ -81,6 +81,9 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
             <?php if (!$workspaceInput): ?>
                 <?php $values = $workspaceMetrics ?? ($workspaceGraph ? $summary_data_1 : ($overall_summary_data ?? $summary_data ?? [])); ?>
                 <?= view('reports/workspace_kpis', ['values' => $values, 'overview' => false, 'workspaceReport' => $report]) ?>
+                <?php if (isset($inventoryCurrencyBreakdown)): ?>
+                    <?= view('reports/inventory_currency_breakdown', ['breakdown' => $inventoryCurrencyBreakdown]) ?>
+                <?php endif ?>
                 <div class="rw-card rw-result"><div class="rw-result-heading"><h2><?= $tr('نتائج التقرير', 'Report results') ?></h2><small id="rw-result-count"></small></div>
                 <?= view('reports/' . $workspaceView, ['workspaceEmbedded' => true]) ?>
                 </div>

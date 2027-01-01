@@ -625,7 +625,7 @@ class Items extends Secure_Controller
         );
 
         $data['item_info']           = $item_info;
-        $data['unit_profile']        = model(ItemUnitProfile::class)->forItem($item_id);
+        $data['unit_profile']        = ItemUnitProfile::effectiveForBase(model(ItemUnitProfile::class)->forItem($item_id), (string) $item_info->unit_price);
         $data['can_configure_units'] = $this->employee->isAdmin((int) $this->session->get('person_id'));
         $data['item_card_fx']        = $this->itemCardFxView($item_info);
 
@@ -1128,12 +1128,12 @@ class Items extends Secure_Controller
                 }
             }
 
-
-            if ($itemId !== NEW_ENTRY && $unitInput !== null && $this->item->lockInventoryItem($itemId, true) === null) {
+            if ($itemId !== NEW_ENTRY && $this->item->lockInventoryItem($itemId, true) === null) {
                 $db->transRollback();
                 return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.stale_profile'), 'id' => $itemId]);
             }
-            $existingUnits = model(ItemUnitProfile::class)->forItem($itemId);
+            $existingUnits     = model(ItemUnitProfile::class)->forItem($itemId);
+            $previousBasePrice = $itemId === NEW_ENTRY ? null : (string) $this->item->getInfo($itemId)->unit_price;
             if ($unitInput !== null || $existingUnits !== null) {
                 $itemData['receiving_quantity'] = ItemUnitProfile::purchaseFactor($unitInput ?? $existingUnits);
                 if ((int) $itemData['item_type'] !== ITEM || (int) $itemData['stock_type'] !== HAS_STOCK || $itemData['is_serialized']) {
@@ -1142,6 +1142,15 @@ class Items extends Secure_Controller
                 }
             }
 
+            if ($existingUnits !== null && $unitInput === null) {
+                try {
+                    ItemUnitProfile::validatePrices($existingUnits, ItemUnitProfile::canonicalCatalogPrice($itemData['unit_price']));
+                } catch (DomainException $error) {
+                    $db->transRollback();
+
+                    return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.' . $error->getMessage()), 'id' => $itemId]);
+                }
+            }
             $success = $this->item->save_value($itemData, $itemId);
             $newItem = false;
 
@@ -1240,7 +1249,7 @@ class Items extends Secure_Controller
 
                 if ($success && $unitInput !== null) {
                     try {
-                        model(ItemUnitProfile::class)->saveProfile($itemId, $unitInput, $this->item->getInfo($itemId));
+                        model(ItemUnitProfile::class)->saveProfile($itemId, $unitInput, $this->item->getInfo($itemId), $previousBasePrice);
                     } catch (DomainException $error) {
                         $db->transRollback();
                         return $this->response->setJSON(['success' => false, 'message' => lang('ItemUnits.' . $error->getMessage()), 'id' => $itemId]);
@@ -1503,166 +1512,182 @@ class Items extends Secure_Controller
         if ($this->request->getPost('item_import_schema') === 'extended-v1') {
             return $this->importExtendedItems();
         }
-        $db = null;
+        $db        = null;
         $committed = false;
+
         try {
             if (!SafeCsvUpload::validFileArray($_FILES['file_path'] ?? null)) {
                 return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
-            } else {
-                if (file_exists($_FILES['file_path']['tmp_name'])) {
-                    set_time_limit(240);
+            }
+            if (file_exists($_FILES['file_path']['tmp_name'])) {
+                set_time_limit(240);
 
-                    $failCodes = [];
-                    $csvHeaders = [];
-                    $csvRows = getCsvFile($_FILES['file_path']['tmp_name'], $failCodes, $csvHeaders);
-                    $allowedStockLocations = $this->stock_location->get_allowed_locations();
-                    $attributeDefinitionNames = $this->attribute->getDefinitionNames();
-                    $headerCheckRows = !empty($csvRows)
-                        ? $csvRows
-                        : (!empty($failCodes) && !empty($csvHeaders) ? [array_fill_keys($csvHeaders, '')] : []);
+                $failCodes                = [];
+                $csvHeaders               = [];
+                $csvRows                  = getCsvFile($_FILES['file_path']['tmp_name'], $failCodes, $csvHeaders);
+                $allowedStockLocations    = $this->stock_location->get_allowed_locations();
+                $attributeDefinitionNames = $this->attribute->getDefinitionNames();
+                $headerCheckRows          = !empty($csvRows)
+                    ? $csvRows
+                    : (!empty($failCodes) && !empty($csvHeaders) ? [array_fill_keys($csvHeaders, '')] : []);
 
-                    if (!csvImportHasRequiredItemHeaders($headerCheckRows, $allowedStockLocations, $attributeDefinitionNames)) {
-                        return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
+                if (!csvImportHasRequiredItemHeaders($headerCheckRows, $allowedStockLocations, $attributeDefinitionNames)) {
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
+                }
+
+                $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
+
+                unset($attributeDefinitionNames[NEW_ENTRY]);    // Removes the common_none_selected_text from the array
+
+                $attributeData = [];
+
+                foreach ($attributeDefinitionNames as $definitionName) {
+                    $attributeData[$definitionName] = $this->attribute->getDefinitionByName($definitionName);
+
+                    if ($attributeData[$definitionName]['definition_type'] === DROPDOWN) {
+                        $attributeData[$definitionName]['dropdown_values'] = $this->attribute->getDefinitionValues($attributeData[$definitionName]['definition_id']);
+                    }
+                }
+                $db = db_connect();
+                $db->transBegin();
+
+                $itemIds    = [];
+                $newItemIds = [];
+
+                foreach ($csvRows as $key => $row) {
+                    // CSV image references are names of existing catalog files,
+                    // never paths, URLs or glob patterns.
+                    $isFailedRow = !empty($row['Image']) && !SafeMedia::validReference((string) $row['Image'], true);
+                    $itemId      = (int) $row['Id'];
+                    $isUpdate    = ($itemId > 0);
+                    $itemData    = [
+                        'item_id'       => $itemId,
+                        'name'          => $row['Item Name'],
+                        'description'   => filter_var($row['Description'], FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                        'category'      => $row['Category'],
+                        'cost_price'    => $row['Cost Price'],
+                        'unit_price'    => $row['Unit Price'],
+                        'reorder_level' => $row['Reorder Level'],
+                        'deleted'       => false,
+                        'hsn_code'      => $row['HSN'],
+                        'pic_filename'  => $row['Image'],
+                    ];
+
+                    if (!empty($row['Supplier ID'])) {
+                        $itemData['supplier_id'] = $this->supplier->exists($row['Supplier ID']) ? $row['Supplier ID'] : null;
                     }
 
-                    $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
+                    if ($isUpdate) {
+                        $itemData['allow_alt_description'] = $row['Allow Alt Description'] === '' ? null : $row['Allow Alt Description'];
+                        $itemData['is_serialized']         = $row['Item has Serial Number'] === '' ? null : $row['Item has Serial Number'];
+                    } else {
+                        $itemData['allow_alt_description'] = $row['Allow Alt Description'] === '' ? '0' : '1';
+                        $itemData['is_serialized']         = $row['Item has Serial Number'] === '' ? '0' : '1';
+                    }
 
-                    unset($attributeDefinitionNames[NEW_ENTRY]);    // Removes the common_none_selected_text from the array
+                    if (!empty($row['Barcode'])) {
+                        $itemData['item_number'] = $row['Barcode'];
+                        $isFailedRow             = $isFailedRow || $this->item->item_number_exists($itemData['item_number'], $itemId);
+                    }
 
-                    $attributeData = [];
-
-                    foreach ($attributeDefinitionNames as $definitionName) {
-                        $attributeData[$definitionName] = $this->attribute->getDefinitionByName($definitionName);
-
-                        if ($attributeData[$definitionName]['definition_type'] === DROPDOWN) {
-                            $attributeData[$definitionName]['dropdown_values'] = $this->attribute->getDefinitionValues($attributeData[$definitionName]['definition_id']);
+                    if (!$isFailedRow) {
+                        $allowedStockLocations = $this->stock_location->get_allowed_locations();
+                        $isFailedRow           = $this->validateCSVData($row, $itemData, $allowedStockLocations, $attributeDefinitionNames, $attributeData);
+                        if (!empty($invalidLocations)) {
+                            $isFailedRow = true;
+                            log_message('error', 'CSV import: Invalid stock location(s) found: ' . implode(', ', $invalidLocations));
                         }
                     }
-                    $db = db_connect();
-                    $db->transBegin();
 
-                    $itemIds = [];
-                    $newItemIds = [];
-                    foreach ($csvRows as $key => $row) {
-                        // CSV image references are names of existing catalog files,
-                        // never paths, URLs or glob patterns.
-                        $isFailedRow = !empty($row['Image']) && !SafeMedia::validReference((string)$row['Image'], true);
-                        $itemId = (int)$row['Id'];
-                        $isUpdate = ($itemId > 0);
-                        $itemData = [
-                            'item_id'       => $itemId,
-                            'name'          => $row['Item Name'],
-                            'description'   => filter_var($row['Description'], FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                            'category'      => $row['Category'],
-                            'cost_price'    => $row['Cost Price'],
-                            'unit_price'    => $row['Unit Price'],
-                            'reorder_level' => $row['Reorder Level'],
-                            'deleted'       => false,
-                            'hsn_code'      => $row['HSN'],
-                            'pic_filename'  => $row['Image']
-                        ];
+                    // Remove false, null, '' and empty strings but keep 0
+                    $itemData = array_filter($itemData, static fn ($value) => $value !== null && strlen($value));
 
-                        if (!empty($row['Supplier ID'])) {
-                            $itemData['supplier_id'] = $this->supplier->exists($row['Supplier ID']) ? $row['Supplier ID'] : null;
+                    if (!$isFailedRow && $isUpdate && isset($itemData['unit_price'])) {
+                        // The legacy import shares a transaction; lock the item
+                        // before checking its configured package prices.
+                        if ($this->item->lockInventoryItem($itemId, true) === null) {
+                            $isFailedRow = true;
+                        } else {
+                            $profile = model(ItemUnitProfile::class)->forItem($itemId, true);
+                            if ($profile !== null) {
+                                try {
+                                    ItemUnitProfile::validatePrices($profile, ItemUnitProfile::canonicalCatalogPrice($itemData['unit_price']));
+                                } catch (DomainException) {
+                                    $isFailedRow = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!$isFailedRow && $this->item->save_value($itemData, $itemId)) {
+                        if (!$this->save_tax_data($row, $itemData)) {
+                            $isFailedRow = true;
+                        }
+
+                        if (!$this->save_inventory_quantities($row, $itemData, $allowedStockLocations, $employeeId)) {
+                            $isFailedRow = true;
+                        }
+
+                        $csvAttributeValues = $this->extractAttributeData($row);
+                        if (!$this->attribute->saveCSVRowAttributeData($csvAttributeValues, $itemData, $attributeData)) {
+                            $isFailedRow = true;
+                        }
+
+                        if ($isFailedRow) {
+                            $failedRow   = $key + 2;
+                            $failCodes[] = $failedRow;
+                            log_message('error', "CSV Item import failed on line {$failedRow} while saving item.");
+
+                            continue;
                         }
 
                         if ($isUpdate) {
-                            $itemData['allow_alt_description'] = $row['Allow Alt Description'] === '' ? null : $row['Allow Alt Description'];
-                            $itemData['is_serialized'] = $row['Item has Serial Number'] === '' ? null : $row['Item has Serial Number'];
-                        } else {
-                            $itemData['allow_alt_description'] = $row['Allow Alt Description'] === '' ? '0' : '1';
-                            $itemData['is_serialized'] = $row['Item has Serial Number'] === '' ? '0' : '1';
+                            $itemData = array_merge($itemData, get_object_vars($this->item->get_info_by_id_or_number($itemId)));
                         }
 
-                        if (!empty($row['Barcode'])) {
-                            $itemData['item_number'] = $row['Barcode'];
-                            $isFailedRow = $isFailedRow || $this->item->item_number_exists($itemData['item_number'], $itemId);
+                        $itemIds[] = $itemData['item_id'];
+
+                        if (!$isUpdate) {
+                            $newItemIds[] = $itemData['item_id'];
                         }
-
-                        if (!$isFailedRow) {
-                            $allowedStockLocations = $this->stock_location->get_allowed_locations();
-                            $isFailedRow = $this->validateCSVData($row, $itemData, $allowedStockLocations, $attributeDefinitionNames, $attributeData);
-                            if (!empty($invalidLocations)) {
-                                $isFailedRow = true;
-                                log_message('error', 'CSV import: Invalid stock location(s) found: ' . implode(', ', $invalidLocations));
-                            }
-                        }
-
-                        // Remove false, null, '' and empty strings but keep 0
-                        $itemData = array_filter($itemData, function ($value) {
-                            return $value !== null && strlen($value);
-                        });
-
-                        if (!$isFailedRow && $this->item->save_value($itemData, $itemId)) {
-                            if (!$this->save_tax_data($row, $itemData)) {
-                                $isFailedRow = true;
-                            }
-
-                            if (!$this->save_inventory_quantities($row, $itemData, $allowedStockLocations, $employeeId)) {
-                                $isFailedRow = true;
-                            }
-
-                            $csvAttributeValues = $this->extractAttributeData($row);
-                            if (!$this->attribute->saveCSVRowAttributeData($csvAttributeValues, $itemData, $attributeData)) {
-                                $isFailedRow = true;
-                            }
-
-                            if ($isFailedRow) {
-                                $failedRow = $key + 2;
-                                $failCodes[] = $failedRow;
-                                log_message('error', "CSV Item import failed on line $failedRow while saving item.");
-                                continue;
-                            }
-
-                            if ($isUpdate) {
-                                $itemData = array_merge($itemData, get_object_vars($this->item->get_info_by_id_or_number($itemId)));
-                            }
-
-                            $itemIds[] = $itemData['item_id'];
-
-                            if (!$isUpdate) {
-                                $newItemIds[] = $itemData['item_id'];
-                            }
-                        } else {
-                            $failedRow = $key + 2;
-                            $failCodes[] = $failedRow;
-                            log_message('error', "CSV Item import failed on line $failedRow. This item was not imported.");
-                        }
-
-                        unset($csvRows[$key]);
-                    }
-
-                    $csvRows = null;
-
-                    if (count($failCodes) > 0) {
-                        sort($failCodes, SORT_NUMERIC);
-                        $message = lang('Items.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
-                        $db->transRollback();
-                        return $this->response->setJSON(['success' => false, 'message' => $message]);
                     } else {
-                        $db->transCommit();
-                        $committed = true;
-                        $this->attribute->deleteOrphanedValues();
-
-                        $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-                        triggerPluginEvent('item_saved', $itemIds, $pluginData, ['source' => 'csv_import', 'new_item_ids' => $newItemIds]);
-
-                        return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success')]);
+                        $failedRow   = $key + 2;
+                        $failCodes[] = $failedRow;
+                        log_message('error', "CSV Item import failed on line {$failedRow}. This item was not imported.");
                     }
-                } else {
-                    return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
+
+                    unset($csvRows[$key]);
                 }
+
+                $csvRows = null;
+
+                if (count($failCodes) > 0) {
+                    sort($failCodes, SORT_NUMERIC);
+                    $message = lang('Items.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
+                    $db->transRollback();
+
+                    return $this->response->setJSON(['success' => false, 'message' => $message]);
+                }
+                $db->transCommit();
+                $committed = true;
+                $this->attribute->deleteOrphanedValues();
+
+                $pluginData = decodePluginData($this->request->getPost('plugin_data'));
+                triggerPluginEvent('item_saved', $itemIds, $pluginData, ['source' => 'csv_import', 'new_item_ids' => $newItemIds]);
+
+                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success')]);
             }
+
+            return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
         } catch (Throwable $e) {
             if ($db !== null && !$committed) {
                 $db->transRollback();
             }
             log_message('error', 'Item CSV import failed ({type}).', ['type' => $e::class]);
+
             return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
         }
-
     }
-
 
     /** The generated Excel templates submit a bounded subset of reviewed CSV fields.
      *  Missing/blank update fields never rewrite the existing catalogue or stock.
@@ -1755,7 +1780,7 @@ class Items extends Secure_Controller
                 }
                 $foreign          = ItemImportProfile::foreign($raw);
                 $profile          = $profiles->forItem($id, $update);
-                $unitInput        = ItemImportProfile::units($raw, $profile);
+                $unitInput        = ItemImportProfile::units($raw, ItemUnitProfile::effectiveForBase($profile, (string) ($existing->unit_price ?? '0')));
                 $effectiveProfile = $unitInput ?? $profile;
                 $name             = trim($row['Item Name']);
                 $cost             = trim($row['Cost Price']);
@@ -1870,8 +1895,11 @@ class Items extends Secure_Controller
                         }
                     }
                 }
+                if ($unitInput === null && $profile !== null) {
+                    ItemUnitProfile::validatePrices($profile, (string) $this->item->getInfo($id)->unit_price);
+                }
                 if ($unitInput !== null) {
-                    $profiles->saveProfile($id, $unitInput, $this->item->getInfo($id));
+                    $profiles->saveProfile($id, $unitInput, $this->item->getInfo($id), $update ? (string) $existing->unit_price : null);
                 }
                 if ($foreign !== null) {
                     $prior = $fx->itemCardSource($id);

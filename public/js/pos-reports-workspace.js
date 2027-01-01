@@ -117,7 +117,7 @@
         actions.append(graphicExcel);
     }
     const toggleButton = document.getElementById('toggleCostProfitButton');
-    const costSummaryKeys = ['cost','profit','total_inventory_value'];
+    const costSummaryKeys = ['cost','profit','total_inventory_value','inventory_currency_breakdown'];
     const updateSummary = hide => {
         root.querySelectorAll('[data-rw-summary], [data-summary-key]').forEach(node => {
             const key = node.dataset.rwSummary || node.dataset.summaryKey;

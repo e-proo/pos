@@ -11,7 +11,7 @@ $baseCode = $profile['base_code'] ?? 'piece';
 $purchase = $profile['purchase_key'] ?? ($seed ? 'u1' : 'base');
 $labels   = [];
 
-foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'factor_prompt', 'factor_example', 'price', 'barcode', 'remove', 'invalid_profile', 'invalid_quantity', 'sale_options', 'no_units', 'optional', 'summary', 'preset', 'preset_custom', 'preset_carton', 'preset_box', 'preset_bag', 'preset_bundle', 'preset_pack', 'preset_dozen', 'preset_gram', 'preset_millilitre', 'preset_centimetre', 'preset_millimetre', 'preset_help'] as $key) {
+foreach (['base', 'piece', 'kg', 'litre', 'metre', 'unit_name', 'factor', 'factor_prompt', 'factor_example', 'price', 'price_auto', 'price_discount', 'price_surcharge', 'price_zero_base', 'barcode', 'remove', 'invalid_profile', 'invalid_quantity', 'sale_options', 'no_units', 'optional', 'summary', 'preset', 'preset_custom', 'preset_carton', 'preset_box', 'preset_bag', 'preset_bundle', 'preset_pack', 'preset_dozen', 'preset_gram', 'preset_millilitre', 'preset_centimetre', 'preset_millimetre', 'preset_help'] as $key) {
     $labels[$key] = lang('ItemUnits.' . $key);
 }
 ?>

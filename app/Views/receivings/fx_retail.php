@@ -407,19 +407,19 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
     <p><?= $t('tracking_review_help') ?></p>
     <?php if (!$attention): ?><p class="recv-empty"><?= $t('no_attention') ?></p><?php else: ?>
     <?= view('partial/pos_data_table', [
-            'id'      => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl' => site_url('fx-retail') . '?tab=attention&format=pdf-data',
-            'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('attention_reason'), 'actions' => $actionsLabel],
-            'rows'    => array_map(static fn (array $row): array => [
-                'item'      => esc($row['name']),
-                'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
-                'reason'    => $t($row['reason']),
-                'actions'   => '<a class="btn btn-default pw-btn pw-secondary" id="fx-attention-review-' . (int) $row['item_id']
-                    . '" href="' . esc(site_url('fx-retail') . '?' . http_build_query([
-                        'tab'             => 'attention', 'item' => (int) $row['item_id'], 'line' => (int) $row['line_id'],
-                        'attention_after' => $attentionAfter,
-                    ]), 'attr') . '" aria-haspopup="dialog">' . $t('review_source') . '</a>',
-            ], $attention),
-        ], ['saveData' => false]) ?>
+        'id'      => 'fx-tracking-attention', 'labelledBy' => 'fx-attention-title', 'mode' => 'page', 'exportUrl' => site_url('fx-retail') . '?tab=attention&format=pdf-data',
+        'headers' => ['item' => $itemLabel, 'reference' => $t('reference'), 'reason' => $t('attention_reason'), 'actions' => $actionsLabel],
+        'rows'    => array_map(static fn (array $row): array => [
+            'item'      => esc($row['name']),
+            'reference' => '<bdi>' . esc($row['invoice_reference'] . ' · ' . $row['currency_code']) . '</bdi>',
+            'reason'    => $t($row['reason']),
+            'actions'   => '<a class="btn btn-default pw-btn pw-secondary" id="fx-attention-review-' . (int) $row['item_id']
+                . '" href="' . esc(site_url('fx-retail') . '?' . http_build_query([
+                    'tab'             => 'attention', 'item' => (int) $row['item_id'], 'line' => (int) $row['line_id'],
+                    'attention_after' => $attentionAfter,
+                ]), 'attr') . '" aria-haspopup="dialog">' . $t('review_source') . '</a>',
+        ], $attention),
+    ], ['saveData' => false]) ?>
     <?php endif ?>
     <?php if ($attentionNext): ?>
         <?= anchor('fx-retail?tab=attention&attention_after=' . (int) $attentionNext . '#fx-attention', $t('next'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
@@ -474,13 +474,13 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 <h2><?= $t('history') ?></h2>
 <?php if ($recent === []): ?><p class="recv-empty"><?= $label('no_batches') ?></p><?php else: ?>
 <?= view('partial/pos_data_table', [
-        'id'      => 'fx-batch-history', 'mode' => 'page', 'exportUrl' => site_url('fx-retail') . '?tab=history&format=pdf-data',
-        'headers' => ['batch' => $t('batch'), 'date' => esc(lang('Common.date'))],
-        'rows'    => array_map(static fn (array $row): array => [
-            'batch' => ['sort' => $row['batch_id'], 'html' => anchor('fx-retail/batch/' . (int) $row['batch_id'], $t('batch') . ' #' . (int) $row['batch_id'])],
-            'date'  => '<time class="pos-table-date"><bdi>' . esc($row['recorded_at']) . ' UTC</bdi></time>',
-        ], $recent),
-    ], ['saveData' => false]) ?>
+    'id'      => 'fx-batch-history', 'mode' => 'page', 'exportUrl' => site_url('fx-retail') . '?tab=history&format=pdf-data',
+    'headers' => ['batch' => $t('batch'), 'date' => esc(lang('Common.date'))],
+    'rows'    => array_map(static fn (array $row): array => [
+        'batch' => ['sort' => $row['batch_id'], 'html' => anchor('fx-retail/batch/' . (int) $row['batch_id'], $t('batch') . ' #' . (int) $row['batch_id'])],
+        'date'  => '<time class="pos-table-date"><bdi>' . esc($row['recorded_at']) . ' UTC</bdi></time>',
+    ], $recent),
+], ['saveData' => false]) ?>
 <?php endif ?>
 </section>
 <?php endif ?>

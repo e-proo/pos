@@ -789,8 +789,8 @@ class Sale extends Model
                         $current = ItemUnitProfile::snapshot($profile, $line['unit_snapshot']['key']);
                         $stored  = $line['unit_snapshot'];
 
-                        foreach (['key', 'factor', 'base_code', 'revision', 'fixed_price'] as $key) {
-                            if ($current[$key] !== $stored[$key]) {
+                        foreach (['key', 'factor', 'base_code', 'revision', 'fixed_price', 'price_base'] as $key) {
+                            if (($current[$key] ?? null) !== ($stored[$key] ?? null)) {
                                 throw new DomainException('stale_profile');
                             }
                         }
@@ -947,7 +947,7 @@ class Sale extends Model
                 $snapshot     = $itemData['unit_snapshot'] ?? null;
                 if ($snapshot !== null) {
                     $salesItemsData += ItemUnitProfile::snapshotColumns($snapshot) + [
-                        'unit_factor'   => $snapshot['factor'], 'unit_fixed_price' => $snapshot['fixed_price'],
+                        'unit_factor'   => $snapshot['factor'], 'unit_fixed_price' => $snapshot['fixed_price'], 'unit_price_base' => $snapshot['price_base'] ?? null,
                         'base_quantity' => $baseQuantity, 'base_cost_price' => $itemData['base_cost_price'],
                     ];
                 }
@@ -1439,7 +1439,7 @@ class Sale extends Model
             serialnumber,
             line,
             quantity_purchased,
-            unit_label, unit_key, unit_base_code, unit_revision, unit_factor, unit_fixed_price, base_quantity, base_cost_price,
+            unit_label, unit_key, unit_base_code, unit_revision, unit_factor, unit_fixed_price, unit_price_base, base_quantity, base_cost_price,
             item_cost_price,
             item_unit_price,
             historical_return_net,

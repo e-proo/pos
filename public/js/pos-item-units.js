@@ -82,7 +82,45 @@
             extra.append(extraSummary,extraFields);
             wrap.append(head,fields,extra);list.append(wrap);
             remove.addEventListener('click',()=>{active=true;wrap.remove();choices();sync();add.focus();});
-            const unitLabel=wrap.querySelector('[data-unit-label]'), factor=wrap.querySelector('[data-unit-factor]');
+            const unitLabel=wrap.querySelector('[data-unit-label]'), factor=wrap.querySelector('[data-unit-factor]'),
+                priceField=wrap.querySelector('[data-unit-price]');
+            wrap.dataset.priceOriginal=normalized(priceField.value);wrap.dataset.factorOriginal=normalized(factor.value);
+            const priceHint=node('small','pos-unit-help');
+            priceField.closest('label').append(priceHint);
+            const basePrice=root.closest('form').querySelector('[name=unit_price]');
+            const cents=value=>{
+                const m=/^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(normalized(value).replace(/[,٬]/g,''));
+                if(!m)throw Error('price');
+                return BigInt(m[1])*100n+BigInt((m[2]||'').padEnd(2,'0'));
+            };
+            const money=value=>String(value/100n)+(value%100n?'.'+String(value%100n).padStart(2,'0'):'');
+            function pricePreview(){
+                priceHint.textContent='';extraSummary.textContent=labels.sale_options;
+                try {
+                    const baseCents=cents(basePrice.value), f=milli(factor.value), raw=normalized(priceField.value);
+                    if(f<=0n)return;
+                    const total=baseCents*f;
+                    if(raw===''){
+                        priceHint.textContent=labels.price_auto.replace('{price}',money((total+500n)/1000n));
+                        extraSummary.textContent=labels.sale_options+' · '+priceHint.textContent;return;
+                    }
+                    let custom=cents(raw), anchor=baseCents;
+                    if(raw===wrap.dataset.priceOriginal && normalized(factor.value)===wrap.dataset.factorOriginal && data.sale_price_base){
+                        custom=cents(data.anchor_price);anchor=cents(data.sale_price_base);
+                    }
+                    const full=anchor*f;
+                    if(full===0n){priceHint.textContent=labels.price_zero_base;return;}
+                    const difference=full-custom*1000n;
+                    const scaled=((difference<0n?-difference:difference)*10000n+full/2n)/full;
+                    const effective=(baseCents*custom+anchor/2n)/anchor;
+                    priceHint.textContent=(difference<0n?labels.price_surcharge:labels.price_discount)
+                        .replace('{percent}',money(scaled)).replace('{price}',money(effective));
+                    extraSummary.textContent=labels.sale_options+' · '+priceHint.textContent;
+                }catch(e){}
+            }
+            priceField.addEventListener('input',pricePreview);factor.addEventListener('input',pricePreview);
+            if(basePrice)basePrice.addEventListener('input',pricePreview);
+            pricePreview();
             let autoLabel=false;
             const factorCaption=factor.closest('label').querySelector('span');
             factor.placeholder=labels.factor_example;
@@ -113,7 +151,7 @@
                 unitLabel.value=labels['preset_'+key];
                 factor.value=fixed??'';
                 factor.readOnly=fixed!==undefined;
-                updateHint();sync();
+                updateHint();pricePreview();sync();
                 if(fixed===undefined)factor.focus();
             });
             // The displayed conversion question also follows a change in the
@@ -128,6 +166,7 @@
                 key:r.dataset.key,label:r.querySelector('[data-unit-label]').value.trim(),
                 factor:normalized(r.querySelector('[data-unit-factor]').value),
                 sale_price:normalized(r.querySelector('[data-unit-price]').value),
+                price_unchanged:r.dataset.priceOriginal===normalized(r.querySelector('[data-unit-price]').value) && r.dataset.factorOriginal===normalized(r.querySelector('[data-unit-factor]').value),
                 barcode:r.querySelector('[data-unit-barcode]').value.trim()
             }));
             empty.hidden=units.length>0;add.disabled=newPreset.disabled=units.length>=12;
