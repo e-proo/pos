@@ -8,7 +8,7 @@ return [
     'base'                  => 'Base stock unit',
     'base_generic'          => 'base units',
     'base_locked'           => 'The base measure cannot be changed after setup.',
-    'base_price'            => 'Prices above are per base unit.',
+    'base_price'            => 'Prices above are per base unit. Leave a package sale price blank to calculate it automatically from the base price and conversion factor.',
     'configure'             => 'Set up units',
     'count_base_only'       => 'Enter the quantity in the base unit.',
     'count_help'            => 'Enter the number of packs and any loose units. Review the difference before saving.',

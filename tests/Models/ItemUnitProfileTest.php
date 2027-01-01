@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Models;
 
+use App\Libraries\ItemUnitMath;
 use App\Models\Inventory_control;
 use App\Models\Item;
 use App\Models\ItemUnitProfile;
@@ -61,5 +62,41 @@ final class ItemUnitProfileTest extends CIUnitTestCase
             $control->countStock($id,1,1,'566','565','Mismatch',bin2hex(random_bytes(16)),$components);
             self::fail('Wrong converted total accepted');
         } catch (DomainException) { self::assertSame(565.0,$this->getItemQuantity($id,1)); }
+    }
+
+    public function testSuggestions_SelectsExactUnitAndUsesAutomaticPrice(): void
+    {
+        $id = $this->createTestItem();
+        $item = model(Item::class);
+        $profiles = model(ItemUnitProfile::class);
+        $db = db_connect();
+        $barcode = '00045' . $id . '4321';
+        $baseBarcode = '00045' . $id . '1234';
+        $packBarcode = '00045' . $id . '5432';
+        $db->table('items')->where('item_id', $id)->update(['item_number' => $baseBarcode]);
+        $profile = ItemUnitProfile::parse(json_encode([
+            'base_code' => 'piece', 'revision' => 0, 'purchase_key' => 'base',
+            'units' => [
+                ['key' => 'u1', 'label' => 'Carton', 'factor' => '100', 'barcode' => $barcode],
+                ['key' => 'u2', 'label' => 'Pack', 'factor' => '10', 'barcode' => $packBarcode],
+            ],
+        ]));
+        $db->transBegin();
+        $item->lockInventoryItem($id, true);
+        $profiles->saveProfile($id, $profile, $item->getInfo($id));
+        self::assertTrue($db->transCommit());
+        $suggestion = ['value' => $id, 'label' => 'Test Item'];
+        // Exact unit must be the result even when the name matches as well.
+        self::assertSame(['UNIT:' . $id . ':u1'], array_column($profiles->suggestions([$suggestion], $barcode), 'value'));
+        self::assertSame(['UNIT:' . $id . ':base'], array_column($profiles->suggestions([$suggestion], $baseBarcode), 'value'));
+        self::assertSame(['UNIT:' . $id . ':base', 'UNIT:' . $id . ':u1', 'UNIT:' . $id . ':u2'], array_column($profiles->suggestions([$suggestion], 'Test Item'), 'value'));
+        $snapshot = $profiles->resolveSelection($barcode)['snapshot'];
+        self::assertNull($snapshot['fixed_price']);
+        self::assertSame('10000.00', ItemUnitMath::sellingPrice('100', $snapshot));
+        self::assertSame('100.000', ItemUnitMath::selectedQuantity('1', $snapshot));
+        $pack = $profiles->resolveSelection($packBarcode)['snapshot'];
+        self::assertSame(['UNIT:' . $id . ':u2'], array_column($profiles->suggestions([$suggestion], $packBarcode), 'value'));
+        self::assertSame('1000.00', ItemUnitMath::sellingPrice('100', $pack));
+        self::assertSame('10.000', ItemUnitMath::selectedQuantity('1', $pack));
     }
 }

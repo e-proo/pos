@@ -501,6 +501,26 @@ if (!empty($item_card_fx) && is_numeric($item_info->cost_price) && (int) $config
 <script type="text/javascript">
     // Validation and submit handling
     $(document).ready(function() {
+        // A keyboard-wedge barcode scanner sends Enter after the digits.
+        // Keep the entire item draft intact until the operator selects Save/New.
+        const itemForm = document.getElementById('item_form');
+        const itemDialog = itemForm.closest('.modal') || itemForm;
+        let scannerEnterHeld = false;
+        const preventBarcodeSubmit = function(event) {
+            if (event.key !== 'Enter' && event.keyCode !== 13) return;
+            const barcodeField = event.target instanceof Element &&
+                event.target.matches('#item_number, [data-unit-barcode]');
+            if (event.type === 'keydown' && barcodeField) scannerEnterHeld = true;
+            if (barcodeField || scannerEnterHeld) {
+                if (event.type === 'keyup') scannerEnterHeld = false;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        };
+        ['keydown', 'keypress', 'keyup'].forEach(type =>
+            itemDialog.addEventListener(type, preventBarcodeSubmit, true)
+        );
+
         $('#new').click(function() {
             let stay_open = true;
             $('#item_form').submit();

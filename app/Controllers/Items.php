@@ -926,7 +926,7 @@ class Items extends Secure_Controller
 
         $itemNumber = $this->request->getPost('item_number');
 
-        if (!empty($itemNumber)) {
+        if ($itemNumber !== null && $itemNumber !== '') {
             $rules = [
                 'item_number' => 'alpha_numeric_punct',
             ];
@@ -1062,6 +1062,8 @@ class Items extends Secure_Controller
             $reorderLevel = parse_quantity($this->request->getPost('reorder_level'));
             $quantityPerPack = parse_quantity($this->request->getPost('qty_per_pack') ?? '');
 
+            $barcode = $this->request->getPost('item_number');
+
             // Save item data
             $itemData = [
                 'name'                  => $this->request->getPost('name'),
@@ -1069,7 +1071,7 @@ class Items extends Secure_Controller
                 'item_type'             => $itemType,
                 'stock_type'            => $this->request->getPost('stock_type') === null ? HAS_STOCK : intval($this->request->getPost('stock_type')),
                 'supplier_id'           => empty($this->request->getPost('supplier_id')) ? null : intval($this->request->getPost('supplier_id')),
-                'item_number'           => empty($this->request->getPost('item_number')) ? null : $this->request->getPost('item_number'),
+                'item_number'           => $barcode === '' ? null : $barcode,
                 'cost_price'            => $costPrice,
                 'unit_price'            => $unitPrice,
                 'reorder_level'         => $reorderLevel,

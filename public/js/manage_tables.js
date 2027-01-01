@@ -46,6 +46,10 @@
             });
 
             const has_new_btn = "btnNew" in $(this).data();
+            const target = String($(this).attr('href') || $(this).data('href') || '');
+            // Item editors contain keyboard-wedge scanner fields. A scanner's
+            // trailing Enter must never activate a dialog footer hotkey.
+            const itemEditor = /(?:^|\/)items\/view(?:[/?#]|$)/.test(target);
             $.each($(this).data(), function(name, value) {
                 const btn_class = name.split("btn");
                 if (btn_class && btn_class.length > 1) {
@@ -57,7 +61,7 @@
                         id: btn_name,
                         label: value,
                         cssClass: button_class[btn_name],
-                        hotkey: is_enter ? 13 : undefined, // Enter
+                        hotkey: is_enter && !itemEditor ? 13 : undefined, // Enter
                         action: submit(btn_name)
                     });
                 }

@@ -311,9 +311,9 @@ class Sales extends Secure_Controller
     public function getItemSearch(): ResponseInterface
     {
         $suggestions = [];
-        $receipt = $search = $this->request->getGet('term') != ''
-            ? $this->request->getGet('term')
-            : null;
+        $term        = $this->request->getGet('term');
+        $term        = is_string($term) ? trim($term) : '';
+        $receipt     = $search = $term !== '' ? $term : null;
 
         if ($this->sale_lib->get_mode() == 'return') {
             if (ctype_digit(trim($receipt))) {
@@ -705,7 +705,8 @@ class Sales extends Secure_Controller
             }
         }
 
-        $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $rawItem                                  = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $item_id_or_number_or_item_kit_or_receipt = is_string($rawItem) ? trim($rawItem) : '';
         $mode                                     = $this->sale_lib->get_mode();
         $unitSelection                            = null;
         if ($mode !== 'return' && is_string($item_id_or_number_or_item_kit_or_receipt)) {

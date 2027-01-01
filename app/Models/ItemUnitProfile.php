@@ -273,6 +273,27 @@ class ItemUnitProfile extends Model
 
     public function suggestions(array $baseSuggestions, string $query): array
     {
+        // Exact aliases are resolved before expanding ordinary item matches.
+        // A full carton barcode must select that carton, not the base or another
+        // package of the product (or disappear behind the 40-result limit).
+        if ($query !== '') {
+            $alias = $this->db->table('pos_item_unit_options AS u')
+                ->select('u.item_id,u.unit_key,u.label,i.name')
+                ->join('items AS i', 'i.item_id=u.item_id')
+                ->where('i.deleted', 0)->where('i.item_type', ITEM)->where('i.stock_type', HAS_STOCK)
+                ->where('u.barcode', $query)->get()->getRowArray();
+            if ($alias !== null) {
+                try {
+                    $selection = $this->resolveSelection($query);
+                    if ($selection !== null) {
+                        return [['value' => 'UNIT:' . $alias['item_id'] . ':' . $alias['unit_key'], 'label' => $alias['name'] . ' · ' . $alias['label']]];
+                    }
+                } catch (DomainException) {
+                    // An ambiguous scan stays rejected by resolveSelection; allow
+                    // the operator to choose an explicit entry from normal results.
+                }
+            }
+        }
         $ids = [];
 
         foreach ($baseSuggestions as $entry) {
@@ -292,8 +313,9 @@ class ItemUnitProfile extends Model
         if (!$profiles) {
             return $baseSuggestions;
         }
-        $names = array_column($this->db->table('items')->select('item_id,name')->where('deleted', 0)
-            ->whereIn('item_id', array_keys($profiles))->get()->getResultArray(), 'name', 'item_id');
+        $items = array_column($this->db->table('items')->select('item_id,name,item_number')->where('deleted', 0)
+            ->whereIn('item_id', array_keys($profiles))->get()->getResultArray(), null, 'item_id');
+        $names       = array_column($items, 'name', 'item_id');
         $results     = [];
         $represented = [];
 
@@ -309,6 +331,12 @@ class ItemUnitProfile extends Model
             }
             $represented[$id] = true;
             $results[]        = ['value' => 'UNIT:' . $id . ':base', 'label' => $names[$id] . ' · ' . self::baseLabel($profiles[$id])];
+
+            // A complete base barcode identifies the base measure. Name and
+            // partial searches still expose every configured measure.
+            if ($query !== '' && strcasecmp((string) $items[$id]['item_number'], $query) === 0) {
+                continue;
+            }
 
             foreach ($profiles[$id]['units'] as $u) {
                 $results[] = ['value' => 'UNIT:' . $id . ':' . $u['unit_key'], 'label' => $names[$id] . ' · ' . $u['label']];

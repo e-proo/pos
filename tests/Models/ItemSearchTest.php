@@ -46,6 +46,19 @@ class ItemSearchTest extends CIUnitTestCase
         parent::tearDown();
     }
 
+    public function testGetSearchSuggestions_PrioritizesExactBarcodeBeforeNameMatches(): void
+    {
+        $barcode = '000123450' . random_int(10000, 99999);
+        for ($i = 0; $i < 27; $i++) {
+            $this->createSearchableItem(['name' => 'Match ' . $barcode . ' ' . $i]);
+        }
+        $exactId = $this->createSearchableItem(['name' => 'Exact item', 'item_number' => $barcode]);
+        $results = $this->item->get_search_suggestions($barcode, ['is_deleted' => false, 'search_custom' => false], true);
+
+        self::assertSame($exactId, (int) $results[0]['value']);
+        self::assertCount(25, $results);
+    }
+
     public function testSearchReturnsMatchingItemByName(): void
     {
         $uniqueName = 'Findable Widget ' . uniqid();

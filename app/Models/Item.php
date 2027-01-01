@@ -796,7 +796,7 @@ class Item extends Model
      */
     public function save_value(array &$item_data, int $itemId = NEW_ENTRY): bool
     {
-        if (!empty($item_data['item_number']) && $this->db->tableExists('pos_item_unit_options')
+        if (($item_data['item_number'] ?? '') !== '' && $this->db->tableExists('pos_item_unit_options')
             && $this->db->table('pos_item_unit_options')->where('barcode', $item_data['item_number'])->countAllResults()) {
             return false;
         }
@@ -1056,7 +1056,21 @@ class Item extends Model
     public function get_search_suggestions(string $search, array $filters = ['is_deleted' => false, 'search_custom' => false], bool $unique = false, int $limit = 25, bool $includeCost = true): array
     {
         $suggestions = [];
-        $nonKit = [ITEM, ITEM_AMOUNT_ENTRY];
+        $nonKit      = [ITEM, ITEM_AMOUNT_ENTRY];
+
+        // An exact scanned barcode must never be displaced by name/partial matches.
+        if ($search !== '') {
+            $builder = $this->db->table('items');
+            $builder->select($this->get_search_suggestion_format('item_id, item_number, pack_name', $includeCost));
+            $builder->where('deleted', $filters['is_deleted']);
+            $builder->whereIn('item_type', $nonKit);
+            $builder->where('item_number', $search);
+            $builder->orderBy('item_id', 'asc');
+
+            foreach ($builder->get()->getResult() as $row) {
+                $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row, $includeCost)];
+            }
+        }
 
         $builder = $this->db->table('items');
         $builder->select($this->get_search_suggestion_format('item_id, name, pack_name', $includeCost));
@@ -1142,14 +1156,10 @@ class Item extends Model
             }
         }
 
-        // Only return $limit suggestions
-        if (count($suggestions) > $limit) {
-            $suggestions = array_slice($suggestions, 0, $limit);
-        }
-
-        return array_unique($suggestions, SORT_REGULAR);
+        // Deduplicate before limiting, otherwise repeated name/barcode matches
+        // consume slots while other matching products are dropped.
+        return array_slice(array_values(array_unique($suggestions, SORT_REGULAR)), 0, $limit);
     }
-
 
     public function get_stock_search_suggestions(string $search, array $filters = ['is_deleted' => false, 'search_custom' => false], bool $unique = false, int $limit = 25): array
     {

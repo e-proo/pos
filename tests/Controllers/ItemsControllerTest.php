@@ -2173,6 +2173,23 @@ class ItemsControllerTest extends CIUnitTestCase
         $this->assertSame(['success' => false], json_decode($response->getJSON(), true));
     }
 
+    public function testPostSave_PreservesZeroAndLeadingZerosInBarcode(): void
+    {
+        $this->loginAsItemsEmployee($this->createItemsEmployee());
+
+        $data = $this->baseItemPostData();
+        $data['item_number'] = '0';
+        $created = json_decode($this->post('/items/save', $data)->getJSON(), true);
+        self::assertTrue($created['success']);
+        $id = (int) $created['id'];
+        self::assertSame('0', $this->item->getInfo($id)->item_number);
+
+        $data['item_number'] = '0001234567890';
+        $updated = json_decode($this->post('/items/save/' . $id, $data)->getJSON(), true);
+        self::assertTrue($updated['success']);
+        self::assertSame('0001234567890', $this->item->getInfo($id)->item_number);
+    }
+
     public function testPostSave_OptionalCategoryAndOmittedEditPreservesExistingCategory(): void
     {
         $this->loginAsItemsEmployee($this->createItemsEmployee());
