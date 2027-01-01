@@ -7,6 +7,7 @@ namespace Tests\Models;
 use App\Database\Migrations\ItemUnitAnchorTables;
 use App\Database\Migrations\ItemUnitRelativePrices;
 use App\Libraries\ItemUnitMath;
+use App\Libraries\Linked_sale_return;
 use App\Models\ItemUnitProfile;
 use App\Models\Sale;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -124,6 +125,16 @@ final class ItemUnitAnchorMigrationTest extends CIUnitTestCase
         $this->assertSame('4275.00', $receipt['item_unit_price']);
         $this->assertSame('10.000', $receipt['base_quantity']);
         $this->assertSame(15.0, $this->getItemQuantity($id, 1));
+        // Return authorization must read the historical anchor, not compare
+        // the historical cart against a sales_items row missing that anchor.
+        $return = $cart;
+        $return[0]['quantity'] = '-1.000';
+        $return[0]['return_original_line'] = (int) $receipt['line'];
+        $review = Linked_sale_return::authorize($this->db, $newSale, NEW_ENTRY, $return, null, false);
+        $this->assertNotNull($review);
+        $this->assertSame('4275.00', $review['refund_amount']);
+        $return[0]['unit_snapshot']['price_base'] = '450.00';
+        $this->assertNull(Linked_sale_return::authorize($this->db, $newSale, NEW_ENTRY, $return, null, false));
         $oldReceipt = model(Sale::class)->get_sale_items_ordered($saleId)->getRowArray();
         $this->assertSame($historical, $oldReceipt);
     }

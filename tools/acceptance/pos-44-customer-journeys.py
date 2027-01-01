@@ -124,7 +124,11 @@ with sync_playwright() as app:
         page.locator("#collection-record [data-next-date]").first.click()
         assert page.input_value("#record-next_on")
         visit("opening-balances")
-        page.fill("#opening-customer-search", "Test-P1")
+        opening_search=page.locator("#opening-customer-search")
+        expect(opening_search).to_have_class(re.compile(r"ui-autocomplete-input"))
+        with page.expect_response(lambda r: "customers/suggest" in r.url) as response:
+            opening_search.fill("Test-P1")
+        assert response.value.ok
         page.locator(".ui-autocomplete:visible .ui-menu-item").first.click()
         expect(page.locator("#opening-customer_id")).to_have_value(cid)
         page.locator(".opening-extra summary").click()

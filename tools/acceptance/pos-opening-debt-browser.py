@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opening debt through real customer pages on disposable loopback POS."""
 import os
+import re
 from pathlib import Path
 from runpy import run_path
 from uuid import uuid4
@@ -36,7 +37,12 @@ with sync_playwright() as p:
         expect(page.locator('a[href$="opening-balances"]').first).to_be_visible()
         if width==390:
             page.locator('a[href$="opening-balances"]').first.click()
-            page.locator('#opening-customer-search').fill(name)
+            search=page.locator('#opening-customer-search')
+            # The exact packaged scripts may initialise after first paint.
+            expect(search).to_have_class(re.compile(r'ui-autocomplete-input'))
+            with page.expect_response(lambda r: 'customers/suggest' in r.url) as response:
+                search.fill(name)
+            assert response.value.ok
             page.locator('.ui-autocomplete:visible .ui-menu-item').first.click()
             expect(page.locator('#opening-customer_id')).to_have_value(str(cid))
             check(page.locator('#opening-bulk').count()==1,'bulk import separate from manual form')

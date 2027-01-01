@@ -11,6 +11,12 @@ db,get,post,check,ok,form=(h[k] for k in ('db','request','post','check','json_ok
 base,schema=h['base'],h['schema']
 assert schema.startswith(('pos_units_', 'pos_acceptance', 'ospos_acceptance', 'pos_fx_')) and db('SELECT DATABASE()')==[[schema]] and h['urlsplit'](base).hostname=='127.0.0.1'
 post('login',{'username':'admin','password':'pointofsale'},get('login'))
+locale=get('config')
+settings=form(locale,'locale_config_form')
+settings.update(language='ar-EG:arabic',number_locale='en_US',currency_code='YER',currency_symbol='ر.ي',
+                currency_decimals='0',quantity_decimals='0',tax_decimals='2',cash_decimals='0',timezone='Asia/Aden')
+settings.pop('date_or_time_format',None)
+ok(post('config/saveLocale',settings,locale),'Arabic / YER fixture')
 def rate(x):
  page=get('purchase-fx'); fields=form(page,'purchase-fx-form'); fields.update(currency='SAR',rate=x,source_reference='FX-VERIFY-'+uuid4().hex[:12]);post('purchase-fx/record',fields,page)
 def item(name,local,sell,sar):

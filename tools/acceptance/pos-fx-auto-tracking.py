@@ -107,7 +107,7 @@ check(source() == ['SAR', '0.50000000', 'fixed', '50.00000000', '2'],
       'same supplier and currency update source and retain original margin')
 receive(other, foreign, 'SAR', '0.9000', 'AUTO-SUPPLIER-REVIEW')
 check(source() == ['SAR', '0.50000000', 'fixed', '50.00000000', '2']
-      and 'AUTO-SUPPLIER-REVIEW' in get('fx-retail') and prices() == [Decimal(225), start_prices[1]],
+      and 'AUTO-SUPPLIER-REVIEW' in get('fx-retail?tab=attention') and prices() == [Decimal(225), start_prices[1]],
       'alternative supplier is queued for review without silently switching cost or price')
 check(history == db('SELECT sale_id,line,item_unit_price,item_cost_price FROM T_sales_items ORDER BY sale_id,line'),
       'earlier sales retain prices and costs')

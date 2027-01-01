@@ -351,7 +351,7 @@ class Customers extends Persons
             'sort'            => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
             'all'             => $all,
             'state'           => $state,
-            'xlsxEnabled'     => class_exists(ZipArchive::class),
+            'xlsxEnabled'     => class_exists(\ZipArchive::class),
         ];
         if ($pdfData) {
             if ($state !== null) {

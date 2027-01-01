@@ -56,6 +56,15 @@ final class Linked_sale_return
         if (!$lines) {
             return null;
         }
+        // Historical package prices now keep their immutable anchor in a
+        // separate table. Compare the same complete snapshot as the cart.
+        foreach (self::rows($db, 'pos_sale_unit_price_anchors', 'sale_id', $originalId, $lock) as $anchor) {
+            $number = (int) $anchor['line'];
+            if (!isset($lines[$number]) || (int) $lines[$number]['item_id'] !== (int) $anchor['item_id']) {
+                return null;
+            }
+            $lines[$number]['unit_price_base'] = $anchor['unit_price_base'];
+        }
         $salesTaxes = self::rows($db, 'sales_taxes', 'sale_id', $originalId, $lock);
         $itemTaxes  = self::rows($db, 'sales_items_taxes', 'sale_id', $originalId, $lock);
         // Lock affected catalogue rows in numeric order before checking them,
