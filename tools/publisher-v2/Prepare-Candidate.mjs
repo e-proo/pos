@@ -1,6 +1,7 @@
 import {GitHubEvidenceProvider,collectCandidateEvidence,hashCandidateFile,REQUIRED,canonical} from './publisher-ci.mjs';
 import {loadPlan} from './ReleasePlan.mjs';
 import {chooseRoute,prepareScoped} from './Prepare-ScopedCandidate.mjs';
+import {selectExactArtifact} from './tools/acceptance/pos-private-artifacts.mjs';
 import {readFile,lstat,writeFile,rename,rm} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -34,6 +35,17 @@ export async function fetchArchive(id,expected,target,token,{fetcher=fetch}={}){
   check(bytes===expected,'Artifact download length differs');
   check(!(await exists(target)),'Artifact already exists');await rename(tmp,target);
  }finally{await rm(tmp,{force:true});}
+}
+// Read-only authorization probe of the previously accepted exact artifact.
+// Do not download the archive or send credentials to the signed storage URL.
+export async function verifyReadToken(plan,token,{provider=new GitHubEvidenceProvider({token}),fetcher=fetch}={}){
+ check(typeof token==='string'&&token.length>0,'GitHub Actions read token required');
+ const base=plan.beta_prior.application.split('-').at(-1),a=await selectExactArtifact(provider,base);
+ const r=await fetcher('https://api.github.com/repos/'+repo+'/actions/artifacts/'+a.artifact_id+'/zip',{redirect:'manual',signal:AbortSignal.timeout(30000),headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+token}});
+ check(r.status===302&&r.headers.has('location'),'GitHub Actions read token cannot access the previous build artifact');
+ const url=new URL(r.headers.get('location'));
+ check(url.protocol==='https:'&&!url.username&&!url.password&&(url.hostname.endsWith('.blob.core.windows.net')||url.hostname.endsWith('.actions.githubusercontent.com')||url.hostname.endsWith('.githubusercontent.com')),'Unapproved artifact download origin');
+ return true;
 }
 export async function prepare({planPath,work,localArtifact,token,pollSeconds=60,maxWaitMinutes=45,provider=new GitHubEvidenceProvider({token}),download=fetchArchive,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
  const plan=await loadPlan(planPath);
@@ -75,7 +87,7 @@ async function pins(work){
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
-  const [mode,work,localArtifact,...rest]=process.argv.slice(2);check(!rest.length&&['prepare','pins'].includes(mode)&&work,'Invalid candidate command');
+  const [mode,work,localArtifact,...rest]=process.argv.slice(2);check(!rest.length&&['prepare','pins','verify-token'].includes(mode)&&work,'Invalid candidate command');
   if(mode==='prepare'){
    const token=process.env.POS_GITHUB_READ_TOKEN,provider=new GitHubEvidenceProvider({token}),plan=await loadPlan(join(work,'PLAN.json'));
    const priorPath=process.env.POS_RELEASE_PRIOR_RECORD,prior=priorPath?JSON.parse(await readFile(priorPath,'utf8')):null;
@@ -84,6 +96,8 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
    if(route.profile.startsWith('private-app-'))result=await prepareScoped({work,localArtifact:localArtifact||null,token,provider,prior,checkout,route,plan,php:process.env.POS_RELEASE_PHP,ini:process.env.POS_RELEASE_PHP_INI});
    else{console.error('Full acceptance selected: '+route.reason);result=await prepare({planPath:join(work,'PLAN.json'),work,localArtifact:localArtifact||null,token,provider})}
    console.log(JSON.stringify({state:'github_ci_evidence_verified',artifact:result.artifact,profile:result.format===2?result.scoped.scope.profile:'full',checks:result.format===2?result.scoped.native.jobs.length:result.checks.length}));
+  }else if(mode==='verify-token'){
+   const plan=await loadPlan(join(work,'PLAN.json'));await verifyReadToken(plan,process.env.POS_GITHUB_READ_TOKEN);console.log('GitHub Actions read access verified.');
   }else await pins(work);
  }catch(e){console.error('Release preparation stopped: '+e.message);process.exitCode=/Actions: Read token|evidence unavailable \(403\)|evidence unavailable \(401\)/.test(e.message)?42:1;}
 }

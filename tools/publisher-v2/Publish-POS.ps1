@@ -59,7 +59,7 @@ function MakeNextPlan($prior,[string]$priorWork,[string]$version,[string]$target
     [IO.File]::WriteAllLines($priorIni,@('extension_dir="C:\EproBetaR7Pilot\runtime\php\ext"','extension=openssl','extension=zip','extension=sodium','extension=mbstring','extension=fileinfo'))
     $br=Join-Path $env:LOCALAPPDATA 'epro-POS-PrivatePilot-BetaRoles';$sr=Join-Path $env:LOCALAPPDATA 'epro-POS-PrivatePilot-StableRoles'
     try{
-        & node (Join-Path $PSScriptRoot 'Verify-PriorApp.mjs') $priorWork $env:USERPROFILE $br $sr $priorPhp $priorIni $priorTemp
+        & node (Join-Path $PSScriptRoot 'Verify-PriorApp.mjs') $priorWork $env:USERPROFILE $br $sr $priorPhp $priorIni $priorTemp | Out-Host
         if($LASTEXITCODE -ne 0){throw 'Both prior signed releases must be independently verified.'}
         if(Test-Path -LiteralPath $priorRecord){if((Sha $priorRecord) -cne (Sha $priorTemp)){throw 'Interrupted prior verification differs.'}}
         else{[IO.File]::Move($priorTemp,$priorRecord)}
@@ -156,14 +156,14 @@ try{
     }
     # One-time review of the exact new engine and routing policy. Existing
     # publisher, original operator and cryptographic custody remain untouched.
-    $policyApproval=Join-Path $state 'PRIVATE-FAST-POLICY-V3.json'
+    $policyApproval=Join-Path $state 'PRIVATE-FAST-POLICY-V3-R2.json'
     $engineHash=Sha (Join-Path $PSScriptRoot 'ENGINE-SHA256.json');$policyHash=Sha (Join-Path $PSScriptRoot 'POLICY-SHA256.json')
     if(Test-Path -LiteralPath $policyApproval){
         $approved=Json $policyApproval
         if($approved.engine_sha256 -cne $engineHash -or $approved.policy_sha256 -cne $policyHash){throw 'Different policy engine; do not silently replace approved publisher.'}
     }else{
         Write-Host 'One-time approval: focused private application and exact reviewed schema migration releases only. Reviewed scope, exact artifact, backup, separate signatures and actual Beta acceptance remain mandatory. Protected/unknown changes retain full CI.'
-        if((Read-Host 'Type APPROVE-PRIVATE-FAST-POLICY-V3') -cne 'APPROVE-PRIVATE-FAST-POLICY-V3'){throw 'Policy approval declined.'}
+        if((Read-Host 'Type APPROVE-PRIVATE-FAST-POLICY-V3-R2') -cne 'APPROVE-PRIVATE-FAST-POLICY-V3-R2'){throw 'Policy approval declined.'}
         SaveJson $policyApproval ([ordered]@{format=1;engine_sha256=$engineHash;policy_sha256=$policyHash;approved_at=[DateTime]::UtcNow.ToString('o')})
     }
     if($Mode -eq 'stable'){
@@ -175,7 +175,29 @@ try{
         elseif($NextVersion){
             if(-not $active){throw 'Initialize the first reviewed release before requesting a later version.'}
             $next=Join-Path $state ('plan-'+$NextVersion+'.json')
-            if(Test-Path -LiteralPath $next){$plan=NativePlan $next}else{$plan=MakeNextPlan $active $activeWork $NextVersion $next}
+            if(Test-Path -LiteralPath $next){
+                $cached=NativePlan $next
+                $head=Invoke-ReleaseGit @('rev-parse','HEAD')
+                $remote=((Invoke-ReleaseGit @('ls-remote','origin','refs/heads/pos/development')) -split '\s+')[0]
+                if($head -cne $remote){throw 'Pull the exact current development commit; no stale release signed.'}
+                if($cached.source -cne $head){
+                    # Never replace an already prepared or signed release. An
+                    # obsolete unsigned plan (e.g. failed CI) is archived, not
+                    # deleted; the previously published base is reverified.
+                    $tag=Tag $cached
+                    if($cached.version -cne $NextVersion -or $cached.sequence -ne ($active.sequence+1) -or
+                       $cached.beta_prior.application -cne ($active.version+'-'+$active.source) -or $cached.stable_prior.application -cne ($active.version+'-'+$active.source) -or
+                       (Test-Path -LiteralPath (Join-Path $state $tag)) -or
+                       (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ('epro-POS-beta-App'+$tag))) -or
+                       (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ('epro-POS-stable-App'+$tag)))){throw 'Previous preparation or signing exists; inspect exact publication state before replacing the plan.'}
+                    $newMarker=Json (Join-Path $RepoRoot 'tools\acceptance\pos-release-candidate.json')
+                    if($newMarker.version -cne $NextVersion -or $newMarker.sequence -ne $cached.sequence -or (Invoke-ReleaseGit @('log','-1','--format=%H','--','tools/acceptance/pos-release-candidate.json')) -cne $head){throw 'No exact replacement candidate marker.'}
+                    $archived=$next+'.superseded-'+$cached.source.Substring(0,12)
+                    if(Test-Path -LiteralPath $archived){throw 'Previous plan archive already exists; review before continuing.'}
+                    [IO.File]::Move($next,$archived)
+                    $plan=MakeNextPlan $active $activeWork $NextVersion $next
+                }else{$plan=$cached}
+            }else{$plan=MakeNextPlan $active $activeWork $NextVersion $next}
             $work=Join-Path $state (Tag $plan)
         }elseif($PlanPath){
             $plan=NativePlan ((Resolve-Path -LiteralPath $PlanPath).ProviderPath);$work=Join-Path $state (Tag $plan)
@@ -208,16 +230,34 @@ try{
                     if(-not $oldToken -and (Test-Path -LiteralPath $tokenFile)){
                         $enc=Get-Content -LiteralPath $tokenFile -Raw;$sec=ConvertTo-SecureString $enc
                         try{$env:POS_GITHUB_READ_TOKEN=[Net.NetworkCredential]::new('',$sec).Password}finally{$sec.Dispose()}
-                    }elseif(-not $bundle -and -not $oldToken -and (Get-Command gh.exe -ErrorAction SilentlyContinue)){
-                        $ghToken=(& gh auth token 2>$null|Out-String).Trim();if($LASTEXITCODE -eq 0 -and $ghToken){$env:POS_GITHUB_READ_TOKEN=$ghToken};$ghToken=$null
+                    }elseif(-not $oldToken -and (Get-Command gh.exe -ErrorAction SilentlyContinue)){
+                        $ghToken=$null;$oldPreference=$ErrorActionPreference
+                        try{
+                            # Windows PowerShell treats redirected stderr from
+                            # an unconfigured native gh.exe as an error record.
+                            $ErrorActionPreference='SilentlyContinue'
+                            $ghToken=(& gh auth token 2>$null|Out-String).Trim()
+                            if($LASTEXITCODE -eq 0 -and $ghToken){$env:POS_GITHUB_READ_TOKEN=$ghToken}
+                        }catch{}finally{$ErrorActionPreference=$oldPreference;$ghToken=$null}
+                    }
+                    if(-not $env:POS_GITHUB_READ_TOKEN -and -not $bundle){
+                        $prompted=Read-Host 'GitHub repository Actions: Read token (one-time local protected setup)' -AsSecureString
+                        $env:POS_GITHUB_READ_TOKEN=[Net.NetworkCredential]::new('',$prompted).Password
+                        # Verify read-only access now, so a later CI failure does
+                        # not require entering the same token on every retry.
+                        & node (Join-Path $temp 'Prepare-Candidate.mjs') verify-token $temp
+                        if($LASTEXITCODE -ne 0){throw 'GitHub Actions read access was not verified.'}
+                        [IO.File]::WriteAllText($tokenFile,(ConvertFrom-SecureString $prompted),[Text.UTF8Encoding]::new($false))
                     }
                     & node (Join-Path $temp 'Prepare-Candidate.mjs') prepare $temp $bundle
                     $rc=$LASTEXITCODE
-                    if($rc -eq 42){
+                    if($rc -eq 42 -and -not $prompted){
                         $prompted=Read-Host 'GitHub repository Actions: Read token (one-time local protected setup)' -AsSecureString
                         $env:POS_GITHUB_READ_TOKEN=[Net.NetworkCredential]::new('',$prompted).Password
+                        & node (Join-Path $temp 'Prepare-Candidate.mjs') verify-token $temp
+                        if($LASTEXITCODE -ne 0){throw 'GitHub Actions read access was not verified.'}
+                        [IO.File]::WriteAllText($tokenFile,(ConvertFrom-SecureString $prompted),[Text.UTF8Encoding]::new($false))
                         & node (Join-Path $temp 'Prepare-Candidate.mjs') prepare $temp $bundle;$rc=$LASTEXITCODE
-                        if($rc -eq 0){[IO.File]::WriteAllText($tokenFile,(ConvertFrom-SecureString $prompted),[Text.UTF8Encoding]::new($false))}
                     }
                     if($rc -ne 0){throw 'Exact CI or archive preparation did not pass; no signing.'}
                 }finally{$env:POS_GITHUB_READ_TOKEN=$oldToken;$env:POS_RELEASE_REPO=$oldRepo;$env:POS_RELEASE_PRIOR_RECORD=$oldPrior;$env:POS_RELEASE_PHP=$oldPhp;$env:POS_RELEASE_PHP_INI=$oldIni;if($prompted){$prompted.Dispose()}}

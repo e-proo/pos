@@ -52,6 +52,202 @@ function fixtureRootReference(string $dir, string $commit): string
     return $normalized;
 }
 
+/** Composer metadata is parsed as data, never included or executed. */
+function fixtureZipBytes(string $dir, string $path, int $limit = 1048576): string
+{
+    $zip = new ZipArchive();
+    fixtureRequire($zip->open($dir . '/release.zip', ZipArchive::RDONLY) === true, 'Cannot inspect verified ZIP.');
+    try {
+        $entry = $zip->statName($path);
+        fixtureRequire(is_array($entry) && $entry['size'] < $limit, 'Missing or oversized generated application member.');
+        $raw = $zip->getFromName($path);
+    } finally {
+        $zip->close();
+    }
+    fixtureRequire(is_string($raw) && strlen($raw) === $entry['size'], 'Cannot read verified application member.');
+    return $raw;
+}
+
+function fixtureAppMap(string $dir, string $path): array
+{
+    $raw = fixtureZipBytes($dir, $path, 16 * 1024 * 1024);
+    $static = $path === 'vendor/composer/autoload_static.php';
+    $opening = $static ? "    public static \$classMap = array (\n" : "return array(\n";
+    $closing = $static ? "    );\n" : ");\n";
+    $indent = $static ? '        ' : '    ';
+    $target = $static ? "__DIR__ . '/../..' . " : '$baseDir . ';
+    $at = strpos($raw, $opening);
+    fixtureRequire($at !== false && substr_count($raw, $opening) === 1, 'Unexpected Composer class map format.');
+    $start = $at + strlen($opening);
+    $end = strpos($raw, $closing, $start);
+    fixtureRequire($end !== false, 'Unclosed Composer class map.');
+    $entries = [];
+    foreach (explode("\n", substr($raw, $start, $end - $start)) as $line) {
+        $prefix = $indent . "'";
+        if (!str_starts_with($line, $prefix . 'App' . '\\\\')) {
+            continue;
+        }
+        $parts = explode("' => ", substr($line, strlen($prefix)), 2);
+        $segments = explode('\\\\', $parts[0]);
+        fixtureRequire(count($parts) === 2 && count($segments) >= 2 && $segments[0] === 'App', 'Malformed App class mapping.');
+        foreach ($segments as $segment) {
+            fixtureRequire(preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', $segment) === 1, 'Invalid App class mapping identity.');
+        }
+        $class = implode('\\', $segments);
+        $source = 'app/' . implode('/', array_slice($segments, 1)) . '.php';
+        // Canonical PSR-4 App target only, with no executable expression or
+        // remapping to another class, package, or path.
+        $expected = $prefix . $parts[0] . "' => " . $target . "'/" . $source . "',";
+        fixtureRequire($line === $expected && !isset($entries[$class]), 'Unsafe or duplicate App class mapping.');
+        $entries[$class] = ['path' => $source, 'line' => $line . "\n"];
+    }
+    $keys = array_keys($entries);
+    $sorted = $keys;
+    sort($sorted, SORT_STRING);
+    fixtureRequire($keys === $sorted, 'Composer App class entries must be ordered.');
+    return ['raw' => $raw, 'entries' => $entries, 'paths' => array_map(static fn(array $row): string => $row['path'], $entries)];
+}
+
+function fixtureGitRead(array $arguments, int $limit = 1048576): string
+{
+    $pipes = [];
+    $process = proc_open(array_merge(['git', '-C', dirname(__DIR__, 2)], $arguments),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
+    fixtureRequire(is_resource($process), 'Cannot verify mapped Git source.');
+    fclose($pipes[0]);
+    $source = stream_get_contents($pipes[1], $limit);
+    $bounded = is_string($source) && strlen($source) < $limit;
+    if (!$bounded) {
+        proc_terminate($process);
+    }
+    fclose($pipes[1]);
+    stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    $code = proc_close($process);
+    fixtureRequire($bounded && $code === 0, 'Cannot read exact mapped Git object.');
+    return $source;
+}
+
+/** Verify archive presence (or absence) against its named Git revision,
+ * independent of changed generated metadata. No interpolation or eval. */
+function fixtureSourceBytes(string $dir, array $manifest, string $commit, string $path): ?string
+{
+    fixtureRequire(preg_match('/\A[a-f0-9]{40}\z/D', $commit) === 1
+        && preg_match('~\Aapp/(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.php\z~D', $path) === 1,
+        'Unsafe exact application source identity.');
+    $tree = fixtureGitRead(['ls-tree', '--full-tree', '-z', $commit, '--', $path], 4096);
+    if (!isset($manifest['files'][$path])) {
+        fixtureRequire($tree === '', 'Mapped App member missing from package but exists in Git: ' . $path);
+        return null;
+    }
+    fixtureRequire(preg_match('~\A100(?:644|755) blob [a-f0-9]{40}\t' . preg_quote($path, '~') . '\x00\z~D', $tree) === 1,
+        'Mapped application Git source is not an ordinary file: ' . $path);
+    $raw = fixtureZipBytes($dir, $path);
+    $source = fixtureGitRead(['show', $commit . ':' . $path]);
+    fixtureRequire(hash('sha256', $raw) === $manifest['files'][$path]['sha256']
+        && hash_equals(hash('sha256', $raw), hash('sha256', $source)), 'Mapped App member does not match exact Git source: ' . $path);
+    return $raw;
+}
+
+/** Recognize named declarations without executing the reviewed PHP source. */
+function fixtureDeclaresClass(string $raw, string $class): bool
+{
+    $tokens = token_get_all($raw, TOKEN_PARSE);
+    $namespace = null;
+    $previous = null;
+    $found = 0;
+    $trivia = [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT];
+    $count = count($tokens);
+    for ($i = 0; $i < $count; $i++) {
+        $token = $tokens[$i];
+        if (is_array($token) && in_array($token[0], $trivia, true)) {
+            continue;
+        }
+        if (is_array($token) && $token[0] === T_NAMESPACE) {
+            fixtureRequire($namespace === null, 'Multiple namespaces in mapped application source.');
+            $namespace = '';
+            for (++$i; $i < $count && $tokens[$i] !== ';'; $i++) {
+                $part = $tokens[$i];
+                if (is_array($part) && in_array($part[0], $trivia, true)) {
+                    continue;
+                }
+                fixtureRequire(is_array($part) && in_array($part[0], [T_STRING, T_NS_SEPARATOR, T_NAME_QUALIFIED], true),
+                    'Unsupported namespace syntax in mapped application class.');
+                $namespace .= $part[1];
+            }
+            fixtureRequire($i < $count && ($namespace === 'App' || str_starts_with($namespace, 'App\\')), 'Mapped class namespace is not App.');
+            $previous = ';';
+            continue;
+        }
+        if (is_array($token) && in_array($token[0], [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM], true)
+            && !(is_array($previous) && $previous[0] === T_DOUBLE_COLON)) {
+            for ($j = $i + 1; $j < $count && is_array($tokens[$j]) && in_array($tokens[$j][0], $trivia, true); $j++) {
+                // Skip trivia before a possible name.
+            }
+            $name = $tokens[$j] ?? null;
+            if (is_array($name) && $name[0] === T_STRING && $namespace . '\\' . $name[1] === $class) {
+                $found++;
+            }
+        }
+        $previous = $token;
+    }
+    return $found === 1;
+}
+
+function fixtureVerifyGeneratedMaps(string $base, string $candidate, array $old, array $new): void
+{
+    $paths = ['vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php'];
+    $before = [];
+    $after = [];
+    foreach ($paths as $path) {
+        $before[] = fixtureAppMap($base, $path);
+        $after[] = fixtureAppMap($candidate, $path);
+    }
+    fixtureRequire($before[0]['paths'] === $before[1]['paths'] && $after[0]['paths'] === $after[1]['paths'],
+        'Generated Composer App class maps disagree.');
+    $changed = [];
+    foreach (array_unique(array_merge(array_keys($before[0]['paths']), array_keys($after[0]['paths']))) as $class) {
+        $oldPath = $before[0]['paths'][$class] ?? null;
+        $newPath = $after[0]['paths'][$class] ?? null;
+        if ($oldPath === $newPath) {
+            continue;
+        }
+        $changed[] = $class;
+        $sourcePath = $oldPath ?? $newPath;
+        fixtureRequire(($old['files'][$sourcePath] ?? null) !== ($new['files'][$sourcePath] ?? null),
+            'Generated App map changed without matching application source delta.');
+        foreach ([[$base, $old, $oldPath], [$candidate, $new, $newPath]] as [$dir, $manifest, $mapped]) {
+            $raw = fixtureSourceBytes($dir, $manifest, $manifest['commit'], $mapped ?? $sourcePath);
+            if ($mapped !== null) {
+                fixtureRequire($raw !== null && fixtureDeclaresClass($raw, $class),
+                    'Mapped Git source does not declare the exact class: ' . $class);
+            } else {
+                fixtureRequire($raw === null || !fixtureDeclaresClass($raw, $class),
+                    'Generated App mapping absent despite existing class: ' . $class);
+            }
+        }
+    }
+    // Strip only individual app mapping rows whose source/declaration delta
+    // was independently verified. All unchanged rows, dependency entries,
+    // Composer namespace prefixes and surrounding executable bytes must match.
+    foreach ($before as $i => $oldMap) {
+        $newMap = $after[$i];
+        $a = $oldMap['raw'];
+        $b = $newMap['raw'];
+        foreach ($changed as $class) {
+            if (isset($oldMap['entries'][$class])) {
+                $a = str_replace($oldMap['entries'][$class]['line'], '', $a, $count);
+                fixtureRequire($count === 1, 'Ambiguous generated App class removal.');
+            }
+            if (isset($newMap['entries'][$class])) {
+                $b = str_replace($newMap['entries'][$class]['line'], '', $b, $count);
+                fixtureRequire($count === 1, 'Ambiguous generated App class addition.');
+            }
+        }
+        fixtureRequire($a === $b, 'Protected Composer generated metadata changed outside verified App class rows.');
+    }
+}
+
 function fixturePair(string $base, string $candidate, string $baseCommit, string $headCommit, bool $schemaMigration = false): array
 {
     $old = fixtureManifest($base, $baseCommit);
@@ -60,6 +256,13 @@ function fixturePair(string $base, string $candidate, string $baseCommit, string
     $required = ['.env.example', 'composer.lock', 'composer.json', 'spark', 'public/.htaccess'];
     foreach ($required as $path) {
         fixtureRequire(isset($old['files'][$path], $new['files'][$path]), 'Required protected file missing.');
+    }
+    $generatedMaps = ['vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php'];
+    foreach ($generatedMaps as $path) {
+        if (($old['files'][$path] ?? null) !== ($new['files'][$path] ?? null)) {
+            fixtureVerifyGeneratedMaps($base, $candidate, $old, $new);
+            break;
+        }
     }
     $schema = 0;
     $targetSchema = 0;
@@ -74,6 +277,8 @@ function fixturePair(string $base, string $candidate, string $baseCommit, string
         if (in_array($path, $required, true) || str_starts_with($path, 'app/Config/') || str_starts_with($path, 'app/Database/') || str_starts_with($path, 'vendor/')) {
             if ($path === 'vendor/composer/installed.php' && ($old['files'][$path] ?? null) !== ($new['files'][$path] ?? null)) {
                 fixtureRequire(fixtureRootReference($base, $baseCommit) === fixtureRootReference($candidate, $headCommit), 'Dependency metadata changed beyond exact application root reference.');
+            } elseif (in_array($path, $generatedMaps, true)) {
+                // Joint class-map proof above already compared all affected bytes.
             } elseif ($schemaMigration && !isset($old['files'][$path]) && isset($new['files'][$path], $policy[$path])
                 && preg_match('~\Aapp/Database/Migrations/\d{14}_[A-Za-z0-9_]+\.php\z~D', $path)) {
                 $digest = $policy[$path]['sha256'] ?? null;

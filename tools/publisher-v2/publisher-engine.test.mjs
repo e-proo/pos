@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {validatePlan} from './ReleasePlan.mjs';
-import {latestRequired,prepare,fetchArchive} from './Prepare-Candidate.mjs';
+import {latestRequired,prepare,fetchArchive,verifyReadToken} from './Prepare-Candidate.mjs';
 import {contractDifferences} from './Verify-FastContract.mjs';
 import {REQUIRED} from './publisher-ci.mjs';
 const example={format:1,source:'a'.repeat(40),version:'9.1.3',sequence:9,catalog:10,schema_from_min:20261231020000,schema_from_max:20261231020000,schema_to:20261231020000,migration:'none',from_sequence_min:8,from_sequence_max:8,beta_prior:{release:'1'.repeat(64),catalog:'2'.repeat(64),application:'9.1.2-'+'b'.repeat(40),sequence:8,schema:20261231020000,manifest:'3'.repeat(64),envelope:'4'.repeat(64)},stable_prior:{release:'5'.repeat(64),catalog:'6'.repeat(64),application:'9.1.2-'+'b'.repeat(40),sequence:8},catalog_prior:9};
@@ -54,4 +54,16 @@ test('download follows verified storage redirect without forwarding GitHub crede
   await assert.rejects(fetchArchive(artifact.id,content.length,join(d,'b'),'fixture-read-token',{fetcher:malicious}),/Unapproved/);
   await assert.rejects(fetchArchive(artifact.id,content.length,join(d,'b'),null,{fetcher:async()=>new Response(null,{status:401})}),/read token required/);
  }finally{await rm(d,{recursive:true,force:true})}
+});
+
+test('read-only token probe verifies exact prior artifact without following redirect',async()=>{
+ const base=example.beta_prior.application.split('-').at(-1);
+ const priorRun={...build,head_sha:base};
+ const old={...artifact,name:'pos-unsigned-candidate-'+base,workflow_run:{id:priorRun.id,head_sha:base}};
+ const mockProvider={runs:async()=>[priorRun],jobs:async()=>[{name:'Build',status:'completed',conclusion:'success'},...['Prepare Legacy Preview Draft','Create Official Release (Draft)'].map(name=>({name,status:'completed',conclusion:'skipped'}))],artifacts:async()=>[old]};
+ let n=0;
+ const mock=async(url,options)=>{n++;assert.equal(options.redirect,'manual');assert.equal(options.headers.Authorization,'Bearer fixture-token');assert.ok(url.endsWith('/'+old.id+'/zip'));return new Response(null,{status:302,headers:{Location:'https://fixture.blob.core.windows.net/asset'}})};
+ assert.equal(await verifyReadToken(example,'fixture-token',{provider:mockProvider,fetcher:mock}),true);assert.equal(n,1);
+ await assert.rejects(verifyReadToken(example,'fixture-token',{provider:mockProvider,fetcher:async()=>new Response(null,{status:403})}),/cannot access/);
+ await assert.rejects(verifyReadToken(example,'fixture-token',{provider:mockProvider,fetcher:async()=>new Response(null,{status:302,headers:{Location:'https://untrusted.example/asset'}})}),/Unapproved/);
 });

@@ -3,10 +3,10 @@ epro POS Publisher v3 — مسار خاص تجريبي معتمد حسب نطا�
 لا تعدّل الناشر الحالي أو مجلدات التوقيع؛ أكمل نشر الإصدار الحالي أولاً.
 بعد اعتماد منظومة v3 وتثبيتها في مجلد مستقل، افتح PowerShell كمسؤول من مستودع التطوير النظيف.
 لإنشاء إصدار Beta جديد:
-powershell -NoProfile -ep RemoteSigned -File "$env:USERPROFILE\POS-Publisher-v3\Publish-POS.ps1" -Mode beta -NextVersion X.Y.Z
+powershell -NoProfile -ep RemoteSigned -File "$env:USERPROFILE\POS-Publisher-v3-R2\Publish-POS.ps1" -Mode beta -NextVersion X.Y.Z
 بعد تجربة Beta:
-powershell -NoProfile -ep RemoteSigned -File "$env:USERPROFILE\POS-Publisher-v3\Publish-POS.ps1" -Mode stable
-عند أول استخدام فقط، اعتمد إصدار السياسة الدقيقة عندما يُطلب منك APPROVE-PRIVATE-FAST-POLICY-V3.
+powershell -NoProfile -ep RemoteSigned -File "$env:USERPROFILE\POS-Publisher-v3-R2\Publish-POS.ps1" -Mode stable
+عند أول استخدام فقط، اعتمد إصدار السياسة الدقيقة عندما يُطلب منك APPROVE-PRIVATE-FAST-POLICY-V3-R2.
 التحديثات المحدودة للتطبيق تختبر المسارات المتأثرة فقط. الترحيلات الجديدة المحددة والمراجعة تختبر ترقية قاعدة البيانات والتحقق من النسخ والاسترجاع على Windows؛ التغييرات الأمنية وبيئة التشغيل والمثبت والأدوات وأي نطاق غير معروف تبقى خاضعة للاختبار الشامل.
 النسخة السابقة الموقعة، نسخة احتياطية مثبتة، توقيع المراجع والمالك والحزمة والفهرس، واعتماد Beta قبل Stable كلها شروط باقية.
 لا تستخدم هذه المسودة قبل اكتمال فحص الناشر واعتماده.
