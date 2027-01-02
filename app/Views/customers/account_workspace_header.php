@@ -19,4 +19,4 @@ $label = static fn (string $key): string => esc(CustomerStatementExport::label($
         </div>
     <?php endif ?>
 </header>
-<?= view('customers/workspace_nav', ['section' => 'account_statement', 'customerId' => $customerId]) ?>
+<?= view('customers/workspace_nav', ['section' => $accountTab ?? 'summary', 'customerId' => $customerId, 'customerName' => $customerName, 'periodOptions' => $periodOptions ?? []]) ?>

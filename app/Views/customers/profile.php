@@ -18,7 +18,7 @@ $inactive = (int) $customer->deleted === 1;
             <button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button>
         <?php endif ?>
     </header>
-    <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'canRead' => $canRead]) ?>
+    <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'customerName' => $name, 'canRead' => $canRead]) ?>
     <?php if ($canRead): ?>
         <dl class="people-kpis">
             <div class="pw-panel"><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($summary['outstanding'])) ?></bdi></dd></div>

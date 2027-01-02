@@ -50,6 +50,7 @@ $activeModule  = $request->getUri()->getTotalSegments() > 0 ? $request->getUri()
         <meta name="theme-color" content="#103d31">
         <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-modern.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-app-header.css'), 'attr') ?>">
+        <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-navigation.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-mobile-customers.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-modern-stock.css'), 'attr') ?>">
         <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-tables.css'), 'attr') ?>">

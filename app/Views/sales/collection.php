@@ -11,7 +11,7 @@ $bankSelected = ($draft['channel'] ?? '') === 'bank';
 $showBank = $bankEnabled || ($retry && $bankSelected);
 ?>
 <section class="pos-credit customer-credit-workspace" aria-label="<?= esc(lang('Collections.title'), 'attr') ?>">
-<?php if ($canOpenCustomer ?? true): ?><?= view('customers/flow_back', ['customerId' => (int) $debt['customer_id']]) ?><?php endif ?>
+<?php if ($canOpenCustomer ?? true): ?><?= view('customers/flow_back', ['customerId' => (int) $debt['customer_id'], 'customerName' => $customerName, 'operationLabel' => lang('CustomerExperience.collect_now')]) ?><?php endif ?>
 <header class="pos-credit-hero customer-balance-hero"><div><h2><?= esc(lang($account ? 'CustomerExperience.collect_now' : 'Collections.title')) ?></h2>
 <p class="pos-credit-kicker"><?php if (!$account): ?><?= esc(lang($opening ? 'OpeningBalances.record' : 'Collections.sale')) ?>: <?= esc($opening ? $debt['source_ref'] : $debt['sale_id']) ?> |
    <?php endif ?><?= esc(lang('ReceivableAging.name')) ?>: <bdi><?= esc($customerName) ?></bdi> (#<?= (int) $debt['customer_id'] ?>)</p>

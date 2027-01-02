@@ -19,7 +19,7 @@ $review   = $preview ?? $approved ?? null;
             <p class="opening-description"><?= esc(lang('OpeningBalances.short_help')) ?></p>
         </div>
     </header>
-    <?= view('customers/workspace_nav', ['section' => $selected ? 'profile' : 'directory', 'customerId' => $selected ? $id : 0]) ?>
+    <?= view('customers/workspace_nav', ['section' => $selected ? 'profile' : 'directory', 'customerId' => $selected ? $id : 0, 'customerName' => $customerName ?? '', 'operationLabel' => lang('OpeningBalances.title')]) ?>
     <?php if (isset($error)): ?>
         <div class="alert alert-danger" role="alert"><?= esc($error) ?><?= !empty($line) ? ' · ' . esc(lang('OpeningBalances.line')) . ' ' . (int) $line : '' ?></div>
     <?php endif ?>

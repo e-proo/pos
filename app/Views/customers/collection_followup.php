@@ -26,7 +26,7 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
         <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
         <p class="pos-credit-kicker"><?= $label('internal') ?></p>
     </div></header>
-    <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'followup', 'customerId' => $customerId]) ?><?php endif ?>
+    <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'followup', 'customerId' => $customerId, 'customerName' => $customerName]) ?><?php endif ?>
     <p class="pos-credit-actions">
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= $label('queue') ?></a>
         <?php if (!$workspaceNav): ?>

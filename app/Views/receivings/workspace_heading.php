@@ -1,4 +1,10 @@
 <?php // Titles and descriptions passed into this view are already escaped. ?>
+<?php if (!empty($sectionKey) && $sectionKey !== 'register' && env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_breadcrumb', ['crumbs' => [
+        ['label' => lang('Module.receivings'), 'href' => site_url('receivings')],
+        ['label' => lang('ReceivingUi.nav_' . $sectionKey)],
+    ]]) ?>
+<?php endif ?>
 <header class="recv-heading pw-head">
     <div>
         <?php if (!empty($backPath) && $backPath !== 'receivings'): ?>

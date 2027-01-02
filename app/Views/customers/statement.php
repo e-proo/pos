@@ -13,7 +13,7 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
         <div><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($outstanding)) ?></bdi></dd></div>
     </dl>
 </header>
-<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id]) ?><?php endif ?>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id, 'customerName' => $customer_name]) ?><?php endif ?>
 <p class="pos-credit-actions">
     <?php if (!empty($can_open_balances)): ?>
         <a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int) $customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>

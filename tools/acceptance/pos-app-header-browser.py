@@ -58,13 +58,17 @@ with sync_playwright() as pw:
         assert p.locator(".pos-app-header").evaluate("""el=>[...el.querySelectorAll('.pos-app-brand,.pos-app-meta,.pos-app-user,.pos-app-menu,#logout_button')].every(x=>{const b=x.getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1&&b.width>0})"""),p.url
         assert p.locator(".pos-app-header").evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(16, 61, 50)"
         menu_routes=p.locator(".pos-app-menu ul a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")
+        assert len(menu_routes)==len(set(menu_routes)), (p.url,menu_routes)
+        assert p.locator(".pos-nav-group-title").count() > 0 if menu_routes else True
         quick=p.locator(".pos-app-quick")
         expected_quick=[route for route in ("/sales","/customers","/items","/receivings") if route in menu_routes]
         expect(quick).to_have_count(1 if expected_quick else 0)
         assert quick.locator("a").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")==expected_quick,(p.url,expected_quick)
         if expected_quick:
             assert quick.is_visible() and quick.get_attribute("aria-label"),p.url
-            expected_active="/"+urlsplit(p.url).path.lstrip("/").split("/")[0]
+            prefix=urlsplit(p.url).path.lstrip("/").split("/")[0]
+            parents={'quick_receipts':'receivings','purchase-fx':'receivings','fx-retail':'receivings','supplier-payables':'receivings','purchase-invoices':'receivings','purchase-supplier-reports':'receivings','opening-balances':'customers','inventory':'items','configs':'config','collections':'customers' if '/customers' in menu_routes else 'sales'}
+            expected_active="/"+parents.get(prefix,prefix)
             assert quick.locator("a[aria-current=page]").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")==([expected_active] if expected_active in expected_quick else []),p.url
             assert quick.evaluate("""el=>{
                 const r=el.getBoundingClientRect();

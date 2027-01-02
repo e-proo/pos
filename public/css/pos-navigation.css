@@ -1,0 +1,14 @@
+/* Shared wayfinding; never add an extra navigation row to the selling register. */
+.pos-breadcrumb { color:#50675e; font-size:13px; min-width:0; margin-block:0 8px; }
+.pos-breadcrumb ol { display:flex; align-items:center; flex-wrap:wrap; list-style:none; gap:0 8px; padding:0; margin:0; }
+.pos-breadcrumb li { display:flex; align-items:center; max-inline-size:100%; min-width:0; gap:8px; overflow-wrap:anywhere; }
+.pos-breadcrumb li + li::before { content:""; width:7px; height:7px; border-block-start:1px solid currentColor; border-inline-end:1px solid currentColor; transform:rotate(45deg); flex:none; }
+[dir=rtl] .pos-breadcrumb li + li::before { transform:rotate(-45deg); }
+.pos-breadcrumb a { display:inline-flex; align-items:center; min-block-size:32px; color:#145f49; text-underline-offset:3px; }
+.pos-breadcrumb [aria-current] { font-weight:700; color:#1b382e; }
+.pos-breadcrumb a:focus-visible { outline:2px solid #1a765a; outline-offset:3px; border-radius:3px; }
+@media(max-width:767px) {
+    .pos-breadcrumb { font-size:12px; }
+    .pos-breadcrumb a { min-block-size:44px; }
+}
+@media print { .pos-breadcrumb { display:none!important; } }

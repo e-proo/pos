@@ -1,5 +1,6 @@
 <?php
 
+use App\Libraries\AppNavigation;
 use App\Models\CashDrawer;
 use App\Models\Employee;
 use App\Models\Module;
@@ -11,6 +12,15 @@ $quickModules  = array_intersect(['sales', 'customers', 'items', 'receivings'], 
 $canHome       = $employee->has_module_grant('home', $personId);
 $manager       = $employee->isAdmin($personId) && $employee->has_module_grant('office', $personId);
 $canDrawer     = $manager || $employee->has_module_grant('sales', $personId) || $employee->has_module_grant('cashups', $personId);
+$visibleModules = array_values(array_unique(array_merge(
+    $canHome ? ['home'] : [],
+    array_column($modules, 'module_id'),
+    $canDrawer ? ['cash_drawers'] : []
+)));
+$activeModule = AppNavigation::active($activeModule, $visibleModules);
+$menuGroups = AppNavigation::groups($visibleModules);
+$isArabic = str_starts_with(current_language_code(), 'ar');
+$moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
 $shift         = null;
 $drawerEnabled = false;
 
@@ -29,7 +39,16 @@ if ($canDrawer) {
     } catch (Throwable) {
         // A failed lookup or unavailable schema cannot imply an open shift.
         $drawerEnabled = false;
-        $shift         = null;
+        $visibleModules = array_values(array_unique(array_merge(
+    $canHome ? ['home'] : [],
+    array_column($modules, 'module_id'),
+    $canDrawer ? ['cash_drawers'] : []
+)));
+$activeModule = AppNavigation::active($activeModule, $visibleModules);
+$menuGroups = AppNavigation::groups($visibleModules);
+$isArabic = str_starts_with(current_language_code(), 'ar');
+$moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
+$shift         = null;
     }
 }
 
@@ -62,13 +81,12 @@ $name = html_entity_decode("{$user_info->first_name} {$user_info->last_name}", E
         <nav class="pos-app-menu" aria-label="<?= esc(lang('SalesWorkspace.modules'), 'attr') ?>">
             <details class="pos-nav-more"><summary><?= esc(lang('SalesWorkspace.modules')) ?></summary>
                 <ul>
-                    <?php if ($canHome): ?><li><a href="<?= esc(site_url(), 'attr') ?>"<?= $activeModule === 'home' ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.home')) ?></a></li><?php endif ?>
-                    <?php foreach ($modules as $module): ?>
-                        <?php if ($module->module_id !== 'home'): ?>
-                            <li><a href="<?= esc(site_url($module->module_id), 'attr') ?>"<?= $module->module_id === $activeModule ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.' . $module->module_id)) ?></a></li>
-                        <?php endif ?>
+                    <?php foreach ($menuGroups as $group => $destinations): ?>
+                        <li class="pos-nav-group-title"><?= esc(AppNavigation::groupLabel($group, $isArabic)) ?></li>
+                        <?php foreach ($destinations as $moduleId): ?>
+                            <li><a href="<?= esc(site_url($moduleId === 'home' ? '' : $moduleId), 'attr') ?>"<?= $moduleId === $activeModule ? ' aria-current="page"' : '' ?>><?= esc($moduleLabel($moduleId)) ?></a></li>
+                        <?php endforeach ?>
                     <?php endforeach ?>
-                    <?php if ($canDrawer): ?><li><a href="<?= esc(site_url('cash_drawers'), 'attr') ?>"<?= $activeModule === 'cash_drawers' ? ' aria-current="page"' : '' ?>><?= esc(lang('CashDrawers.title')) ?></a></li><?php endif ?>
                 </ul>
             </details>
         </nav>

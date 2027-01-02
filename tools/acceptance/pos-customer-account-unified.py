@@ -108,9 +108,20 @@ with sync_playwright() as app:
     def responsive(width):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), ('overflow',width,page.url)
         expect(page.locator('#print-statement')).to_be_visible()
-        assert page.locator('.account-workspace-tab').count()==3
-        assert page.locator('.account-workspace-tab').first.bounding_box()['height']>=44
-        assert page.locator('.account-workspace-tab[aria-current]').count()==1
+        nav=page.locator('.customer-section-nav')
+        assert nav.count()==1 and nav.locator('[data-account-tab]').count()==3
+        assert nav.locator('a[aria-current]').count()==1
+        switch=nav.locator('.pw-switch')
+        if switch.is_visible():
+            assert switch.bounding_box()['height']>=44
+        else:
+            assert nav.locator('[data-account-tab]').first.bounding_box()['height']>=44
+        assert page.locator('.pos-breadcrumb [aria-current=page]').count()==1
+    def choose(selector):
+        link=page.locator(selector)
+        if not link.is_visible():
+            page.locator('.customer-section-nav .pw-switch').click()
+        link.click()
     for width in (320,390,768,1280):
         page.set_viewport_size({'width':width,'height':850})
         assert page.goto(base+'/'+url('summary',range='period',**{'from':str(today),'to':str(today)})).ok
@@ -125,7 +136,7 @@ with sync_playwright() as app:
             responsive(width)
         # Date remains selected across each tab and subview.
         for selector in ['[data-account-tab=purchases]','[data-account-view=invoices]','[data-account-view=documents]','[data-report-kind=returns]','[data-account-tab=collections]']:
-            page.locator(selector).click()
+            choose(selector)
             page.wait_for_load_state('load')
             assert parse_qs(urlsplit(page.url).query)['from']==[str(today)] and parse_qs(urlsplit(page.url).query)['to']==[str(today)]
             responsive(width)
@@ -151,7 +162,7 @@ with sync_playwright() as app:
         assert len(response.value.json()['report']['rows'])==1
         expect(page.locator('#statement-pdf-download')).to_be_visible()
         page.locator('#statement-pdf-close').click()
-        page.locator('[data-account-tab=summary]').click()
+        choose('[data-account-tab=summary]')
         responsive(width)
         page.screenshot(path=str(out/f'summary-{width}.png'),full_page=True)
         h.check(True,f'{width}px: tabs, period continuity, filtered receipts, PDF and scroll')

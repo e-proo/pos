@@ -41,7 +41,14 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
         <div class="rw-side-note"><?= $icon('lock') ?><?= $tr('عرض البيانات حسب الصلاحيات. لا يغير التقرير السجلات المالية.', 'Access follows your permissions. Reports do not change financial records.') ?></div>
     </aside>
     <main class="rw-main">
-        <div class="rw-crumb"><a href="<?= esc($root, 'attr') ?>"><?= $tr('التقارير', 'Reports') ?></a><?= $icon('chevron') ?><?php if ($report): ?><a href="<?= esc($root . '?group=' . $group, 'attr') ?>"><?= esc($groups[$group][0]) ?></a><?= $icon('chevron') ?><?php endif ?><span><?= esc($isHome ? RW::text('نظرة عامة', 'Overview') : $heading) ?></span></div>
+        <?php
+        $crumbs = [['label' => lang('Module.reports'), 'href' => $root]];
+        if ($report) {
+            $crumbs[] = ['label' => $groups[$group][0], 'href' => $root . '?group=' . $group . '&period=' . $workspacePeriod];
+        }
+        $crumbs[] = ['label' => $isHome ? RW::text('نظرة عامة', 'Overview') : $heading];
+        ?>
+        <?= view('partial/pos_breadcrumb', ['crumbs' => $crumbs, 'breadcrumbClass' => 'rw-crumb']) ?>
         <div class="rw-heading"><div><h1><?= esc($heading) ?></h1><p><?= esc($desc) ?></p></div>
         <?php if ($workspaceView === 'listing'): ?>
             <label class="rw-search"><?= $icon('search') ?><input id="rw-search" type="search" placeholder="<?= $tr('ابحث في التقارير...', 'Find a report...') ?>" aria-label="<?= $tr('ابحث في التقارير', 'Find a report') ?>"></label>

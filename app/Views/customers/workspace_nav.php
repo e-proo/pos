@@ -2,6 +2,7 @@
 $directory = ['href' => site_url('customers'), 'label' => lang('Module.customers')];
 $id = (int) ($customerId ?? 0);
 $canRead = $canRead ?? true;
+$modern = env('POS_MODERN_UI', 'on') !== 'off';
 if ($id) {
     $directory['customerOrigin'] = $id;
     $directory['label'] = lang('CustomerExperience.back_to_list');
@@ -11,7 +12,15 @@ if ($id) {
     ];
     if ($canRead) {
         $links['statement'] = ['href' => site_url('customers/statement/' . $id), 'label' => lang('CustomerExperience.outstanding')];
-        $links['account_statement'] = ['href' => site_url('customers/statementPrint/' . $id), 'label' => lang('Receivables.statement')];
+        $accountBase = site_url('customers/statementPrint/' . $id);
+        $period = $periodOptions ?? [];
+        if ($modern) {
+        $links['purchases'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'purchases', 'items' => 1, 'layout' => 'table']), 'label' => lang('CustomerAccountWorkspace.purchases'), 'accountTab' => 'purchases'];
+        $links['collections'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'collections']), 'label' => lang('CustomerAccountWorkspace.collections'), 'accountTab' => 'collections'];
+        $links['account_statement'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'summary', 'items' => 0]), 'label' => lang('Receivables.statement'), 'accountTab' => 'summary'];
+        } else {
+            $links['account_statement'] = ['href' => $accountBase, 'label' => lang('Receivables.statement')];
+        }
         $links['followup'] = ['href' => site_url('customers/collectionFollowup/' . $id), 'label' => lang('CollectionFollowup.title')];
     }
 } else {
@@ -25,12 +34,33 @@ $label = lang('CustomerCollectionWorkspace.sections');
 if ($label === 'CustomerCollectionWorkspace.sections') {
     $label = lang('CustomerCollectionWorkspace.sections', [], 'en');
 }
-$inActivity = in_array($section, ['sales', 'collections', 'returns', 'aging'], true);
+$active = match ($section) {
+    'sales', 'returns', 'purchases' => $modern ? 'purchases' : 'account_statement',
+    'collections' => $modern ? 'collections' : 'account_statement',
+    'aging', 'summary' => 'account_statement',
+    default => $section,
+};
+$crumbs = [['label' => lang('Module.customers'), 'href' => site_url('customers')]];
+if ($id) {
+    $name = trim((string) ($customerName ?? ''));
+    $entityLabel = $name !== '' ? $name : lang('CustomerProfile.title') . ' #' . $id;
+    $crumbs[] = ['label' => $entityLabel, 'href' => site_url('customers/profile/' . $id)];
+    if ($active !== 'profile') {
+        $crumbs[] = ['label' => $links[$active]['label'] ?? lang('CustomerProfile.title')];
+    }
+} elseif ($active !== 'directory') {
+    $crumbs[] = ['label' => $links[$active]['label']];
+}
+if (!empty($operationLabel)) {
+    $crumbs[] = ['label' => $operationLabel];
+}
+
 ?>
 <script src="<?= esc(base_url('js/pos-customer-navigation.js'), 'attr') ?>" defer></script>
 <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+<?php if ($modern): ?><?= view('partial/pos_breadcrumb', ['crumbs' => $crumbs]) ?><?php endif ?>
 <?= view('partial/pos_workspace_nav', [
-    'active' => $inActivity ? 'account_statement' : $section,
+    'active' => $active,
     'links' => $links,
     'listId' => 'customer-destinations',
     'navClass' => 'pos-workspace customer-section-nav',

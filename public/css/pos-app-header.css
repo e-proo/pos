@@ -31,6 +31,8 @@
 .pos-app-menu summary::-webkit-details-marker { display:none; }
 .pos-app-menu summary::after { content:"▾"; margin-inline-start:7px; }
 .pos-app-menu ul { position:absolute; z-index:2; inset-inline-end:0; min-inline-size:190px; max-inline-size:min(300px,calc(100vw - 24px)); max-block-size:min(62vh,420px); overflow:auto; list-style:none; margin:5px 0 0; padding:6px; border:1px solid var(--pos-line); border-radius:12px; background:var(--pos-paper); box-shadow:var(--pos-shadow); text-align:start; }
+.pos-app-menu .pos-nav-group-title { padding:10px 10px 3px; color:#44665a; font-size:12px; font-weight:700; border-block-start:1px solid #e3eee7; }
+.pos-app-menu .pos-nav-group-title:first-child { border-block-start:0; padding-block-start:3px; }
 .pos-app-menu ul a { color:#17332b; display:flex; align-items:center; min-height:44px; padding:8px 10px; border-radius:8px; overflow-wrap:anywhere; }
 .pos-app-menu ul a:hover,.pos-app-menu ul a[aria-current] { background:#eaf5ee; }
 .pos-app-menu ul a[aria-current] { font-weight:700; box-shadow:inset 0 -2px #11684f; }
