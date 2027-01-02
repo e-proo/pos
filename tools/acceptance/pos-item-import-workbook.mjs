@@ -161,3 +161,19 @@ test('custom updates accept ID-only identity, rejects unknown fields and bad uni
     fillCustom(pack,packcols,{'Item Name':'A','Cost Price':'10','Unit Price':'20','Unit 1 Name':'Carton'});
     assert.throws(()=>posItemImport.workbookImport(XLSX,bytes(pack),extendedLabels),/unit_fields/);
 });
+
+test('review collects all local row errors and preserves original line positions for server conflicts', () => {
+    const b=short();
+    const s=shortRow(b,1,'000123');
+    s.C2={t:'s',v:''};
+    shortRow(b,2,'000456');
+    s.G3={t:'n',v:456};
+    shortRow(b,4,'000777');
+    shortRow(b,5,'000777');
+    const r=posItemImport.reviewWorkbook(XLSX,bytes(b),allLabels);
+    assert.equal(r.total,4);
+    assert.equal(r.valid,2);
+    assert.deepEqual(r.issues.map(i=>[i.row,i.key,i.field]),[[2,'required','Cost Price'],[3,'barcode','Barcode']]);
+    assert.equal(r.csv.split('\r\n')[4].includes('000777'),true);
+    assert.equal(r.csv.split('\r\n')[5].includes('000777'),true);
+});

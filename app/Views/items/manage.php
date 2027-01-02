@@ -11,11 +11,12 @@
  * @var array $selected_filters
  */
 
+use App\Libraries\BuiltAssetTags;
 use App\Models\Employee;
 ?>
 
 <?= view('partial/header') ?>
-<script src="<?= esc(base_url('js/pos-item-import.js'), 'attr') ?>" defer></script>
+<script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-item-import.js'), 'attr') ?>" defer></script>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-barcode-sheet.css'), 'attr') ?>">
 <script src="<?= esc(base_url('js/pos-barcode-sheet.js'), 'attr') ?>" defer></script>
 

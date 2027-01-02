@@ -7,6 +7,7 @@ use App\Libraries\FxRetailMath;
 use App\Libraries\GridDocument;
 use App\Libraries\Item_lib;
 use App\Libraries\ItemImportProfile;
+use App\Libraries\ItemImportReview;
 use App\Libraries\ItemUnitMath;
 use App\Libraries\OnlineBackupMediaLock;
 use App\Libraries\SafeCsvUpload;
@@ -1509,6 +1510,17 @@ class Items extends Secure_Controller
     public function postImportCsvFile(): ResponseInterface
     {
         helper('importfile');
+        $reviewAction = $this->request->getPost('item_import_review');
+        if ($reviewAction === 'preview' || $reviewAction === 'commit') {
+            $review = $this->reviewImportFile();
+            if ($reviewAction === 'preview' || !$review['can_import']) {
+                return $this->response->setJSON([
+                    'success' => $reviewAction === 'preview',
+                    'message' => $review['can_import'] ? lang('ItemImport.review_ready') : lang('ItemImport.review_blocked'),
+                    'review'  => $review,
+                ]);
+            }
+        }
         if ($this->request->getPost('item_import_schema') === 'extended-v1') {
             return $this->importExtendedItems();
         }
@@ -1675,7 +1687,7 @@ class Items extends Secure_Controller
                 $pluginData = decodePluginData($this->request->getPost('plugin_data'));
                 triggerPluginEvent('item_saved', $itemIds, $pluginData, ['source' => 'csv_import', 'new_item_ids' => $newItemIds]);
 
-                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success')]);
+                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($itemIds), 'new_count' => count($newItemIds), 'updated_count' => count($itemIds) - count($newItemIds)]);
             }
 
             return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_nodata_wrongformat')]);
@@ -1686,6 +1698,69 @@ class Items extends Secure_Controller
             log_message('error', 'Item CSV import failed ({type}).', ['type' => $e::class]);
 
             return $this->response->setJSON(['success' => false, 'message' => lang('Items.csv_import_failed')]);
+        }
+    }
+
+    /**
+     * Inspect the same bounded CSV representation without creating inventory,
+     * prices, profiles or plugin side effects.
+     */
+    private function reviewImportFile(): array
+    {
+        $empty = ['total' => 0, 'ready' => 0, 'new' => 0, 'updates' => 0, 'blocked' => 0, 'issue_count' => 0, 'issues' => [], 'sample' => [], 'can_import' => false];
+        $file  = $_FILES['file_path'] ?? null;
+        if (!SafeCsvUpload::validFileArray($file)) {
+            return $empty + ['file_error' => lang('ItemImport.format')];
+        }
+        $failed       = [];
+        $headers      = [];
+        $rows         = getCsvFile($file['tmp_name'], $failed, $headers);
+        $locations    = $this->stock_location->get_allowed_locations();
+        $definitions  = $this->attribute->getDefinitionNames();
+        $extended     = $this->request->getPost('item_import_schema') === 'extended-v1';
+        $validHeaders = $extended
+            ? itemImportExtendedHeadersValid($headers, $locations, $definitions)
+            : csvImportHasRequiredItemHeaders($rows ?: ($headers ? [array_fill_keys($headers, '')] : []), $locations, $definitions);
+        if (!$validHeaders || (!$rows && !$failed)) {
+            return $empty + ['file_error' => lang('ItemImport.headers')];
+        }
+
+        try {
+            $admin         = $this->employee->isAdmin((int) $this->session->get('person_id'));
+            $attributeData = [];
+            unset($definitions[NEW_ENTRY]);
+
+            foreach ($definitions as $definitionName) {
+                $attributeData[$definitionName] = $this->attribute->getDefinitionByName($definitionName);
+                if ($attributeData[$definitionName]['definition_type'] === DROPDOWN) {
+                    $attributeData[$definitionName]['dropdown_values'] = $this->attribute->getDefinitionValues($attributeData[$definitionName]['definition_id']);
+                }
+            }
+            $review = (new ItemImportReview($this->db))->analyze(
+                $rows,
+                $locations,
+                $extended,
+                $admin,
+                $this->itemCardFxAvailable(),
+                (bool) $this->config['allow_duplicate_barcodes'],
+                $attributeData,
+            );
+
+            foreach ($failed as $line) {
+                $review['total']++;
+                $review['blocked']++;
+                $review['issue_count']++;
+                if (count($review['issues']) < ItemImportReview::ISSUE_LIMIT) {
+                    $review['issues'][] = ['row' => $line, 'name' => '', 'barcode' => '', 'field' => '', 'message' => lang('ItemImport.format'), 'conflict' => []];
+                }
+            }
+            $review['can_import'] = $review['can_import'] && !$failed;
+
+            return $review;
+        } catch (Throwable $error) {
+            log_message('error', 'Item import review failed ({type}).', ['type' => $error::class]);
+
+            return $empty + ['file_error' => lang('ItemImport.review_unavailable')];
         }
     }
 
@@ -1921,7 +1996,7 @@ class Items extends Secure_Controller
             $this->attribute->deleteOrphanedValues();
             triggerPluginEvent('item_saved', $ids, decodePluginData($this->request->getPost('plugin_data')), ['source' => 'csv_import', 'new_item_ids' => $newIds]);
 
-            return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids)]);
+            return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids), 'new_count' => count($newIds), 'updated_count' => count($ids) - count($newIds)]);
         } catch (Throwable $e) {
             if ($started && !$committed) {
                 while ($db->transDepth > $initialDepth) {
@@ -1933,7 +2008,7 @@ class Items extends Secure_Controller
             if ($committed) {
                 log_message('error', 'Extended item import committed; post-commit hook failed ({type}).', ['type' => $e::class]);
 
-                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids)]);
+                return $this->response->setJSON(['success' => true, 'message' => lang('Items.csv_import_success'), 'count' => count($ids), 'new_count' => count($newIds), 'updated_count' => count($ids) - count($newIds)]);
             }
             $key        = $e instanceof DomainException ? $e->getMessage() : 'save_failed';
             $unitKeys   = ['barcode_conflict', 'invalid_profile', 'invalid_factor', 'invalid_price', 'invalid_quantity', 'duplicate_unit', 'base_locked', 'legacy_or_nonstock', 'stale_profile', 'precision_or_capacity'];
@@ -1944,7 +2019,18 @@ class Items extends Secure_Controller
                     : (in_array($key, $fxKeys, true) ? lang('ItemImport.foreign_cost') : lang('ItemImport.save_failed')));
             log_message('error', 'Extended item import rejected at row {row} ({type}).', ['row' => $line, 'type' => $e::class]);
 
-            return $this->response->setJSON(['success' => false, 'message' => lang('ItemImport.row') . ' ' . $line . ': ' . $reason . ' ' . lang('ItemImport.rolled_back')]);
+            $failedRow = $rows[$line - 2] ?? [];
+
+            return $this->response->setJSON([
+                'success'    => false,
+                'message'    => lang('ItemImport.row') . ' ' . $line . ': ' . $reason . ' ' . lang('ItemImport.rolled_back'),
+                'row_detail' => [
+                    'row'     => $line,
+                    'name'    => mb_substr((string) ($failedRow['Item Name'] ?? ''), 0, 255),
+                    'barcode' => mb_substr((string) ($failedRow['Barcode'] ?? ''), 0, 128),
+                    'message' => $reason,
+                ],
+            ]);
         }
     }
 

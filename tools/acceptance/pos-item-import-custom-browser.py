@@ -72,16 +72,38 @@ with sync_playwright() as p:
             values[next(x for x in columns if x.startswith('الكمية في:'))]='600'
             filled=page.evaluate("""({b,values})=>{const book=XLSX.read(b,{type:'base64',cellStyles:true});const s=book.Sheets[book.SheetNames[0]],cols=XLSX.utils.sheet_to_json(s,{header:1})[0];for(let c=0;c<cols.length;c++){if(Object.hasOwn(values,cols[c]))s[XLSX.utils.encode_cell({r:1,c})]={t:'s',v:values[cols[c]],z:'@'};}return XLSX.write(book,{type:'base64',bookType:'xlsx',compression:true,cellStyles:true});}""",{'b':custom,'values':values})
             form.locator('#file_path').set_input_files({'name':'custom.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':base64.b64decode(filled)})
+            expect(form.locator('[data-import-review]')).to_have_attribute('data-state','ready')
+            check(db(f"SELECT COUNT(*) FROM T_items WHERE item_number='{barcode}'")==[['0']],'review never writes')
             with page.expect_response(lambda r:r.request.method=='POST' and '/items/importCsvFile' in r.url) as response:
                 page.locator('.modal:visible #submit').click()
             received=response.value.json()
             check(received.get('success') is True,'actual custom workbook import succeeds',received)
+            expect(form.locator('[data-import-review]')).to_have_attribute('data-state','complete')
+            page.locator('.modal:visible #submit').click()
             expect(form).to_be_hidden()
             item=db(f"SELECT item_id,cost_price,unit_price,hsn_code FROM T_items WHERE item_number='{barcode}'")
             check(len(item)==1 and item[0][1:]==['900.00','1100.00','0102'],'exact YER conversion and HSN',item)
             item_id=int(item[0][0])
             check(db(f"SELECT factor,barcode,sale_price IS NULL FROM T_pos_item_unit_options WHERE item_id={item_id} ORDER BY unit_key")==[['10.000',pack,'1'],['100.000',carton,'1']],'distinct package barcodes and automatic prices')
             check(db(f'SELECT SUM(quantity) FROM T_item_quantities WHERE item_id={item_id}')==[['600.000']],'one balance in base pieces')
+            # A second file using an existing package barcode as its base
+            # barcode is identified before saving; include the existing item.
+            page.locator('button[data-href="items/csvImport"]').click()
+            form=page.locator('.modal:visible #csv_form')
+            expect(form).to_be_visible()
+            values['الباركود']=pack
+            values['اسم الصنف']='تعارض عبوة '+unique
+            conflict_file=page.evaluate("""
+                ({b,values})=>{const book=XLSX.read(b,{type:'base64',cellStyles:true});const s=book.Sheets[book.SheetNames[0]],cols=XLSX.utils.sheet_to_json(s,{header:1})[0];for(let c=0;c<cols.length;c++){if(Object.hasOwn(values,cols[c]))s[XLSX.utils.encode_cell({r:1,c})]={t:'s',v:values[cols[c]],z:'@'};}return XLSX.write(book,{type:'base64',bookType:'xlsx',compression:true,cellStyles:true});}
+            """,{'b':custom,'values':values})
+            form.locator('#file_path').set_input_files({'name':'conflict.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':base64.b64decode(conflict_file)})
+            expect(form.locator('[data-import-review]')).to_have_attribute('data-state','blocked')
+            expect(form.locator('[data-review-list]')).to_contain_text(name)
+            expect(form.locator('[data-review-list]')).to_contain_text(pack)
+            expect(page.locator('.modal:visible #submit')).to_be_disabled()
+            check(db(f"SELECT COUNT(*) FROM T_items WHERE name='تعارض عبوة {unique}'")==[['0']],'existing package conflict does not save rows')
+            page.locator('.modal:visible .close').click()
+            expect(form).to_be_hidden()
             page.goto(base+'/sales')
             code=page.locator('#item');page.wait_for_function("() => !!window.jQuery && !!jQuery('#item').data('ui-autocomplete')")
             code.fill(pack);code.press('Enter')

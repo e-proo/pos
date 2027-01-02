@@ -43,6 +43,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         page.locator('#submit-button').click()
         page.wait_for_url(lambda url: urlsplit(url).path.rstrip('/') == '/home')
         page.goto(base + '/items', wait_until='load')
+        assert '?v=' in page.locator('script[src*="js/pos-item-import.js"]').get_attribute('src')
 
         def open_import():
             page.locator('button[data-href="items/csvImport"]').click()
@@ -58,23 +59,25 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
             return wb, wb.active, {cell.value: cell.column for cell in wb.active[1]}
 
         def submit(file, success=True, error=None):
+            before = sql('SELECT COUNT(*) FROM ospos_items')
+            page.locator('#file_path').set_input_files([])
             page.locator('#file_path').set_input_files(file)
+            review = page.locator('.modal:visible [data-import-review]')
             if success:
-                try:
-                    with page.expect_response(lambda r: '/items/importCsvFile' in r.url and r.request.method == 'POST', timeout=10000) as response:
-                        page.locator('.modal #submit').click()
-                except Exception:
-                    print('UPLOAD UI ERROR:', page.locator('.modal #error_message_box').inner_text(), 'JS:', errors, flush=True)
-                    raise
+                expect(review).to_have_attribute('data-state', 'ready')
+                assert sql('SELECT COUNT(*) FROM ospos_items') == before, 'Preview must not save rows'
+                with page.expect_response(lambda r: '/items/importCsvFile' in r.url and r.request.method == 'POST', timeout=15000) as response:
+                    page.locator('.modal:visible #submit').click()
                 result = response.value.json()
                 assert result['success'], result
+                expect(review).to_have_attribute('data-state','complete')
+                page.locator('.modal:visible #submit').click()
                 expect(page.locator('#item_import_template')).not_to_be_visible()
             else:
-                before = len(posts)
-                page.locator('.modal #submit').click()
-                expect(page.locator('.modal #error_message_box')).to_contain_text(error)
-                expect(page.locator('.modal #submit')).to_be_enabled()
-                assert len(posts) == before
+                expect(review).to_have_attribute('data-state','blocked')
+                expect(review).to_contain_text(error)
+                expect(page.locator('.modal:visible #submit')).to_be_disabled()
+                assert sql('SELECT COUNT(*) FROM ospos_items') == before
 
         open_import()
         expect(page.locator('#item_import_template_full')).to_be_visible()
@@ -98,7 +101,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
                 ws.cell(row, labels[key]).value = val
             for key in locations:
                 ws.cell(row, labels[key]).value = 5 if row == 3 else None
-        # Invalid required cells and duplicate barcodes are explained before any server request.
+        # Invalid required cells and duplicates are listed before any write.
         ws.cell(2,labels['سعر التكلفة']).value = None
         wb.save(short)
         submit(short, False, 'الصف 2')
@@ -117,6 +120,22 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         assert [float(n) for n in other[2:]] == [200, 300]
         assert float(sql(f'SELECT SUM(quantity) FROM ospos_item_quantities WHERE item_id={first_id}')) == 0
         assert float(sql(f'SELECT SUM(quantity) FROM ospos_item_quantities WHERE item_id={second_id}')) == 5 * len(locations)
+        # A conflicting existing barcode shows the original item, and a
+        # downloadable report identifies the exact row without modifying stock.
+        open_import()
+        submit(short, False, 'الباركود مستخدم في النظام')
+        review = page.locator('.modal:visible [data-import-review]')
+        expect(review.locator('[data-review-list]')).to_contain_text(second)
+        expect(review.locator('[data-review-list]')).to_contain_text(barcode)
+        with page.expect_download() as issues:
+            review.locator('[data-review-download]').click()
+        report_file = Path(tmp) / f'issues-{width}.xlsx'
+        issues.value.save_as(report_file)
+        report = openpyxl.load_workbook(report_file).active
+        assert any(str(row[2]) == barcode and row[0] == 3 for row in list(report.values)[1:])
+        assert report.sheet_view.rightToLeft
+        page.locator('.modal:visible .close').click()
+        expect(page.locator('#item_import_template')).not_to_be_visible()
         # The comprehensive template is directly accessible and retains editing capability.
         open_import()
         expect(page.locator('#item_import_template_full')).to_be_visible()

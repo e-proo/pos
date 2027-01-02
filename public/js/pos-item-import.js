@@ -48,7 +48,7 @@
         return book;
     }
 
-    function workbookImport(xlsx, buffer, labels) {
+    function workbookImport(xlsx, buffer, labels, review = false) {
         if (buffer.byteLength < 4 || buffer.byteLength > MAX_BYTES) throw new Error('size');
         const bytes = new Uint8Array(buffer);
         if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) throw new Error('format');
@@ -81,62 +81,82 @@
         const output = extended ? headers : legacy;
         const csvValue = value => '"' + value.replace(/"/g,'""') + '"';
         const rows = [output.map(csvValue).join(',')];
-        const barcodes = new Set(), rowError = (key,row) => Object.assign(new Error(key),{row});
-        let last = 0;
+        const barcodes = new Set(), rowError = (key,row,field = '',barcode = '') => Object.assign(new Error(key),{row,field,barcode});
+        const issues = [];
+        let last = 0, total = 0, valid = 0;
         for (let r = 1; r <= range.e.r; r++) {
-            const values = headers.map((header,c) => {
-                const cell = cellAt(r,c);
-                if (!cell) return '';
-                if (cell.f || cell.F || !['s','n','z'].includes(cell.t)) throw rowError('cells',r+1);
-                if (cell.v === undefined || cell.v === null || cell.v === '') return '';
-                if ((isBarcode(header) || (extended && header === 'HSN')) && cell.t !== 's') throw rowError('barcode',r+1);
-                return String(cell.v);
-            });
-            if (!values.some(value => (short || extended) ? value.trim() !== '' : value !== '')) { rows.push(''); continue; }
-            const row = new Map(headers.map((header,index) => [header,values[index]]));
-            if (short || extended) {
-                const get = key => (row.get(key) ?? '').trim();
-                const isUpdate = extended && get('Id') !== '' && get('Id') !== '0';
-                if (!isUpdate && (get('Item Name') === '' || get('Unit Price') === '' || (get('Cost Price') === '' && get('Cost SAR') === '' && get('Cost USD') === ''))) throw rowError('required',r+1);
-                if (get('Cost SAR') !== '' && get('Cost USD') !== '') throw rowError('foreign_cost',r+1);
-                for (const key of headers) {
-                    const quantity = key.startsWith('location_') || key === 'Reorder Level' || /^Unit \d+ Factor$/.test(key);
-                    const price = key === 'Cost Price' || key === 'Unit Price' || /^Unit \d+ Price$/.test(key);
-                    const fx = key === 'Cost SAR' || key === 'Cost USD';
-                    if (quantity || price || fx) {
-                        const value = normalizeNumber(get(key));
-                        if (extended && /^Unit \d+ Price$/.test(key) && ['auto','تلقائي'].includes(value.toLowerCase())) { row.set(key,value); continue; }
-                        const pattern = quantity ? /^\d{1,12}(?:\.\d{1,3})?$/ : fx ? /^\d{1,13}(?:\.\d{1,8})?$/ : /^\d{1,13}(?:\.\d{1,2})?$/;
-                        if (value !== '' && !pattern.test(value)) throw rowError('number',r+1);
-                        row.set(key,value);
-                    } else if (isBarcode(key)) {
-                        const barcode = get(key);
-                        if (barcode) {
-                            const normalized = barcode.toLowerCase();
-                            if (barcodes.has(normalized)) throw rowError('duplicate',r+1);
-                            barcodes.add(normalized);
+            const raw = key => {
+                const index = headers.indexOf(key), cell = index < 0 ? null : cellAt(r,index);
+                return cell && cell.v != null ? String(cell.v).slice(0,255) : '';
+            };
+            try {
+                const values = headers.map((header,c) => {
+                    const cell = cellAt(r,c);
+                    if (!cell) return '';
+                    if (cell.f || cell.F || !['s','n','z'].includes(cell.t)) throw rowError('cells',r+1,header);
+                    if (cell.v === undefined || cell.v === null || cell.v === '') return '';
+                    if ((isBarcode(header) || (extended && header === 'HSN')) && cell.t !== 's') throw rowError('barcode',r+1,header,String(cell.v));
+                    return String(cell.v);
+                });
+                if (!values.some(value => (short || extended) ? value.trim() !== '' : value !== '')) { rows.push(''); continue; }
+                const row = new Map(headers.map((header,index) => [header,values[index]]));
+                if (short || extended) {
+                    const get = key => (row.get(key) ?? '').trim();
+                    const isUpdate = extended && get('Id') !== '' && get('Id') !== '0';
+                    if (!isUpdate) {
+                        const missing = get('Item Name') === '' ? 'Item Name' : get('Unit Price') === '' ? 'Unit Price' :
+                            (get('Cost Price') === '' && get('Cost SAR') === '' && get('Cost USD') === '') ? 'Cost Price' : '';
+                        if (missing) throw rowError('required',r+1,missing);
+                    }
+                    if (get('Cost SAR') !== '' && get('Cost USD') !== '') throw rowError('foreign_cost',r+1);
+                    for (const key of headers) {
+                        const quantity = key.startsWith('location_') || key === 'Reorder Level' || /^Unit \d+ Factor$/.test(key);
+                        const price = key === 'Cost Price' || key === 'Unit Price' || /^Unit \d+ Price$/.test(key);
+                        const fx = key === 'Cost SAR' || key === 'Cost USD';
+                        if (quantity || price || fx) {
+                            const value = normalizeNumber(get(key));
+                            if (extended && /^Unit \d+ Price$/.test(key) && ['auto','تلقائي'].includes(value.toLowerCase())) { row.set(key,value); continue; }
+                            const pattern = quantity ? /^\d{1,12}(?:\.\d{1,3})?$/ : fx ? /^\d{1,13}(?:\.\d{1,8})?$/ : /^\d{1,13}(?:\.\d{1,2})?$/;
+                            if (value !== '' && !pattern.test(value)) throw rowError('number',r+1,key);
+                            row.set(key,value);
+                        } else if (isBarcode(key)) {
+                            const barcode = get(key);
+                            if (barcode) {
+                                const normalized = barcode.toLowerCase();
+                                if (!review && barcodes.has(normalized)) throw rowError('duplicate',r+1,key,barcode);
+                                barcodes.add(normalized);
+                            }
+                            row.set(key,barcode);
+                        } else if (key === 'Item Name' || key === 'Category' || key === 'Base Unit' || /^Unit \d+ Name$/.test(key)) row.set(key,get(key));
+                    }
+                    if (extended) {
+                        for (let slot = 1; slot <= 12; slot++) {
+                            const name = get('Unit '+slot+' Name'),factor = get('Unit '+slot+' Factor');
+                            if ((!name && (factor || get('Unit '+slot+' Price') || get('Unit '+slot+' Barcode'))) || (name && !factor && !isUpdate)) throw rowError('unit_fields',r+1,'Unit '+slot+' Name');
                         }
-                        row.set(key,barcode);
-                    } else if (key === 'Item Name' || key === 'Category' || key === 'Base Unit' || /^Unit \d+ Name$/.test(key)) row.set(key,get(key));
-                }
-                if (extended) {
-                    for (let slot = 1; slot <= 12; slot++) {
-                        const name = get('Unit '+slot+' Name'),factor = get('Unit '+slot+' Factor');
-                        if ((!name && (factor || get('Unit '+slot+' Price') || get('Unit '+slot+' Barcode'))) || (name && !factor && !isUpdate)) throw rowError('unit_fields',r+1);
                     }
                 }
+                rows.push(output.map(header => csvValue(row.get(header) ?? '')).join(','));
+                last = r;
+                total++;
+                valid++;
+            } catch (error) {
+                if (!review || !Number.isInteger(error.row)) throw error;
+                issues.push({row:r+1, name:raw('Item Name'), barcode:error.barcode || raw('Barcode'), field:error.field || '', key:error.message, conflict:{}});
+                // Preserve the original row number for the server review.
+                rows.push('');
+                last = r;
+                total++;
             }
-            rows.push(output.map(header => csvValue(row.get(header) ?? '')).join(','));
-            last = r;
         }
         if (!last) throw new Error('format');
         const csv = '\uFEFF' + rows.slice(0,last+1).join('\r\n') + '\r\n';
         if (new TextEncoder().encode(csv).byteLength > MAX_BYTES) throw new Error('size');
-        return {csv, schema:extended ? 'extended-v1' : ''};
+        return {csv, schema:extended ? 'extended-v1' : '', ...(review ? {issues,total,valid} : {})};
     }
 
     function workbookCsv(xlsx, buffer, labels) {
         return workbookImport(xlsx, buffer, labels).csv;
     }
-    root.posItemImport = {template, workbookCsv, workbookImport, shortKeys, validateCustomKeys, MAX_BYTES};
+    root.posItemImport = {template, workbookCsv, workbookImport, reviewWorkbook: (xlsx,buffer,labels) => workbookImport(xlsx,buffer,labels,true), shortKeys, validateCustomKeys, MAX_BYTES};
 })(typeof window === 'undefined' ? globalThis : window);
