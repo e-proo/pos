@@ -6,6 +6,8 @@ use App\Libraries\ItemUnitMath;
 use App\Libraries\Linked_sale_return;
 use App\Libraries\Sale_lib;
 use App\Libraries\SaleTenderPolicy;
+use App\Libraries\Token_lib;
+use App\Models\Tokens\Token_fixed;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
@@ -529,6 +531,11 @@ class Sale extends Model
     public function update($saleId = null, $sale_data = null): bool
     {
         $this->db->transStart();
+        if (array_key_exists('invoice_number', $sale_data) && !$this->lockInvoiceNumbering()) {
+            $this->db->transRollback();
+
+            return false;
+        }
         if (!$this->lockMutableSale((int) $saleId)) {
             $this->db->transRollback();
 
@@ -627,7 +634,9 @@ class Sale extends Model
         ?string $inventoryRequestSignature = null,
         ?array  &$stockShortfall = null,
         ?string $stockExceptionReason = null,
-        ?array $returnSettlement = null
+        ?array $returnSettlement = null,
+        ?string $automaticInvoiceFormat = null,
+        ?string &$issuedInvoiceNumber = null,
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -660,6 +669,17 @@ class Sale extends Model
         }
 
         try {
+            // Keep the number reservation and the financial movement in the
+            // same transaction. Acquire the shared mutex before any snapshot
+            // reads or customer, shift and inventory locks.
+            if ($automaticInvoiceFormat !== null || ($invoiceNumber !== null && $invoiceNumber !== '')) {
+                if (!$this->lockInvoiceNumbering()) {
+                    $this->db->transRollback();
+
+                    return NEW_ENTRY;
+                }
+            }
+
             if ($receivableAmount !== null) {
                 $customers = $this->db->protectIdentifiers($this->db->prefixTable('customers'));
                 $row = $this->db->query("SELECT deleted FROM $customers WHERE person_id = ? FOR UPDATE",
@@ -821,6 +841,21 @@ class Sale extends Model
 
                     return INSUFFICIENT_STOCK;
                 }
+            }
+
+            // Defer consistent reads until after shift, catalogue and stock
+            // locks. MariaDB can reject later locking reads if an early
+            // snapshot was taken while a concurrent cash sale was writing.
+            if ($automaticInvoiceFormat !== null || ($invoiceNumber !== null && $invoiceNumber !== '')) {
+                if ($automaticInvoiceFormat !== null) {
+                    $invoiceNumber = $this->allocateInvoiceNumber($automaticInvoiceFormat, $saleId);
+                }
+                if ($invoiceNumber === null || $this->check_invoice_number_exists($invoiceNumber, $saleId === NEW_ENTRY ? '' : (string) $saleId)) {
+                    $this->db->transRollback();
+
+                    return $saleType === SALE_TYPE_INVOICE ? INVOICE_NUMBER_CONFLICT : NEW_ENTRY;
+                }
+                $salesData['invoice_number'] = $invoiceNumber;
             }
 
             $builder = $this->db->table('sales');
@@ -1076,11 +1111,79 @@ class Sale extends Model
                 return NEW_ENTRY;
             }
 
+            $issuedInvoiceNumber = $salesData['invoice_number'];
+
             return $saleId;
         } catch (\Throwable $error) {
             $this->db->transRollback();
             throw $error;
         }
+    }
+
+    /**
+     * Serialize invoice writers using an existing, uniquely keyed setting.
+     * The InnoDB row lock is released by commit or rollback, even on errors.
+     */
+    private function lockInvoiceNumbering(): bool
+    {
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('app_config'));
+        $query = $this->db->query("SELECT `key` FROM {$table} WHERE `key` = ? FOR UPDATE", ['sales_invoice_format']);
+
+        return $query !== false && $query->getNumRows() === 1;
+    }
+
+    /**
+     * The numbering mutex is held from before any transaction reads.
+     * Count-based formats retain their existing meaning,
+     * but skip occupied values (e.g. manually assigned numbers).
+     */
+    private function allocateInvoiceNumber(string $format, int $saleId): ?string
+    {
+        $renderer = new Token_lib();
+        $fields   = $renderer->scan($format);
+        $count    = isset($fields['CO']) ? $this->get_invoice_count() : null;
+        $year     = isset($fields['YCO']) ? $this->get_invoice_number_for_year() : null;
+        $sequence = null;
+        if (isset($fields['ISEQ'])) {
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('app_config'));
+            $query = $this->db->query("SELECT value FROM {$table} WHERE `key` = ? FOR UPDATE", ['last_used_invoice_number']);
+            $row   = $query === false ? null : $query->getRowArray();
+            if ($row === null) {
+                return null;
+            }
+            $sequence = (int) $row['value'] + 1;
+        }
+
+        // An invalid constant format cannot be repaired by repeatedly rendering
+        // it. Never mutate an explicitly entered invoice number.
+        $attempts = $count !== null || $year !== null || $sequence !== null ? 1000 : 1;
+
+        for ($offset = 0; $offset < $attempts; $offset++) {
+            $tokens = [];
+            if ($count !== null) {
+                $tokens[] = new Token_fixed('CO', (string) ($count + $offset));
+            }
+            if ($year !== null) {
+                $tokens[] = new Token_fixed('YCO', (string) ($year + $offset));
+            }
+            if ($sequence !== null) {
+                $tokens[] = new Token_fixed('ISEQ', (string) ($sequence + $offset));
+            }
+            $candidate = $renderer->render($format, $tokens, false);
+            if ($candidate === '' || mb_strlen($candidate) > 32) {
+                return null;
+            }
+            if ($this->check_invoice_number_exists($candidate, $saleId === NEW_ENTRY ? '' : (string) $saleId)) {
+                continue;
+            }
+            if ($sequence !== null && !$this->db->table('app_config')->where('key', 'last_used_invoice_number')->update(['value' => (string) ($sequence + $offset)])) {
+                return null;
+            }
+
+            return $candidate;
+        }
+
+        return null;
     }
 
     private function evaluateStockForSale(

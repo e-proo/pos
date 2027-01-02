@@ -12,6 +12,7 @@ use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Database;
 use Config\OSPOS;
 use ReflectionProperty;
+use Tests\Support\ConcurrentDbRaceTrait;
 use Tests\Support\DatabaseBootstrapTrait;
 use Tests\Support\EmployeeFixtureTrait;
 use Tests\Support\FailedQueryConnectionTrait;
@@ -25,6 +26,7 @@ use Tests\Support\ItemFixtureTrait;
 class SaleTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use ConcurrentDbRaceTrait;
     use DatabaseBootstrapTrait;
     use EmployeeFixtureTrait;
     use FailedQueryConnectionTrait;
@@ -136,6 +138,110 @@ class SaleTest extends CIUnitTestCase
             ->getRow();
 
         return (int) $row->points;
+    }
+
+    public function testSaveValue_AllocatesUniqueInvoiceNumbersAndPreservesManualNumbers(): void
+    {
+        $db = Database::connect();
+        $sale = model(Sale::class);
+        $employeeId = $this->createEmployee();
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+        $status = (string) SUSPENDED;
+        $items = $this->buildCartLine($itemId, 1, 30.00);
+        $taxes = [[], []];
+        $prefix = 'POS96-' . bin2hex(random_bytes(3)) . '-';
+        $format = $prefix . '{CO:6}';
+        $occupied = $prefix . str_pad((string) ($sale->get_invoice_count() + 1), 6, '0', STR_PAD_LEFT);
+        $manualId = $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', $occupied,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes);
+        $this->assertGreaterThan(0, $manualId);
+        $issued = null;
+        $firstId = $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', null,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes, automaticInvoiceFormat: $format, issuedInvoiceNumber: $issued);
+        $this->assertGreaterThan(0, $firstId);
+        $this->assertNotSame($occupied, $issued);
+        $this->assertSame($issued, $db->table('sales')->where('sale_id', $firstId)->get()->getRow()->invoice_number);
+        $firstNumber = $issued;
+        $secondId = $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', null,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes, automaticInvoiceFormat: $format, issuedInvoiceNumber: $issued);
+        $this->assertGreaterThan($firstId, $secondId);
+        $this->assertNotSame($firstNumber, $issued);
+        $this->assertNotSame($occupied, $issued);
+        $before = $this->countSalesRows();
+        $this->assertSame(INVOICE_NUMBER_CONFLICT, $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', $occupied,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes));
+        $this->assertSame($before, $this->countSalesRows());
+        $this->assertSame($occupied, $db->table('sales')->where('sale_id', $manualId)->get()->getRow()->invoice_number);
+        $this->assertSame(0, $db->transDepth);
+    }
+
+    public function testSaveValue_RollsBackInvoiceSequenceWithRejectedSale(): void
+    {
+        $db = Database::connect();
+        $sale = model(Sale::class);
+        $employeeId = $this->createEmployee();
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+        $status = (string) SUSPENDED;
+        $items = $this->buildCartLine($itemId, 1, 30.00);
+        $taxes = [[], []];
+        $setting = $db->table('app_config')->where('key', 'last_used_invoice_number');
+        $prior = $setting->get()->getRow()->value;
+        $customerId = $this->createCustomerWithPoints(0);
+        $format = 'POS96-' . bin2hex(random_bytes(3)) . '-{ISEQ:6}';
+        $before = $this->countSalesRows();
+        $issued = null;
+        $this->assertSame(NEW_ENTRY, $sale->save_value(NEW_ENTRY, $status, $items, $customerId, $employeeId, '', null,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes, '30.00', automaticInvoiceFormat: $format, issuedInvoiceNumber: $issued));
+        $this->assertNull($issued);
+        $this->assertSame($before, $this->countSalesRows());
+        $this->assertSame($prior, $db->table('app_config')->where('key', 'last_used_invoice_number')->get()->getRow()->value);
+        $this->assertSame(0, $db->transDepth);
+        $id = $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', null,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes, automaticInvoiceFormat: $format, issuedInvoiceNumber: $issued);
+        $this->assertGreaterThan(0, $id);
+        $this->assertSame((int) $prior + 1, (int) $db->table('app_config')->where('key', 'last_used_invoice_number')->get()->getRow()->value);
+        $this->assertStringEndsWith(str_pad((string) ((int) $prior + 1), 6, '0', STR_PAD_LEFT), $issued);
+        $this->assertSame(0, $db->transDepth);
+    }
+
+    public function testSaveValue_AllocatesYearCountFormatWithDateAndPadding(): void
+    {
+        $sale = model(Sale::class);
+        $employeeId = $this->createEmployee();
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+        $status = (string) SUSPENDED;
+        $items = $this->buildCartLine($itemId, 1, 30.00);
+        $taxes = [[], []];
+        $prefix = 'POS96-' . bin2hex(random_bytes(3)) . '-';
+        $count = $sale->get_invoice_number_for_year();
+        $issued = null;
+        $id = $sale->save_value(NEW_ENTRY, $status, $items, NEW_ENTRY, $employeeId, '', null,
+            null, null, SALE_TYPE_INVOICE, [], null, $taxes, automaticInvoiceFormat: $prefix . '%Y-{YCO:6}', issuedInvoiceNumber: $issued);
+        $this->assertGreaterThan(0, $id);
+        $this->assertSame($prefix . date('Y') . '-' . str_pad((string) $count, 6, '0', STR_PAD_LEFT), $issued);
+    }
+
+    public function testSaveValue_AllocatesDistinctAutomaticInvoicesAcrossConcurrentConnections(): void
+    {
+        $db = Database::connect();
+        $employeeId = $this->createEmployee();
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+        $prefix = 'POS96-race-' . bin2hex(random_bytes(3)) . '-';
+        $args = [
+            NEW_ENTRY, (string) SUSPENDED, $this->buildCartLine($itemId, 1, 30.00), NEW_ENTRY,
+            $employeeId, '', null, null, null, SALE_TYPE_INVOICE, [], null, [[], []],
+            'automaticInvoiceFormat' => $prefix . '{CO:6}',
+        ];
+        $file = tempnam(sys_get_temp_dir(), 'pos_invoice_race_');
+        try {
+            file_put_contents($file, json_encode($args, JSON_THROW_ON_ERROR));
+            $this->assertSame([true, true], $this->raceTwoProcesses('completeSale', [$file], [$file]));
+            $rows = $db->table('sales')->select('invoice_number')->like('invoice_number', $prefix, 'after')->get()->getResultArray();
+            $this->assertCount(2, $rows);
+            $this->assertCount(2, array_unique(array_column($rows, 'invoice_number')));
+        } finally {
+            unlink($file);
+        }
     }
 
     public function testSaveValue_RejectsCompletingSaleThatIsNoLongerSuspended(): void

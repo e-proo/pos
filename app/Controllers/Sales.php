@@ -1352,60 +1352,84 @@ class Sales extends Secure_Controller
         if ($invoiceCheckout) {
             $invoiceFormat = $this->config['sales_invoice_format'];
 
-            // Generate final invoice number (if using the invoice in sales by receipt mode then the invoice number can be manually entered or altered in some way
-            if (!empty($invoiceFormat) && $invoiceNumber == null) {
-                // The user can retain the default encoded format or can manually override it.  It still passes through the rendering step.
-                $invoiceNumber = $this->token_lib->render($invoiceFormat);
+            // A preview number is not a reservation. The model allocates
+            // the final number inside the same transaction as the invoice.
+            $automaticInvoiceFormat = $invoiceNumber === null || $invoiceNumber === '' ? (string) $invoiceFormat : null;
+            $data['invoice_number'] = $invoiceNumber;
+            $data['sale_status']    = COMPLETED;
+            $saleType               = SALE_TYPE_INVOICE;
+
+            $invoiceType = $this->config['invoice_type'];
+            if (!Sale_lib::isValidInvoiceType($invoiceType)) {
+                $invoiceType = 'invoice';
             }
+            $invoiceView = $invoiceType;
 
+            $data['sale_id_num'] = $this->sale->save_value(
+                $saleId,
+                $data['sale_status'],
+                $data['cart'],
+                $customerId,
+                $employeeId,
+                $data['comments'],
+                $invoiceNumber,
+                $workOrderNumber,
+                $quoteNumber,
+                $saleType,
+                $data['payments'],
+                $data['dinner_table'],
+                $taxDetails,
+                $receivableAmount,
+                receivableDueDate: $receivableDueDate,
+                inventoryRequestKey: $requestKey,
+                inventoryRequestSignature: $requestSignature,
+                stockShortfall: $stockShortfall,
+                stockExceptionReason: $stockExceptionReason,
+                automaticInvoiceFormat: $automaticInvoiceFormat,
+                issuedInvoiceNumber: $invoiceNumber,
+            );
+            $data['sale_id']        = 'POS ' . $data['sale_id_num'];
+            $data['invoice_number'] = $invoiceNumber;
 
-            if ($saleId == NEW_ENTRY && $this->sale->check_invoice_number_exists($invoiceNumber)) {
-                $data['error'] = lang('Sales.invoice_number_duplicate', [$invoiceNumber]);
+            $data['cart'] = $this->sale_lib->sortAndFilterCart($data['cart']);
+
+            if ($data['sale_id_num'] === INVOICE_NUMBER_CONFLICT) {
+                return $this->reload(['error' => lang('Sales.invoice_number_duplicate', [$invoiceNumber ?? $invoiceFormat])]);
+            }
+            if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
+                $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
+
                 return $this->reload($data);
-            } else {
-                $data['invoice_number'] = $invoiceNumber;
-                $data['sale_status'] = COMPLETED;
-                $saleType = SALE_TYPE_INVOICE;
-
-                $invoiceType = $this->config['invoice_type'];
-                if (!Sale_lib::isValidInvoiceType($invoiceType)) {
-                    $invoiceType = 'invoice';
-                }
-                $invoiceView = $invoiceType;
-
-                // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $receivableAmount, receivableDueDate: $receivableDueDate, inventoryRequestKey: $requestKey, inventoryRequestSignature: $requestSignature, stockShortfall: $stockShortfall, stockExceptionReason: $stockExceptionReason);
-                $data['sale_id'] = 'POS ' . $data['sale_id_num'];
-
-                // Resort and filter cart lines for printing
-                $data['cart'] = $this->sale_lib->sortAndFilterCart($data['cart']);
-
-                if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
-                    $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
-                    return $this->reload($data);
-                } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
-                    $data['error_message'] = lang('Sales.insufficient_reward_points');
-                    return $this->reload($data);
-                } elseif ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
-                    return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
-                } elseif ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
-                    return $this->reload();
-                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
-                    return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
-                } elseif ($data['sale_id_num'] == NEW_ENTRY) {
-                    $data['error_message'] = lang('Sales.transaction_failed');
-                    return $this->reload($data);
-                } else {
-                    $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
-
-                    $pluginData = decodePluginData($this->request->getPost('plugin_data'));
-                    triggerPluginEvent('sale_completed', $data['sale_id_num'], $saleType, $pluginData);
-
-                    $this->sale_lib->clear_all();
-                    return $checkout !== null ? $this->registerReceipt($data) : $this->documentView($data, $invoiceView);
-                }
             }
-        } elseif ($this->sale_lib->is_work_order_mode()) {
+            if ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
+                $data['error_message'] = lang('Sales.insufficient_reward_points');
+
+                return $this->reload($data);
+            }
+            if ($data['sale_id_num'] === CASH_DRAWER_SHIFT_REQUIRED) {
+                return $this->reload(['error' => lang('CashDrawers.error_shift_required'), 'cash_shift_required' => true]);
+            }
+            if ($data['sale_id_num'] === RETAIL_PRICE_REVIEW_REQUIRED) {
+                return $this->reload();
+            }
+            if ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                return $this->reload(['error' => $this->stockShortfallMessage($stockShortfall)]);
+            }
+            if ($data['sale_id_num'] === NEW_ENTRY) {
+                $data['error_message'] = lang('Sales.transaction_failed');
+
+                return $this->reload($data);
+            }
+
+            $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
+            $pluginData      = decodePluginData($this->request->getPost('plugin_data'));
+            triggerPluginEvent('sale_completed', $data['sale_id_num'], $saleType, $pluginData);
+
+            $this->sale_lib->clear_all();
+
+            return $checkout !== null ? $this->registerReceipt($data) : $this->documentView($data, $invoiceView);
+        }
+        if ($this->sale_lib->is_work_order_mode()) {
 
             if (!($data['price_work_orders'] == 1)) {
                 $data['print_price_info'] = false;

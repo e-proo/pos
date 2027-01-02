@@ -94,6 +94,7 @@ const RETAIL_PRICE_REVIEW_REQUIRED = -5;
 const CASH_DRAWER_SHIFT_REQUIRED   = -6;
 const LINKED_RETURN_REVIEW_REQUIRED = -7;
 const LINKED_RETURN_CASH_INSUFFICIENT = -8;
+const INVOICE_NUMBER_CONFLICT         = -9;
 
 /**
  * Attribute Related Constants.

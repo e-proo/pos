@@ -135,17 +135,13 @@ class Customer extends Person
         $totals_decimals = totals_decimals();
         $quantity_decimals = quantity_decimals();
 
-        // Temp Table
+        // A derived table keeps this read non-locking during checkout.
         $builder = $this->db->table('sales');
         $builder->select('sales.sale_id AS sale_id, AVG(`' . $db_prefix . 'sales_items`.`discount`) AS avg_discount, SUM(`' . $db_prefix . 'sales_items`.`quantity_purchased`) AS quantity');
         $builder->join('sales_items', 'sales_items.sale_id = sales.sale_id');
         $builder->where('sales.customer_id', $customer_id);
         $builder->groupBy('sale_id');
         $selectQuery = $builder->getCompiledSelect();
-
-        $sql = 'CREATE TEMPORARY TABLE IF NOT EXISTS ' . $this->db->prefixTable('sales_items_temp');
-        $sql .= ' (INDEX(sale_id)) ENGINE=MEMORY (' . $selectQuery . ')';
-        $this->db->query($sql);
 
         // Get data
         $builder = $this->db->table('sales');
@@ -158,18 +154,12 @@ class Customer extends Person
             "ROUND(SUM(sales_items_temp.quantity), $quantity_decimals) AS quantity"
         ]);
         $builder->join('sales_payments AS sales_payments', 'sales.sale_id = sales_payments.sale_id');
-        $builder->join('sales_items_temp AS sales_items_temp', 'sales.sale_id = sales_items_temp.sale_id');
+        $builder->join("({$selectQuery}) AS sales_items_temp", $this->db->prefixTable('sales') . '.sale_id = sales_items_temp.sale_id', 'INNER', false);
         $builder->where('sales.customer_id', $customer_id);
         $builder->where('sales.sale_status', COMPLETED);
         $builder->groupBy('sales.customer_id');
 
-        $stat = $builder->get()->getRow();
-
-        // Drop Temp Table
-        $sql = 'DROP TEMPORARY TABLE IF EXISTS ' . $this->db->prefixTable('sales_items_temp');
-        $this->db->query($sql);
-
-        return $stat;
+        return $builder->get()->getRow();
     }
 
     /**
