@@ -12,7 +12,7 @@ $actionsLabel = esc(lang('ReceivingUi.table_actions'));
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-fx-cost-dialog.css'), 'attr') ?>">
-<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="fx-retail-title">
+<section class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="fx-retail-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'fx-retail-title', 'sectionKey' => 'pricing', 'heading' => $t('title'),
     'intro'                                           => $t('scope'), 'backPath' => 'receivings']) ?>
 <div class="recv-local-bar">

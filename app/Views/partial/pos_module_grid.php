@@ -1,10 +1,11 @@
 <?php /** @var iterable $allowed_modules @var string $heading */ ?>
 <?php $isArabic = str_starts_with(current_language_code(), 'ar'); ?>
 <section class="pos-home" aria-labelledby="pos-home-title">
-    <div class="pos-home-hero">
-        <h1 id="pos-home-title"><?= esc($heading) ?></h1>
-        <p><?= $isArabic ? 'اختر القسم الذي تريد العمل عليه.' : 'Choose a module to get started.' ?></p>
-    </div>
+    <?= view('partial/pos_section_header', [
+        'sectionId'=>$heading === lang('Module.office') ? 'office' : 'home','sectionTitle'=>$heading,
+        'pageTitle'=>$isArabic ? 'اختر القسم الذي تريد العمل عليه.' : 'Choose a module to get started.',
+        'headingId'=>'pos-home-title',
+    ]) ?>
     <div class="pos-home-grid">
         <?php foreach ($allowed_modules as $module): ?>
             <a class="pos-module-card" href="<?= esc(site_url($module->module_id), 'attr') ?>">

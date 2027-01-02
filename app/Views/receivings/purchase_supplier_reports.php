@@ -1,5 +1,8 @@
 <?php
 use App\Libraries\FinancialPrint;
+use App\Libraries\BuiltAssetTags;
+use App\Libraries\ReportWorkspace as RW;
+use App\Models\Employee;
 $t = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
 $locale = current_language_code();
 $printFont = \App\Libraries\PrintFontPolicy::selected(config('OSPOS')->settings);
@@ -41,14 +44,46 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
     </section>
     <?php
 };
+$person = (int) session()->get('person_id');
+$employee = model(Employee::class);
+$supplierContext = !$print && (int) $filters['supplier_id'] > 0 && service('request')->getGet('workspace') === 'supplier';
+if ($supplierContext) {
+    $query .= '&workspace=supplier';
+}
+$insideReports = !$print && env('POS_MODERN_UI', 'on') !== 'off' && !$supplierContext && $employee->has_module_grant('reports', $person);
+if ($insideReports) {
+    RW::useLocale($locale);
+    $groups = RW::groups();
+    $catalog = RW::catalog(array_column($employee->get_employee_grants($person), 'permission_id'), true);
+    $root = site_url('reports');
+    $group = 'finance';
+    $isHome = false;
+    $workspacePeriod = 'week';
+    $groupEntries = static fn (string $key): array => array_filter($catalog, static fn (array $entry): bool => $entry['group'] === $key);
+    $tr = static fn (string $ar, string $en): string => esc(RW::text($ar, $en));
+    $icon = static fn (string $name): string => '<svg class="rw-icon" aria-hidden="true"><use href="#rw-icon-' . esc($name, 'attr') . '"/></svg>';
+}
 ?>
-<?= view('partial/header') ?>
+<?= view('partial/header', ['reportsLayout' => $insideReports]) ?>
 <?= view('receivings/workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-supplier-reports.css'), 'attr') ?>">
-<main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace pos-workspace recv-report' ?>" dir="<?= $direction ?>">
+<?php if ($insideReports): ?>
+    <link rel="stylesheet" href="<?= esc(BuiltAssetTags::versionedUrl('css/pos-reports-workspace.css'), 'attr') ?>">
+    <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
+    <?= view('reports/workspace_icons') ?>
+    <div class="rw-app" id="reportWorkspace">
+    <?= view('reports/workspace_sidebar', compact('root','groups','groupEntries','group','isHome','workspacePeriod','tr','icon')) ?>
+<?php endif ?>
+<main aria-labelledby="recv-report-title" class="<?= $insideReports ? 'rw-main rw-supplier-report ' : '' ?>pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace pos-workspace pos-section-page recv-report' ?>" dir="<?= $direction ?>">
     <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
+    <?php elseif ($insideReports): ?>
+        <?= view('partial/pos_section_header', [
+            'sectionId'=>'reports','sectionTitle'=>lang('Module.reports'),'pageTitle'=>lang('PurchaseSupplierReports.title'),
+            'headingId'=>'recv-report-title','activeKey'=>'finance','description'=>lang('PurchaseSupplierReports.intro'),
+            'crumbs'=>[['label'=>lang('Module.reports'),'href'=>$root],['label'=>$groups['finance'][0],'href'=>$root . '?group=finance'],['label'=>lang('PurchaseSupplierReports.title')]],
+        ]) ?>
     <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'sectionKey' => 'reports', 'heading' => $t('title'),
-    'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => (int) $filters['supplier_id'],
+    'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => $supplierContext ? (int) $filters['supplier_id'] : 0,
     'supplierName' => array_column($suppliers, 'company_name', 'person_id')[(int) $filters['supplier_id']] ?? '',
     'period' => ['from' => $filters['from'], 'through' => $filters['through'], 'currency' => $filters['currency']]]) ?><?php endif ?>
     <p class="<?= $print ? '' : 'sr-only' ?>"><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
@@ -78,6 +113,7 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
         </div>
         </div>
         <form method="get" action="<?= esc(site_url('purchase-supplier-reports'), 'attr') ?>" class="report-filters pw-panel pw-fields print_hide">
+            <?php if ($supplierContext): ?><input type="hidden" name="workspace" value="supplier"><?php endif ?>
             <input type="hidden" name="tab" value="<?= esc($activeSection, 'attr') ?>">
             <label><?= $t('from') ?><input class="form-control" type="date" name="from" required value="<?= esc($filters['from'], 'attr') ?>"></label>
             <label><?= $t('through') ?><input class="form-control" type="date" name="through" required value="<?= esc($filters['through'], 'attr') ?>"></label>
@@ -117,4 +153,5 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
     }
     ?>
 </main>
+<?php if ($insideReports): ?></div><?php endif ?>
 <?= view('partial/footer') ?>

@@ -6,14 +6,15 @@ $collectPath = static fn ($invoice) => site_url(!empty($invoice['opening_id'])
     : 'collections/collect/' . (int) $invoice['sale_id']);
  ?>
 <?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
-<section class="pos-credit customer-credit-workspace">
+<section class="pos-credit customer-credit-workspace pos-section-page">
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id, 'customerName' => $customer_name]) ?><?php endif ?>
 <header class="pos-credit-hero customer-balance-hero">
     <div><p class="pos-credit-kicker"><?= esc(lang('CustomerExperience.outstanding')) ?></p><h2><bdi><?= esc($customer_name) ?></bdi></h2></div>
     <dl class="pos-credit-kpis">
         <div><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($outstanding)) ?></bdi></dd></div>
     </dl>
 </header>
-<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'statement', 'customerId' => $customer_id, 'customerName' => $customer_name]) ?><?php endif ?>
+
 <p class="pos-credit-actions">
     <?php if (!empty($can_open_balances)): ?>
         <a class="btn btn-default" href="<?= esc(site_url('opening-balances?customer=' . (int) $customer_id), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a>

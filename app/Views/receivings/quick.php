@@ -26,7 +26,7 @@ $errors = [
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<main class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" dir="<?= $ar ? 'rtl' : 'ltr' ?>" aria-labelledby="quick-recv-title">
+<main class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" dir="<?= $ar ? 'rtl' : 'ltr' ?>" aria-labelledby="quick-recv-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'quick-recv-title', 'sectionKey' => 'quick', 'heading' => $t('Quick receiving', 'الاستلام السريع'), 'backPath' => 'receivings']) ?>
     <?php if (isset($errorKey)): ?>
         <p role="alert" class="alert alert-danger"><?= $t(...($errors[$errorKey] ?? $errors['write_failed'])) ?></p>

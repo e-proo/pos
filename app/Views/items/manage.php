@@ -87,9 +87,14 @@ use App\Models\Employee;
 
 <?= view('partial/table_filter_persistence', ['additional_params' => ['stock_location']]) ?>
 
-<section class="pos-stock-page pos-stock-catalog">
-<div id="title_bar" class="btn-toolbar print_hide pos-stock-actions">
-    <h1><?= esc(lang('Items.inventory')) ?></h1>
+<section class="pos-stock-page pos-stock-catalog pos-section-page">
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_workspace_styles') ?>
+    <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+    <?= view('partial/purchase_section_header', ['sectionKey' => 'items', 'headingId' => 'items-section-title']) ?>
+<?php endif ?>
+<div id="title_bar" class="btn-toolbar print_hide pos-stock-actions pos-section-toolbar">
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('Items.inventory')) ?></h1><?php endif ?>
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= esc(lang('ItemImport.import_action'), 'attr') ?>" data-href="<?= "{$controller_name}/csvImport" ?>" title="<?= lang('Items.import_items_csv') ?>">
         <span class="glyphicon glyphicon-import">&nbsp;</span><?= lang('Common.import_csv') ?>
     </button>
@@ -102,11 +107,6 @@ use App\Models\Employee;
     </a><?php endif ?>
 </div>
 
-<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-    <?= view('partial/pos_workspace_styles') ?>
-    <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
-    <?= view('partial/purchase_workspace_nav', ['sectionKey' => 'items']) ?>
-<?php endif ?>
 <div id="toolbar">
     <div class="pull-left form-inline pos-stock-catalog-controls" role="toolbar">
         <button id="delete" class="btn btn-default btn-sm print_hide">

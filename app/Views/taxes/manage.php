@@ -5,12 +5,17 @@
 ?>
 
 <?= view('partial/header') ?>
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_workspace_styles') ?>
+    <?= view('partial/management_section_header', ['module'=>'taxes']) ?>
+<?php endif ?>
+
 
 <script type="text/javascript">
     dialog_support.init("a.modal-dlg");
 </script>
 
-<ul class="nav nav-tabs" data-tabs="tabs">
+<ul class="nav nav-tabs pos-section-form-tabs" data-tabs="tabs">
     <li class="active" role="presentation">
         <a data-toggle="tab" href="#tax_codes_tab" title="<?= lang(ucfirst($controller_name) . '.tax_codes_configuration') ?>">
             <?= lang(ucfirst($controller_name) . '.tax_codes') ?>

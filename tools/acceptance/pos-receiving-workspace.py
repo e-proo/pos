@@ -61,19 +61,27 @@ with sync_playwright() as pw:
         go("receivings")
         for path, (title, content) in pages.items():
             if path == "quick_receipts":
-                page.locator('.recv-section-nav [data-receiving-section="quick"]').click()
+                quick_link = page.locator('.recv-section-nav [data-receiving-section="quick"]')
+                if not quick_link.is_visible():
+                    page.locator('.recv-section-nav .pw-switch').click()
+                quick_link.click()
                 page.wait_for_url(url + "/" + path)
             elif path != "receivings":
                 global_destination(path)
             assert page.locator(title).is_visible(), (path, title)
             assert page.locator(content).first.is_visible(), (path, content)
             assert page.locator('link[href$="/pos-receiving.css"]').count() == 1
+            if path == "purchase-supplier-reports":
+                assert page.locator('#rw-sidebar').count() == 1
+                assert page.locator('.pos-section-header[data-pos-section=reports]').count() == 1
+                print(f"PASS shared reports workspace {width}px", flush=True)
+                continue
             navigation = page.locator(".recv-section-nav").filter(has=page.locator("[data-receiving-section]"))
             assert navigation.locator('a[aria-current]').get_attribute("data-receiving-section") == section_keys[path]
             actual = set(navigation.locator("a").evaluate_all("els => els.map(e => e.dataset.receivingSection)"))
-            expected = ({"register", "quick", "history"} if path in ("receivings", "quick_receipts")
+            expected = ({"register", "quick"} if path in ("receivings", "quick_receipts")
                         else {"items", "negative", "rates", "pricing", "controls"} if path in ("receivings/stockControl", "purchase-fx", "fx-retail")
-                        else {"supplier_directory", "payables", "reports"} if path == "supplier-payables"
+                        else {"supplier_directory", "payables"} if path == "supplier-payables"
                         else {"report_directory", "reports"})
             assert actual == expected, (path,actual)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")

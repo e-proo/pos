@@ -12,21 +12,16 @@ if (isset($purchaseLinks['payables'])) {
     $links['payables'] = ['href' => site_url('supplier-payables') . '?' . http_build_query(['supplier' => $id]), 'label' => lang('ReceivingUi.nav_payables')];
 }
 if (isset($purchaseLinks['reports'])) {
-    $links['statement'] = ['href' => site_url('purchase-supplier-reports') . '?' . http_build_query(['supplier_id' => $id]), 'label' => $arabic ? 'كشف حساب المورد' : 'Supplier statement'];
+    $links['statement'] = ['href' => site_url('purchase-supplier-reports') . '?' . http_build_query(['supplier_id' => $id, 'workspace' => 'supplier']), 'label' => $arabic ? 'كشف حساب المورد' : 'Supplier statement'];
 }
 ?>
-<main class="pos-workspace pos-people people-profile supplier-profile" aria-labelledby="supplier-profile-heading">
-    <?= view('partial/pos_breadcrumb', ['crumbs' => [
-        ['label' => lang('Module.suppliers'), 'href' => site_url('suppliers')],
-        ['label' => $name !== '' ? $name : '#' . $id],
-    ]]) ?>
+<main class="pos-workspace pos-people people-profile supplier-profile pos-section-page" aria-labelledby="supplier-profile-heading">
     <script src="<?= esc(base_url('js/pos-directory-navigation.js'), 'attr') ?>" defer></script>
-    <header class="pw-head">
-        <div><a class="pw-link print_hide supplier-return" data-pos-directory-return="suppliers" data-pos-directory-record="<?= $id ?>" href="<?= esc(site_url('suppliers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a><p class="people-profile-kicker"><?= esc($profile) ?> · #<?= $id ?></p><h1 id="supplier-profile-heading"><bdi><?= esc($name !== '' ? $name : '#' . $id) ?></bdi></h1></div>
-        <?php if (!$inactive): ?>
-            <button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('suppliers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Suppliers.update')) ?></button>
-        <?php endif ?>
-    </header>
+    <?php ob_start(); ?>
+        <a class="pw-link print_hide supplier-return" data-pos-directory-return="suppliers" data-pos-directory-record="<?= $id ?>" href="<?= esc(site_url('suppliers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
+        <?php if (!$inactive): ?><button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('suppliers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Suppliers.update')) ?></button><?php endif ?>
+    <?php $supplierActions = ob_get_clean(); ?>
+    <?= view('partial/purchase_section_header', ['sectionKey'=>'supplier_directory','headingId'=>'supplier-profile-heading','pageTitle'=>$name . ' · ' . $profile,'actionsHtml'=>$supplierActions]) ?>
     <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
     <?= view('suppliers/account_nav', ['supplierId' => $id, 'supplierName' => $name, 'active' => 'profile', 'hideContext' => true]) ?>
     <?php if ($balances !== null && $balances !== []): ?>

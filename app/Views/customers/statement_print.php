@@ -31,7 +31,7 @@ $csvEnabled = TableExportPolicy::showsExtraFormats();
 <?= view('partial/header', ['pageTitle' => lang('Receivables.statement'), 'responsivePage' => true]) ?>
 <?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-customer-statement.css'), 'attr') ?>">
-<main class="pos-workspace customer-statement" aria-labelledby="statement-heading">
+<main class="pos-workspace customer-statement pos-section-page" aria-labelledby="statement-heading">
     <?= view('customers/account_workspace_header', compact('customerId', 'customerName', 'storeName', 'exportUrl', 'xlsxEnabled', 'csvEnabled', 'accountTab', 'periodOptions') + ['canExport' => $period !== null, 'canOpenBalances' => $canOpenBalances ?? false]) ?>
     <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><?= view('customers/account_workspace_tabs', compact('statementUrl', 'periodOptions', 'accountTab')) ?><?php endif ?>
     <?= view('customers/account_workspace_period', compact('statementUrl', 'periodOptions', 'viewOptions', 'all', 'from', 'to', 'today')) ?>

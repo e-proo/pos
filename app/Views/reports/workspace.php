@@ -23,23 +23,7 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
 <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
 <?= view('reports/workspace_icons') ?>
 <div class="rw-app<?= $workspaceView === 'listing' ? ' pos-report-directory' : '' ?>" id="reportWorkspace">
-    <button type="button" class="rw-mobile-menu" id="rw-menu" aria-controls="rw-sidebar" aria-expanded="false"><?= $icon('menu') ?> <?= $tr('مركز التقارير', 'Reports center') ?></button>
-    <button type="button" class="rw-overlay" id="rw-overlay" aria-label="<?= $tr('إغلاق القائمة', 'Close menu') ?>" hidden></button>
-    <aside class="rw-sidebar" id="rw-sidebar">
-        <div class="rw-side-title"><strong><?= $tr('مركز التقارير', 'Reports center') ?></strong><small><?= $tr('متابعة وتحليل أعمال المحل', 'Your business at a glance') ?></small></div>
-        <nav aria-label="<?= $tr('التقارير حسب النشاط', 'Reports by activity') ?>">
-            <small class="rw-nav-caption"><?= $tr('نظرة عامة', 'Overview') ?></small>
-            <a href="<?= esc($root, 'attr') ?>" class="rw-nav-link<?= $isHome ? ' active' : '' ?>"<?= $isHome ? ' aria-current="page"' : '' ?>><?= $icon('grid') ?><strong><?= $tr('نظرة عامة', 'Overview') ?></strong></a>
-            <small class="rw-nav-caption"><?= $tr('التقارير حسب النشاط', 'Reports by activity') ?></small>
-            <?php foreach ($groups as $key => $g): $count = count($groupEntries($key));
-                if (!$count) {
-                    continue;
-                } ?>
-                <a href="<?= esc($root . '?group=' . $key . '&period=' . $workspacePeriod, 'attr') ?>" class="rw-nav-link<?= $group === $key ? ' active' : '' ?>"<?= $group === $key ? ' aria-current="page"' : '' ?>><?= $icon($g[1]) ?><strong><?= esc($g[0]) ?></strong><small><?= $count ?></small></a>
-            <?php endforeach ?>
-        </nav>
-        <div class="rw-side-note"><?= $icon('lock') ?><?= $tr('عرض البيانات حسب الصلاحيات. لا يغير التقرير السجلات المالية.', 'Access follows your permissions. Reports do not change financial records.') ?></div>
-    </aside>
+    <?= view('reports/workspace_sidebar', compact('root','groups','groupEntries','group','isHome','workspacePeriod','tr','icon')) ?>
     <main class="rw-main">
         <?php
         $crumbs = [['label' => lang('Module.reports'), 'href' => $root]];
@@ -48,8 +32,7 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
         }
         $crumbs[] = ['label' => $isHome ? RW::text('نظرة عامة', 'Overview') : $heading];
         ?>
-        <?= view('partial/pos_breadcrumb', ['crumbs' => $crumbs, 'breadcrumbClass' => 'rw-crumb']) ?>
-        <div class="rw-heading"><div><h1><?= esc($heading) ?></h1><p><?= esc($desc) ?></p></div>
+        <?php ob_start(); ?>
         <?php if ($workspaceView === 'listing'): ?>
             <label class="rw-search"><?= $icon('search') ?><input id="rw-search" type="search" placeholder="<?= $tr('ابحث في التقارير...', 'Find a report...') ?>" aria-label="<?= $tr('ابحث في التقارير', 'Find a report') ?>"></label>
         <?php else: ?>
@@ -60,7 +43,11 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
                 <?php endforeach ?>
             </div><?php endif ?></div>
         <?php endif ?>
-        </div>
+        <?php $reportActions = ob_get_clean(); ?>
+        <?= view('partial/pos_section_header', [
+            'sectionId'=>'reports','sectionTitle'=>lang('Module.reports'),'pageTitle'=>$heading,'headingId'=>'report-section-heading',
+            'activeKey'=>$group ?: 'overview','description'=>$desc,'actionsHtml'=>$reportActions,'crumbs'=>$crumbs,
+        ]) ?>
         <?php if ($isHome): ?>
             <div class="rw-period-overview"><div class="rw-periods"><?php foreach ($periods as $id => $label): ?><a class="<?= $workspacePeriod === $id ? 'active' : '' ?>" href="<?= esc($root . '?period=' . $id, 'attr') ?>"><?= esc($label) ?></a><?php endforeach ?><?php if (isset($catalog['summary_sales'])): ?><a href="<?= esc(site_url('reports/summary_sales'), 'attr') ?>"><?= $tr('مخصص', 'Custom') ?></a><?php endif ?></div><span><?= $icon('calendar') ?> <bdi><?= esc(implode(' – ', $workspaceDates)) ?></bdi></span></div>
             <?php if ($workspaceOverview): ?>

@@ -36,6 +36,12 @@ final class PurchaseNavigation
             'controls'           => $admin ? self::entry('receivings/stockControl', 'ReceivingUi.nav_controls') : null,
             'report_directory'   => $employee->has_module_grant('reports', $person) ? self::entry('reports', 'Module.reports') : null,
         ], static fn (?array $entry): bool => $entry !== null);
+        $arabic = str_starts_with(current_language_code(), 'ar');
+        foreach (['items' => ['قائمة الأصناف', 'Item catalog'], 'register' => ['استلام فاتورة', 'Receive invoice'], 'supplier_directory' => ['قائمة الموردين', 'Supplier directory']] as $key => [$ar, $en]) {
+            if (isset($destinations[$key])) {
+                $destinations[$key]['label'] = $arabic ? $ar : $en;
+            }
+        }
         if (isset($destinations['history'])) {
             $destinations['history']['label'] = str_starts_with(current_language_code(), 'ar') ? 'سجل الاستلام والمرتجعات' : 'Receiving and returns history';
         }
@@ -46,8 +52,8 @@ final class PurchaseNavigation
     public static function sections(string $active, array $available): array
     {
         $keys = match ($active) {
-            'register', 'quick', 'history'   => ['register', 'quick', 'history'],
-            'supplier_directory', 'payables' => ['supplier_directory', 'payables', 'reports'],
+            'register', 'quick', 'history'   => ['register', 'quick'],
+            'supplier_directory', 'payables' => ['supplier_directory', 'payables'],
             'reports', 'report_directory'    => ['report_directory', 'reports'],
             default                          => ['items', 'negative', 'pricing', 'rates', 'controls'],
         };

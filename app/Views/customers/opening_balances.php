@@ -11,7 +11,12 @@ $selected = $id > 0 && !empty($customerName);
 $back     = $selected ? site_url('customers/profile/' . $id) : site_url('customers');
 $review   = $preview ?? $approved ?? null;
 ?>
-<main class="pos-workspace opening-workspace" aria-labelledby="opening-heading">
+<main class="pos-workspace opening-workspace pos-section-page" aria-labelledby="opening-heading">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('customers/workspace_nav', ['section'=>$selected ? 'profile' : 'directory','customerId'=>$selected ? $id : 0,'customerName'=>$customerName ?? '',
+            'operationLabel'=>lang('OpeningBalances.title'),'headingId'=>'opening-heading','help'=>lang('OpeningBalances.short_help'),
+            'actionsHtml'=>'<a class="pw-btn pw-secondary" href="' . esc($back, 'attr') . '">' . esc(lang($selected ? 'CustomerProfile.title' : 'CustomerExperience.back_to_list')) . '</a>']) ?>
+    <?php else: ?>
     <header class="pw-head">
         <div>
             <a class="pw-link" href="<?= esc($back, 'attr') ?>"><?= esc(lang($selected ? 'CustomerProfile.title' : 'CustomerExperience.back_to_list')) ?></a>
@@ -20,6 +25,7 @@ $review   = $preview ?? $approved ?? null;
         </div>
     </header>
     <?= view('customers/workspace_nav', ['section' => $selected ? 'profile' : 'directory', 'customerId' => $selected ? $id : 0, 'customerName' => $customerName ?? '', 'operationLabel' => lang('OpeningBalances.title')]) ?>
+    <?php endif ?>
     <?php if (isset($error)): ?>
         <div class="alert alert-danger" role="alert"><?= esc($error) ?><?= !empty($line) ? ' · ' . esc(lang('OpeningBalances.line')) . ' ' . (int) $line : '' ?></div>
     <?php endif ?>

@@ -21,12 +21,12 @@ $submittedValue = static function (string $key, string $fallback = '') use ($sub
     .collection-panel { margin-top: 1em; }
     @media print { body { display: none !important; } }
 </style>
-<div class="collection-internal pos-credit customer-credit-workspace">
-    <header class="pos-credit-hero"><div>
+<div class="collection-internal pos-credit customer-credit-workspace pos-section-page">
+    <?php if (!$workspaceNav): ?>    <header class="pos-credit-hero"><div>
         <h2><?= $label('title') ?>: <bdi><?= esc($customerName) ?></bdi></h2>
         <p class="pos-credit-kicker"><?= $label('internal') ?></p>
-    </div></header>
-    <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'followup', 'customerId' => $customerId, 'customerName' => $customerName]) ?><?php endif ?>
+    </div></header><?php endif ?>
+    <?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'followup', 'customerId' => $customerId, 'customerName' => $customerName, 'help' => lang('CollectionFollowup.internal')]) ?><?php endif ?>
     <p class="pos-credit-actions">
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= $label('queue') ?></a>
         <?php if (!$workspaceNav): ?>

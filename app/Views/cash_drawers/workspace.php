@@ -75,14 +75,39 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
 <?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-cash-drawers.css'), 'attr') ?>">
 <script src="<?= esc(base_url('js/pos-cash-drawers.js'), 'attr') ?>" defer></script>
-<main class="pos-drawers pos-workspace pw-fields" aria-labelledby="drawer-workspace-heading" data-cancel="<?= esc($t('cancel'), 'attr') ?>">
-    <?php if ($hasDetail || $isHistory): ?>
-        <?= view('partial/pos_breadcrumb', ['crumbs' => [
-            ['label' => $t('title'), 'href' => $path()],
-            ['label' => $t('history'), 'href' => $path('?tab=history')],
-            ...($hasDetail ? [['label' => $t('details')]] : []),
-        ]]) ?>
-    <?php endif ?>
+<main class="pos-drawers pos-workspace pw-fields pos-section-page" aria-labelledby="drawer-workspace-heading" data-cancel="<?= esc($t('cancel'), 'attr') ?>">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?php
+        $drawerLinks = [
+            'today'=>['href'=>$path(),'label'=>$t('today')],
+            'history'=>['href'=>$path('?tab=history'),'label'=>$t('history')],
+        ];
+        if ($hasDetail) {
+            $drawerLinks['detail'] = ['href'=>current_url() . '?' . http_build_query(service('request')->getGet()),'label'=>$t('details')];
+        }
+        $drawerActive = $hasDetail ? 'detail' : ($isHistory ? 'history' : 'today');
+        ob_start();
+        ?>
+        <?php if ($manager && !$isHistory && !$hasDetail): ?>
+            <details class="cd-task" <?= $failedForm === 'saved' && !$retryId ? 'open' : '' ?>>
+                <summary class="cd-btn pw-btn"><span aria-hidden="true">＋</span><?= esc($t('create')) ?></summary>
+                <form method="post" action="<?= esc($path('/configure'), 'attr') ?>">
+                    <h2><?= esc($t('create')) ?></h2>
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="drawer_id" value="0">
+                    <?php if (empty($drawers)): ?><p class="cd-warn"><?= esc($t('cutover_hint')) ?></p><?php endif; ?>
+                    <?php $drawerFields([]); ?>
+                </form>
+            </details>
+        <?php elseif ($manager && $isHistory && !$hasDetail): ?>
+            <a class="cd-link pw-link" href="<?= esc(site_url('cashups/history'), 'attr') ?>"><?= esc($t('previous')) ?></a>
+        <?php endif; ?>
+        <?php $drawerActions = ob_get_clean(); ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/pos_section_header', ['sectionId'=>'cash_drawers','sectionTitle'=>$t('title'),'pageTitle'=>$drawerLinks[$drawerActive]['label'],
+            'headingId'=>'drawer-workspace-heading','links'=>$drawerLinks,'activeKey'=>$drawerActive,'listId'=>'drawer-destinations','navClass'=>'cd-tabs','actionsHtml'=>$drawerActions,
+            'crumbs'=>$hasDetail ? [['label'=>$t('title'),'href'=>$path()],['label'=>$t('history'),'href'=>$path('?tab=history')],['label'=>$t('details')]] : []]) ?>
+    <?php else: ?>
     <header class="cd-head pw-head">
         <h1 id="drawer-workspace-heading"><?= esc($t('title')) ?></h1>
         <?php if ($manager && !$isHistory && !$hasDetail): ?>
@@ -105,6 +130,7 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
         <a href="<?= esc($path('?tab=history'), 'attr') ?>" <?= $isHistory && !$hasDetail ? 'aria-current="page"' : '' ?>><?= esc($t('history')) ?></a>
         <?php if ($hasDetail): ?><span aria-current="page"><?= esc($t('details')) ?></span><?php endif; ?>
     </nav>
+    <?php endif ?>
     <?php foreach (['success', 'error'] as $state): ?>
         <?php if ($flash = session()->getFlashdata($state)): ?>
             <div class="cd-flash cd-flash--<?= esc($state, 'attr') ?>" role="<?= $state === 'error' ? 'alert' : 'status' ?>"><?= esc($flash) ?></div>

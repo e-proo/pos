@@ -8,7 +8,12 @@ if ($manager) {
 }
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-periods">
+<section class="pos-stock-page pos-section-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-periods">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_workspace_styles') ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/purchase_section_header', ['sectionKey' => 'negative', 'pageTitle' => lang('InventoryDeficit.periods')]) ?>
+    <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
         ['label' => lang('Module.items'), 'href' => site_url('items')],
@@ -16,7 +21,7 @@ if ($manager) {
         ['label' => lang('InventoryDeficit.periods')],
         ]]) ?>
     <?php endif ?>
-    <h1><?= esc(lang('InventoryDeficit.periods')) ?></h1>
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('InventoryDeficit.periods')) ?></h1><?php endif ?>
     <p>
         <a href="<?= esc(site_url('items/negativeStock'), 'attr') ?>"><?= esc(lang('NegativeStock.title')) ?></a>
         <?php if ($manager): ?>

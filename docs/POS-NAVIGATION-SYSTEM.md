@@ -15,13 +15,19 @@
 | Receiving | `receivings`, `quick_receipts` | Receiving module |
 | Receiving history | `reports/detailed_receivings` | Reports + receiving report grant |
 | Suppliers | `suppliers`, `suppliers/profile/{id}`, `supplier-payables` | Supplier directory or existing receiving + payable grant |
-| Supplier account statement | `purchase-supplier-reports?supplier_id={id}` | Existing receiving + supplier report grant |
+| Supplier account statement | `purchase-supplier-reports?supplier_id={id}&workspace=supplier` | Existing receiving + supplier report grant |
 | Reports / finance | `purchase-supplier-reports` (aggregate balances, aging, FX differences, cash movement if allowed) | Reports directory plus existing receiving supplier report grant; direct authorized destination remains available |
 | Items / pricing | `purchase-fx`, `fx-retail` | Existing receiving + rate permission / administrator |
 | Items / stock controls | `receivings/stockControl` | Existing receiving administrator |
 | Items / negative inventory | `items/negativeStock` | Items module and existing stock-location policy |
 
-Do not duplicate financial controllers or create separate ledgers. A supplier statement from the profile is the same report with supplier fixed in its query. A purchase invoice still links directly to its payable and voucher. For users with only legacy receiving grants, the grouped menu retains an authorized path even if the new visual parent module is unavailable.
+Do not duplicate financial controllers or create separate ledgers. A supplier statement from the profile is the same report with supplier fixed in its query. An aggregate report filtered to one supplier remains in Reports; only an explicit supplier-account link retains supplier context. Receiving history is a direct report shortcut, not a local tab that unexpectedly changes the section title. A purchase invoice still links directly to its payable and voucher. For users with only legacy receiving grants, the grouped menu retains an authorized path even if the new visual parent module is unavailable.
+
+## Section chrome (shared visual contract)
+
+All modern workspaces render the shared `partial/pos_section_header` component (with family adapters for purchasing and management). The parent title is always fixed while navigating its subsections. The active location is the smaller subtitle and highlighted tab. The same tab order, width, type, row position, and mobile switch are preserved within each family; contextual actions and record breadcrumbs are separate slots. Use the shared `pos-section-page` container, not a new page-specific title bar. Reports retain their approved sidebar and use this title component for content; Sales deliberately retains its compact checkout layout and the same global header.
+
+When changing a header, inspect every subsection in the affected family and check the related families. Run `tools/acceptance/pos-section-shell-browser.py` in a seeded disposable POS-40 loopback lab; it compares actual Chromium geometry, labels, selected tabs, real link transitions, narrow layouts, report context, management destinations, and ledger checksums. A screenshot of a single page is not evidence of consistency.
 
 ## Acceptance
 

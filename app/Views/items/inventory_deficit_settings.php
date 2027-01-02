@@ -1,7 +1,12 @@
 <?php $rtl = in_array(explode('-', current_language_code())[0], ['ar', 'ckb', 'fa', 'he', 'ur'], true); ?>
 <?= view('partial/header') ?>
-<div class="pos-stock-page">
+<div class="pos-stock-page pos-section-page">
 <section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-settings">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_workspace_styles') ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/purchase_section_header', ['sectionKey' => 'negative', 'pageTitle' => lang('InventoryDeficit.settings')]) ?>
+    <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
         ['label' => lang('Module.items'), 'href' => site_url('items')],
@@ -9,7 +14,7 @@
         ['label' => lang('InventoryDeficit.settings')],
         ]]) ?>
     <?php endif ?>
-    <h1><?= esc(lang('InventoryDeficit.settings')) ?></h1>
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('InventoryDeficit.settings')) ?></h1><?php endif ?>
     <p><a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?scope=alerts', 'attr') ?>"><?= esc(lang('InventoryDeficit.alerts')) ?></a></p>
     <p><?= esc(lang('InventoryDeficit.settings_hint')) ?></p>
     <?= form_open('items/inventoryDeficitSettings') ?>

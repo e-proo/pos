@@ -7,6 +7,11 @@
 ?>
 
 <?= view('partial/header') ?>
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_workspace_styles') ?>
+    <?= view('partial/management_section_header', ['module'=>'giftcards']) ?>
+<?php endif ?>
+
 
 <script type="text/javascript">
     $(document).ready(function() {

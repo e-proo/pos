@@ -21,7 +21,9 @@ $safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_log
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-receipt recv-printed-receipt recv-workspace pos-workspace">
-<?= view('receivings/workspace_nav', ['sectionKey' => 'register']) ?>
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/purchase_section_header', ['sectionKey'=>'register','pageTitle'=>lang('Receivings.receipt')]) ?>
+<?php else: ?><?= view('receivings/workspace_nav', ['sectionKey'=>'register']) ?><?php endif ?>
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
 <?php } ?>

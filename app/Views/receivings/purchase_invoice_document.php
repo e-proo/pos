@@ -1,7 +1,7 @@
 <?php use App\Libraries\PurchasePrint; ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<main class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="purchase-document-title">
+<main class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="purchase-document-title">
     <?= view('receivings/workspace_heading', [
         'headingId'=>'purchase-document-title','sectionKey'=>!empty($backQuickId) || !$canOpenPayables ? 'quick' : 'payables',
         'heading'=>esc(PurchasePrint::label('invoice')) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>',

@@ -72,7 +72,7 @@ with sync_playwright() as app:
         trigger.click()
         page.locator('.people-row-menu:popover-open a[href*="/profile/"]').click()
         page.wait_for_url(f"**/customers/profile/{cid}")
-        page.locator(".people-profile .pw-head [data-customer-origin]").click()
+        page.locator(".people-profile .pos-section-actions [data-customer-origin]").click()
         expect(search).to_have_value("Test-P1")
         expect(trigger).to_be_visible()
         visit("customers/receivables?filter=all&sort=name&q=Test-P1")

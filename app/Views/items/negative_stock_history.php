@@ -4,7 +4,12 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
 ?>
 
 <?= view('partial/header') ?>
-<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-history">
+<section class="pos-stock-page pos-section-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-history">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_workspace_styles') ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/purchase_section_header', ['sectionKey' => 'negative', 'pageTitle' => lang('NegativeStock.history') . ' · ' . $item->name]) ?>
+    <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
         ['label' => lang('Module.items'), 'href' => site_url('items')],
@@ -12,7 +17,7 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
         ['label' => lang('NegativeStock.history')],
         ]]) ?>
     <?php endif ?>
-    <h1><?= esc(lang('NegativeStock.history')) ?></h1>
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('NegativeStock.history')) ?></h1><?php endif ?>
     <p><?= esc($item->name) ?> · <?= esc($locationName) ?></p>
     <p><a href="<?= esc(site_url('items/negativeStock') . '?location=' . $locationId, 'attr') ?>"><?= esc(lang('NegativeStock.title')) ?></a></p>
     <?php if ($rows === []): ?>

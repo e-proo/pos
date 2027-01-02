@@ -34,6 +34,12 @@ $visibleModules = array_merge($visibleModules, array_keys($special));
 $routePrefix = $activeModule;
 $action = service('request')->getUri()->getSegment(2);
 $activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
+if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('workspace') === 'supplier'
+    && (int) service('request')->getGet('supplier_id') > 0) {
+    $activeModule = in_array('suppliers', $visibleModules, true) ? 'suppliers'
+        : (in_array('supplier-payables', $visibleModules, true) ? 'supplier-payables' : $activeModule);
+}
+
 $quickActive = match ($activeModule) {
     'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
     default => $activeModule,
@@ -80,6 +86,12 @@ $visibleModules = array_merge($visibleModules, array_keys($special));
 $routePrefix = $activeModule;
 $action = service('request')->getUri()->getSegment(2);
 $activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
+if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('workspace') === 'supplier'
+    && (int) service('request')->getGet('supplier_id') > 0) {
+    $activeModule = in_array('suppliers', $visibleModules, true) ? 'suppliers'
+        : (in_array('supplier-payables', $visibleModules, true) ? 'supplier-payables' : $activeModule);
+}
+
 $quickActive = match ($activeModule) {
     'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
     default => $activeModule,

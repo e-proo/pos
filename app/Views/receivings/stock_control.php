@@ -1,6 +1,6 @@
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<main id="inventory-controls" class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="recv-stock-title">
+<main id="inventory-controls" class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="recv-stock-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'recv-stock-title', 'sectionKey' => 'controls', 'heading' => esc(lang('InventoryControl.title')), 'backPath' => 'receivings']) ?>
 <div class="recv-columns">
 <section class="pos-stock-module pw-panel">

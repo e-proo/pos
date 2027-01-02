@@ -4,7 +4,12 @@ $url = site_url('items/inventoryDeficitPeriod/' . (int) $period['id']);
 $actor = static fn (array $row, string $field): string => trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')) ?: '#' . (int) $row[$field];
 ?>
 <?= view('partial/header') ?>
-<section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-period">
+<section class="pos-stock-page pos-section-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-period">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_workspace_styles') ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/purchase_section_header', ['sectionKey' => 'negative', 'pageTitle' => $period['name'] . ' · ' . $period['location_name']]) ?>
+    <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
         ['label' => lang('Module.items'), 'href' => site_url('items')],
@@ -12,7 +17,7 @@ $actor = static fn (array $row, string $field): string => trim(($row['first_name
         ['label' => $period['name']],
         ]]) ?>
     <?php endif ?>
-    <h1><?= esc($period['name']) ?> · <?= esc($period['location_name']) ?></h1>
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc($period['name']) ?> · <?= esc($period['location_name']) ?></h1><?php endif ?>
     <p>
         <a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id'], 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a>
         · <a href="<?= esc(site_url('items/negativeStockHistory/' . (int) $period['item_id'] . '/' . (int) $period['location_id']), 'attr') ?>"><?= esc(lang('NegativeStock.history')) ?></a>

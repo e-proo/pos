@@ -6,7 +6,15 @@ $id = (int) $customer->person_id;
 $name = trim(html_entity_decode($customer->first_name . ' ' . $customer->last_name, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 $inactive = (int) $customer->deleted === 1;
 ?>
-<section class="pos-workspace pos-people people-profile" aria-labelledby="profile-heading">
+<section class="pos-workspace pos-people people-profile pos-section-page" aria-labelledby="profile-heading">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?php ob_start(); ?>
+        <a class="pw-link" data-customer-origin="<?= $id ?>" <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
+        <?php if (!$inactive): ?><button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button><?php endif ?>
+        <?php $profileActions = ob_get_clean(); ?>
+        <?= view('customers/workspace_nav', ['section'=>'profile','customerId'=>$id,'customerName'=>$name,'canRead'=>$canRead,'headingId'=>'profile-heading','actionsHtml'=>$profileActions]) ?>
+        <?php if ($inactive): ?><span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span><?php endif ?>
+    <?php else: ?>
     <header class="pw-head">
         <div>
             <a class="pw-link" data-customer-origin="<?= $id ?>" <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
@@ -19,6 +27,7 @@ $inactive = (int) $customer->deleted === 1;
         <?php endif ?>
     </header>
     <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'customerName' => $name, 'canRead' => $canRead]) ?>
+    <?php endif ?>
     <?php if ($canRead): ?>
         <dl class="people-kpis">
             <div class="pw-panel"><dt><?= esc(lang('Receivables.remaining')) ?></dt><dd><bdi><?= esc(to_currency($summary['outstanding'])) ?></bdi></dd></div>

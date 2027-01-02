@@ -58,12 +58,31 @@ if (!empty($operationLabel)) {
 ?>
 <script src="<?= esc(base_url('js/pos-customer-navigation.js'), 'attr') ?>" defer></script>
 <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
-<?php if ($modern): ?><?= view('partial/pos_breadcrumb', ['crumbs' => $crumbs]) ?><?php endif ?>
-<?= view('partial/pos_workspace_nav', [
-    'active' => $active,
-    'links' => $links,
-    'listId' => 'customer-destinations',
-    'navClass' => 'pos-workspace customer-section-nav',
-    'navLabel' => $id ? lang('CustomerProfile.title') : lang('Module.customers'),
-    'switchLabel' => $label,
-]) ?>
+<?php if ($modern): ?>
+    <?php
+    $pageLabel = $links[$active]['label'] ?? lang('CustomerProfile.title');
+    if (!$id) {
+        $links['directory']['label'] = str_starts_with(current_language_code(), 'ar') ? 'قائمة العملاء' : 'Customer directory';
+        if ($active === 'directory') {
+            $pageLabel = $links['directory']['label'];
+        }
+    }
+    if ($id) {
+        $pageLabel = $entityLabel . ' · ' . ($operationLabel ?? $pageLabel);
+    } elseif (!empty($operationLabel)) {
+        $pageLabel = $operationLabel;
+    }
+    ?>
+    <?= view('partial/pos_section_header', [
+        'sectionId'=>'customers', 'sectionTitle'=>lang('Module.customers'), 'pageTitle'=>$pageLabel,
+        'headingId'=>$headingId ?? 'customers-section-heading', 'activeKey'=>$active, 'links'=>$links,
+        'listId'=>'customer-destinations', 'navClass'=>'customer-section-nav', 'crumbs'=>$id ? $crumbs : [],
+        'actionsHtml'=>$actionsHtml ?? '', 'help'=>$help ?? '',
+    ]) ?>
+<?php else: ?>
+    <?= view('partial/pos_workspace_nav', [
+        'active' => $active, 'links' => $links, 'listId' => 'customer-destinations',
+        'navClass' => 'pos-workspace customer-section-nav', 'navLabel' => $id ? lang('CustomerProfile.title') : lang('Module.customers'),
+        'switchLabel' => $label,
+    ]) ?>
+<?php endif ?>

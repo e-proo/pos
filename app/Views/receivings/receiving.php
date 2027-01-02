@@ -39,7 +39,7 @@ $draftValue = static function (string $name, string $default = '', ?int $line = 
 <?= view('receivings/workspace_styles') ?>
 <script src="<?= esc(base_url('js/pos-register-update.js?v=csrf1'), 'attr') ?>"></script>
 <script src="<?= esc(base_url('js/pos-purchase-preview.js'), 'attr') ?>"></script>
-<section class="pos-stock-page pos-stock-register recv-workspace pos-workspace" aria-labelledby="recv-title" data-pos-register="receivings"
+<section class="pos-stock-page pos-stock-register recv-workspace pos-workspace pos-section-page" aria-labelledby="recv-title" data-pos-register="receivings"
     data-pos-canonical="<?= esc(site_url($controller_name), 'attr') ?>"
     data-pos-mode="<?= esc($mode, 'attr') ?>" data-pos-draft="<?= esc($receiving_request_key ?? '', 'attr') ?>"
     data-pos-supplier="<?= (int) ($supplier_id ?? -1) ?>" data-pos-wait="<?= esc(lang('RegisterUpdate.wait'), 'attr') ?>"

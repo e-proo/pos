@@ -3,7 +3,7 @@ $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key));
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="supplier-payables-title">
+<section class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="supplier-payables-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'supplier-payables-title', 'sectionKey' => 'payables', 'heading' => $t('title'),
     'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => $supplier, 'supplierName' => $rows[0]['company_name'] ?? '']) ?>
     <div class="pw-panel">

@@ -15,7 +15,7 @@ if (isset($available['payables'])) {
     $links['payables'] = ['href' => site_url('supplier-payables') . '?' . http_build_query(['supplier' => $id]), 'label' => lang('ReceivingUi.nav_payables')];
 }
 if (isset($available['reports'])) {
-    $links['statement'] = ['href' => site_url('purchase-supplier-reports') . '?' . http_build_query(['supplier_id' => $id] + ($period ?? [])), 'label' => $arabic ? 'كشف حساب المورد' : 'Supplier statement'];
+    $links['statement'] = ['href' => site_url('purchase-supplier-reports') . '?' . http_build_query(['supplier_id' => $id, 'workspace' => 'supplier'] + ($period ?? [])), 'label' => $arabic ? 'كشف حساب المورد' : 'Supplier statement'];
 }
 $crumbs = [];
 if (isset($available['supplier_directory'])) {

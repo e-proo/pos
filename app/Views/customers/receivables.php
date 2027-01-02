@@ -1,15 +1,15 @@
 <?= view('partial/header') ?>
 <?php $workspaceNav = env('POS_MODERN_UI', 'on') !== 'off'; ?>
 <?php if ($workspaceNav): ?><?= view('partial/pos_workspace_styles') ?><?php endif ?>
-<section class="pos-credit customer-credit-workspace" data-customer-list="receivables" <?= view('customers/navigation_context') ?>>
-<header class="pos-credit-hero">
+<section class="pos-credit customer-credit-workspace pos-section-page" data-customer-list="receivables" <?= view('customers/navigation_context') ?>>
+<?php if (!$workspaceNav): ?><header class="pos-credit-hero">
     <div><h2><?= esc(lang('ReceivableAging.title')) ?></h2>
     <p class="pos-credit-kicker"><?= esc(lang('ReceivableAging.as_of', ['date' => $today])) ?></p></div>
     <?php if (!$workspaceNav): ?>
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= esc(lang('CollectionFollowup.queue')) ?></a>
     <?php endif ?>
-</header>
-<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'receivables']) ?><?php endif ?>
+</header><?php endif ?>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section'=>'receivables','help'=>lang('ReceivableAging.as_of',['date'=>$today])]) ?><?php endif ?>
 <?php if (!empty($can_open_balances)): ?>
     <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a></p>
 <?php endif ?>

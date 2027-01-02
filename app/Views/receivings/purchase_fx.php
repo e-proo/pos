@@ -6,7 +6,7 @@ $clock = static fn (string $utc): string => (new DateTimeImmutable($utc, new Dat
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
-<section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="purchase-fx-title">
+<section class="pos-stock-page recv-workspace pos-workspace pos-section-page" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="purchase-fx-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'purchase-fx-title', 'sectionKey' => 'rates', 'heading' => $t('title'),
     'intro' => $t('scope'), 'backPath' => 'receivings']) ?>
     <?php if ($saved): ?>
