@@ -23,15 +23,15 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
 <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
 <?= view('reports/workspace_icons') ?>
 <div class="rw-app<?= $workspaceView === 'listing' ? ' pos-report-directory' : '' ?>" id="reportWorkspace">
-    <?= view('reports/workspace_sidebar', compact('root','groups','groupEntries','group','isHome','workspacePeriod','tr','icon')) ?>
+    <?= view('reports/workspace_sidebar', compact('root', 'groups', 'groupEntries', 'group', 'isHome', 'workspacePeriod', 'tr', 'icon')) ?>
     <main class="rw-main">
         <?php
         $crumbs = [['label' => lang('Module.reports'), 'href' => $root]];
-        if ($report) {
-            $crumbs[] = ['label' => $groups[$group][0], 'href' => $root . '?group=' . $group . '&period=' . $workspacePeriod];
-        }
-        $crumbs[] = ['label' => $isHome ? RW::text('نظرة عامة', 'Overview') : $heading];
-        ?>
+if ($report) {
+    $crumbs[] = ['label' => $groups[$group][0], 'href' => $root . '?group=' . $group . '&period=' . $workspacePeriod];
+}
+$crumbs[] = ['label' => $isHome ? RW::text('نظرة عامة', 'Overview') : $heading];
+?>
         <?php ob_start(); ?>
         <?php if ($workspaceView === 'listing'): ?>
             <label class="rw-search"><?= $icon('search') ?><input id="rw-search" type="search" placeholder="<?= $tr('ابحث في التقارير...', 'Find a report...') ?>" aria-label="<?= $tr('ابحث في التقارير', 'Find a report') ?>"></label>
@@ -45,8 +45,8 @@ $periods      = ['today' => RW::text('اليوم', 'Today'), 'yesterday' => RW::
         <?php endif ?>
         <?php $reportActions = ob_get_clean(); ?>
         <?= view('partial/pos_section_header', [
-            'sectionId'=>'reports','sectionTitle'=>lang('Module.reports'),'pageTitle'=>$heading,'headingId'=>'report-section-heading',
-            'activeKey'=>$group ?: 'overview','description'=>$desc,'actionsHtml'=>$reportActions,'crumbs'=>$crumbs,
+            'sectionId' => 'reports', 'sectionTitle' => lang('Module.reports'), 'pageTitle' => $heading, 'headingId' => 'report-section-heading',
+            'activeKey' => $group ?: 'overview', 'description' => $desc, 'actionsHtml' => $reportActions, 'crumbs' => $crumbs,
         ]) ?>
         <?php if ($isHome): ?>
             <div class="rw-period-overview"><div class="rw-periods"><?php foreach ($periods as $id => $label): ?><a class="<?= $workspacePeriod === $id ? 'active' : '' ?>" href="<?= esc($root . '?period=' . $id, 'attr') ?>"><?= esc($label) ?></a><?php endforeach ?><?php if (isset($catalog['summary_sales'])): ?><a href="<?= esc(site_url('reports/summary_sales'), 'attr') ?>"><?= $tr('مخصص', 'Custom') ?></a><?php endif ?></div><span><?= $icon('calendar') ?> <bdi><?= esc(implode(' – ', $workspaceDates)) ?></bdi></span></div>

@@ -15,7 +15,7 @@ use App\Libraries\BuiltAssetTags;
 </script>
 
 <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-    <?= view('partial/pos_section_header', ['sectionId'=>'settings','sectionTitle'=>lang('Module.config'),'pageTitle'=>str_starts_with(current_language_code(),'ar')?'إدارة إعدادات النظام':'Manage system settings','headingId'=>'settings-section-heading']) ?>
+    <?= view('partial/pos_section_header', ['sectionId' => 'settings', 'sectionTitle' => lang('Module.config'), 'pageTitle' => str_starts_with(current_language_code(), 'ar') ? 'إدارة إعدادات النظام' : 'Manage system settings', 'headingId' => 'settings-section-heading']) ?>
 <?php endif ?>
 <ul class="nav nav-tabs pos-section-form-tabs" data-tabs="tabs">
     <li class="active" role="presentation">

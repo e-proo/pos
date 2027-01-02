@@ -12,9 +12,9 @@ $actor = static fn (array $row, string $field): string => trim(($row['first_name
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
-        ['label' => lang('Module.items'), 'href' => site_url('items')],
-        ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id']],
-        ['label' => $period['name']],
+            ['label' => lang('Module.items'), 'href' => site_url('items')],
+            ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id']],
+            ['label' => $period['name']],
         ]]) ?>
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc($period['name']) ?> · <?= esc($period['location_name']) ?></h1><?php endif ?>

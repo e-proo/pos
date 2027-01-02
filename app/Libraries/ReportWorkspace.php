@@ -74,8 +74,8 @@ final class ReportWorkspace
 
         if ($supplierReport) {
             $result['purchase-supplier-reports'] = [
-                'route' => 'purchase-supplier-reports', 'group' => 'finance', 'filter' => 'external',
-                'chart' => false, 'icon' => 'wallet', 'title' => lang('PurchaseSupplierReports.title'),
+                'route'       => 'purchase-supplier-reports', 'group' => 'finance', 'filter' => 'external',
+                'chart'       => false, 'icon' => 'wallet', 'title' => lang('PurchaseSupplierReports.title'),
                 'description' => self::text('أرصدة الموردين والاستحقاقات وفروقات الصرف وحركات السداد.', 'Supplier balances, due dates, FX differences and payments.'),
             ];
         }

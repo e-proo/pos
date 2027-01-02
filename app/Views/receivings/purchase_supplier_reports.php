@@ -1,13 +1,16 @@
 <?php
-use App\Libraries\FinancialPrint;
 use App\Libraries\BuiltAssetTags;
+use App\Libraries\FinancialPrint;
+use App\Libraries\PrintFontPolicy;
 use App\Libraries\ReportWorkspace as RW;
+use App\Libraries\TableExportPolicy;
 use App\Models\Employee;
-$t = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
-$locale = current_language_code();
-$printFont = \App\Libraries\PrintFontPolicy::selected(config('OSPOS')->settings);
+
+$t         = static fn (string $key): string => esc(lang('PurchaseSupplierReports.' . $key));
+$locale    = current_language_code();
+$printFont = PrintFontPolicy::selected(config('OSPOS')->settings);
 $direction = str_starts_with($locale, 'ar') ? 'rtl' : 'ltr';
-$table = static function (string $section, array $columns, array $rows) use ($t, $print): void {
+$table     = static function (string $section, array $columns, array $rows) use ($t, $print): void {
     ?>
     <section data-report-section="<?= esc($section, 'attr') ?>" class="report-section pw-panel" aria-labelledby="report-<?= esc($section, 'attr') ?>">
         <h2 id="report-<?= esc($section, 'attr') ?>"><?= $t($section) ?></h2>
@@ -44,8 +47,8 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
     </section>
     <?php
 };
-$person = (int) session()->get('person_id');
-$employee = model(Employee::class);
+$person          = (int) session()->get('person_id');
+$employee        = model(Employee::class);
 $supplierContext = !$print && (int) $filters['supplier_id'] > 0 && service('request')->getGet('workspace') === 'supplier';
 if ($supplierContext) {
     $query .= '&workspace=supplier';
@@ -53,15 +56,15 @@ if ($supplierContext) {
 $insideReports = !$print && env('POS_MODERN_UI', 'on') !== 'off' && !$supplierContext && $employee->has_module_grant('reports', $person);
 if ($insideReports) {
     RW::useLocale($locale);
-    $groups = RW::groups();
-    $catalog = RW::catalog(array_column($employee->get_employee_grants($person), 'permission_id'), true);
-    $root = site_url('reports');
-    $group = 'finance';
-    $isHome = false;
+    $groups          = RW::groups();
+    $catalog         = RW::catalog(array_column($employee->get_employee_grants($person), 'permission_id'), true);
+    $root            = site_url('reports');
+    $group           = 'finance';
+    $isHome          = false;
     $workspacePeriod = 'week';
-    $groupEntries = static fn (string $key): array => array_filter($catalog, static fn (array $entry): bool => $entry['group'] === $key);
-    $tr = static fn (string $ar, string $en): string => esc(RW::text($ar, $en));
-    $icon = static fn (string $name): string => '<svg class="rw-icon" aria-hidden="true"><use href="#rw-icon-' . esc($name, 'attr') . '"/></svg>';
+    $groupEntries    = static fn (string $key): array => array_filter($catalog, static fn (array $entry): bool => $entry['group'] === $key);
+    $tr              = static fn (string $ar, string $en): string => esc(RW::text($ar, $en));
+    $icon            = static fn (string $name): string => '<svg class="rw-icon" aria-hidden="true"><use href="#rw-icon-' . esc($name, 'attr') . '"/></svg>';
 }
 ?>
 <?= view('partial/header', ['reportsLayout' => $insideReports]) ?>
@@ -72,20 +75,20 @@ if ($insideReports) {
     <script src="<?= esc(BuiltAssetTags::versionedUrl('js/pos-reports-workspace.js'), 'attr') ?>" defer></script>
     <?= view('reports/workspace_icons') ?>
     <div class="rw-app" id="reportWorkspace">
-    <?= view('reports/workspace_sidebar', compact('root','groups','groupEntries','group','isHome','workspacePeriod','tr','icon')) ?>
+    <?= view('reports/workspace_sidebar', compact('root', 'groups', 'groupEntries', 'group', 'isHome', 'workspacePeriod', 'tr', 'icon')) ?>
 <?php endif ?>
 <main aria-labelledby="recv-report-title" class="<?= $insideReports ? 'rw-main rw-supplier-report ' : '' ?>pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace pos-workspace pos-section-page recv-report' ?>" dir="<?= $direction ?>">
     <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
     <?php elseif ($insideReports): ?>
         <?= view('partial/pos_section_header', [
-            'sectionId'=>'reports','sectionTitle'=>lang('Module.reports'),'pageTitle'=>lang('PurchaseSupplierReports.title'),
-            'headingId'=>'recv-report-title','activeKey'=>'finance','description'=>lang('PurchaseSupplierReports.intro'),
-            'crumbs'=>[['label'=>lang('Module.reports'),'href'=>$root],['label'=>$groups['finance'][0],'href'=>$root . '?group=finance'],['label'=>lang('PurchaseSupplierReports.title')]],
+            'sectionId' => 'reports', 'sectionTitle' => lang('Module.reports'), 'pageTitle' => lang('PurchaseSupplierReports.title'),
+            'headingId' => 'recv-report-title', 'activeKey' => 'finance', 'description' => lang('PurchaseSupplierReports.intro'),
+            'crumbs'    => [['label' => lang('Module.reports'), 'href' => $root], ['label' => $groups['finance'][0], 'href' => $root . '?group=finance'], ['label' => lang('PurchaseSupplierReports.title')]],
         ]) ?>
     <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'sectionKey' => 'reports', 'heading' => $t('title'),
-    'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => $supplierContext ? (int) $filters['supplier_id'] : 0,
-    'supplierName' => array_column($suppliers, 'company_name', 'person_id')[(int) $filters['supplier_id']] ?? '',
-    'period' => ['from' => $filters['from'], 'through' => $filters['through'], 'currency' => $filters['currency']]]) ?><?php endif ?>
+        'intro'                                                         => $t('intro'), 'backPath' => 'receivings', 'supplierId' => $supplierContext ? (int) $filters['supplier_id'] : 0,
+        'supplierName'                                                  => array_column($suppliers, 'company_name', 'person_id')[(int) $filters['supplier_id']] ?? '',
+        'period'                                                        => ['from' => $filters['from'], 'through' => $filters['through'], 'currency' => $filters['currency']]]) ?><?php endif ?>
     <p class="<?= $print ? '' : 'sr-only' ?>"><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
     <?php if ($print): ?>
         <?= view('partial/pos_receipt_print', ['nativeReceipt'=>$nativeReport ?? null,'filename'=>'supplier-statement.pdf','errorText'=>FinancialPrint::label('invalid')], ['saveData'=>false]) ?>
@@ -107,7 +110,7 @@ if ($insideReports) {
                 'activeSection'=>$activeSection,'choices'=>[$activeSection=>$t('tab_'.$activeSection),'all'=>FinancialPrint::label('all_sections')],
                 'selectedScope'=>$activeSection,'filename'=>'supplier-statement.pdf',
             ], ['saveData'=>false]) ?>
-            <?php if (\App\Libraries\TableExportPolicy::showsExtraFormats()): ?>
+            <?php if (TableExportPolicy::showsExtraFormats()): ?>
                 <?= anchor('purchase-supplier-reports/export?' . $query, $t('export'), ['class' => 'btn btn-default pw-btn pw-secondary']) ?>
             <?php endif ?>
         </div>

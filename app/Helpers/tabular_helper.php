@@ -396,13 +396,13 @@ function get_supplier_data_row(object $supplier): array
         'company_name'     => env('POS_MODERN_UI', 'on') !== 'off'
             ? anchor('suppliers/profile/' . (int) $supplier->person_id, esc(html_entity_decode($supplier->company_name)))
             : html_entity_decode($supplier->company_name),
-        'agency_name'      => $supplier->agency_name,
-        'category'         => $supplier->category,
-        'last_name'        => $supplier->last_name,
-        'first_name'       => $supplier->first_name,
-        'email'            => empty($supplier->email) ? '' : mailto(esc($supplier->email), esc($supplier->email)),
-        'phone_number'     => $supplier->phone_number,
-        'messages'         => empty($supplier->phone_number)
+        'agency_name'  => $supplier->agency_name,
+        'category'     => $supplier->category,
+        'last_name'    => $supplier->last_name,
+        'first_name'   => $supplier->first_name,
+        'email'        => empty($supplier->email) ? '' : mailto(esc($supplier->email), esc($supplier->email)),
+        'phone_number' => $supplier->phone_number,
+        'messages'     => empty($supplier->phone_number)
             ? ''
             : anchor(
                 "Messages/view/$supplier->person_id",

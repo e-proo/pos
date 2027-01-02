@@ -2,8 +2,8 @@
 
 namespace App\Controllers;
 
-use App\Libraries\ReportWorkspace;
 use App\Libraries\PurchaseNavigation;
+use App\Libraries\ReportWorkspace;
 use App\Models\Attribute;
 use App\Models\Customer;
 use App\Models\Reports\Detailed_item_sales;

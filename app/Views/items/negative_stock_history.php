@@ -12,9 +12,9 @@ $url = site_url('items/negativeStockHistory/' . (int) $item->item_id . '/' . $lo
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
-        ['label' => lang('Module.items'), 'href' => site_url('items')],
-        ['label' => lang('NegativeStock.title'), 'href' => site_url('items/negativeStock') . '?location=' . (int) $locationId],
-        ['label' => lang('NegativeStock.history')],
+            ['label' => lang('Module.items'), 'href' => site_url('items')],
+            ['label' => lang('NegativeStock.title'), 'href' => site_url('items/negativeStock') . '?location=' . (int) $locationId],
+            ['label' => lang('NegativeStock.history')],
         ]]) ?>
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('NegativeStock.history')) ?></h1><?php endif ?>

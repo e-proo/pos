@@ -37,6 +37,7 @@ final class PurchaseNavigation
             'report_directory'   => $employee->has_module_grant('reports', $person) ? self::entry('reports', 'Module.reports') : null,
         ], static fn (?array $entry): bool => $entry !== null);
         $arabic = str_starts_with(current_language_code(), 'ar');
+
         foreach (['items' => ['قائمة الأصناف', 'Item catalog'], 'register' => ['استلام فاتورة', 'Receive invoice'], 'supplier_directory' => ['قائمة الموردين', 'Supplier directory']] as $key => [$ar, $en]) {
             if (isset($destinations[$key])) {
                 $destinations[$key]['label'] = $arabic ? $ar : $en;

@@ -997,7 +997,7 @@ class Sale extends Model
                 }
 
                 if (($snapshot['price_base'] ?? null) !== null && !$this->db->table('pos_sale_unit_price_anchors')->insert([
-                    'sale_id' => $saleId, 'item_id' => $itemData['item_id'], 'line' => $itemData['line'],
+                    'sale_id'         => $saleId, 'item_id' => $itemData['item_id'], 'line' => $itemData['line'],
                     'unit_price_base' => $snapshot['price_base'],
                 ])) {
                     $this->db->transRollback();

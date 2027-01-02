@@ -6,34 +6,35 @@ use App\Models\CashDrawer;
 use App\Models\Employee;
 use App\Models\Module;
 
-$personId      = (int) $user_info->person_id;
-$employee      = model(Employee::class);
-$modules       = model(Module::class)->getGlobalNavigationModules($personId);
-$quickModules  = array_intersect(['sales', 'customers', 'items', 'receivings'], array_column($modules, 'module_id'));
-$canHome       = $employee->has_module_grant('home', $personId);
-$manager       = $employee->isAdmin($personId) && $employee->has_module_grant('office', $personId);
-$canDrawer     = $manager || $employee->has_module_grant('sales', $personId) || $employee->has_module_grant('cashups', $personId);
+$personId       = (int) $user_info->person_id;
+$employee       = model(Employee::class);
+$modules        = model(Module::class)->getGlobalNavigationModules($personId);
+$quickModules   = array_intersect(['sales', 'customers', 'items', 'receivings'], array_column($modules, 'module_id'));
+$canHome        = $employee->has_module_grant('home', $personId);
+$manager        = $employee->isAdmin($personId) && $employee->has_module_grant('office', $personId);
+$canDrawer      = $manager || $employee->has_module_grant('sales', $personId) || $employee->has_module_grant('cashups', $personId);
 $visibleModules = array_values(array_unique(array_merge(
     $canHome ? ['home'] : [],
     array_column($modules, 'module_id'),
-    $canDrawer ? ['cash_drawers'] : []
+    $canDrawer ? ['cash_drawers'] : [],
 )));
 $purchaseDestinations = PurchaseNavigation::destinations($employee, $personId);
-$special = [];
+$special              = [];
+
 foreach (['payables' => 'supplier-payables', 'reports' => 'purchase-supplier-reports', 'rates' => 'purchase-fx', 'pricing' => 'fx-retail', 'controls' => 'stock-controls'] as $key => $id) {
     $parent = match ($key) {
         'payables' => 'suppliers',
-        'reports' => 'reports',
-        default => 'items',
+        'reports'  => 'reports',
+        default    => 'items',
     };
     if (isset($purchaseDestinations[$key]) && (in_array('receivings', $visibleModules, true) || in_array($parent, $visibleModules, true))) {
         $special[$id] = $purchaseDestinations[$key];
     }
 }
 $visibleModules = array_merge($visibleModules, array_keys($special));
-$routePrefix = $activeModule;
-$action = service('request')->getUri()->getSegment(2);
-$activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
+$routePrefix    = $activeModule;
+$action         = service('request')->getUri()->getSegment(2);
+$activeModule   = AppNavigation::active($routePrefix, $visibleModules, $action);
 if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('workspace') === 'supplier'
     && (int) service('request')->getGet('supplier_id') > 0) {
     $activeModule = in_array('suppliers', $visibleModules, true) ? 'suppliers'
@@ -42,11 +43,11 @@ if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('
 
 $quickActive = match ($activeModule) {
     'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
-    default => $activeModule,
+    default                                      => $activeModule,
 };
-$menuGroups = AppNavigation::groups($visibleModules);
-$isArabic = str_starts_with(current_language_code(), 'ar');
-$moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
+$menuGroups    = AppNavigation::groups($visibleModules);
+$isArabic      = str_starts_with(current_language_code(), 'ar');
+$moduleLabel   = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
 $shift         = null;
 $drawerEnabled = false;
 
@@ -64,42 +65,43 @@ if ($canDrawer) {
         }
     } catch (Throwable) {
         // A failed lookup or unavailable schema cannot imply an open shift.
-        $drawerEnabled = false;
+        $drawerEnabled  = false;
         $visibleModules = array_values(array_unique(array_merge(
-    $canHome ? ['home'] : [],
-    array_column($modules, 'module_id'),
-    $canDrawer ? ['cash_drawers'] : []
-)));
-$purchaseDestinations = PurchaseNavigation::destinations($employee, $personId);
-$special = [];
-foreach (['payables' => 'supplier-payables', 'reports' => 'purchase-supplier-reports', 'rates' => 'purchase-fx', 'pricing' => 'fx-retail', 'controls' => 'stock-controls'] as $key => $id) {
-    $parent = match ($key) {
-        'payables' => 'suppliers',
-        'reports' => 'reports',
-        default => 'items',
-    };
-    if (isset($purchaseDestinations[$key]) && (in_array('receivings', $visibleModules, true) || in_array($parent, $visibleModules, true))) {
-        $special[$id] = $purchaseDestinations[$key];
-    }
-}
-$visibleModules = array_merge($visibleModules, array_keys($special));
-$routePrefix = $activeModule;
-$action = service('request')->getUri()->getSegment(2);
-$activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
-if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('workspace') === 'supplier'
-    && (int) service('request')->getGet('supplier_id') > 0) {
-    $activeModule = in_array('suppliers', $visibleModules, true) ? 'suppliers'
-        : (in_array('supplier-payables', $visibleModules, true) ? 'supplier-payables' : $activeModule);
-}
+            $canHome ? ['home'] : [],
+            array_column($modules, 'module_id'),
+            $canDrawer ? ['cash_drawers'] : [],
+        )));
+        $purchaseDestinations = PurchaseNavigation::destinations($employee, $personId);
+        $special              = [];
 
-$quickActive = match ($activeModule) {
-    'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
-    default => $activeModule,
-};
-$menuGroups = AppNavigation::groups($visibleModules);
-$isArabic = str_starts_with(current_language_code(), 'ar');
-$moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
-$shift         = null;
+        foreach (['payables' => 'supplier-payables', 'reports' => 'purchase-supplier-reports', 'rates' => 'purchase-fx', 'pricing' => 'fx-retail', 'controls' => 'stock-controls'] as $key => $id) {
+            $parent = match ($key) {
+                'payables' => 'suppliers',
+                'reports'  => 'reports',
+                default    => 'items',
+            };
+            if (isset($purchaseDestinations[$key]) && (in_array('receivings', $visibleModules, true) || in_array($parent, $visibleModules, true))) {
+                $special[$id] = $purchaseDestinations[$key];
+            }
+        }
+        $visibleModules = array_merge($visibleModules, array_keys($special));
+        $routePrefix    = $activeModule;
+        $action         = service('request')->getUri()->getSegment(2);
+        $activeModule   = AppNavigation::active($routePrefix, $visibleModules, $action);
+        if ($routePrefix === 'purchase-supplier-reports' && service('request')->getGet('workspace') === 'supplier'
+            && (int) service('request')->getGet('supplier_id') > 0) {
+            $activeModule = in_array('suppliers', $visibleModules, true) ? 'suppliers'
+                : (in_array('supplier-payables', $visibleModules, true) ? 'supplier-payables' : $activeModule);
+        }
+
+        $quickActive = match ($activeModule) {
+            'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
+            default                                      => $activeModule,
+        };
+        $menuGroups  = AppNavigation::groups($visibleModules);
+        $isArabic    = str_starts_with(current_language_code(), 'ar');
+        $moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
+        $shift       = null;
     }
 }
 

@@ -3,11 +3,11 @@
 use App\Libraries\PurchaseNavigation;
 use App\Models\Employee;
 
-$id = (int) $supplierId;
-$available = PurchaseNavigation::destinations(model(Employee::class), (int) session()->get('person_id'));
-$arabic = str_starts_with(current_language_code(), 'ar');
+$id           = (int) $supplierId;
+$available    = PurchaseNavigation::destinations(model(Employee::class), (int) session()->get('person_id'));
+$arabic       = str_starts_with(current_language_code(), 'ar');
 $profileLabel = $arabic ? 'ملف المورد' : 'Supplier profile';
-$links = [];
+$links        = [];
 if (isset($available['supplier_directory'])) {
     $links['profile'] = ['href' => site_url('suppliers/profile/' . $id), 'label' => $profileLabel];
 }
@@ -21,7 +21,7 @@ $crumbs = [];
 if (isset($available['supplier_directory'])) {
     $crumbs[] = $available['supplier_directory'];
 }
-$name = trim((string) ($supplierName ?? ''));
+$name     = trim((string) ($supplierName ?? ''));
 $crumbs[] = ['label' => $name !== '' ? $name : '#' . $id, 'href' => $links['profile']['href'] ?? null];
 if ($active !== 'profile' && isset($links[$active])) {
     $crumbs[] = $links[$active];
@@ -37,7 +37,7 @@ if (!empty($documentLabel)) {
 <?php endif ?>
 <?php endif ?>
 <?= view('partial/pos_workspace_nav', [
-    'active' => $active, 'links' => $links, 'listId' => 'supplier-profile-destinations',
-    'navClass' => 'pos-workspace supplier-section-nav', 'navLabel' => $profileLabel,
+    'active'      => $active, 'links' => $links, 'listId' => 'supplier-profile-destinations',
+    'navClass'    => 'pos-workspace supplier-section-nav', 'navLabel' => $profileLabel,
     'switchLabel' => lang('ReceivingUi.sections'),
 ]) ?>

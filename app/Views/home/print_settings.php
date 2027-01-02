@@ -8,9 +8,9 @@ $t = static fn (string $key): string => esc(PrintFontPolicy::label($key));
     <?php if ($key !== $selected): ?><script src="<?= esc(base_url('js/print-fonts/' . $key . '.js'), 'attr') ?>" defer></script><?php endif ?>
 <?php endforeach ?>
 <section class="pos-workspace print-font-settings" aria-labelledby="print-setting-title">
-    <?php if (env('POS_MODERN_UI','on') !== 'off'): ?>
-        <?= view('partial/pos_section_header',['sectionId'=>'office','sectionTitle'=>lang('Module.office'),'pageTitle'=>PrintFontPolicy::label('title'),'headingId'=>'print-setting-title',
-            'description'=>PrintFontPolicy::label('hint'),'crumbs'=>[['label'=>lang('Module.office'),'href'=>site_url('office')],['label'=>PrintFontPolicy::label('title')]]]) ?>
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_section_header', ['sectionId' => 'office', 'sectionTitle' => lang('Module.office'), 'pageTitle' => PrintFontPolicy::label('title'), 'headingId' => 'print-setting-title',
+            'description'                                   => PrintFontPolicy::label('hint'), 'crumbs' => [['label' => lang('Module.office'), 'href' => site_url('office')], ['label' => PrintFontPolicy::label('title')]]]) ?>
     <?php else: ?>
     <header class="pw-head">
         <div><h1 id="print-setting-title"><?= $t('title') ?></h1><p><?= $t('hint') ?></p></div>

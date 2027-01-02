@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Libraries\ItemUnitMath;
+use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Model;
 use DomainException;
 use RuntimeException;
@@ -60,7 +61,7 @@ class ItemUnitProfile extends Model
         return $profiles;
     }
 
-    private function unitOptions(): \CodeIgniter\Database\BaseBuilder
+    private function unitOptions(): BaseBuilder
     {
         return $this->db->table('pos_item_unit_options u')
             ->select('u.*, a.sale_price_base')
@@ -209,6 +210,7 @@ class ItemUnitProfile extends Model
         // Both sets are recreated in the same item transaction.
         $options = [];
         $anchors = [];
+
         foreach ($profile['units'] as $unit) {
             if ($unit['sale_price_base'] !== null) {
                 $anchors[] = ['item_id' => $id, 'unit_key' => $unit['unit_key'], 'sale_price_base' => $unit['sale_price_base']];

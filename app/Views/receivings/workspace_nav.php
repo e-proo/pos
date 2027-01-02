@@ -12,17 +12,17 @@ if ($person < 1 || !$employee->has_module_grant('receivings', $person)) {
 }
 if (env('POS_MODERN_UI', 'on') !== 'off') {
     $available = PurchaseNavigation::destinations($employee, $person);
-    $links = PurchaseNavigation::sections($sectionKey, $available);
+    $links     = PurchaseNavigation::sections($sectionKey, $available);
 } else {
-    $isAdmin = $employee->isAdmin($person);
-    $allowed = static fn (string $grant): bool => $isAdmin || $employee->has_grant($grant, $person);
+    $isAdmin  = $employee->isAdmin($person);
+    $allowed  = static fn (string $grant): bool => $isAdmin || $employee->has_grant($grant, $person);
     $sections = [
         'register' => ['receivings', true],
-        'quick' => ['quick_receipts', true],
+        'quick'    => ['quick_receipts', true],
         'payables' => ['supplier-payables', $allowed(SupplierPayable::PERMISSION)],
-        'reports' => ['purchase-supplier-reports', $allowed(PurchaseSupplierReport::PERMISSION)],
-        'rates' => ['purchase-fx', $allowed(PurchaseFxRate::PERMISSION)],
-        'pricing' => ['fx-retail', $isAdmin],
+        'reports'  => ['purchase-supplier-reports', $allowed(PurchaseSupplierReport::PERMISSION)],
+        'rates'    => ['purchase-fx', $allowed(PurchaseFxRate::PERMISSION)],
+        'pricing'  => ['fx-retail', $isAdmin],
         'controls' => ['receivings/stockControl', $isAdmin],
     ];
     $links = [];
@@ -33,15 +33,15 @@ if (env('POS_MODERN_UI', 'on') !== 'off') {
     }
 }
 echo view('partial/pos_workspace_nav', [
-    'active' => $sectionKey,
-    'links' => $links,
-    'listId' => 'receiving-destinations',
+    'active'   => $sectionKey,
+    'links'    => $links,
+    'listId'   => 'receiving-destinations',
     'navClass' => 'recv-section-nav',
     'navLabel' => lang(match ($sectionKey) {
-        'register', 'quick', 'history' => 'ReceivingUi.workspace',
+        'register', 'quick', 'history'   => 'ReceivingUi.workspace',
         'supplier_directory', 'payables' => 'Module.suppliers',
-        'reports' => 'Module.reports',
-        default => 'Module.items',
+        'reports'                        => 'Module.reports',
+        default                          => 'Module.items',
     }),
     'switchLabel' => lang('ReceivingUi.sections'),
     'sectionAttribute' => 'data-receiving-section',

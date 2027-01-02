@@ -15,7 +15,7 @@ $label = static fn (string $key): string => esc(CustomerStatementExport::label($
         </div>
     <?php endif ?>
     <?php $accountActions = ob_get_clean(); ?>
-    <?= view('customers/workspace_nav', ['section'=>$accountTab ?? 'summary','customerId'=>$customerId,'customerName'=>$customerName,'periodOptions'=>$periodOptions ?? [],'headingId'=>'statement-heading','actionsHtml'=>$accountActions]) ?>
+    <?= view('customers/workspace_nav', ['section' => $accountTab ?? 'summary', 'customerId' => $customerId, 'customerName' => $customerName, 'periodOptions' => $periodOptions ?? [], 'headingId' => 'statement-heading', 'actionsHtml' => $accountActions]) ?>
     <header class="print-header pos-section-print-heading">
         <?php if (!empty($storeName)): ?><p class="statement-store"><?= esc($storeName) ?></p><?php endif ?>
         <h1><?= esc(lang('Receivables.statement')) ?></h1>

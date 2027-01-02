@@ -16,7 +16,7 @@ $pageUrl = static fn (int $number): string => $queue . '?' . http_build_query(['
     <div><h2><?= $label('queue') ?></h2><p class="pos-credit-kicker"><?= $label('queue_hint') ?> <bdi><?= esc($today) ?></bdi></p></div>
     <?php if (!$workspaceNav): ?><a class="btn btn-default" href="<?= esc(site_url('customers/receivables'), 'attr') ?>"><?= esc(lang('ReceivableAging.title')) ?></a><?php endif ?>
 </header><?php endif ?>
-<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section'=>'queue','help'=>lang('CollectionFollowup.queue_hint') . ' ' . $today]) ?><?php endif ?>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'queue', 'help' => lang('CollectionFollowup.queue_hint') . ' ' . $today]) ?><?php endif ?>
 <form method="get" action="<?= esc($queue, 'attr') ?>" class="form-inline pos-credit-filters">
     <div class="form-group">
         <label for="collection-search"><?= esc(lang('ReceivableAging.search')) ?></label>

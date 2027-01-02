@@ -13,9 +13,9 @@ $review   = $preview ?? $approved ?? null;
 ?>
 <main class="pos-workspace opening-workspace pos-section-page" aria-labelledby="opening-heading">
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-        <?= view('customers/workspace_nav', ['section'=>$selected ? 'profile' : 'directory','customerId'=>$selected ? $id : 0,'customerName'=>$customerName ?? '',
-            'operationLabel'=>lang('OpeningBalances.title'),'headingId'=>'opening-heading','help'=>lang('OpeningBalances.short_help'),
-            'actionsHtml'=>'<a class="pw-btn pw-secondary" href="' . esc($back, 'attr') . '">' . esc(lang($selected ? 'CustomerProfile.title' : 'CustomerExperience.back_to_list')) . '</a>']) ?>
+        <?= view('customers/workspace_nav', ['section' => $selected ? 'profile' : 'directory', 'customerId' => $selected ? $id : 0, 'customerName' => $customerName ?? '',
+            'operationLabel'                           => lang('OpeningBalances.title'), 'headingId' => 'opening-heading', 'help' => lang('OpeningBalances.short_help'),
+            'actionsHtml'                              => '<a class="pw-btn pw-secondary" href="' . esc($back, 'attr') . '">' . esc(lang($selected ? 'CustomerProfile.title' : 'CustomerExperience.back_to_list')) . '</a>']) ?>
     <?php else: ?>
     <header class="pw-head">
         <div>

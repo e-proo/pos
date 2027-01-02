@@ -22,8 +22,8 @@ $purchaseView = 'documents';
 <?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-customer-statement.css'), 'attr') ?>">
 <main class="pos-workspace customer-statement pos-section-page account-activity" aria-labelledby="statement-heading">
-    <?= view('customers/account_workspace_header', compact('customerId','customerName','storeName','exportUrl','xlsxEnabled','csvEnabled','accountTab','periodOptions') + ['canExport'=>true]) ?>
-    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><?= view('customers/account_workspace_tabs', compact('statementUrl','periodOptions','accountTab')) ?><?php endif ?>
+    <?= view('customers/account_workspace_header', compact('customerId', 'customerName', 'storeName', 'exportUrl', 'xlsxEnabled', 'csvEnabled', 'accountTab', 'periodOptions') + ['canExport' => true]) ?>
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><?= view('customers/account_workspace_tabs', compact('statementUrl', 'periodOptions', 'accountTab')) ?><?php endif ?>
     <?php if ($kind !== 'aging'): ?>
         <?= view('customers/account_workspace_period', compact('statementUrl','periodOptions','viewOptions','all','from','to','today')) ?>
     <?php endif ?>

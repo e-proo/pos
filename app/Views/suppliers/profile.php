@@ -2,12 +2,12 @@
 <?= view('partial/pos_workspace_styles') ?>
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
 <?php
-$id = (int) $supplier->person_id;
-$name = html_entity_decode((string) $supplier->company_name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+$id       = (int) $supplier->person_id;
+$name     = html_entity_decode((string) $supplier->company_name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 $inactive = (int) $supplier->deleted === 1;
-$arabic = str_starts_with(current_language_code(), 'ar');
-$profile = $arabic ? 'ملف المورد' : 'Supplier profile';
-$links = ['profile' => ['href' => site_url('suppliers/profile/' . $id), 'label' => $profile]];
+$arabic   = str_starts_with(current_language_code(), 'ar');
+$profile  = $arabic ? 'ملف المورد' : 'Supplier profile';
+$links    = ['profile' => ['href' => site_url('suppliers/profile/' . $id), 'label' => $profile]];
 if (isset($purchaseLinks['payables'])) {
     $links['payables'] = ['href' => site_url('supplier-payables') . '?' . http_build_query(['supplier' => $id]), 'label' => lang('ReceivingUi.nav_payables')];
 }
@@ -21,7 +21,7 @@ if (isset($purchaseLinks['reports'])) {
         <a class="pw-link print_hide supplier-return" data-pos-directory-return="suppliers" data-pos-directory-record="<?= $id ?>" href="<?= esc(site_url('suppliers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
         <?php if (!$inactive): ?><button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('suppliers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Suppliers.update')) ?></button><?php endif ?>
     <?php $supplierActions = ob_get_clean(); ?>
-    <?= view('partial/purchase_section_header', ['sectionKey'=>'supplier_directory','headingId'=>'supplier-profile-heading','pageTitle'=>$name . ' · ' . $profile,'actionsHtml'=>$supplierActions]) ?>
+    <?= view('partial/purchase_section_header', ['sectionKey' => 'supplier_directory', 'headingId' => 'supplier-profile-heading', 'pageTitle' => $name . ' · ' . $profile, 'actionsHtml' => $supplierActions]) ?>
     <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
     <?= view('suppliers/account_nav', ['supplierId' => $id, 'supplierName' => $name, 'active' => 'profile', 'hideContext' => true]) ?>
     <?php if ($balances !== null && $balances !== []): ?>
@@ -41,7 +41,7 @@ if (isset($purchaseLinks['reports'])) {
             <h2><?= esc($arabic ? 'معلومات المورد' : 'Supplier information') ?></h2>
             <dl class="people-profile-details">
                 <?php foreach (['Suppliers.account_number' => 'account_number', 'Suppliers.agency_name' => 'agency_name', 'Common.phone_number' => 'phone_number', 'Common.email' => 'email'] as $label => $field): ?>
-                    <div><dt><?= esc(lang($label)) ?></dt><dd><bdi><?= esc((string) ($supplier->$field ?: '—')) ?></bdi></dd></div>
+                    <div><dt><?= esc(lang($label)) ?></dt><dd><bdi><?= esc((string) ($supplier->{$field} ?: '—')) ?></bdi></dd></div>
                 <?php endforeach ?>
             </dl>
         </section>

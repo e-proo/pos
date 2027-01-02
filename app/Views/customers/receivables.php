@@ -9,7 +9,7 @@
         <a class="btn btn-default" href="<?= esc(site_url('customers/collectionQueue'), 'attr') ?>"><?= esc(lang('CollectionFollowup.queue')) ?></a>
     <?php endif ?>
 </header><?php endif ?>
-<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section'=>'receivables','help'=>lang('ReceivableAging.as_of',['date'=>$today])]) ?><?php endif ?>
+<?php if ($workspaceNav): ?><?= view('customers/workspace_nav', ['section' => 'receivables', 'help' => lang('ReceivableAging.as_of', ['date' => $today])]) ?><?php endif ?>
 <?php if (!empty($can_open_balances)): ?>
     <p><a class="btn btn-default" href="<?= esc(site_url('opening-balances'), 'attr') ?>"><?= esc(lang('OpeningBalances.add_debt')) ?></a></p>
 <?php endif ?>

@@ -4,7 +4,7 @@ $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace pos-workspace pos-section-page">
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-        <?= view('partial/purchase_section_header', ['sectionKey'=>'payables','pageTitle'=>lang('SupplierPayables.voucher') . ' #' . (int) $payment['payment_id']]) ?>
+        <?= view('partial/purchase_section_header', ['sectionKey' => 'payables', 'pageTitle' => lang('SupplierPayables.voucher') . ' #' . (int) $payment['payment_id']]) ?>
         <?= view('suppliers/account_nav', ['supplierId' => (int) $invoice['supplier_id'], 'supplierName' => $invoice['company_name'], 'active' => 'payables', 'documentLabel' => $invoice['invoice_reference'] . ' / #' . (int) $payment['payment_id']]) ?>
     <?php else: ?>
         <?= view('receivings/workspace_nav', ['sectionKey' => 'payables']) ?>

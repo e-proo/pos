@@ -2,9 +2,9 @@
 <?php $isArabic = str_starts_with(current_language_code(), 'ar'); ?>
 <section class="pos-home" aria-labelledby="pos-home-title">
     <?= view('partial/pos_section_header', [
-        'sectionId'=>$heading === lang('Module.office') ? 'office' : 'home','sectionTitle'=>$heading,
-        'pageTitle'=>$isArabic ? 'اختر القسم الذي تريد العمل عليه.' : 'Choose a module to get started.',
-        'headingId'=>'pos-home-title',
+        'sectionId' => $heading === lang('Module.office') ? 'office' : 'home', 'sectionTitle' => $heading,
+        'pageTitle' => $isArabic ? 'اختر القسم الذي تريد العمل عليه.' : 'Choose a module to get started.',
+        'headingId' => 'pos-home-title',
     ]) ?>
     <div class="pos-home-grid">
         <?php foreach ($allowed_modules as $module): ?>

@@ -9,9 +9,9 @@
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
-        ['label' => lang('Module.items'), 'href' => site_url('items')],
-        ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods')],
-        ['label' => lang('InventoryDeficit.settings')],
+            ['label' => lang('Module.items'), 'href' => site_url('items')],
+            ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods')],
+            ['label' => lang('InventoryDeficit.settings')],
         ]]) ?>
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('InventoryDeficit.settings')) ?></h1><?php endif ?>

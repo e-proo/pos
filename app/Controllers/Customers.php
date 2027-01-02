@@ -26,6 +26,7 @@ use Config\OSPOS;
 use Config\Services;
 use DomainException;
 use InvalidArgumentException;
+use ZipArchive;
 
 class Customers extends Persons
 {
@@ -124,7 +125,7 @@ class Customers extends Persons
         }
         $customer = $this->customer->getInfo($customerId);
         $canDocument = $this->employee->has_grant('sales', $this->session->get('person_id'));
-        $xlsxEnabled = class_exists(\ZipArchive::class);
+        $xlsxEnabled = class_exists(ZipArchive::class);
         $csvEnabled = TableExportPolicy::showsExtraFormats();
         $print = $format === 'print';
         if ($format === 'csv' && !$csvEnabled) {
@@ -351,7 +352,7 @@ class Customers extends Persons
             'sort'            => $sort, 'direction' => $direction, 'page' => $page, 'receiptPage' => $receiptPage, 'ledgerPage' => $ledgerPage,
             'all'             => $all,
             'state'           => $state,
-            'xlsxEnabled'     => class_exists(\ZipArchive::class),
+            'xlsxEnabled'     => class_exists(ZipArchive::class),
         ];
         if ($pdfData) {
             if ($state !== null) {
@@ -385,7 +386,7 @@ class Customers extends Persons
         if (!is_string($search) || strlen($search) > 200 || !in_array($format, ['csv', 'xlsx'], true)) {
             return $this->response->setStatusCode(400);
         }
-        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+        if ($format === 'xlsx' && !class_exists(ZipArchive::class)) {
             return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
         }
         $contacts = $this->customer->search($search, CustomerStatementExport::MAX_MOVEMENTS + 1, 0, 'people.person_id', 'asc')->getResult();
@@ -457,7 +458,7 @@ class Customers extends Persons
         $native = $format === 'pdf-data';
         $export = in_array($format, ['csv', 'xlsx'], true);
         $this->response->setHeader('Cache-Control', 'private, no-store');
-        if ($format === 'xlsx' && !class_exists(\ZipArchive::class)) {
+        if ($format === 'xlsx' && !class_exists(ZipArchive::class)) {
             return $this->response->setStatusCode(503)->setBody(CustomerStatementExport::label('xlsx_unavailable'));
         }
         $data = model(Customer_receivable::class)->agingOverview(

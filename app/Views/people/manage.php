@@ -28,13 +28,13 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
     <link rel="stylesheet" href="<?= esc(base_url('css/pos-people.css'), 'attr') ?>">
     <section class="pos-workspace pos-people pos-section-page<?= $controller_name === 'customers' ? ' customer-directory' : '' ?>" <?php if ($controller_name === 'customers'): ?>data-customer-list="directory" <?= view('customers/navigation_context') ?><?php endif ?> aria-labelledby="people-heading">
         <?php if ($controller_name !== 'suppliers' && $controller_name !== 'customers'): ?>
-            <?= view('partial/management_section_header', ['module'=>$controller_name,'headingId'=>'people-heading']) ?>
+            <?= view('partial/management_section_header', ['module' => $controller_name, 'headingId' => 'people-heading']) ?>
         <?php endif ?>
         <?php if ($controller_name === 'suppliers'): ?>
             <script src="<?= esc(base_url('js/pos-directory-navigation.js'), 'attr') ?>" defer></script>
             <div data-pos-directory="suppliers" data-pos-directory-url="<?= esc(site_url('suppliers'), 'attr') ?>" hidden></div>
             <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
-            <?= view('partial/purchase_section_header', ['sectionKey' => 'supplier_directory', 'headingId'=>'people-heading']) ?>
+            <?= view('partial/purchase_section_header', ['sectionKey' => 'supplier_directory', 'headingId' => 'people-heading']) ?>
         <?php endif ?>
         <?php if ($controller_name === 'customers'): ?>
             <?php ob_start(); ?>
@@ -42,9 +42,9 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
             <?= view('people/new_button', ['controller' => $controller_name, 'primary' => true]) ?>
             <?php $directoryActions = ob_get_clean(); ?>
             <?php if (!empty($show_receivables)): ?>
-                <?= view('customers/workspace_nav', ['section'=>'directory','headingId'=>'people-heading','actionsHtml'=>$directoryActions]) ?>
+                <?= view('customers/workspace_nav', ['section' => 'directory', 'headingId' => 'people-heading', 'actionsHtml' => $directoryActions]) ?>
             <?php else: ?>
-                <?= view('partial/pos_section_header', ['sectionId'=>'customers','sectionTitle'=>lang('Module.customers'),'pageTitle'=>str_starts_with(current_language_code(),'ar')?'قائمة العملاء':'Customer directory','headingId'=>'people-heading','actionsHtml'=>$directoryActions]) ?>
+                <?= view('partial/pos_section_header', ['sectionId' => 'customers', 'sectionTitle' => lang('Module.customers'), 'pageTitle' => str_starts_with(current_language_code(), 'ar') ? 'قائمة العملاء' : 'Customer directory', 'headingId' => 'people-heading', 'actionsHtml' => $directoryActions]) ?>
             <?php endif ?>
         <?php endif ?>
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>

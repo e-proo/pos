@@ -28,9 +28,13 @@ function esc(mixed $value, string $context = 'html'): string
 
 function view(string $name, array $data = []): string
 {
-    // Real export links and print dialog are now composed from partials.
-    // The application shell, navigation and unrelated controls are not exercised by this fixture.
-    return in_array($name, ['customers/account_workspace_header', 'customers/statement_pdf_dialog', 'partial/pos_print_dialog'], true)
+    // Render the real chain that owns the export and print actions, including
+    // the shared section header. Only unrelated app shell controls are stubbed.
+    return in_array($name, [
+        'customers/account_workspace_header', 'customers/workspace_nav',
+        'partial/pos_section_header', 'partial/pos_workspace_nav', 'partial/pos_breadcrumb',
+        'customers/statement_pdf_dialog', 'partial/pos_print_dialog',
+    ], true)
         ? render($name, $data) : '';
 }
 function lang(string $name, array $args = [], string $locale = ''): string { return $name; }

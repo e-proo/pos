@@ -16,9 +16,9 @@ if ($manager) {
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?= view('partial/pos_breadcrumb', ['crumbs' => [
-        ['label' => lang('Module.items'), 'href' => site_url('items')],
-        ['label' => lang('NegativeStock.title'), 'href' => site_url('items/negativeStock')],
-        ['label' => lang('InventoryDeficit.periods')],
+            ['label' => lang('Module.items'), 'href' => site_url('items')],
+            ['label' => lang('NegativeStock.title'), 'href' => site_url('items/negativeStock')],
+            ['label' => lang('InventoryDeficit.periods')],
         ]]) ?>
     <?php endif ?>
     <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><h1><?= esc(lang('InventoryDeficit.periods')) ?></h1><?php endif ?>

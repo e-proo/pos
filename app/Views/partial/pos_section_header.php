@@ -4,9 +4,9 @@
  * Titles and descriptions are plain text; action HTML is an explicitly rendered local partial.
  */
 $sectionTitle = (string) $sectionTitle;
-$pageTitle = (string) ($pageTitle ?? $sectionTitle);
-$activeKey = (string) ($activeKey ?? '');
-$nav = $links ?? [];
+$pageTitle    = (string) ($pageTitle ?? $sectionTitle);
+$activeKey    = (string) ($activeKey ?? '');
+$nav          = $links ?? [];
 ?>
 <section class="pos-section-header print_hide" data-pos-section="<?= esc($sectionId, 'attr') ?>" data-pos-subsection="<?= esc($activeKey, 'attr') ?>">
     <header class="pos-section-titlebar pw-head">
@@ -18,11 +18,11 @@ $nav = $links ?? [];
     </header>
     <?php if ($nav !== []): ?>
         <?= view('partial/pos_workspace_nav', [
-            'active' => $activeKey, 'links' => $nav, 'listId' => $listId ?? 'pos-section-destinations',
-            'navClass' => 'pos-workspace pos-section-nav' . (!empty($navClass) ? ' ' . $navClass : ''),
-            'navLabel' => $sectionTitle, 'switchLabel' => lang('ReceivingUi.sections'),
+            'active'           => $activeKey, 'links' => $nav, 'listId' => $listId ?? 'pos-section-destinations',
+            'navClass'         => 'pos-workspace pos-section-nav' . (!empty($navClass) ? ' ' . $navClass : ''),
+            'navLabel'         => $sectionTitle, 'switchLabel' => lang('ReceivingUi.sections'),
             'sectionAttribute' => $sectionAttribute ?? 'data-pos-destination',
-            'currentType' => 'page',
+            'currentType'      => 'page',
         ]) ?>
     <?php endif ?>
         <?php if (!empty($help) || !empty($actionsHtml)): ?>

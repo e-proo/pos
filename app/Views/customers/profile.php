@@ -12,7 +12,7 @@ $inactive = (int) $customer->deleted === 1;
         <a class="pw-link" data-customer-origin="<?= $id ?>" <?= view('customers/navigation_context') ?> href="<?= esc(site_url('customers'), 'attr') ?>"><?= esc(lang('CustomerExperience.back_to_list')) ?></a>
         <?php if (!$inactive): ?><button type="button" class="pw-btn pw-secondary modal-dlg" data-href="<?= esc('customers/view/' . $id, 'attr') ?>" data-btn-submit="<?= esc(lang('Common.submit'), 'attr') ?>"><?= esc(lang('Customers.update')) ?></button><?php endif ?>
         <?php $profileActions = ob_get_clean(); ?>
-        <?= view('customers/workspace_nav', ['section'=>'profile','customerId'=>$id,'customerName'=>$name,'canRead'=>$canRead,'headingId'=>'profile-heading','actionsHtml'=>$profileActions]) ?>
+        <?= view('customers/workspace_nav', ['section' => 'profile', 'customerId' => $id, 'customerName' => $name, 'canRead' => $canRead, 'headingId' => 'profile-heading', 'actionsHtml' => $profileActions]) ?>
         <?php if ($inactive): ?><span class="label label-default"><?= esc(lang('ReceivableAging.inactive')) ?></span><?php endif ?>
     <?php else: ?>
     <header class="pw-head">

@@ -79,11 +79,11 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
     <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
         <?php
         $drawerLinks = [
-            'today'=>['href'=>$path(),'label'=>$t('today')],
-            'history'=>['href'=>$path('?tab=history'),'label'=>$t('history')],
+            'today'   => ['href' => $path(), 'label' => $t('today')],
+            'history' => ['href' => $path('?tab=history'), 'label' => $t('history')],
         ];
         if ($hasDetail) {
-            $drawerLinks['detail'] = ['href'=>current_url() . '?' . http_build_query(service('request')->getGet()),'label'=>$t('details')];
+            $drawerLinks['detail'] = ['href' => current_url() . '?' . http_build_query(service('request')->getGet()), 'label' => $t('details')];
         }
         $drawerActive = $hasDetail ? 'detail' : ($isHistory ? 'history' : 'today');
         ob_start();
@@ -104,9 +104,9 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
         <?php endif; ?>
         <?php $drawerActions = ob_get_clean(); ?>
         <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
-        <?= view('partial/pos_section_header', ['sectionId'=>'cash_drawers','sectionTitle'=>$t('title'),'pageTitle'=>$drawerLinks[$drawerActive]['label'],
-            'headingId'=>'drawer-workspace-heading','links'=>$drawerLinks,'activeKey'=>$drawerActive,'listId'=>'drawer-destinations','navClass'=>'cd-tabs','actionsHtml'=>$drawerActions,
-            'crumbs'=>$hasDetail ? [['label'=>$t('title'),'href'=>$path()],['label'=>$t('history'),'href'=>$path('?tab=history')],['label'=>$t('details')]] : []]) ?>
+        <?= view('partial/pos_section_header', ['sectionId' => 'cash_drawers', 'sectionTitle' => $t('title'), 'pageTitle' => $drawerLinks[$drawerActive]['label'],
+            'headingId'                                     => 'drawer-workspace-heading', 'links' => $drawerLinks, 'activeKey' => $drawerActive, 'listId' => 'drawer-destinations', 'navClass' => 'cd-tabs', 'actionsHtml' => $drawerActions,
+            'crumbs'                                        => $hasDetail ? [['label' => $t('title'), 'href' => $path()], ['label' => $t('history'), 'href' => $path('?tab=history')], ['label' => $t('details')]] : []]) ?>
     <?php else: ?>
     <header class="cd-head pw-head">
         <h1 id="drawer-workspace-heading"><?= esc($t('title')) ?></h1>

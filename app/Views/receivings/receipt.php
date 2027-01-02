@@ -1,29 +1,30 @@
 <?php
 use App\Libraries\PurchasePrint;
+use App\Libraries\SafeMedia;
 
 /**
- * @var bool $print_after_sale
+ * @var bool   $print_after_sale
  * @var string $transaction_time
- * @var int $receiving_id
+ * @var int    $receiving_id
  * @var string $employee
- * @var array $cart
- * @var bool $show_stock_locations
- * @var float $total
+ * @var array  $cart
+ * @var bool   $show_stock_locations
+ * @var float  $total
  * @var string $mode
  * @var string $payment_type
- * @var float $amount_tendered
- * @var float $amount_change
+ * @var float  $amount_tendered
+ * @var float  $amount_change
  * @var string $barcode
- * @var array $config
+ * @var array  $config
  */
-$safeLogoName = \App\Libraries\SafeMedia::logoName((string)($config['company_logo'] ?? ''));
+$safeLogoName = SafeMedia::logoName((string) ($config['company_logo'] ?? ''));
 ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-receipt recv-printed-receipt recv-workspace pos-workspace">
 <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
-    <?= view('partial/purchase_section_header', ['sectionKey'=>'register','pageTitle'=>lang('Receivings.receipt')]) ?>
-<?php else: ?><?= view('receivings/workspace_nav', ['sectionKey'=>'register']) ?><?php endif ?>
+    <?= view('partial/purchase_section_header', ['sectionKey' => 'register', 'pageTitle' => lang('Receivings.receipt')]) ?>
+<?php else: ?><?= view('receivings/workspace_nav', ['sectionKey' => 'register']) ?><?php endif ?>
 <?php if (!empty($effective_date)) { ?>
     <p><?= esc(lang('InventoryControl.effective')) ?>: <?= esc($effective_date) ?></p>
 <?php } ?>
