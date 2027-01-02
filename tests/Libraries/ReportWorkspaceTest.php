@@ -30,6 +30,16 @@ final class ReportWorkspaceTest extends CIUnitTestCase
         $this->assertArrayNotHasKey('summary_customers', $sales);
     }
 
+    public function testCatalog_IncludesSupplierReportOnlyWhenExistingAccessWasVerified(): void
+    {
+        helper(['url', 'locale']);
+        $this->assertArrayNotHasKey('purchase-supplier-reports', ReportWorkspace::catalog(['reports']));
+        $catalog = ReportWorkspace::catalog(['reports'], true);
+        $report = $catalog['purchase-supplier-reports'];
+        $url = ReportWorkspace::url($report, ['2027-01-01', '2027-01-02'], false);
+        $this->assertStringContainsString('/purchase-supplier-reports?from=2027-01-01&through=2027-01-02', $url);
+    }
+
     public function testDateParametersPreserveFullDayAndExplicitTimestamp(): void
     {
         $this->assertSame('2026-12-31 00:00:00', ReportWorkspace::dateParameter('2026-12-31', true, false));

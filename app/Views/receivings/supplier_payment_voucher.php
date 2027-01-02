@@ -3,7 +3,11 @@ $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key)); ?>
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace pos-workspace">
-    <?= view('receivings/workspace_nav', ['sectionKey' => 'payables']) ?>
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('suppliers/account_nav', ['supplierId' => (int) $invoice['supplier_id'], 'supplierName' => $invoice['company_name'], 'active' => 'payables', 'documentLabel' => $invoice['invoice_reference'] . ' / #' . (int) $payment['payment_id']]) ?>
+    <?php else: ?>
+        <?= view('receivings/workspace_nav', ['sectionKey' => 'payables']) ?>
+    <?php endif ?>
     <article class="pos-stock-module pw-panel recv-voucher">
         <h1><?= $payment['reversal_of_id'] === null ? $t('voucher') : $t('reversal') ?> #<?= (int) $payment['payment_id'] ?></h1>
         <dl>

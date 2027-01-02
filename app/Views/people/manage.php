@@ -40,6 +40,12 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
                 </div>
             <?php endif ?>
         </header>
+        <?php if ($controller_name === 'suppliers'): ?>
+            <script src="<?= esc(base_url('js/pos-directory-navigation.js'), 'attr') ?>" defer></script>
+            <div data-pos-directory="suppliers" data-pos-directory-url="<?= esc(site_url('suppliers'), 'attr') ?>" hidden></div>
+            <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+            <?= view('partial/purchase_workspace_nav', ['sectionKey' => 'supplier_directory']) ?>
+        <?php endif ?>
         <?php if ($controller_name === 'customers' && !empty($show_receivables)): ?>
             <?= view('customers/workspace_nav', ['section' => 'directory']) ?>
             <?php if (isset($people_debt_summary)): ?>
@@ -68,11 +74,18 @@ $customerDirectory = $peopleModern && $controller_name === 'customers';
         const directoryState = window.posCustomerNavigation?.getOptions() ?? {};
         let returnRow = new URL(location.href).searchParams.get('row');
         <?php endif ?>
+        <?php if ($peopleModern && $controller_name === 'suppliers'): ?>
+        const supplierState = window.posDirectoryNavigation?.options() ?? {};
+        <?php endif ?>
         table_support.init({
             resource: '<?= esc($controller_name) ?>',
             headers: <?= $table_headers ?>,
             pageSize: <?= $config['lines_per_page'] ?>,
             uniqueId: 'people.person_id',
+            <?php if ($peopleModern && $controller_name === 'suppliers'): ?>
+            ...supplierState,
+            pageSize: supplierState.pageSize ?? <?= (int) $config['lines_per_page'] ?>,
+            <?php endif ?>
             <?php if ($peopleModern && $controller_name === 'customers'): ?>
             ...directoryState,
             pageSize: directoryState.pageSize ?? <?= (int) $config['lines_per_page'] ?>,

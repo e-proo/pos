@@ -364,6 +364,15 @@ function supplier_headers(): array
 function get_suppliers_manage_table_headers(): string
 {
     $headers = supplier_headers();
+    if (env('POS_MODERN_UI', 'on') !== 'off') {
+        foreach ($headers as &$header) {
+            if (array_key_exists('company_name', $header)) {
+                // The modern row emits an escaped supplier name in a trusted profile link.
+                $header['escape'] = false;
+            }
+        }
+        unset($header);
+    }
 
     $employee = model(Employee::class);
     $session = session();
@@ -384,7 +393,9 @@ function get_supplier_data_row(object $supplier): array
 
     return [
         'people.person_id' => $supplier->person_id,
-        'company_name'     => html_entity_decode($supplier->company_name),
+        'company_name'     => env('POS_MODERN_UI', 'on') !== 'off'
+            ? anchor('suppliers/profile/' . (int) $supplier->person_id, esc(html_entity_decode($supplier->company_name)))
+            : html_entity_decode($supplier->company_name),
         'agency_name'      => $supplier->agency_name,
         'category'         => $supplier->category,
         'last_name'        => $supplier->last_name,

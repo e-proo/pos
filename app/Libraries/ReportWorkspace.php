@@ -29,12 +29,12 @@ final class ReportWorkspace
             'sales'     => [self::text('المبيعات والأرباح', 'Sales and profit'), 'sales', self::text('حركة البيع، الأصناف، التصنيفات والخصومات.', 'Sales, items, categories and discounts.')],
             'inventory' => [self::text('المخزون والمشتريات', 'Inventory and purchases'), 'box', self::text('الأرصدة والنواقص والاستلام ومبيعات أصناف الموردين.', 'Stock, shortages, receivings and supplier item sales.')],
             'customers' => [self::text('العملاء', 'Customers'), 'people', self::text('مبيعات العملاء ومراجعة عملياتهم.', 'Customer sales and transactions.')],
-            'finance'   => [self::text('المدفوعات والمصاريف', 'Payments and expenses'), 'wallet', self::text('طرق الدفع والمصروفات والضرائب.', 'Payments, expenses and taxes.')],
+            'finance'   => [self::text('الحسابات والمدفوعات', 'Accounts and payments'), 'wallet', self::text('طرق الدفع والمصروفات والضرائب وحسابات الموردين.', 'Payments, expenses, taxes and supplier accounts.')],
             'employees' => [self::text('الموظفون', 'Employees'), 'user', self::text('أداء المبيعات والعمليات حسب الموظف.', 'Sales performance and transactions by employee.')],
         ];
     }
 
-    public static function catalog(array $grants): array
+    public static function catalog(array $grants, bool $supplierReport = false): array
     {
         $rows = [
             'summary_sales'               => ['sales', 'sale', true, 'sales', 'ملخص المبيعات', 'الإجمالي والتكلفة ومجمل الربح حسب التاريخ.', 'Sales summary', 'Revenue, cost and gross profit by date.'],
@@ -72,6 +72,14 @@ final class ReportWorkspace
             ];
         }
 
+        if ($supplierReport) {
+            $result['purchase-supplier-reports'] = [
+                'route' => 'purchase-supplier-reports', 'group' => 'finance', 'filter' => 'external',
+                'chart' => false, 'icon' => 'wallet', 'title' => lang('PurchaseSupplierReports.title'),
+                'description' => self::text('أرصدة الموردين والاستحقاقات وفروقات الصرف وحركات السداد.', 'Supplier balances, due dates, FX differences and payments.'),
+            ];
+        }
+
         return $result;
     }
 
@@ -94,6 +102,11 @@ final class ReportWorkspace
 
     public static function url(array $report, array $dates, bool $time, bool $graph = false): string
     {
+        if ($report['route'] === 'purchase-supplier-reports' && $report['filter'] === 'external') {
+            return site_url('purchase-supplier-reports') . '?' . http_build_query([
+                'from' => substr($dates[0], 0, 10), 'through' => substr($dates[1], 0, 10),
+            ]);
+        }
         $route  = ($graph ? 'graphical_' : '') . $report['route'];
         $filter = $report['filter'];
         $base   = site_url('reports/' . $route);

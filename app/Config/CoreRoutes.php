@@ -325,6 +325,7 @@ $routes->get('(?i:sales/checkNumeric)', 'Sales::getCheckNumeric');
 // Suppliers
 $routes->get('(?i:suppliers)', 'Suppliers::getIndex');
 $routes->get('(?i:suppliers/index)', 'Suppliers::getIndex');
+$routes->get('(?i:suppliers/profile)/(:num)', 'Suppliers::getProfile/$1');
 $routes->get('(?i:suppliers/row)/(:segment)', 'Suppliers::getRow/$1');
 $routes->get('(?i:suppliers/search)', 'Suppliers::getSearch');
 $routes->get('(?i:suppliers/suggest)', 'Suppliers::getSuggest');

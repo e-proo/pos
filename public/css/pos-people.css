@@ -260,3 +260,10 @@
     .pos-modern .customer-directory .card-view-field-edit .people-row-trigger { margin: 0; }
     .pos-modern .customer-directory .card-views { padding-inline: 6px; }
 }
+
+/* Supplier account uses the same workspace tokens; compact empty and detail states. */
+.pos-modern .supplier-profile .people-profile-grid { align-items:start; }
+.pos-modern .supplier-profile .supplier-return { justify-content:flex-start; min-height:36px; padding-inline:0; }
+.pos-modern .supplier-profile .supplier-balance-empty { border:1px solid #d0e2d7; border-radius:12px; background:#f5fbf7; color:var(--muted); padding:12px 16px; margin-block:0 16px; }
+.pos-modern .supplier-profile .supplier-section-nav { max-width:none; padding:0; }
+@media(max-width:767px) { .pos-modern .supplier-profile .supplier-return { min-height:44px; } }

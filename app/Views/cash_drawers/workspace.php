@@ -76,6 +76,13 @@ $drawerFields = static function (array $drawer) use ($t, $employees, $failedForm
 <link rel="stylesheet" href="<?= esc(base_url('css/pos-cash-drawers.css'), 'attr') ?>">
 <script src="<?= esc(base_url('js/pos-cash-drawers.js'), 'attr') ?>" defer></script>
 <main class="pos-drawers pos-workspace pw-fields" aria-labelledby="drawer-workspace-heading" data-cancel="<?= esc($t('cancel'), 'attr') ?>">
+    <?php if ($hasDetail || $isHistory): ?>
+        <?= view('partial/pos_breadcrumb', ['crumbs' => [
+            ['label' => $t('title'), 'href' => $path()],
+            ['label' => $t('history'), 'href' => $path('?tab=history')],
+            ...($hasDetail ? [['label' => $t('details')]] : []),
+        ]]) ?>
+    <?php endif ?>
     <header class="cd-head pw-head">
         <h1 id="drawer-workspace-heading"><?= esc($t('title')) ?></h1>
         <?php if ($manager && !$isHistory && !$hasDetail): ?>

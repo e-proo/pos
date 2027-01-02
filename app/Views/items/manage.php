@@ -97,11 +97,16 @@ use App\Models\Employee;
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new') ?>">
         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new') ?>
     </button>
-    <a class="btn btn-default btn-sm" href="<?= esc(site_url('items/negativeStock'), 'attr') ?>">
+    <?php if (env('POS_MODERN_UI', 'on') === 'off'): ?><a class="btn btn-default btn-sm" href="<?= esc(site_url('items/negativeStock'), 'attr') ?>">
         <?= esc(lang('NegativeStock.title')) ?>
-    </a>
+    </a><?php endif ?>
 </div>
 
+<?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+    <?= view('partial/pos_workspace_styles') ?>
+    <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+    <?= view('partial/purchase_workspace_nav', ['sectionKey' => 'items']) ?>
+<?php endif ?>
 <div id="toolbar">
     <div class="pull-left form-inline pos-stock-catalog-controls" role="toolbar">
         <button id="delete" class="btn btn-default btn-sm print_hide">

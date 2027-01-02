@@ -29,9 +29,17 @@ with sync_playwright() as p:
   goto(g)
   cards=page.locator('.rw-report-card').all()
   for card in cards:
-   url=card.get_attribute('href'); key=urlsplit(url).path.split('/')[2];reportLinks[key]=url
+   url=card.get_attribute('href'); parts=urlsplit(url).path.strip('/').split('/')
+   if parts[0]=='purchase-supplier-reports':
+    supplierReport=url
+    continue
+   key=parts[1];reportLinks[key]=url
   if 'group=sales' in g: shot('directory')
  assert len(reportLinks)==20,reportLinks.keys()
+ assert 'supplierReport' in locals()
+ response=page.goto(supplierReport); assert response.ok
+ expect(page.locator('#recv-report-title')).to_be_visible()
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  print('PASS all five groups and 20 report entrances',flush=True)
  count=0
  snapshots={}

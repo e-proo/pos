@@ -48,7 +48,9 @@ $table = static function (string $section, array $columns, array $rows) use ($t,
 <main aria-labelledby="recv-report-title" class="pos-stock-page pos-supplier-report<?= $print ? '' : ' recv-workspace pos-workspace recv-report' ?>" dir="<?= $direction ?>">
     <?php if ($print): ?><h1 id="recv-report-title"><?= $t('title') ?></h1><p><?= $t('intro') ?></p>
     <?php else: ?><?= view('receivings/workspace_heading', ['headingId' => 'recv-report-title', 'sectionKey' => 'reports', 'heading' => $t('title'),
-    'intro' => $t('intro'), 'backPath' => 'receivings']) ?><?php endif ?>
+    'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => (int) $filters['supplier_id'],
+    'supplierName' => array_column($suppliers, 'company_name', 'person_id')[(int) $filters['supplier_id']] ?? '',
+    'period' => ['from' => $filters['from'], 'through' => $filters['through'], 'currency' => $filters['currency']]]) ?><?php endif ?>
     <p class="<?= $print ? '' : 'sr-only' ?>"><bdi><?= esc($filters['from']) ?></bdi> – <bdi><?= esc($filters['through']) ?></bdi></p>
     <?php if ($print): ?>
         <?= view('partial/pos_receipt_print', ['nativeReceipt'=>$nativeReport ?? null,'filename'=>'supplier-statement.pdf','errorText'=>FinancialPrint::label('invalid')], ['saveData'=>false]) ?>

@@ -67,8 +67,9 @@ with sync_playwright() as pw:
         if expected_quick:
             assert quick.is_visible() and quick.get_attribute("aria-label"),p.url
             prefix=urlsplit(p.url).path.lstrip("/").split("/")[0]
-            parents={'quick_receipts':'receivings','purchase-fx':'receivings','fx-retail':'receivings','supplier-payables':'receivings','purchase-invoices':'receivings','purchase-supplier-reports':'receivings','opening-balances':'customers','inventory':'items','configs':'config','collections':'customers' if '/customers' in menu_routes else 'sales'}
+            parents={'quick_receipts':'receivings','purchase-fx':'items','fx-retail':'items','supplier-payables':'suppliers','purchase-invoices':'receivings','purchase-supplier-reports':'reports','opening-balances':'customers','inventory':'items','configs':'config','collections':'customers' if '/customers' in menu_routes else 'sales'}
             expected_active="/"+parents.get(prefix,prefix)
+            if urlsplit(p.url).path.lower()=="/receivings/stockcontrol" and "/items" in menu_routes: expected_active="/items"
             assert quick.locator("a[aria-current=page]").evaluate_all("a=>a.map(x=>new URL(x.href).pathname)")==([expected_active] if expected_active in expected_quick else []),p.url
             assert quick.evaluate("""el=>{
                 const r=el.getBoundingClientRect();
@@ -123,6 +124,7 @@ with sync_playwright() as pw:
             assert appearance(p)==expected_appearance,(width,path,appearance(p),expected_appearance)
             assert p.locator(".pos-app-shift.is-open").is_visible() and drawer_name in p.locator(".pos-app-user").inner_text(),(width,path)
             module="/"+urlsplit(p.url).path.lstrip("/").split("/")[0]
+            if urlsplit(p.url).path.lower()=="/receivings/stockcontrol": module="/receivings/stockControl"
             if module in expected:
                 assert p.locator(".pos-app-menu a[aria-current=page]").evaluate("a=>new URL(a.href).pathname")==module,(width,path)
         check(True,f"{width}px: {len(paths)} authenticated pages share header, authorized menu and quick navigation")

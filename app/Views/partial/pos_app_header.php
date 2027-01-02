@@ -1,6 +1,7 @@
 <?php
 
 use App\Libraries\AppNavigation;
+use App\Libraries\PurchaseNavigation;
 use App\Models\CashDrawer;
 use App\Models\Employee;
 use App\Models\Module;
@@ -17,7 +18,26 @@ $visibleModules = array_values(array_unique(array_merge(
     array_column($modules, 'module_id'),
     $canDrawer ? ['cash_drawers'] : []
 )));
-$activeModule = AppNavigation::active($activeModule, $visibleModules);
+$purchaseDestinations = PurchaseNavigation::destinations($employee, $personId);
+$special = [];
+foreach (['payables' => 'supplier-payables', 'reports' => 'purchase-supplier-reports', 'rates' => 'purchase-fx', 'pricing' => 'fx-retail', 'controls' => 'stock-controls'] as $key => $id) {
+    $parent = match ($key) {
+        'payables' => 'suppliers',
+        'reports' => 'reports',
+        default => 'items',
+    };
+    if (isset($purchaseDestinations[$key]) && (in_array('receivings', $visibleModules, true) || in_array($parent, $visibleModules, true))) {
+        $special[$id] = $purchaseDestinations[$key];
+    }
+}
+$visibleModules = array_merge($visibleModules, array_keys($special));
+$routePrefix = $activeModule;
+$action = service('request')->getUri()->getSegment(2);
+$activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
+$quickActive = match ($activeModule) {
+    'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
+    default => $activeModule,
+};
 $menuGroups = AppNavigation::groups($visibleModules);
 $isArabic = str_starts_with(current_language_code(), 'ar');
 $moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
@@ -44,7 +64,26 @@ if ($canDrawer) {
     array_column($modules, 'module_id'),
     $canDrawer ? ['cash_drawers'] : []
 )));
-$activeModule = AppNavigation::active($activeModule, $visibleModules);
+$purchaseDestinations = PurchaseNavigation::destinations($employee, $personId);
+$special = [];
+foreach (['payables' => 'supplier-payables', 'reports' => 'purchase-supplier-reports', 'rates' => 'purchase-fx', 'pricing' => 'fx-retail', 'controls' => 'stock-controls'] as $key => $id) {
+    $parent = match ($key) {
+        'payables' => 'suppliers',
+        'reports' => 'reports',
+        default => 'items',
+    };
+    if (isset($purchaseDestinations[$key]) && (in_array('receivings', $visibleModules, true) || in_array($parent, $visibleModules, true))) {
+        $special[$id] = $purchaseDestinations[$key];
+    }
+}
+$visibleModules = array_merge($visibleModules, array_keys($special));
+$routePrefix = $activeModule;
+$action = service('request')->getUri()->getSegment(2);
+$activeModule = AppNavigation::active($routePrefix, $visibleModules, $action);
+$quickActive = match ($activeModule) {
+    'purchase-fx', 'fx-retail', 'stock-controls' => in_array('items', $quickModules, true) ? 'items' : null,
+    default => $activeModule,
+};
 $menuGroups = AppNavigation::groups($visibleModules);
 $isArabic = str_starts_with(current_language_code(), 'ar');
 $moduleLabel = static fn (string $id): string => lang($id === 'cash_drawers' ? 'CashDrawers.title' : 'Module.' . $id);
@@ -67,7 +106,7 @@ $name = html_entity_decode("{$user_info->first_name} {$user_info->last_name}", E
     <?php if (!empty($quickModules)): ?>
         <nav class="pos-app-quick" aria-label="<?= esc(lang('SalesWorkspace.quick_navigation'), 'attr') ?>">
             <?php foreach ($quickModules as $moduleId): ?>
-                <a href="<?= esc(site_url($moduleId), 'attr') ?>"<?= $moduleId === $activeModule ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.' . $moduleId)) ?></a>
+                <a href="<?= esc(site_url($moduleId), 'attr') ?>"<?= $moduleId === $quickActive ? ' aria-current="page"' : '' ?>><?= esc(lang('Module.' . $moduleId)) ?></a>
             <?php endforeach ?>
         </nav>
     <?php endif ?>
@@ -84,7 +123,7 @@ $name = html_entity_decode("{$user_info->first_name} {$user_info->last_name}", E
                     <?php foreach ($menuGroups as $group => $destinations): ?>
                         <li class="pos-nav-group-title"><?= esc(AppNavigation::groupLabel($group, $isArabic)) ?></li>
                         <?php foreach ($destinations as $moduleId): ?>
-                            <li><a href="<?= esc(site_url($moduleId === 'home' ? '' : $moduleId), 'attr') ?>"<?= $moduleId === $activeModule ? ' aria-current="page"' : '' ?>><?= esc($moduleLabel($moduleId)) ?></a></li>
+                            <li><a href="<?= esc(($special[$moduleId]['href'] ?? site_url($moduleId === 'home' ? '' : $moduleId)), 'attr') ?>"<?= $moduleId === $activeModule ? ' aria-current="page"' : '' ?>><?= esc($special[$moduleId]['label'] ?? $moduleLabel($moduleId)) ?></a></li>
                         <?php endforeach ?>
                     <?php endforeach ?>
                 </ul>

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\ReportWorkspace;
+use App\Libraries\PurchaseNavigation;
 use App\Models\Attribute;
 use App\Models\Customer;
 use App\Models\Reports\Detailed_item_sales;
@@ -2071,7 +2072,8 @@ class Reports extends Secure_Controller
         $graph         = str_starts_with($route, 'graphical_');
         $baseRoute     = $graph ? substr($route, 10) : $route;
         $grants        = array_column($this->employee->get_employee_grants($this->session->get('person_id')), 'permission_id');
-        $catalog       = ReportWorkspace::catalog($grants);
+        $purchaseLinks = PurchaseNavigation::destinations($this->employee, (int) $this->session->get('person_id'));
+        $catalog       = ReportWorkspace::catalog($grants, isset($purchaseLinks['reports']));
         $report        = $catalog[$baseRoute] ?? null;
         $period        = Services::request()->getGet('period');
         $period        = is_string($period) && in_array($period, ['today', 'yesterday', 'week', 'month'], true) ? $period : 'week';

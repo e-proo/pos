@@ -15,9 +15,9 @@ if ($id) {
         $accountBase = site_url('customers/statementPrint/' . $id);
         $period = $periodOptions ?? [];
         if ($modern) {
-        $links['purchases'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'purchases', 'items' => 1, 'layout' => 'table']), 'label' => lang('CustomerAccountWorkspace.purchases'), 'accountTab' => 'purchases'];
-        $links['collections'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'collections']), 'label' => lang('CustomerAccountWorkspace.collections'), 'accountTab' => 'collections'];
-        $links['account_statement'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'summary', 'items' => 0]), 'label' => lang('Receivables.statement'), 'accountTab' => 'summary'];
+            $links['purchases'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'purchases', 'items' => 1, 'layout' => 'table']), 'label' => lang('CustomerAccountWorkspace.purchases'), 'accountTab' => 'purchases'];
+            $links['collections'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'collections']), 'label' => lang('CustomerAccountWorkspace.collections'), 'accountTab' => 'collections'];
+            $links['account_statement'] = ['href' => $accountBase . '?' . http_build_query($period + ['tab' => 'summary', 'items' => 0]), 'label' => lang('Receivables.statement'), 'accountTab' => 'summary'];
         } else {
             $links['account_statement'] = ['href' => $accountBase, 'label' => lang('Receivables.statement')];
         }

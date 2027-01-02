@@ -3,6 +3,9 @@
 namespace App\Controllers;
 
 use App\Models\Supplier;
+use App\Models\PurchaseSupplierReport;
+use OverflowException;
+use App\Libraries\PurchaseNavigation;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Services;
 
@@ -22,6 +25,28 @@ class Suppliers extends Persons
         $data['table_headers'] = get_suppliers_manage_table_headers();
 
         return view('people/manage', $data);
+    }
+
+    public function getProfile(int $id): string|ResponseInterface
+    {
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if (!$this->supplier->exists($id)) {
+            return $this->response->setStatusCode(404);
+        }
+        $supplier = $this->supplier->getInfo($id);
+        $links = PurchaseNavigation::destinations($this->employee, (int) $this->session->get('person_id'));
+
+        $balances = null;
+        $balanceLimited = false;
+        if (isset($links['reports'])) {
+            try {
+                $balances = model(PurchaseSupplierReport::class)->statement(date('Y-m-01'), date('Y-m-d'), $id, '', false)['totals'];
+            } catch (OverflowException) {
+                $balanceLimited = true;
+            }
+        }
+
+        return view('suppliers/profile', ['supplier' => $supplier, 'purchaseLinks' => $links, 'balances' => $balances, 'balanceLimited' => $balanceLimited]);
     }
 
     /**

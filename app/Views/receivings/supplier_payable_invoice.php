@@ -26,7 +26,7 @@ $drawerChoices = static function (array $drawers, string $id, callable $t, strin
 <?= view('partial/header') ?>
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="supplier-invoice-title">
-<?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'sectionKey' => 'payables', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables', 'backLabel' => $t('title')]) ?>
+<?= view('receivings/workspace_heading', ['headingId' => 'supplier-invoice-title', 'sectionKey' => 'payables', 'heading' => esc($invoice['company_name']) . ' · <bdi>' . esc($invoice['invoice_reference']) . '</bdi>', 'backPath' => 'supplier-payables?supplier=' . (int) $invoice['supplier_id'], 'backLabel' => $t('title'), 'supplierId' => (int) $invoice['supplier_id'], 'supplierName' => $invoice['company_name'], 'documentLabel' => $invoice['invoice_reference']]) ?>
     <?php if ($saved): ?><p class="alert alert-success" role="status"><?= $t('saved') ?></p><?php endif ?>
     <?php if ($error !== null): ?>
         <?php $label = $error === 'shift_required' ? 'CashDrawers.error_shift_required' : 'SupplierPayables.error_' . $error; ?>

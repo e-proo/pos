@@ -2,6 +2,13 @@
 <?= view('partial/header') ?>
 <div class="pos-stock-page">
 <section dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-settings">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_breadcrumb', ['crumbs' => [
+        ['label' => lang('Module.items'), 'href' => site_url('items')],
+        ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods')],
+        ['label' => lang('InventoryDeficit.settings')],
+        ]]) ?>
+    <?php endif ?>
     <h1><?= esc(lang('InventoryDeficit.settings')) ?></h1>
     <p><a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?scope=alerts', 'attr') ?>"><?= esc(lang('InventoryDeficit.alerts')) ?></a></p>
     <p><?= esc(lang('InventoryDeficit.settings_hint')) ?></p>

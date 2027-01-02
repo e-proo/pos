@@ -49,23 +49,37 @@ with sync_playwright() as pw:
             page.locator("#submit-button").click()
         page.wait_for_url(lambda target: not target.endswith("/login"))
 
+        def global_destination(path):
+            menu = page.locator('.pos-nav-more')
+            if not menu.get_attribute('open'):
+                # details open is a boolean attribute (empty string).
+                if menu.get_attribute('open') is None:
+                    menu.locator('summary').click()
+            page.locator(f'.pos-app-menu a[href$="/{path}"]').click()
+            page.wait_for_url(url + "/" + path)
+
         go("receivings")
         for path, (title, content) in pages.items():
-            if path != "receivings":
-                page.locator(f'.recv-section-nav [data-receiving-section="{section_keys[path]}"]').click()
+            if path == "quick_receipts":
+                page.locator('.recv-section-nav [data-receiving-section="quick"]').click()
                 page.wait_for_url(url + "/" + path)
+            elif path != "receivings":
+                global_destination(path)
             assert page.locator(title).is_visible(), (path, title)
             assert page.locator(content).first.is_visible(), (path, content)
             assert page.locator('link[href$="/pos-receiving.css"]').count() == 1
             navigation = page.locator(".recv-section-nav").filter(has=page.locator("[data-receiving-section]"))
-            assert navigation.locator("a").count() == 7
             assert navigation.locator('a[aria-current]').get_attribute("data-receiving-section") == section_keys[path]
-            assert {urlparse(link).path.lstrip("/") for link in navigation.locator("a").evaluate_all("els => els.map(e => e.href)")} == set(pages)
+            actual = set(navigation.locator("a").evaluate_all("els => els.map(e => e.dataset.receivingSection)"))
+            expected = ({"register", "quick", "history"} if path in ("receivings", "quick_receipts")
+                        else {"items", "negative", "rates", "pricing", "controls"} if path in ("receivings/stockControl", "purchase-fx", "fx-retail")
+                        else {"supplier_directory", "payables", "reports"} if path == "supplier-payables"
+                        else {"report_directory", "reports"})
+            assert actual == expected, (path,actual)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
-            print(f"PASS RTL workspace and direct navigation {width}px: {path}", flush=True)
+            print(f"PASS RTL workspace and reorganized navigation {width}px: {path}", flush=True)
 
-        page.locator('.recv-section-nav [data-receiving-section="pricing"]').click()
-        page.wait_for_url(url + "/fx-retail")
+        global_destination("fx-retail")
         dialog = page.locator("#fx-cost-source")
         assert dialog.is_hidden() and not page.locator("#fx-settings-form").count()
         tab = page.locator(".recv-fx-nav a[aria-current]")
@@ -165,8 +179,7 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
         print(f"PASS pricing selection and preview {width}px", flush=True)
 
-        page.locator('.recv-section-nav [data-receiving-section="register"]').click()
-        page.wait_for_url(url + "/receivings")
+        global_destination("receivings")
         item = page.locator("#item")
         item.wait_for()
         page.wait_for_function("document.querySelector('#item').classList.contains('ui-autocomplete-input')")
@@ -217,12 +230,12 @@ with sync_playwright() as pw:
         for invoice in invoice_links:
             go(urlparse(invoice).path.lstrip("/"))
             assert page.locator("#supplier-invoice-title").is_visible()
-            assert page.locator('.recv-section-nav a[aria-current]').get_attribute("data-receiving-section") == "payables"
+            assert '/supplier-payables?supplier=' in page.locator('#supplier-profile-destinations a[aria-current]').get_attribute('href')
             voucher = page.locator('section[aria-labelledby=supplier-history] a[href*="/voucher/"]').first
             if voucher.count() > 0:
                 go(urlparse(voucher.get_attribute("href")).path.lstrip("/"))
                 assert page.locator(".recv-workspace h1").is_visible()
-                assert page.locator('.recv-section-nav [data-receiving-section="rates"]').is_visible()
+                assert page.locator('#supplier-profile-destinations a[aria-current]').count() == 1
                 have_voucher = True
                 break
         assert have_voucher

@@ -5,6 +5,13 @@ $actor = static fn (array $row, string $field): string => trim(($row['first_name
 ?>
 <?= view('partial/header') ?>
 <section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="inventory-deficit-period">
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_breadcrumb', ['crumbs' => [
+        ['label' => lang('Module.items'), 'href' => site_url('items')],
+        ['label' => lang('InventoryDeficit.periods'), 'href' => site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id']],
+        ['label' => $period['name']],
+        ]]) ?>
+    <?php endif ?>
     <h1><?= esc($period['name']) ?> · <?= esc($period['location_name']) ?></h1>
     <p>
         <a href="<?= esc(site_url('items/inventoryDeficitPeriods') . '?location=' . (int) $period['location_id'], 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a>

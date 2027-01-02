@@ -5,7 +5,7 @@ $t = static fn(string $key): string => esc(lang('SupplierPayables.' . $key));
 <?= view('receivings/workspace_styles') ?>
 <section class="pos-stock-page recv-workspace pos-workspace" data-pos-cards="<?= esc(lang('ReceivingUi.sort'), 'attr') ?>" aria-labelledby="supplier-payables-title">
 <?= view('receivings/workspace_heading', ['headingId' => 'supplier-payables-title', 'sectionKey' => 'payables', 'heading' => $t('title'),
-    'intro' => $t('intro'), 'backPath' => 'receivings']) ?>
+    'intro' => $t('intro'), 'backPath' => 'receivings', 'supplierId' => $supplier, 'supplierName' => $rows[0]['company_name'] ?? '']) ?>
     <div class="pw-panel">
     <?php if ($rows === []): ?><p class="recv-empty"><?= $t('none') ?></p><?php endif ?>
     <?php if ($rows !== []): ?>

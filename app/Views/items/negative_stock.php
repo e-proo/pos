@@ -7,7 +7,11 @@ $pageUrl = static fn (int $number): string => $url . '?' . http_build_query(['lo
 <?= view('partial/header') ?>
 <section class="pos-stock-page" dir="<?= $rtl ? 'rtl' : 'ltr' ?>" id="negative-stock-report">
     <h1><?= esc(lang('NegativeStock.title')) ?></h1>
-    <p><a href="<?= esc(site_url('items'), 'attr') ?>"><?= esc(lang('Items.inventory')) ?></a></p>
+    <?php if (env('POS_MODERN_UI', 'on') !== 'off'): ?>
+        <?= view('partial/pos_workspace_styles') ?>
+        <script src="<?= esc(base_url('js/pos-workspace.js'), 'attr') ?>" defer></script>
+        <?= view('partial/purchase_workspace_nav', ['sectionKey' => 'negative']) ?>
+    <?php else: ?><p><a href="<?= esc(site_url('items'), 'attr') ?>"><?= esc(lang('Items.inventory')) ?></a></p><?php endif ?>
     <p><a class="btn btn-default" href="<?= esc(site_url('items/inventoryDeficitPeriods'), 'attr') ?>"><?= esc(lang('InventoryDeficit.periods')) ?></a></p>
     <form method="get" action="<?= esc($url, 'attr') ?>" class="form-inline pos-stock-filter">
         <label for="negative-stock-location"><?= esc(lang('Items.stock_location')) ?></label>
